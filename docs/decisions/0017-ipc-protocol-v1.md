@@ -172,6 +172,19 @@ No event is added. A `cursor` event follows only under the rules above (Cursor).
 
 **Point cue (A11Y-10, A11Y-20).** A move is to play the point's cue, then speak. The transport has no one-shot cue path yet, so the cue arrives in its own change, with a `cue` field added to `NavResult` then.
 
+#### Spec effective values
+
+> Amended 2026-11-26, B05-T02: `spec_effective` and the `spec_effective` reply added, approved by the coordinator, additive (as `cursor_set`). `PROTOCOL_VERSION` stays 1 (§5).
+
+**Why.** The inspector shows what will sound, including the defaults a spec does not write: the pitch range (SDR-08), the pitch space (SDR-09), polarity from the concept (SDR-12..14), the pace (SDR-19) and the context cues (SDR-16..18). Copying those defaults into the UI would duplicate research defaults without their rule IDs (AGENTS rule 5), so the app core reports them.
+
+* `spec_effective` (no arguments) replies `spec_effective { text, defaults, migrated, diagnostics, concepts, channels }`. It changes nothing; the UI asks again after every reply that changes the spec. No event is added.
+* `text` is the session's spec with every data-independent default written in, in canonical form, from `sonarithm_spec::prepare::effective`: the same migration, parse and `apply_defaults` a compile runs, so compiling `text` gives the same spec hash and Score as compiling the spec (a test checks it). It does not validate, so a spec being edited has effective values too. `null` before a spec is set, or when the text is not a spec; `diagnostics` then says why.
+* `defaults` lists each value that came from a default as `{ pointer, rules }`, from its `SNR-SPEC-080` diagnostic, so the inspector can say "Default (SDR-08)". Writing a value there with `spec_apply` adds the key; removing the key goes back to the default.
+* `migrated` is `true` when the spec was read from an older version in memory. Its pointers then differ from the session text's, so an inspector shows it but does not patch it.
+* `channels` gives each channel's limits from the validator's own table (`sonarithm_spec::validate::channel_limits`): `{ channel, units, plain, min, max, minExclusive, integer }`, in the base unit (Hz, s, dB or plain), so the inspector states a range ("20 to 20000 Hz") without copying it.
+* `concepts` is NUMISONA's concept table, by name: `{ id, polarity, autoPolarity, flagged, rules }`, where `polarity` is the table's direction (`positive`, `negative`, `avoid`, `unknown`) and `autoPolarity` what `polarity: "auto"` gives (`positive` or `negative`).
+
 #### Braille
 
 > Amended 2026-11-01, B03-T10: `braille_route`, the `braille` origin, `CursorState.braille` and the `braille` settings added, approved by the coordinator, additive.

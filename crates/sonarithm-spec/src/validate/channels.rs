@@ -92,6 +92,40 @@ fn channel_rule(channel: ChannelName) -> Rule {
     }
 }
 
+/// The values a channel accepts, from the same table validation checks against (B05-T02),
+/// so an inspector can state a range without copying it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ChannelLimits {
+    /// The unit keys a range or value may carry.
+    pub units: &'static [Unit],
+    /// Whether a plain number is accepted.
+    pub plain: bool,
+    /// The lowest value in the base unit (Hz, s, dB or plain), if bounded.
+    pub min: Option<f64>,
+    /// The highest value in the base unit, if bounded.
+    pub max: Option<f64>,
+    /// Whether `min` itself is excluded.
+    pub min_exclusive: bool,
+    /// Whether only whole numbers are accepted.
+    pub integer: bool,
+}
+
+/// The limits of `channel` (B05-T02).
+#[must_use]
+pub fn channel_limits(channel: ChannelName) -> ChannelLimits {
+    let rule = channel_rule(channel);
+    let (low, high) = rule.bounds;
+    ChannelLimits {
+        units: rule.units,
+        plain: rule.plain,
+        min: (low > f64::MIN && !rule.name).then_some(low),
+        max: (high < f64::MAX && !rule.name).then_some(high),
+        min_exclusive: rule.open_low,
+        integer: rule.integer,
+    }
+}
+
 /// A value in the channel's base unit: Hz for pitch, seconds for durations.
 fn base(unit: Option<Unit>, x: f64) -> f64 {
     match unit {
@@ -478,4 +512,31 @@ fn capitalize(text: &str) -> String {
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// B05-T02: the limits an inspector states are the ones validation enforces.
+    #[test]
+    fn b05_t02_channel_limits_match_what_validation_accepts() {
+        for name in ChannelName::ALL {
+            let limits = channel_limits(name);
+            let rule = channel_rule(name);
+            let unit = limits.units.first().copied().filter(|_| !limits.plain);
+            if let Some(min) = limits.min {
+                assert_eq!(in_bounds(&rule, unit, min), !limits.min_exclusive, "{name:?}");
+                assert!(!in_bounds(&rule, unit, min - 1.0), "{name:?}");
+            }
+            if let Some(max) = limits.max {
+                assert!(in_bounds(&rule, unit, max), "{name:?}");
+                assert!(!in_bounds(&rule, unit, max + 1.0), "{name:?}");
+            }
+        }
+        let pitch = channel_limits(ChannelName::Pitch);
+        assert_eq!((pitch.min, pitch.max), (Some(20.0), Some(20_000.0)));
+        assert_eq!(channel_limits(ChannelName::Loudness).min, None);
+        assert_eq!(channel_limits(ChannelName::Timbre).max, None);
+    }
 }

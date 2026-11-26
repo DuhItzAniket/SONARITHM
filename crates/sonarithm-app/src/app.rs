@@ -21,9 +21,10 @@ use crate::events::EventSink;
 use crate::history::History;
 use crate::ipc::StreamOfferInfo;
 use crate::ipc::{
-    CompileReport, Counts, DatasetSummary, DeviceSummary, DiagnosticInfo, Event, ExportRequest,
-    ExportResult, FieldSummary, HistoryState, IpcError, JobKind, PROTOCOL_VERSION, PlaybackStatus,
-    Reply, Request, ScoreInfo, SpecPatchResult, SpecState, TrackInfo,
+    ChannelLimitsInfo, CompileReport, ConceptInfo, Counts, DatasetSummary, DefaultInfo, DeviceSummary,
+    DiagnosticInfo, Event, ExportRequest, ExportResult, FieldSummary, HistoryState, IpcError,
+    JobKind, PROTOCOL_VERSION, PlaybackStatus, Reply, Request, ScoreInfo, SpecEffective,
+    SpecPatchResult, SpecState, TrackInfo,
 };
 use crate::jobs::{Failure, JobQueue, Output, Work};
 use crate::settings::{Settings, SettingsStore};
@@ -254,6 +255,7 @@ impl App {
             Request::SpecSet { text } => self.edit(|app| app.spec_set(text)),
             Request::SpecApply { patch, label } => self.edit(|app| app.spec_apply(&patch, label)),
             Request::SpecValidate { text } => Ok(validation(&text)),
+            Request::SpecEffective => Ok(spec_effective(self.spec.as_deref())),
             Request::Compile => self.compile(),
             Request::TransportState => self.act(Action::State),
             Request::TransportPlay => self.act(Action::Play),
@@ -872,6 +874,100 @@ fn diagnose(text: &str) -> (Vec<DiagnosticInfo>, Counts) {
     let infos: Vec<DiagnosticInfo> = diagnostics.iter().map(DiagnosticInfo::from).collect();
     let counts = count(&infos);
     (infos, counts)
+}
+
+/// The spec as the compiler reads it, for the inspector (B05-T02): the same migration,
+/// parse and defaults as a compile (`sonarithm_spec::prepare::effective`), so what the
+/// inspector shows is what will sound.
+fn spec_effective(text: Option<&str>) -> Reply {
+    let concepts = concept_rows();
+    let channels = channel_limits();
+    let effective = text.map(sonarithm_spec::prepare::effective);
+    let reply = match effective {
+        None => SpecEffective {
+            text: None,
+            defaults: Vec::new(),
+            migrated: false,
+            diagnostics: Vec::new(),
+            concepts,
+            channels,
+        },
+        Some(Ok(effective)) => SpecEffective {
+            text: Some(effective.canonical),
+            defaults: effective
+                .applied
+                .iter()
+                .filter_map(|applied| {
+                    applied.location.as_ref().map(|pointer| DefaultInfo {
+                        pointer: pointer.as_str().to_owned(),
+                        rules: applied.rules.iter().map(ToString::to_string).collect(),
+                    })
+                })
+                .collect(),
+            migrated: effective.migrated,
+            diagnostics: Vec::new(),
+            concepts,
+            channels,
+        },
+        Some(Err(diagnostics)) => SpecEffective {
+            text: None,
+            defaults: Vec::new(),
+            migrated: false,
+            diagnostics: diagnostics.iter().map(DiagnosticInfo::from).collect(),
+            concepts,
+            channels,
+        },
+    };
+    Reply::SpecEffective(reply)
+}
+
+/// Every channel's limits, from the validator's table.
+fn channel_limits() -> Vec<ChannelLimitsInfo> {
+    use sonarithm_spec::track::ChannelName;
+    ChannelName::ALL
+        .into_iter()
+        .map(|name| {
+            let limits = sonarithm_spec::validate::channel_limits(name);
+            ChannelLimitsInfo {
+                channel: name.key().to_owned(),
+                units: limits.units.iter().map(|u| u.key().to_owned()).collect(),
+                plain: limits.plain,
+                min: limits.min,
+                max: limits.max,
+                min_exclusive: limits.min_exclusive,
+                integer: limits.integer,
+            }
+        })
+        .collect()
+}
+
+/// NUMISONA's concept table as the inspector lists it; empty if the shipped table could
+/// not be read (a build defect its own tests catch).
+fn concept_rows() -> Vec<ConceptInfo> {
+    use sonarithm_numisona::polarity::{ConceptTable, Polarity, TablePolarity};
+    let Ok(table) = ConceptTable::builtin() else {
+        return Vec::new();
+    };
+    table
+        .rows()
+        .map(|row| ConceptInfo {
+            id: row.name.clone(),
+            polarity: match row.polarity {
+                TablePolarity::Positive => "positive",
+                TablePolarity::Negative => "negative",
+                TablePolarity::Avoid => "avoid",
+                TablePolarity::Unknown => "unknown",
+            }
+            .to_owned(),
+            auto_polarity: match row.default_polarity() {
+                Polarity::Positive => "positive",
+                Polarity::Negative => "negative",
+            }
+            .to_owned(),
+            flagged: row.flagged,
+            rules: row.rules.clone(),
+        })
+        .collect()
 }
 
 fn validation(text: &str) -> Reply {

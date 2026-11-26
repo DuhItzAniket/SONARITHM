@@ -70,7 +70,8 @@ Tauri offers three primitives with very different performance ([notes/05 §1](..
 | `transport_play / pause / stop / seek / set_speed / set_loop` | `TransportState` (authoritative) | B01 |
 | `nav_move(verb) / nav_where / nav_query(kind)` | `nav_move`: `NavResult` (the cursor, the outcome, its earcon, the highlight span, whether it was announced; the cue ID follows with the point cue). `nav_where` and `nav_query`: `announce`. They read and move the one cursor of `cursor_set`, never a second one ([ADR-0017 "Navigation"](../decisions/0017-ipc-protocol-v1.md#navigation)). `nav_query` follows in B03-T09's next change | B03 |
 | `cursor_set(dataset, row, origin) / cursor_get` | `CursorState`, and a `cursor` event to every view (B04-T06) | B04 |
-| `inspector_set(track, channel, value)` | `SpecPatchResult` (undo token) | B05 |
+| `inspector_set(track, channel, value)` | `SpecPatchResult` (undo token). As built: the inspector sends `spec_apply` patches (B05-T01, B05-T02) | B05 |
+| `spec_effective` | The spec as the compiler reads it, defaults and their rules, and the concept table ([ADR-0017 "Spec effective values"](../decisions/0017-ipc-protocol-v1.md#spec-effective-values)) | B05 |
 | `history_undo / history_redo` | `SpecPatchResult` | B05 |
 | `export_render(options)` | Job id; progress over a channel; `ExportResult` | B05 |
 | `project_open / save / save_as / recent` | `ProjectSummary` | B05 |

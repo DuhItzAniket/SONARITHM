@@ -106,6 +106,10 @@ pub fn typescript() -> String {
     declare::<DiagnosticInfo>(&mut out, &cfg);
     declare::<SpecState>(&mut out, &cfg);
     declare::<SpecPatchResult>(&mut out, &cfg);
+    declare::<crate::ipc::SpecEffective>(&mut out, &cfg);
+    declare::<crate::ipc::DefaultInfo>(&mut out, &cfg);
+    declare::<crate::ipc::ConceptInfo>(&mut out, &cfg);
+    declare::<crate::ipc::ChannelLimitsInfo>(&mut out, &cfg);
     declare::<crate::patch::PatchOp>(&mut out, &cfg);
     declare::<serde_json::Value>(&mut out, &cfg);
     declare::<CompileReport>(&mut out, &cfg);
