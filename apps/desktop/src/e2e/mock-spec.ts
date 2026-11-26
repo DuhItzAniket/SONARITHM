@@ -229,7 +229,9 @@ function effective(text: string | null) {
     for (const [key, value, rules] of PITCH_DEFAULTS)
       fill(`${pitch}/${key}`, value, rules);
   });
-  return { ...base, text: JSON.stringify(spec), defaults };
+  // A spec of an older version would be migrated in memory (ADR-0017).
+  const migrated = at(spec, "/specVersion") !== "0.4";
+  return { ...base, text: JSON.stringify(spec), defaults, migrated };
 }
 
 interface Edit {

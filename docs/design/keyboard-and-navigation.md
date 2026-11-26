@@ -253,6 +253,8 @@ APG tree pattern via React Aria `Tree`.
 
 Slider announcements always include value, unit and range ("Pitch range maximum, 1400 hertz, 65 to 1480") following Ableton Live's option to speak slider minimum and maximum ([notes 05 §8](../research/notes/05-desktop-frontend-stack.md)).
 
+**As built (B05-T02).** The inspector's ranges and pace are number fields, not sliders (a slider over 20 Hz to 20 kHz is coarse by keyboard and chatty in speech; coordinator, 2026-11-26). Each says its name, its value with the unit ("Pitch range high, 1,400 Hz"), then its description: the limits and any default ("20 Hz to 20,000 Hz. Default (SDR-08)."). Up and Down step; typing takes the unit and SI prefixes; Enter or leaving the field commits. Polarity is a toggle group: arrows move between Automatic, Positive and Negative, and Space or Enter picks one. Primary+Z in a number field undoes its typing; elsewhere in the inspector it undoes the last spec change, by name.
+
 ### 5.9 Spec editor
 
 The Spec tab uses CodeMirror 6 with its standard editing keys.

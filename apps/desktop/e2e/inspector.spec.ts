@@ -1,0 +1,209 @@
+// SPDX-FileCopyrightText: 2026 SONARITHM contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+// The inspector (B05-T02; keyboard-and-navigation §5.8; A11Y-29, SDR-15, FR-113; T-08).
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import { seriousViolations } from "./axe.ts";
+
+/** A spec that writes the pitch field and nothing else of the mapping. */
+const SPEC = JSON.stringify(
+  {
+    specVersion: "0.4",
+    data: {
+      source: { kind: "dataset", id: "mock-1" },
+      fields: { temperature: { concept: "temperature" } },
+    },
+    tracks: [
+      {
+        id: "temperature",
+        mark: "tone",
+        channels: { pitch: { field: "temperature" } },
+      },
+    ],
+  },
+  null,
+  2,
+);
+
+interface Mock {
+  specText(): string | null;
+}
+
+const host = (page: Page) =>
+  page.evaluateHandle(() => Reflect.get(window, "__SONARITHM_MOCK__") as Mock);
+const spec = async (page: Page): Promise<Record<string, unknown>> =>
+  JSON.parse(
+    (await (await host(page)).evaluate((m) => m.specText())) ?? "{}",
+  ) as Record<string, unknown>;
+const pitch = async (page: Page) => {
+  const s = (await spec(page)) as {
+    tracks: { channels: { pitch: Record<string, unknown> } }[];
+  };
+  return s.tracks[0]?.channels.pitch;
+};
+const polite = (page: Page) =>
+  page.locator('[data-announcer] [aria-live="polite"]');
+const inspector = (page: Page) =>
+  page.getByRole("complementary", { name: "Inspector" });
+
+async function primary(page: Page): Promise<"Meta" | "Control"> {
+  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
+  return mac ? "Meta" : "Control";
+}
+
+/** Opens the Mapping section by keyboard. */
+async function openMapping(page: Page) {
+  const header = inspector(page).getByRole("button", {
+    name: "Mapping, NUMISONA",
+  });
+  await header.focus();
+  await expect(header).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Enter");
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript((text) => {
+    Reflect.set(window, "__SONARITHM_MOCK_SPEC__", text);
+    Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: 100 });
+  }, SPEC);
+  await page.goto("/e2e.html");
+  await expect(
+    inspector(page).getByRole("button", { name: "Mapping, NUMISONA" }),
+  ).toBeVisible();
+});
+
+test("t_08_flip_polarity_and_change_the_pitch_range_by_keyboard", async ({
+  page,
+  browserName,
+}) => {
+  const mod = await primary(page);
+  await openMapping(page);
+
+  // The range is the compiler's default, said with its unit, limits and rule.
+  const high = inspector(page).getByRole("textbox", {
+    name: "Pitch range high",
+  });
+  await expect(high).toHaveValue("1,400 Hz");
+  await expect(high).toHaveAccessibleDescription(
+    "20 Hz to 20,000 Hz. Default (SDR-08).",
+  );
+
+  // Polarity: arrows move between the choices, Space picks one; the effect is said in words.
+  const automatic = inspector(page).getByRole("radio", { name: "Automatic" });
+  await expect(automatic).toBeChecked();
+  await expect(
+    inspector(page).getByText(
+      "Automatic, from the field's concept: higher values sound higher. Default (SDR-12, SDR-13, SDR-14).",
+    ),
+  ).toBeVisible();
+  await automatic.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Space");
+  const negative = inspector(page).getByRole("radio", { name: "Negative" });
+  await expect(negative).toBeChecked();
+  await expect.poll(async () => (await pitch(page))?.polarity).toBe("negative");
+  await expect(
+    inspector(page).getByText("Polarity negative: higher values sound lower."),
+  ).toBeVisible();
+
+  // The range's high end, typed with its unit and an SI prefix.
+  await high.focus();
+  await page.keyboard.press(`${mod}+a`);
+  await page.keyboard.type("1.2 kHz");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(async () => (await pitch(page))?.range)
+    .toEqual({ hz: [400, 1200] });
+  await expect(high).toHaveValue("1,200 Hz");
+  await expect(high).toHaveAccessibleDescription("20 Hz to 20,000 Hz.");
+  // Primary+Z in the field itself is the field's own undo, not the spec's.
+  expect((await pitch(page))?.range).toEqual({ hz: [400, 1200] });
+
+  // Undo, outside a text field, restores the default and names the edit.
+  await negative.focus();
+  await page.keyboard.press(`${mod}+z`);
+  await expect(polite(page)).toHaveText("Undid spec change: Set Pitch range");
+  await expect(high).toHaveValue("1,400 Hz");
+  await expect(high).toHaveAccessibleDescription(
+    "20 Hz to 20,000 Hz. Default (SDR-08).",
+  );
+
+  // Reset to default is one undoable edit, and says so.
+  const reset = inspector(page).getByRole("button", {
+    name: "Reset Pitch polarity to default",
+  });
+  await reset.focus();
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toHaveText("Reset to default: Pitch polarity.");
+  await expect(automatic).toBeChecked();
+  expect((await pitch(page))?.polarity).toBeUndefined();
+  await automatic.focus();
+  await page.keyboard.press(`${mod}+z`);
+  await expect(polite(page)).toHaveText(
+    "Undid spec change: Reset Pitch polarity",
+  );
+  await expect(negative).toBeChecked();
+
+  if (browserName !== "firefox") {
+    expect(await seriousViolations(page)).toEqual([]);
+  }
+});
+
+test("an_inspector_edit_shows_in_the_editor_and_an_applied_spec_in_the_inspector", async ({
+  page,
+}) => {
+  const mod = await primary(page);
+  await openMapping(page);
+  const negative = inspector(page).getByRole("radio", { name: "Negative" });
+  await negative.focus();
+  await page.keyboard.press("Space");
+  await expect.poll(async () => (await pitch(page))?.polarity).toBe("negative");
+
+  // The Spec tab shows the inspector's edit.
+  await page.getByRole("tab", { name: "Plot" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  const editor = page.getByRole("textbox", { name: "Spec (JSON)" });
+  await expect(editor).toContainText('"polarity": "negative"');
+
+  // An applied edit in the editor shows in the inspector.
+  await expect(
+    page.getByRole("tabpanel", { name: "Spec" }),
+  ).not.toHaveAttribute("tabindex");
+  await page.keyboard.press("Tab");
+  await expect(editor).toBeFocused();
+  await page.keyboard.press(`${mod}+f`);
+  await page.keyboard.type('"negative"');
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await page.keyboard.type('"positive"');
+  await page.keyboard.press(`${mod}+Enter`);
+  await expect(polite(page)).toHaveText(/^Spec applied/);
+  await expect(
+    inspector(page).getByRole("radio", { name: "Positive" }),
+  ).toBeChecked();
+});
+
+test("a_spec_from_an_older_version_is_shown_without_editing", async ({
+  page,
+}) => {
+  await page.addInitScript((text) => {
+    Reflect.set(
+      window,
+      "__SONARITHM_MOCK_SPEC__",
+      text.replace('"0.4"', '"0.1"'),
+    );
+  }, SPEC);
+  await page.reload();
+  await openMapping(page);
+  await expect(
+    inspector(page).getByText(/This spec is from an older version/),
+  ).toBeVisible();
+  await expect(
+    inspector(page).getByRole("textbox", { name: "Pitch range high" }),
+  ).toBeDisabled();
+});

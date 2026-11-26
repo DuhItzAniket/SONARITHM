@@ -1368,3 +1368,15 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-B / Strong on WebView2; WKWebView and WebKitGTK follow the same nonce route, unchecked locally
 - **Affects:** 09 §4; `apps/desktop/index.html`, `apps/desktop/src/spec/nonce.ts`
 - **Papers:** none yet
+
+### F-229 · React Aria's number field is a text box, not a spin button, so a unit belongs in its value text
+
+- **Date:** 2026-11-26 · **Phase:** B05-T02 · **Type:** engineering (accessibility) · **Status:** new
+- **Statement:** `react-aria` 3.53.1's `useNumberField` gives the input `role` text box (the default) with `aria-roledescription="Number field"`, and no `aria-valuenow`, `aria-valuemin` or `aria-valuemax`. Overriding `aria-valuetext` to add the unit fails axe's `aria-allowed-attr` (it is not allowed on a text box).
+  - **Consequence:** a screen reader reads the field's text, so the unit must be in the value as shown ("1,400 Hz"), and the range must be in the description ("20 Hz to 20,000 Hz."). Keyboard §5.8's spoken form ("value, unit and range") holds through the name, value and description, not through spin-button properties.
+  - **Why it is a text box:** it keeps screen readers in their editing mode, so typed text and the caret keys work as in any text field.
+- **Fix:** `UnitNumberField` (`@sonarithm/ui`, #389) shows the formatted value as its text, puts limits and defaults in its description, and takes typed units and SI prefixes itself.
+- **Evidence:** the `UnitNumberField` story's axe failure and accessibility tree in Chromium; `react-aria` `useNumberField.mjs`.
+- **Evidence level / confidence:** EV-B / Strong (reproduced; read in the source)
+- **Affects:** keyboard-and-navigation §5.8; design-language §11 (NumberField); any field that formats a unit
+- **Papers:** none yet
