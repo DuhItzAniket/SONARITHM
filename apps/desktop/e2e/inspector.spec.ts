@@ -115,7 +115,9 @@ test("t_08_flip_polarity_and_change_the_pitch_range_by_keyboard", async ({
 
   // The range's high end, typed with its unit and an SI prefix.
   await high.focus();
-  await page.keyboard.press(`${mod}+a`);
+  // Select the field's text with keys every platform shares.
+  await page.keyboard.press("End");
+  await page.keyboard.press("Shift+Home");
   await page.keyboard.type("1.2 kHz");
   await page.keyboard.press("Enter");
   await expect
