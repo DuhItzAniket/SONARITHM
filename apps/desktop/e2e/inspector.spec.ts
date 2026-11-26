@@ -83,10 +83,13 @@ test("t_08_flip_polarity_and_change_the_pitch_range_by_keyboard", async ({
   await openMapping(page);
 
   // The range is the compiler's default, said with its unit, limits and rule.
-  const high = inspector(page).getByRole("textbox", {
+  const high = inspector(page).getByRole("spinbutton", {
     name: "Pitch range high",
   });
   await expect(high).toHaveValue("1,400 Hz");
+  await expect(high).toHaveAttribute("aria-valuetext", "1,400 hertz");
+  await expect(high).toHaveAttribute("aria-valuemin", "20");
+  await expect(high).toHaveAttribute("aria-valuemax", "20000");
   await expect(high).toHaveAccessibleDescription(
     "20 Hz to 20,000 Hz. Default (SDR-08).",
   );
@@ -119,6 +122,7 @@ test("t_08_flip_polarity_and_change_the_pitch_range_by_keyboard", async ({
     .poll(async () => (await pitch(page))?.range)
     .toEqual({ hz: [400, 1200] });
   await expect(high).toHaveValue("1,200 Hz");
+  await expect(high).toHaveAttribute("aria-valuetext", "1,200 hertz");
   await expect(high).toHaveAccessibleDescription("20 Hz to 20,000 Hz.");
   // Primary+Z in the field itself is the field's own undo, not the spec's.
   expect((await pitch(page))?.range).toEqual({ hz: [400, 1200] });
@@ -177,10 +181,12 @@ test("an_inspector_edit_shows_in_the_editor_and_an_applied_spec_in_the_inspector
   await page.keyboard.press("Tab");
   await expect(editor).toBeFocused();
   await page.keyboard.press(`${mod}+f`);
-  await page.keyboard.type('"negative"');
+  // Find the word, leave the search panel with it selected, and type over it (a quote typed
+  // over a selection would wrap it, so the word goes without its quotes).
+  await page.keyboard.type("negative");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
-  await page.keyboard.type('"positive"');
+  await page.keyboard.type("positive");
   await page.keyboard.press(`${mod}+Enter`);
   await expect(polite(page)).toHaveText(/^Spec applied/);
   await expect(
@@ -188,22 +194,16 @@ test("an_inspector_edit_shows_in_the_editor_and_an_applied_spec_in_the_inspector
   ).toBeChecked();
 });
 
-test("a_spec_from_an_older_version_is_shown_without_editing", async ({
-  page,
-}) => {
-  await page.addInitScript((text) => {
-    Reflect.set(
-      window,
-      "__SONARITHM_MOCK_SPEC__",
-      text.replace('"0.4"', '"0.1"'),
-    );
-  }, SPEC);
+test("a_spec_migrated_in_memory_is_shown_without_editing", async ({ page }) => {
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_MIGRATED__", true);
+  });
   await page.reload();
   await openMapping(page);
   await expect(
     inspector(page).getByText(/This spec is from an older version/),
   ).toBeVisible();
   await expect(
-    inspector(page).getByRole("textbox", { name: "Pitch range high" }),
+    inspector(page).getByRole("spinbutton", { name: "Pitch range high" }),
   ).toBeDisabled();
 });

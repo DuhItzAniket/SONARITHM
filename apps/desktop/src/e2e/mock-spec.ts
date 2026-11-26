@@ -229,8 +229,9 @@ function effective(text: string | null) {
     for (const [key, value, rules] of PITCH_DEFAULTS)
       fill(`${pitch}/${key}`, value, rules);
   });
-  // A spec of an older version would be migrated in memory (ADR-0017).
-  const migrated = at(spec, "/specVersion") !== "0.4";
+  // The app core reports a spec it migrated in memory (ADR-0017); a test sets
+  // `window.__SONARITHM_MOCK_MIGRATED__` to see the inspector's read-only state.
+  const migrated = Reflect.get(window, "__SONARITHM_MOCK_MIGRATED__") === true;
   return { ...base, text: JSON.stringify(spec), defaults, migrated };
 }
 
