@@ -331,3 +331,96 @@ command-spec-previous-diagnostic = Go to the previous diagnostic
 command-spec-format = Format the spec
 command-spec-complete = Show completions
 command-spec-find = Find in the spec
+
+## The inspector (B05-T02; keyboard-and-navigation §5.8, engine-identity §7). Section titles say
+## what they hold first and the engine second. Values come with their unit and range.
+
+ui-section-mapping = Mapping, NUMISONA
+ui-section-concepts = Data concepts, NUMISONA
+ui-section-cues = Context cues, AUDAXIS
+ui-section-mode = Mode
+ui-inspector-no-spec = No spec yet. Make one in the Spec tab.
+ui-inspector-migrated = This spec is from an older version, so it is shown here without editing. Update it with `sonarithm spec migrate` to edit it here.
+ui-inspector-track = Track
+ui-inspector-mark = Mark
+ui-mark-tone = Tone
+ui-mark-glide = Glide
+ui-mark-grain = Grain
+ui-mark-audify = Audification
+ui-mark-sample = Sample
+ui-mark-model = Model
+ui-mark-auto = Automatic
+ui-channel-pitch = Pitch
+ui-channel-duration = Duration
+ui-channel-taps = Taps
+ui-channel-loudness = Loudness
+ui-channel-pan = Pan
+ui-channel-timbre = Timbre
+ui-channel-brightness = Brightness
+ui-channel-rate = Rate
+ui-channel-density = Density
+ui-inspector-field = Data field
+ui-inspector-range = { $name } range
+ui-inspector-range-low = { $name } range low
+ui-inspector-range-high = { $name } range high
+# A range's limits; $from and $to are values with their unit.
+ui-inspector-range-limits = { $from } to { $to }.
+ui-inspector-range-at-least = At least { $from }.
+ui-inspector-range-at-most = At most { $to }.
+ui-inspector-not-a-number = Not a number in { $unit }. Type a number, with or without its unit.
+# A value that came from a default; $detail lists the design rules, such as SDR-08.
+ui-inspector-default = Default ({ $detail }).
+ui-inspector-default-plain = Default.
+ui-inspector-reset = Reset { $name } to default
+ui-inspector-reset-done = Reset to default: { $name }.
+# The name of an edit in the undo history; $name is the setting.
+ui-edit-set = Set { $name }
+ui-edit-reset = Reset { $name }
+ui-inspector-refused = Not changed: { $cause }
+ui-inspector-polarity = { $name } polarity
+ui-polarity-auto = Automatic
+ui-polarity-positive = Positive
+ui-polarity-negative = Negative
+ui-polarity-effect-positive = Polarity positive: higher values sound higher.
+ui-polarity-effect-negative = Polarity negative: higher values sound lower.
+ui-polarity-effect-auto-positive = Automatic, from the field's concept: higher values sound higher.
+ui-polarity-effect-auto-negative = Automatic, from the field's concept: higher values sound lower.
+ui-inspector-scale = { $name } scale
+ui-scale-symlog = Symmetric logarithmic
+ui-scale-sqrt = Square root
+ui-scale-pow = Power
+ui-scale-psychophysical = Psychophysical
+ui-scale-quantile = Quantile
+ui-scale-band = Band
+ui-scale-ordinal = Ordinal
+ui-inspector-space = Pitch space
+ui-space-log-frequency = Logarithmic frequency (semitones)
+ui-space-linear-frequency = Linear frequency (hertz)
+ui-space-mel = Mel
+ui-space-erb = ERB rate
+ui-space-bark = Bark
+ui-inspector-concept = Concept of { $name }
+ui-concept-none = No concept
+ui-concept-flagged = Listeners disagree about this concept's direction, or no study exists, so a compile warns.
+ui-inspector-ticks = Ticks
+ui-toggle-auto = Automatic
+ui-toggle-on = On
+ui-toggle-off = Off
+ui-inspector-reference = Reference tone
+ui-reference-none = None
+ui-reference-dynamic-extreme = Running extreme
+ui-reference-static-value = Fixed value
+ui-reference-zero-line = Zero line
+ui-inspector-pace = Pace
+ui-inspector-pace-value =
+    { $value ->
+        [one] { $value } point per second
+       *[other] { $value } points per second
+    }
+ui-inspector-mode =
+    { $mode ->
+        [presentation] Presentation mode.
+        [monitoring] Monitoring mode.
+       *[analysis] Analysis mode.
+    }
+ui-inspector-mode-note = Change the mode in the Spec tab for now.

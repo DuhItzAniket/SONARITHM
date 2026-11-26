@@ -69,6 +69,7 @@ const NO_SPEC: SpecSnapshot = {
   revision: 0,
   checked: null,
   checking: false,
+  effective: null,
 };
 const noop = () => () => undefined;
 

@@ -25,6 +25,7 @@ import { ExplorerCommands } from "../explorer/ExplorerCommands.tsx";
 import { DatasetPlot } from "../plot/DatasetPlot.tsx";
 import { useCursor } from "../cursor/useCursor.ts";
 import { DatasetTable } from "../table/DatasetTable.tsx";
+import { Inspector } from "../inspector/Inspector.tsx";
 import { EditorBridge, SpecContext } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { SpecStore } from "../spec/store.ts";
@@ -123,6 +124,11 @@ export function App({
       live = false;
     };
   }, [client]);
+  // The fields the inspector offers for a channel (B05-T02).
+  const dataFields = useMemo(
+    () => dataset?.fields.map((field) => field.name) ?? [],
+    [dataset],
+  );
   // The one cursor, Rust's (B04-T06): the table and the readout show it.
   const cursor = useCursor(client);
   // The chart explorer (B03-T09): its commands are the app's, so the palette reaches them
@@ -270,7 +276,11 @@ export function App({
           </Tabs>
         }
         inspector={
-          <p className={styles.status}>{t.format("ui-inspector-empty")}</p>
+          client === null ? (
+            <p className={styles.status}>{t.format("ui-inspector-empty")}</p>
+          ) : (
+            <Inspector announcer={announcer} dataFields={dataFields} />
+          )
         }
         status={
           <>

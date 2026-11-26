@@ -95,6 +95,11 @@ export {
 } from "./components/ToggleButton.tsx";
 export { Toolbar, type ToolbarProps } from "./components/Toolbar.tsx";
 export {
+  UnitNumberField,
+  type UnitNumberFieldProps,
+} from "./components/UnitNumberField.tsx";
+export { parseQuantity, type QuantityUnit } from "./components/quantity.ts";
+export {
   Tooltip,
   type TooltipProps,
   TooltipTrigger,

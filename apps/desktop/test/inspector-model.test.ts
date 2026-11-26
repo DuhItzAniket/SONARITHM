@@ -1,0 +1,222 @@
+// SPDX-FileCopyrightText: 2026 SONARITHM contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+// The inspector's model (B05-T02): inspector → spec → inspector loses nothing, defaults are
+// the app core's, and the choices match the spec schema.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import type { EffectiveInput, Json } from "../src/inspector/model.ts";
+import {
+  MARKS,
+  PITCH_SPACES,
+  POLARITIES,
+  REFERENCE_KINDS,
+  SCALE_TYPES,
+  applyPatch,
+  at,
+  inspectorModel,
+  rangeJson,
+  resetPatch,
+  setPatch,
+} from "../src/inspector/model.ts";
+
+/** A session spec that writes little, as an author would. */
+const SESSION: Json = {
+  specVersion: "0.4",
+  data: {
+    source: { kind: "dataset", id: "d1" },
+    fields: { temp: { unit: "°C" } },
+  },
+  tracks: [{ id: "t", mark: "tone", channels: { pitch: { field: "temp" } } }],
+};
+
+/**
+ * What the app core's defaults add, by pointer, with their rules (a stand-in for
+ * `apply_defaults` in a Node test; the Rust test checks the real one).
+ */
+const DEFAULTS: readonly (readonly [string, Json, readonly string[]])[] = [
+  ["/mode", "analysis", ["SDR-36"]],
+  ["/tracks/0/channels/pitch/range", { hz: [400, 1400] }, ["SDR-08"]],
+  ["/tracks/0/channels/pitch/space", "log-frequency", ["SDR-09"]],
+  ["/tracks/0/channels/pitch/polarity", "auto", ["SDR-12", "SDR-13", "SDR-14"]],
+  ["/tracks/0/channels/pitch/scale/type", "linear", []],
+  ["/context/ticks/enabled", "auto", ["SDR-16"]],
+  ["/context/reference/kind", "dynamic-extreme", ["SDR-17"]],
+  ["/substrate/time/pace/pointsPerSecond", 3, ["SDR-19"]],
+];
+
+function effectiveOf(session: Json): EffectiveInput {
+  let spec = session;
+  const defaults: { pointer: string; rules: readonly string[] }[] = [];
+  for (const [path, value, rules] of DEFAULTS) {
+    if (at(spec, path) === undefined) {
+      spec = applyPatch(spec, setPatch(spec, path, value));
+      defaults.push({ pointer: path, rules });
+    }
+  }
+  return { text: JSON.stringify(spec), defaults, migrated: false };
+}
+
+const model = (session: Json) => {
+  const m = inspectorModel(effectiveOf(session), ["day", "temp"]);
+  assert.ok(m !== null);
+  return m;
+};
+
+test("defaults show with the app core's rules and their values", () => {
+  const m = model(SESSION);
+  const pitch = m.tracks[0]?.channels[0];
+  assert.ok(pitch !== undefined && pitch.range !== null);
+  assert.equal(pitch.name, "pitch");
+  assert.deepEqual(pitch.range.value, { unit: "hz", low: 400, high: 1400 });
+  assert.deepEqual(pitch.range.defaultRules, ["SDR-08"]);
+  assert.equal(pitch.field.value, "temp");
+  assert.equal(pitch.field.defaultRules, null);
+  assert.deepEqual(m.pointsPerSecond?.defaultRules, ["SDR-19"]);
+  assert.deepEqual(
+    m.fields.map((f) => f.name),
+    ["day", "temp"],
+  );
+  assert.ok(m.editable);
+});
+
+test("overriding a default adds the key, and resetting removes it again", () => {
+  const range = "/tracks/0/channels/pitch/range";
+  const set = applyPatch(SESSION, setPatch(SESSION, range, { hz: [300, 900] }));
+  const overridden = model(set).tracks[0]?.channels[0]?.range;
+  assert.ok(overridden !== undefined && overridden !== null);
+  assert.deepEqual(overridden.value, { unit: "hz", low: 300, high: 900 });
+  assert.equal(overridden.defaultRules, null);
+  const reset = applyPatch(set, resetPatch(set, range));
+  assert.deepEqual(reset, SESSION);
+  assert.deepEqual(resetPatch(SESSION, range), []);
+});
+
+test("a value under parents the spec does not write is added in one operation", () => {
+  const patch = setPatch(SESSION, "/context/ticks/enabled", false);
+  assert.deepEqual(patch, [
+    { op: "add", path: "/context", value: { ticks: { enabled: false } } },
+  ]);
+  assert.equal(model(applyPatch(SESSION, patch)).ticks?.value, "off");
+});
+
+/** A small seeded generator, so a failure names its seed. */
+function random(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+
+test("b05_t02 inspector to spec to inspector loses nothing (property)", () => {
+  for (let seed = 1; seed <= 200; seed += 1) {
+    const next = random(seed);
+    const pick = <T>(list: readonly T[]): T =>
+      list[Math.floor(next() * list.length)] as T;
+    let session = SESSION;
+    const expected = new Map<string, unknown>();
+    for (let step = 0; step < 6; step += 1) {
+      const low = Math.round(20 + next() * 2000);
+      const edits: readonly (readonly [string, Json, unknown])[] = [
+        [
+          "/tracks/0/channels/pitch/range",
+          rangeJson({ unit: "hz", low, high: low + 100 }),
+          { unit: "hz", low, high: low + 100 },
+        ],
+        ["/tracks/0/channels/pitch/polarity", pick(POLARITIES), undefined],
+        ["/tracks/0/channels/pitch/space", pick(PITCH_SPACES), undefined],
+        ["/tracks/0/channels/pitch/scale/type", pick(SCALE_TYPES), undefined],
+        ["/tracks/0/mark", pick(MARKS), undefined],
+        ["/context/reference/kind", pick(REFERENCE_KINDS), undefined],
+        [
+          "/substrate/time/pace/pointsPerSecond",
+          Math.round(next() * 80) / 10 + 0.5,
+          undefined,
+        ],
+        [
+          "/data/fields/temp/concept",
+          pick(["temperature", "price", "size"]),
+          undefined,
+        ],
+      ];
+      const [path, value, shown] = pick(edits);
+      if (next() < 0.25) {
+        session = applyPatch(session, resetPatch(session, path));
+        expected.delete(path);
+      } else {
+        session = applyPatch(session, setPatch(session, path, value));
+        expected.set(path, shown ?? value);
+      }
+    }
+    const m = model(session);
+    const settings = [
+      m.tracks[0]?.channels[0]?.range,
+      m.tracks[0]?.channels[0]?.polarity,
+      m.tracks[0]?.channels[0]?.space,
+      m.tracks[0]?.channels[0]?.scaleType,
+      m.tracks[0]?.mark,
+      m.reference,
+      m.pointsPerSecond,
+      m.fields.find((f) => f.name === "temp")?.concept,
+    ];
+    for (const setting of settings) {
+      assert.ok(
+        setting !== undefined && setting !== null,
+        `seed ${String(seed)}`,
+      );
+      if (expected.has(setting.pointer)) {
+        assert.deepEqual(
+          setting.value,
+          expected.get(setting.pointer),
+          `seed ${String(seed)} ${setting.pointer}`,
+        );
+        assert.equal(
+          setting.defaultRules,
+          null,
+          `seed ${String(seed)} ${setting.pointer}`,
+        );
+      } else if (
+        setting.pointer !== "/data/fields/temp/concept" &&
+        setting.pointer !== "/tracks/0/mark"
+      ) {
+        assert.ok(
+          setting.defaultRules !== null,
+          `seed ${String(seed)} ${setting.pointer} is a default`,
+        );
+      }
+    }
+  }
+});
+
+test("a spec migrated in memory is shown but not edited", () => {
+  const m = inspectorModel({ ...effectiveOf(SESSION), migrated: true }, []);
+  assert.equal(m?.editable, false);
+  assert.equal(
+    inspectorModel({ text: null, defaults: [], migrated: false }, []),
+    null,
+  );
+});
+
+const schema = JSON.parse(
+  readFileSync(
+    new URL("../../../schemas/sonarithm-spec-0.4.schema.json", import.meta.url),
+    "utf8",
+  ),
+) as {
+  $defs: Record<string, { enum?: string[]; oneOf?: { const?: string }[] }>;
+};
+const choices = (name: string) => {
+  const def = schema.$defs[name];
+  return def?.enum ?? def?.oneOf?.map((alt) => alt.const) ?? [];
+};
+
+test("the inspector's choices are the spec schema's", () => {
+  assert.deepEqual([...MARKS], choices("Mark"));
+  assert.deepEqual([...POLARITIES], choices("Polarity"));
+  assert.deepEqual([...SCALE_TYPES], choices("ScaleType"));
+  assert.deepEqual([...PITCH_SPACES], choices("PitchSpace"));
+  assert.deepEqual([...REFERENCE_KINDS], choices("ReferenceKind"));
+});

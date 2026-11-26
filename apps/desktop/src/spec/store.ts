@@ -9,6 +9,7 @@ import type {
   HistoryState,
   IpcError,
   PatchOp,
+  SpecEffective,
   SpecPatchResult,
 } from "@sonarithm/ipc";
 import { IpcFailure } from "@sonarithm/ipc";
@@ -30,6 +31,11 @@ export interface SpecSnapshot {
   readonly checked: Checked | null;
   /** Whether a newer text is being validated. */
   readonly checking: boolean;
+  /**
+   * The spec as the compiler reads it, defaults included (`spec_effective`, B05-T02), for
+   * the session's current text; `null` until it arrives.
+   */
+  readonly effective: SpecEffective | null;
 }
 
 /** What Apply did (B05-T03). */
@@ -48,6 +54,7 @@ const EMPTY: SpecSnapshot = {
   revision: 0,
   checked: null,
   checking: false,
+  effective: null,
 };
 
 function ipcError(error: unknown): IpcError {
@@ -74,6 +81,7 @@ export class SpecStore {
   private state: SpecSnapshot = EMPTY;
   private readonly listeners = new Set<() => void>();
   private validation = 0;
+  private effectiveTicket = 0;
   private readonly client: Client;
 
   constructor(client: Client) {
@@ -199,12 +207,24 @@ export class SpecStore {
   }
 
   private setText(text: string | null, checked?: Checked): void {
-    const changed = text !== this.state.text;
+    const changed = text !== this.state.text || this.state.effective === null;
     this.update({
       text,
       revision: changed ? this.state.revision + 1 : this.state.revision,
       ...(checked === undefined ? {} : { checked, checking: false }),
     });
+    if (changed) void this.loadEffective();
+  }
+
+  /** Asks for the effective spec of the current text; an older answer never wins. */
+  private async loadEffective(): Promise<void> {
+    const ticket = ++this.effectiveTicket;
+    try {
+      const reply = await this.client.call({ command: "spec_effective" });
+      if (ticket === this.effectiveTicket) this.update({ effective: reply });
+    } catch {
+      // A host without the command (an older app core) leaves the inspector empty.
+    }
   }
 
   private update(next: Partial<SpecSnapshot>): void {

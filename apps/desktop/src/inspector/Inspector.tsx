@@ -1,0 +1,678 @@
+// SPDX-FileCopyrightText: 2026 SONARITHM contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import type { Localizer } from "@sonarithm/i18n";
+import type { ChannelLimitsInfo, ConceptInfo } from "@sonarithm/ipc";
+import { IpcFailure } from "@sonarithm/ipc";
+import {
+  Button,
+  Disclosure,
+  DisclosureGroup,
+  Option,
+  Select,
+  ToggleButton,
+  ToggleButtonGroup,
+  UnitNumberField,
+} from "@sonarithm/ui";
+import type { Key } from "react-aria-components";
+import type { ReactNode } from "react";
+import { useMemo, useState } from "react";
+
+import type { RoutedAnnouncer } from "../announcer/announcer.ts";
+import { useLocalizer } from "../i18n.ts";
+import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
+import styles from "./inspector.module.css";
+import type {
+  ChannelModel,
+  InspectorModel,
+  Json,
+  RangeValue,
+  Setting,
+} from "./model.ts";
+import {
+  MARKS,
+  PITCH_SPACES,
+  POLARITIES,
+  REFERENCE_KINDS,
+  SCALE_TYPES,
+  TOGGLES,
+  inspectorModel,
+  rangeJson,
+  resetPatch,
+  setPatch,
+  toggleJson,
+} from "./model.ts";
+
+/** The unit messages for the spec's unit keys; the rest read as "250 ms" (`unit-other`). */
+const UNIT_MESSAGES: Readonly<Record<string, string>> = {
+  hz: "unit-hertz",
+  s: "unit-second",
+  db: "unit-decibel",
+};
+const UNIT_SYMBOLS: Readonly<Record<string, string>> = {
+  hz: "Hz",
+  s: "s",
+  ms: "ms",
+  db: "dB",
+  cents: "cents",
+  midi: "MIDI",
+};
+
+function formatter(
+  t: Localizer,
+  unit: string | null,
+): (value: number) => string {
+  return (value) => {
+    const number = { number: value, maximumFractionDigits: 3 };
+    if (unit === null)
+      return t.format("unit-other", { value: number, unit: "" }).trim();
+    const message = UNIT_MESSAGES[unit];
+    return message === undefined
+      ? t.format("unit-other", {
+          value: number,
+          unit: UNIT_SYMBOLS[unit] ?? unit,
+        })
+      : t.format(message, { style: "symbol", value: number });
+  };
+}
+
+/** "Default (SDR-08)." for a value that came from a default, else nothing. */
+function defaultNote(
+  t: Localizer,
+  setting: Setting<unknown> | null,
+): string | undefined {
+  const rules = setting?.defaultRules;
+  if (rules === null || rules === undefined) return undefined;
+  return rules.length === 0
+    ? t.format("ui-inspector-default-plain")
+    : t.format("ui-inspector-default", { detail: rules.join(", ") });
+}
+
+function joined(...parts: readonly (string | undefined)[]): string | undefined {
+  const text = parts
+    .filter((p): p is string => p !== undefined && p !== "")
+    .join(" ");
+  return text === "" ? undefined : text;
+}
+
+/**
+ * The Inspector region (B05-T02; keyboard-and-navigation §5.8, design-language §11): the
+ * spec's settings grouped by engine in disclosure sections, each title saying what it holds
+ * first and the engine second ("Mapping, NUMISONA"; engine-identity §7). Every value shows and
+ * says its unit and range; a value that came from a default says so with its rule, and can be
+ * reset to it. Each change is one labelled, undoable `spec_apply` patch, so Undo names it.
+ *
+ * What it shows is the spec as the compiler reads it (`spec_effective`), so it matches what
+ * will sound; the controls speak for themselves, and the inspector adds speech only for a
+ * reset and for an edit the app core refused.
+ */
+export function Inspector({
+  announcer,
+  dataFields,
+}: {
+  readonly announcer: RoutedAnnouncer;
+  readonly dataFields: readonly string[];
+}) {
+  const t = useLocalizer();
+  const context = useSpecContext();
+  const snapshot = useSpecSnapshot(context?.store ?? null);
+  const effective = snapshot.effective;
+  const model = useMemo(
+    () => (effective === null ? null : inspectorModel(effective, dataFields)),
+    [effective, dataFields],
+  );
+  const session = useMemo((): Json => {
+    try {
+      return snapshot.text === null
+        ? null
+        : (JSON.parse(snapshot.text) as Json);
+    } catch {
+      return null;
+    }
+  }, [snapshot.text]);
+  const [trackIndex, setTrackIndex] = useState(0);
+  const say = (text: string, assertive = false) => {
+    announcer.announce({ text, assertive });
+  };
+
+  if (model === null || effective === null) {
+    return <p className={styles.empty}>{t.format("ui-inspector-no-spec")}</p>;
+  }
+
+  /** Writes `value` at the setting's pointer, as one undoable edit named after it. */
+  const write = (setting: Setting<unknown>, name: string, value: Json) => {
+    const store = context?.store;
+    if (store === undefined || session === null) return;
+    store
+      .patch(
+        setPatch(session, setting.pointer, value),
+        t.format("ui-edit-set", { name }),
+      )
+      .catch((error: unknown) => {
+        say(
+          t.format("ui-inspector-refused", {
+            cause: error instanceof IpcFailure ? error.message : String(error),
+          }),
+          true,
+        );
+      });
+  };
+  const reset = (setting: Setting<unknown>, name: string) => {
+    const store = context?.store;
+    if (store === undefined || session === null) return;
+    const patch = resetPatch(session, setting.pointer);
+    if (patch.length === 0) return;
+    store.patch(patch, t.format("ui-edit-reset", { name })).then(
+      () => {
+        say(t.format("ui-inspector-reset-done", { name }));
+      },
+      (error: unknown) => {
+        say(t.format("ui-inspector-refused", { cause: String(error) }), true);
+      },
+    );
+  };
+  // Diagnostics of the latest check at or under a pointer: shown beside its control.
+  const problem = (path: string): string | undefined =>
+    snapshot.checked?.diagnostics.find(
+      (d) => d.severity === "error" && d.pointer?.startsWith(path) === true,
+    )?.message;
+
+  const editable = model.editable;
+  const track = model.tracks[Math.min(trackIndex, model.tracks.length - 1)];
+  const resetButton = (setting: Setting<unknown> | null, name: string) =>
+    setting !== null && setting.defaultRules === null && editable ? (
+      <Button
+        onPress={() => {
+          reset(setting, name);
+        }}
+      >
+        {t.format("ui-inspector-reset", { name })}
+      </Button>
+    ) : null;
+
+  return (
+    <div className={styles.inspector} data-scope="inspector">
+      {!editable && (
+        <p className={styles.note}>{t.format("ui-inspector-migrated")}</p>
+      )}
+      <DisclosureGroup allowsMultipleExpanded>
+        <Disclosure id="mapping" title={t.format("ui-section-mapping")}>
+          {model.tracks.length > 1 && (
+            <Select
+              label={t.format("ui-inspector-track")}
+              value={String(track?.index ?? 0)}
+              onChange={(key: Key | null) => {
+                if (key !== null) setTrackIndex(Number(key));
+              }}
+            >
+              {model.tracks.map((each) => (
+                <Option key={each.index} id={String(each.index)}>
+                  {each.id}
+                </Option>
+              ))}
+            </Select>
+          )}
+          {track !== undefined && (
+            <>
+              <Select
+                label={t.format("ui-inspector-mark")}
+                value={track.mark.value}
+                isDisabled={!editable}
+                description={defaultNote(t, track.mark)}
+                onChange={(key: Key | null) => {
+                  if (key !== null && key !== track.mark.value) {
+                    write(
+                      track.mark,
+                      t.format("ui-inspector-mark"),
+                      String(key),
+                    );
+                  }
+                }}
+              >
+                {MARKS.map((mark) => (
+                  <Option key={mark} id={mark}>
+                    {t.format(`ui-mark-${mark}`)}
+                  </Option>
+                ))}
+              </Select>
+              {track.channels.map((channel) => (
+                <ChannelControls
+                  key={channel.name}
+                  channel={channel}
+                  model={model}
+                  concepts={effective.concepts}
+                  limits={effective.channels.find(
+                    (c) => c.channel === channel.name,
+                  )}
+                  dataFields={dataFields}
+                  editable={editable}
+                  write={write}
+                  resetButton={resetButton}
+                  problem={problem}
+                />
+              ))}
+            </>
+          )}
+        </Disclosure>
+        <Disclosure id="concepts" title={t.format("ui-section-concepts")}>
+          {model.fields.map((field) => {
+            const name = t.format("ui-inspector-concept", { name: field.name });
+            const row = effective.concepts.find(
+              (c) => c.id === field.concept.value,
+            );
+            return (
+              <div key={field.name} className={styles.row}>
+                <Select
+                  label={name}
+                  value={field.concept.value ?? ""}
+                  isDisabled={!editable}
+                  {...(row?.flagged === true
+                    ? { description: t.format("ui-concept-flagged") }
+                    : {})}
+                  onChange={(key: Key | null) => {
+                    if (key === null || key === (field.concept.value ?? ""))
+                      return;
+                    if (key === "") reset(field.concept, name);
+                    else write(field.concept, name, String(key));
+                  }}
+                >
+                  <Option id="">{t.format("ui-concept-none")}</Option>
+                  {effective.concepts.map((concept) => (
+                    <Option key={concept.id} id={concept.id}>
+                      {concept.id}
+                    </Option>
+                  ))}
+                </Select>
+              </div>
+            );
+          })}
+        </Disclosure>
+        <Disclosure id="cues" title={t.format("ui-section-cues")}>
+          {model.ticks !== null && (
+            <div className={styles.row}>
+              <Select
+                label={t.format("ui-inspector-ticks")}
+                value={model.ticks.value}
+                isDisabled={!editable}
+                description={defaultNote(t, model.ticks)}
+                onChange={(key: Key | null) => {
+                  if (
+                    key !== null &&
+                    model.ticks !== null &&
+                    key !== model.ticks.value
+                  ) {
+                    write(
+                      model.ticks,
+                      t.format("ui-inspector-ticks"),
+                      toggleJson(String(key)),
+                    );
+                  }
+                }}
+              >
+                {TOGGLES.map((choice) => (
+                  <Option key={choice} id={choice}>
+                    {t.format(`ui-toggle-${choice}`)}
+                  </Option>
+                ))}
+              </Select>
+              {resetButton(model.ticks, t.format("ui-inspector-ticks"))}
+            </div>
+          )}
+          {model.reference !== null && (
+            <div className={styles.row}>
+              <Select
+                label={t.format("ui-inspector-reference")}
+                value={model.reference.value}
+                isDisabled={!editable}
+                description={defaultNote(t, model.reference)}
+                onChange={(key: Key | null) => {
+                  if (
+                    key !== null &&
+                    model.reference !== null &&
+                    key !== model.reference.value
+                  ) {
+                    write(
+                      model.reference,
+                      t.format("ui-inspector-reference"),
+                      String(key),
+                    );
+                  }
+                }}
+              >
+                {REFERENCE_KINDS.map((kind) => (
+                  <Option key={kind} id={kind}>
+                    {t.format(`ui-reference-${kind}`)}
+                  </Option>
+                ))}
+              </Select>
+              {resetButton(model.reference, t.format("ui-inspector-reference"))}
+            </div>
+          )}
+          {model.pointsPerSecond !== null && (
+            <div className={styles.row}>
+              <UnitNumberField
+                label={t.format("ui-inspector-pace")}
+                value={model.pointsPerSecond.value}
+                unit={null}
+                formatValue={(value) =>
+                  t.format("ui-inspector-pace-value", {
+                    value: { number: value, maximumFractionDigits: 2 },
+                  })
+                }
+                minValue={0.01}
+                step={0.5}
+                isDisabled={!editable}
+                {...optional(
+                  "description",
+                  defaultNote(t, model.pointsPerSecond),
+                )}
+                {...optional(
+                  "errorMessage",
+                  problem(model.pointsPerSecond.pointer),
+                )}
+                invalidMessage={t.format("ui-inspector-not-a-number", {
+                  unit: "points/s",
+                })}
+                onChange={(value) => {
+                  if (model.pointsPerSecond !== null) {
+                    write(
+                      model.pointsPerSecond,
+                      t.format("ui-inspector-pace"),
+                      value,
+                    );
+                  }
+                }}
+              />
+              {resetButton(
+                model.pointsPerSecond,
+                t.format("ui-inspector-pace"),
+              )}
+            </div>
+          )}
+        </Disclosure>
+        <Disclosure id="mode" title={t.format("ui-section-mode")}>
+          <p className={styles.note}>
+            {t.format("ui-inspector-mode", { mode: model.mode.value })}{" "}
+            {t.format("ui-inspector-mode-note")}
+          </p>
+        </Disclosure>
+      </DisclosureGroup>
+    </div>
+  );
+}
+
+/** `{ [key]: value }` when the value is set, for optional props under exact types. */
+function optional<K extends string>(
+  key: K,
+  value: string | undefined,
+): Partial<Record<K, string>> {
+  return value === undefined ? {} : ({ [key]: value } as Record<K, string>);
+}
+
+/** The controls of one channel: field, range, polarity, scale and (pitch) space. */
+function ChannelControls({
+  channel,
+  model,
+  concepts,
+  limits,
+  dataFields,
+  editable,
+  write,
+  resetButton,
+  problem,
+}: {
+  readonly channel: ChannelModel;
+  readonly model: InspectorModel;
+  readonly concepts: readonly ConceptInfo[];
+  readonly limits: ChannelLimitsInfo | undefined;
+  readonly dataFields: readonly string[];
+  readonly editable: boolean;
+  readonly write: (
+    setting: Setting<unknown>,
+    name: string,
+    value: Json,
+  ) => void;
+  readonly resetButton: (
+    setting: Setting<unknown> | null,
+    name: string,
+  ) => ReactNode;
+  readonly problem: (path: string) => string | undefined;
+}) {
+  const t = useLocalizer();
+  const name = t.format(`ui-channel-${channel.name}`);
+  const fieldConcept = model.fields.find((f) => f.name === channel.field.value)
+    ?.concept.value;
+  const auto =
+    concepts.find((c) => c.id === fieldConcept)?.autoPolarity ?? "positive";
+  return (
+    <section
+      className={styles.channel}
+      aria-labelledby={`channel-${channel.name}`}
+    >
+      <h4 id={`channel-${channel.name}`} className={styles.heading}>
+        {name}
+      </h4>
+      {channel.field.value !== null && (
+        <Select
+          label={t.format("ui-inspector-field")}
+          value={channel.field.value}
+          isDisabled={!editable}
+          onChange={(key: Key | null) => {
+            if (key !== null && key !== channel.field.value) {
+              write(channel.field, t.format("ui-inspector-field"), String(key));
+            }
+          }}
+        >
+          {[...new Set([...dataFields, channel.field.value])].map((field) => (
+            <Option key={field} id={field}>
+              {field}
+            </Option>
+          ))}
+        </Select>
+      )}
+      {channel.range !== null && (
+        <RangeControls
+          name={name}
+          range={channel.range}
+          limits={limits}
+          editable={editable}
+          onChange={(next) => {
+            if (channel.range !== null) {
+              write(
+                channel.range,
+                t.format("ui-inspector-range", { name }),
+                rangeJson(next),
+              );
+            }
+          }}
+          problem={problem(channel.range.pointer)}
+          resetButton={resetButton(
+            channel.range,
+            t.format("ui-inspector-range", { name }),
+          )}
+        />
+      )}
+      {channel.polarity !== null && (
+        <div className={styles.row}>
+          <ToggleButtonGroup
+            label={t.format("ui-inspector-polarity", { name })}
+            selectionMode="single"
+            disallowEmptySelection
+            isDisabled={!editable}
+            selectedKeys={[channel.polarity.value]}
+            onSelectionChange={(keys) => {
+              const [key] = [...keys];
+              if (
+                key !== undefined &&
+                channel.polarity !== null &&
+                key !== channel.polarity.value
+              ) {
+                write(
+                  channel.polarity,
+                  t.format("ui-inspector-polarity", { name }),
+                  String(key),
+                );
+              }
+            }}
+          >
+            {POLARITIES.map((polarity) => (
+              <ToggleButton key={polarity} id={polarity}>
+                {t.format(`ui-polarity-${polarity}`)}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+          <p className={styles.note}>
+            {joined(
+              channel.polarity.value === "auto"
+                ? t.format(`ui-polarity-effect-auto-${auto}`)
+                : t.format(`ui-polarity-effect-${channel.polarity.value}`),
+              defaultNote(t, channel.polarity),
+            )}
+          </p>
+          {resetButton(
+            channel.polarity,
+            t.format("ui-inspector-polarity", { name }),
+          )}
+        </div>
+      )}
+      {channel.scaleType !== null && (
+        <div className={styles.row}>
+          <Select
+            label={t.format("ui-inspector-scale", { name })}
+            value={channel.scaleType.value}
+            isDisabled={!editable}
+            description={defaultNote(t, channel.scaleType)}
+            onChange={(key: Key | null) => {
+              if (
+                key !== null &&
+                channel.scaleType !== null &&
+                key !== channel.scaleType.value
+              ) {
+                write(
+                  channel.scaleType,
+                  t.format("ui-inspector-scale", { name }),
+                  String(key),
+                );
+              }
+            }}
+          >
+            {SCALE_TYPES.map((scale) => (
+              <Option key={scale} id={scale}>
+                {t.format(`ui-scale-${scale}`)}
+              </Option>
+            ))}
+          </Select>
+          {resetButton(
+            channel.scaleType,
+            t.format("ui-inspector-scale", { name }),
+          )}
+        </div>
+      )}
+      {channel.space !== null && (
+        <div className={styles.row}>
+          <Select
+            label={t.format("ui-inspector-space")}
+            value={channel.space.value}
+            isDisabled={!editable}
+            description={defaultNote(t, channel.space)}
+            onChange={(key: Key | null) => {
+              if (
+                key !== null &&
+                channel.space !== null &&
+                key !== channel.space.value
+              ) {
+                write(
+                  channel.space,
+                  t.format("ui-inspector-space"),
+                  String(key),
+                );
+              }
+            }}
+          >
+            {PITCH_SPACES.map((space) => (
+              <Option key={space} id={space}>
+                {t.format(`ui-space-${space}`)}
+              </Option>
+            ))}
+          </Select>
+          {resetButton(channel.space, t.format("ui-inspector-space"))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** A range's low and high bounds, each with its unit and the channel's limits. */
+function RangeControls({
+  name,
+  range,
+  limits,
+  editable,
+  onChange,
+  problem,
+  resetButton,
+}: {
+  readonly name: string;
+  readonly range: Setting<RangeValue>;
+  readonly limits: ChannelLimitsInfo | undefined;
+  readonly editable: boolean;
+  readonly onChange: (range: RangeValue) => void;
+  readonly problem: string | undefined;
+  readonly resetButton: ReactNode;
+}) {
+  const t = useLocalizer();
+  const { unit } = range.value;
+  const format = formatter(t, unit);
+  // The validator's limits are in the base unit (Hz, s, dB); they apply as they are when the
+  // range is written in that unit.
+  const base = unit === null || unit === "hz" || unit === "s" || unit === "db";
+  const min = base ? (limits?.min ?? undefined) : undefined;
+  const max = base ? (limits?.max ?? undefined) : undefined;
+  const limitText =
+    min !== undefined && max !== undefined
+      ? t.format("ui-inspector-range-limits", {
+          from: format(min),
+          to: format(max),
+        })
+      : min !== undefined
+        ? t.format("ui-inspector-range-at-least", { from: format(min) })
+        : max !== undefined
+          ? t.format("ui-inspector-range-at-most", { to: format(max) })
+          : undefined;
+  const description = joined(limitText, defaultNote(t, range));
+  const invalid = t.format("ui-inspector-not-a-number", {
+    unit: unit === null ? "" : (UNIT_SYMBOLS[unit] ?? unit),
+  });
+  const shared = {
+    unit: unit as "hz" | "midi" | "cents" | "s" | "ms" | "db" | null,
+    formatValue: format,
+    isDisabled: !editable,
+    invalidMessage: invalid,
+    step: unit === "hz" ? 10 : unit === null ? 0.1 : 1,
+    ...optional("description", description),
+    ...(min === undefined ? {} : { minValue: min }),
+    ...(max === undefined ? {} : { maxValue: max }),
+  };
+  return (
+    <div className={styles.row}>
+      <UnitNumberField
+        {...shared}
+        label={t.format("ui-inspector-range-low", { name })}
+        value={range.value.low}
+        {...optional("errorMessage", problem)}
+        onChange={(low) => {
+          onChange({ ...range.value, low });
+        }}
+      />
+      <UnitNumberField
+        {...shared}
+        label={t.format("ui-inspector-range-high", { name })}
+        value={range.value.high}
+        onChange={(high) => {
+          onChange({ ...range.value, high });
+        }}
+      />
+      {resetButton}
+    </div>
+  );
+}
