@@ -116,7 +116,7 @@ test("b05_t02 inspector to spec to inspector loses nothing (property)", () => {
     const next = random(seed);
     const pick = <T>(list: readonly T[]): T =>
       list[Math.floor(next() * list.length)] as T;
-    let session = SESSION;
+    let session: Json = SESSION;
     const expected = new Map<string, unknown>();
     for (let step = 0; step < 6; step += 1) {
       const low = Math.round(20 + next() * 2000);

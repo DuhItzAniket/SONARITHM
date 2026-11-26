@@ -1,20 +1,24 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import { useMemo, useRef, useState } from "react";
+import type { ChangeEvent, KeyboardEvent } from "react";
+import { useRef, useState } from "react";
 import {
   mergeProps,
+  useField,
   useFocusRing,
   useHover,
   useLocale,
-  useNumberField,
 } from "react-aria";
-import type { NumberFieldState } from "react-stately";
+// React Aria's spin button hook. It is not re-exported from the package root, so it comes
+// from the package's own subpath export; the catalogue pins react-aria exactly, and the
+// story's keyboard test fails if an upgrade changes it (F-229).
+import { useSpinButton } from "react-aria/private/spinbutton/useSpinButton";
 
 import { cx } from "./cx.ts";
 import styles from "./fields.module.css";
 import type { QuantityUnit } from "./quantity.ts";
-import { isPartialQuantity, parseQuantity } from "./quantity.ts";
+import { parseQuantity } from "./quantity.ts";
 
 /** Props for {@link UnitNumberField}. */
 export interface UnitNumberFieldProps {
@@ -26,18 +30,22 @@ export interface UnitNumberFieldProps {
   readonly value: number;
   /** The unit the value is in; typed values may use it with SI prefixes ("1.2 kHz"). */
   readonly unit: QuantityUnit;
-  /**
-   * Writes a value with its unit ("1400 Hz"), from SONARITHM's shared unit messages (DL-P12).
-   * It is what the field shows, so it is what a screen reader reads.
-   */
+  /** Writes a value with its unit symbol for the eye ("1,400 Hz"), from the unit messages. */
   readonly formatValue: (value: number) => string;
+  /**
+   * Says a value with its unit in words ("1,400 hertz"), from the unit messages' spoken
+   * style (DL-P12): the spin button's `aria-valuetext`.
+   */
+  readonly speakValue: (value: number) => string;
   /** Called with a committed value (on Enter, blur or a step), never with `NaN`. */
   readonly onChange: (value: number) => void;
   readonly minValue?: number;
   readonly maxValue?: number;
   /** The arrow keys' step. */
   readonly step?: number;
-  /** The message shown and announced when the typed text is not a number in this unit. */
+  /** PageUp and PageDown's step; ten steps by default. */
+  readonly largeStep?: number;
+  /** The message shown when the typed text is not a number in this unit. */
   readonly invalidMessage: string;
   /** An error from elsewhere (validation of the spec), shown below the field. */
   readonly errorMessage?: string;
@@ -49,16 +57,21 @@ function clamp(value: number, min?: number, max?: number): number {
 }
 
 /**
- * A number field that shows and speaks its unit: "Pitch range high, 1400 Hz". As React Aria's
- * number fields are, it is a text box described as a "Number field", so a screen reader keeps
- * its editing keys; the range goes in `description`. Typing accepts the number alone or
- * with its unit and an SI prefix ("1.4 kHz"); Enter or leaving the field commits it, and
- * Up and Down step. Text that is not a number in the unit is kept, marked invalid, and the
- * reason is shown in words (#389).
+ * A number field that says its unit (#389, B05-T02; keyboard-and-navigation §5.8): a spin
+ * button whose value text is the value with its unit in words ("Pitch range high, spin
+ * button, 1,400 hertz"), with the range on `aria-valuemin` and `aria-valuemax` and in the
+ * description. Up and Down step, PageUp and PageDown take large steps; Home and End keep
+ * moving the caret, since this is a text field too.
  *
- * Built on React Aria's `useNumberField` with a state of its own, because React Aria
- * Components' `NumberField` formats and parses only through `Intl.NumberFormat`, whose units
- * have no hertz, decibels or cents (F-171).
+ * Typing takes the number alone or with its unit and an SI prefix ("1.2 kHz"); Enter or
+ * leaving the field commits it, and the committed value is announced ("1,200 hertz"). Text
+ * that is not a number in the unit stays as typed and is marked invalid with the reason in
+ * words, while the value stays the last valid one, so a screen reader still reports it.
+ *
+ * Built from React Aria's `useSpinButton` and `useField` hooks, as the Slider is from its
+ * slider hooks, because React Aria Components' `NumberField` formats only through
+ * `Intl.NumberFormat`, which has no hertz, decibels or cents (F-171), and is a text box on
+ * which a value text with a unit is not allowed (F-229).
  */
 export function UnitNumberField(props: UnitNumberFieldProps) {
   const {
@@ -67,150 +80,112 @@ export function UnitNumberField(props: UnitNumberFieldProps) {
     value,
     unit,
     formatValue,
+    speakValue,
     onChange,
     minValue,
     maxValue,
     step = 1,
+    largeStep = step * 10,
     invalidMessage,
     errorMessage,
     isDisabled = false,
   } = props;
   const { locale } = useLocale();
   const inputRef = useRef<HTMLInputElement>(null);
-  const shown = Number.isNaN(value) ? "" : formatValue(value);
   // What the user is typing, until it is committed; `null` shows the value.
   const [typing, setTyping] = useState<string | null>(null);
   const [unreadable, setUnreadable] = useState(false);
+  const hasValue = !Number.isNaN(value);
 
-  const state = useMemo((): NumberFieldState => {
-    const inputValue = typing ?? shown;
-    const parsed =
-      typing === null
-        ? value
-        : (parseQuantity(typing, unit, locale) ?? Number.NaN);
-    const commitNumber = (next: number) => {
+  const commitNumber = (next: number) => {
+    setTyping(null);
+    setUnreadable(false);
+    const clamped = clamp(next, minValue, maxValue);
+    if (clamped !== value) onChange(clamped);
+  };
+  /** Commits what was typed; text that is not a number in the unit is kept and marked. */
+  const commit = () => {
+    if (typing === null) return;
+    if (typing.trim() === "") {
       setTyping(null);
-      setUnreadable(false);
-      const clamped = clamp(next, minValue, maxValue);
-      if (clamped !== value) onChange(clamped);
-    };
-    const invalid = unreadable || errorMessage !== undefined;
-    const validation = {
-      isInvalid: invalid,
-      validationErrors: invalid
-        ? [unreadable ? invalidMessage : (errorMessage ?? "")]
-        : [],
-      validationDetails: {} as ValidityState,
-    };
-    const stepFrom = (base: number, by: number) => {
-      const start = Number.isNaN(base) ? (minValue ?? 0) : base;
-      commitNumber(start + by);
-    };
-    return {
-      inputValue,
-      numberValue: parsed,
-      defaultNumberValue: Number.NaN,
-      ...(minValue === undefined ? {} : { minValue }),
-      ...(maxValue === undefined ? {} : { maxValue }),
-      canIncrement:
-        maxValue === undefined || Number.isNaN(parsed) || parsed < maxValue,
-      canDecrement:
-        minValue === undefined || Number.isNaN(parsed) || parsed > minValue,
-      validate: isPartialQuantity,
-      setInputValue: (text: string) => {
-        setTyping(text);
-        setUnreadable(false);
-      },
-      setNumberValue: commitNumber,
-      commit: (text?: string) => {
-        const source = text ?? typing;
-        if (source === null) return;
-        if (source.trim() === "") {
-          setTyping(null);
-          return;
-        }
-        const next = parseQuantity(source, unit, locale);
-        if (next === null) {
-          setUnreadable(true);
-          return;
-        }
-        commitNumber(next);
-      },
-      increment: () => {
-        stepFrom(parsed, step);
-      },
-      decrement: () => {
-        stepFrom(parsed, -step);
-      },
-      incrementToMax: () => {
-        if (maxValue !== undefined) commitNumber(maxValue);
-      },
-      decrementToMin: () => {
-        if (minValue !== undefined) commitNumber(minValue);
-      },
-      realtimeValidation: validation,
-      displayValidation: validation,
-      updateValidation: () => undefined,
-      resetValidation: () => undefined,
-      commitValidation: () => undefined,
-    };
-  }, [
-    typing,
-    shown,
-    value,
-    unit,
-    locale,
-    minValue,
-    maxValue,
-    onChange,
-    unreadable,
-    errorMessage,
-    invalidMessage,
-    step,
-  ]);
+      return;
+    }
+    const next = parseQuantity(typing, unit, locale);
+    if (next === null) {
+      setUnreadable(true);
+      return;
+    }
+    commitNumber(next);
+  };
+  const from = (): number => {
+    const typed = typing === null ? null : parseQuantity(typing, unit, locale);
+    return typed ?? (hasValue ? value : (minValue ?? 0));
+  };
 
-  const {
-    labelProps,
-    groupProps,
-    inputProps,
-    descriptionProps,
-    errorMessageProps,
-  } = useNumberField(
-    {
+  const isInvalid = unreadable || errorMessage !== undefined;
+  const error = unreadable ? invalidMessage : errorMessage;
+  const { labelProps, fieldProps, descriptionProps, errorMessageProps } =
+    useField({
       label,
       ...(description === undefined ? {} : { description }),
-      isDisabled,
-      isInvalid: state.displayValidation.isInvalid,
+      ...(error === undefined ? {} : { errorMessage: error }),
+      isInvalid,
       validationBehavior: "aria",
-      ...(minValue === undefined ? {} : { minValue }),
-      ...(maxValue === undefined ? {} : { maxValue }),
-      step,
-      isWheelDisabled: true,
+    });
+  const { spinButtonProps } = useSpinButton({
+    ...(hasValue ? { value } : {}),
+    textValue: hasValue ? speakValue(value) : "",
+    ...(minValue === undefined ? {} : { minValue }),
+    ...(maxValue === undefined ? {} : { maxValue }),
+    isDisabled,
+    onIncrement: () => {
+      commitNumber(from() + step);
     },
-    state,
-    inputRef,
-  );
+    onDecrement: () => {
+      commitNumber(from() - step);
+    },
+    onIncrementPage: () => {
+      commitNumber(from() + largeStep);
+    },
+    onDecrementPage: () => {
+      commitNumber(from() - largeStep);
+    },
+  });
   const { focusProps, isFocused, isFocusVisible } = useFocusRing({
     isTextInput: true,
   });
   const { hoverProps, isHovered } = useHover({ isDisabled });
-  const error = state.displayValidation.validationErrors[0];
   return (
     <div className={cx(styles.field)}>
       <label {...labelProps} className={cx(styles.label)}>
         {label}
       </label>
-      <div {...groupProps} className={cx(styles.group)}>
+      <div className={cx(styles.group)}>
         <input
-          {...mergeProps(inputProps, focusProps, hoverProps)}
+          {...mergeProps(spinButtonProps, fieldProps, focusProps, hoverProps, {
+            onChange: (event: ChangeEvent<HTMLInputElement>) => {
+              setTyping(event.target.value);
+              setUnreadable(false);
+            },
+            onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+              if (event.key === "Enter") commit();
+            },
+            onBlur: commit,
+          })}
+          ref={inputRef}
+          type="text"
           // Units are typed as letters ("1.2 kHz"), so touch keyboards offer them.
           inputMode="text"
-          ref={inputRef}
+          autoComplete="off"
+          spellCheck={false}
+          disabled={isDisabled}
+          aria-invalid={isInvalid || undefined}
+          value={typing ?? (hasValue ? formatValue(value) : "")}
           className={cx(styles.input)}
           data-focused={isFocused || undefined}
           data-focus-visible={isFocusVisible || undefined}
           data-hovered={isHovered || undefined}
-          data-invalid={state.displayValidation.isInvalid || undefined}
+          data-invalid={isInvalid || undefined}
           data-disabled={isDisabled || undefined}
         />
       </div>

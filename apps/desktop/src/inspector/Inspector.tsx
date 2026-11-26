@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { Localizer } from "@sonarithm/i18n";
-import type { ChannelLimitsInfo, ConceptInfo } from "@sonarithm/ipc";
+import type {
+  ChannelLimitsInfo,
+  ConceptInfo,
+  PatchOp as IpcPatchOp,
+} from "@sonarithm/ipc";
 import { IpcFailure } from "@sonarithm/ipc";
 import {
   Button,
@@ -26,6 +30,7 @@ import type {
   ChannelModel,
   InspectorModel,
   Json,
+  PatchOp,
   RangeValue,
   Setting,
 } from "./model.ts";
@@ -43,7 +48,11 @@ import {
   toggleJson,
 } from "./model.ts";
 
-/** The unit messages for the spec's unit keys; the rest read as "250 ms" (`unit-other`). */
+/**
+ * The unit messages for the spec's unit keys, in symbol form for the eye and verbose form for
+ * speech (DL-P12). MIDI, cents and milliseconds have no unit message yet, so both forms
+ * read "250 ms" (`unit-other`).
+ */
 const UNIT_MESSAGES: Readonly<Record<string, string>> = {
   hz: "unit-hertz",
   s: "unit-second",
@@ -61,6 +70,7 @@ const UNIT_SYMBOLS: Readonly<Record<string, string>> = {
 function formatter(
   t: Localizer,
   unit: string | null,
+  style: "symbol" | "verbose" = "symbol",
 ): (value: number) => string {
   return (value) => {
     const number = { number: value, maximumFractionDigits: 3 };
@@ -72,8 +82,13 @@ function formatter(
           value: number,
           unit: UNIT_SYMBOLS[unit] ?? unit,
         })
-      : t.format(message, { style: "symbol", value: number });
+      : t.format(message, { style, value: number });
   };
+}
+
+/** The model's patch as the app core's type: the same JSON, read-only on the model's side. */
+function ipcPatch(patch: readonly PatchOp[]): IpcPatchOp[] {
+  return patch.map((op) => ({ ...op }) as IpcPatchOp);
 }
 
 /** "Default (SDR-08)." for a value that came from a default, else nothing. */
@@ -145,7 +160,7 @@ export function Inspector({
     if (store === undefined || session === null) return;
     store
       .patch(
-        setPatch(session, setting.pointer, value),
+        ipcPatch(setPatch(session, setting.pointer, value)),
         t.format("ui-edit-set", { name }),
       )
       .catch((error: unknown) => {
@@ -162,7 +177,7 @@ export function Inspector({
     if (store === undefined || session === null) return;
     const patch = resetPatch(session, setting.pointer);
     if (patch.length === 0) return;
-    store.patch(patch, t.format("ui-edit-reset", { name })).then(
+    store.patch(ipcPatch(patch), t.format("ui-edit-reset", { name })).then(
       () => {
         say(t.format("ui-inspector-reset-done", { name }));
       },
@@ -218,7 +233,7 @@ export function Inspector({
                 label={t.format("ui-inspector-mark")}
                 value={track.mark.value}
                 isDisabled={!editable}
-                description={defaultNote(t, track.mark)}
+                {...optional("description", defaultNote(t, track.mark))}
                 onChange={(key: Key | null) => {
                   if (key !== null && key !== track.mark.value) {
                     write(
@@ -294,7 +309,7 @@ export function Inspector({
                 label={t.format("ui-inspector-ticks")}
                 value={model.ticks.value}
                 isDisabled={!editable}
-                description={defaultNote(t, model.ticks)}
+                {...optional("description", defaultNote(t, model.ticks))}
                 onChange={(key: Key | null) => {
                   if (
                     key !== null &&
@@ -324,7 +339,7 @@ export function Inspector({
                 label={t.format("ui-inspector-reference")}
                 value={model.reference.value}
                 isDisabled={!editable}
-                description={defaultNote(t, model.reference)}
+                {...optional("description", defaultNote(t, model.reference))}
                 onChange={(key: Key | null) => {
                   if (
                     key !== null &&
@@ -355,6 +370,11 @@ export function Inspector({
                 value={model.pointsPerSecond.value}
                 unit={null}
                 formatValue={(value) =>
+                  t.format("ui-inspector-pace-value", {
+                    value: { number: value, maximumFractionDigits: 2 },
+                  })
+                }
+                speakValue={(value) =>
                   t.format("ui-inspector-pace-value", {
                     value: { number: value, maximumFractionDigits: 2 },
                   })
@@ -541,7 +561,7 @@ function ChannelControls({
             label={t.format("ui-inspector-scale", { name })}
             value={channel.scaleType.value}
             isDisabled={!editable}
-            description={defaultNote(t, channel.scaleType)}
+            {...optional("description", defaultNote(t, channel.scaleType))}
             onChange={(key: Key | null) => {
               if (
                 key !== null &&
@@ -574,7 +594,7 @@ function ChannelControls({
             label={t.format("ui-inspector-space")}
             value={channel.space.value}
             isDisabled={!editable}
-            description={defaultNote(t, channel.space)}
+            {...optional("description", defaultNote(t, channel.space))}
             onChange={(key: Key | null) => {
               if (
                 key !== null &&
@@ -623,6 +643,7 @@ function RangeControls({
   const t = useLocalizer();
   const { unit } = range.value;
   const format = formatter(t, unit);
+  const speak = formatter(t, unit, "verbose");
   // The validator's limits are in the base unit (Hz, s, dB); they apply as they are when the
   // range is written in that unit.
   const base = unit === null || unit === "hz" || unit === "s" || unit === "db";
@@ -646,6 +667,7 @@ function RangeControls({
   const shared = {
     unit: unit as "hz" | "midi" | "cents" | "s" | "ms" | "db" | null,
     formatValue: format,
+    speakValue: speak,
     isDisabled: !editable,
     invalidMessage: invalid,
     step: unit === "hz" ? 10 : unit === null ? 0.1 : 1,
