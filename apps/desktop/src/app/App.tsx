@@ -26,6 +26,7 @@ import { DatasetPlot } from "../plot/DatasetPlot.tsx";
 import { useCursor } from "../cursor/useCursor.ts";
 import { DatasetTable } from "../table/DatasetTable.tsx";
 import { Inspector } from "../inspector/Inspector.tsx";
+import { ExportDialog } from "../export/ExportDialog.tsx";
 import { EditorBridge, SpecContext } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { SpecStore } from "../spec/store.ts";
@@ -173,6 +174,11 @@ export function App({
       live = false;
     };
   }, [client]);
+  // Export audio (B05-T05): Ctrl+E, Cmd+E, and the palette.
+  const [exportOpen, setExportOpen] = useState(false);
+  useCommand("file.export", () => {
+    setExportOpen(true);
+  });
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   useCommand("app.preferences", () => {
     setPreferencesOpen(true);
@@ -313,6 +319,13 @@ export function App({
       />
       <ExplorerCommands client={client} />
       <SpecCommands announcer={announcer} showSpec={showSpec} />
+      <ExportDialog
+        client={client}
+        announcer={announcer}
+        isOpen={exportOpen}
+        onOpenChange={setExportOpen}
+        suggestedName={dataset?.name ?? t.format("ui-export-default-name")}
+      />
       <Preferences
         client={client}
         isOpen={preferencesOpen}

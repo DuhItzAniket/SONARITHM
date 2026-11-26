@@ -88,6 +88,10 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("label", "20")
         .text("cause", "21")
         .text("duration", "22")
+        // The export dialog (B05-T05).
+        .text("rate", "23")
+        .text("loudness", "24")
+        .text("cues", "25")
 }
 
 #[test]

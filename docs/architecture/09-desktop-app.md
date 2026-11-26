@@ -178,6 +178,13 @@ The UI calls an `IpcTransport` interface (`invoke`, `subscribe`, `binary`). The 
 - **Edits.** Each change is one `spec_apply` patch with a label ("Set Pitch range"), so Undo names it. A value that came from a default says "Default (SDR-08)."; overriding it adds the key, and "Reset … to default" removes it, as one labelled, undoable edit, announced "Reset to default: Pitch polarity.". An edit the app core refuses is said once (assertive); a diagnostic at a control's pointer shows beside it.
 - **Older specs.** A spec migrated in memory is shown read only, because its pointers differ from the session text's.
 
+**As built (B05-T05): the export dialog.**
+
+- **Opened by** `file.export` (Ctrl+E, Cmd+E) and the palette: a modal "Export audio" with the format (WAV or FLAC, 24-bit), the file, the sample rate (the spec's, 44.1, 48 or 96 kHz), the WebVTT cue sidecar (on by default, A11Y-24) and "Keep the rendered level" (off: the app core normalizes loudness). MIDI joins when C04 adds it to `ExportRequest`.
+- **The file** comes from the OS save dialog ([ADR-0033](../decisions/0033-native-save-dialog.md)). The UI passes its path straight to `export_render`, which canonicalises and checks it; only the file's name is shown or said. A cancelled save dialog changes nothing and says nothing; a new format clears a file chosen for the old one.
+- **The `export` machine** (`apps/desktop/src/export/machine.ts`) mirrors the job: `idle` → `choosing` → `ready` → `starting` → `running` → `finished` | `failed` | `cancelling` → `cancelled`. It moves past `starting` only on the app core's reply and the `jobs` channel's events for its own job, and sends nothing itself. A model-based test walks every event sequence up to six long with XState's pure `transition` and checks its invariants.
+- **What is said.** The start once ("Exporting temps.wav."); never each progress step: the progress bar shows its percentage as text and is read on demand (A11Y-17); the result once, with length, sample rate and loudness ("Exported temps.wav: 1 minute 31 seconds, 48 kilohertz, -16.1 LUFS. Cues in temps.cues.vtt."; T-11); a failure at once (assertive) with its cause; a cancel ("Export cancelled."). Closing the dialog leaves a running export to finish, and its result is still said.
+
 ## 4. Security model
 
 | Control | Setting |
@@ -186,7 +193,7 @@ The UI calls an `IpcTransport` interface (`invoke`, `subscribe`, `binary`). The 
 | Navigation | The host refuses every navigation away from the bundled UI's origin (`navigation.rs`, NFR-04 tests) |
 | Browser accelerator keys | Off: WebView2's `AreBrowserAcceleratorKeysEnabled` is set to false and read back in the smoke test ([ADR-0025](../decisions/0025-unsafe-register-desktop-host.md)); a page-level guard covers every webview (keyboard §12.3) |
 | Remote content | None. The app never loads remote URLs in the webview |
-| Tauri capabilities | Minimal permission sets per window. **No shell plugin.** File system access only through user-initiated dialogs, and only for paths the user chose |
+| Tauri capabilities | Minimal permission sets per window. **No shell plugin.** File system access only through user-initiated dialogs, and only for paths the user chose. **2026-11-26 (B05-T05):** the one plugin is `tauri-plugin-dialog` with `dialog:allow-save` only, for the export dialog's file; any further dialog permission or plugin needs an amendment of [ADR-0033](../decisions/0033-native-save-dialog.md) |
 | IPC validation | Every command validates its inputs in Rust and returns typed errors. No path traversal from UI-supplied strings |
 | Updates | Tauri updater with signature verification (cannot be disabled). Keys held by two custodians ([ci-cd](../engineering/ci-cd.md)) |
 | Network | Off by default. Stream sources and opt-in cloud features ask for explicit, per-action consent. A **network-deny integration test** runs in CI (B01) |

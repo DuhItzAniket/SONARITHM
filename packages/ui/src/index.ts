@@ -74,6 +74,10 @@ export {
   type ReorderableListProps,
   type ReorderLabels,
 } from "./components/ReorderableList.tsx";
+export {
+  ProgressBar,
+  type ProgressBarProps,
+} from "./components/ProgressBar.tsx";
 export { Slider, type SliderProps } from "./components/Slider.tsx";
 export { Splitter, type SplitterProps } from "./components/Splitter.tsx";
 export { Switch, type SwitchProps } from "./components/Switch.tsx";

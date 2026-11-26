@@ -19,6 +19,7 @@ import {
 } from "@sonarithm/ipc";
 import { mockIPC } from "@tauri-apps/api/mocks";
 
+import { mockExport } from "./mock-export.ts";
 import { mockSpec } from "./mock-spec.ts";
 
 /**
@@ -258,9 +259,12 @@ function navMove(verb: string): {
 
 /** The spec commands (B05-T03). */
 const spec = mockSpec();
+/** The export job and the save dialog (B05-T05). */
+const exporting = mockExport(emit);
 
 const handlers: MockHandlers = {
   ...spec.handlers,
+  ...exporting.handlers,
   nav_move: (request) => {
     const step = navMove(request.args.verb.verb);
     return {
@@ -370,6 +374,9 @@ mockIPC(async (command, payload) => {
         subscribers.delete(args.id);
       }
       return null;
+    case "plugin:dialog|save":
+      // The OS save dialog (ADR-0033): a test sets the path, or leaves it unset to cancel.
+      return exporting.savePath();
     case "announce_native":
       // No native route in the browser: the announcer falls back to live regions.
       throw new Error("No native announcer in the mock host.");

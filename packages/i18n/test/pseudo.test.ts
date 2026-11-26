@@ -86,6 +86,10 @@ function sampleArgs(style: string): MessageArgs {
     label: "20",
     cause: "21",
     duration: "22",
+    // The export dialog (B05-T05).
+    rate: "23",
+    loudness: "24",
+    cues: "25",
   };
 }
 

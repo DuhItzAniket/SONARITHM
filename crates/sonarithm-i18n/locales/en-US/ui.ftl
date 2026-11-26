@@ -424,3 +424,54 @@ ui-inspector-mode =
        *[analysis] Analysis mode.
     }
 ui-inspector-mode-note = Change the mode in the Spec tab for now.
+
+## The export dialog (B05-T05; FR-100, FR-101; A11Y-17, A11Y-24). The result is said once,
+## with its length, sample rate and loudness; progress is shown, never spoken step by step.
+
+ui-export-title = Export audio
+ui-export-format = Format
+ui-export-wav = WAV, 24-bit
+ui-export-flac = FLAC, 24-bit
+ui-export-choose = Choose file…
+# The file name the save dialog suggests when no dataset is open (no extension).
+ui-export-default-name = sonification
+ui-export-file = File: { $name }
+ui-export-no-file = No file chosen yet. Choose where to save it first.
+ui-export-sample-rate = Sample rate
+ui-export-rate-spec = From the spec
+ui-export-cues = Write the cue sidecar (WebVTT)
+ui-export-cues-note = A text track of the speech and insight cues, with their times, for players and for reading.
+ui-export-level = Keep the rendered level
+ui-export-level-note = Off: the file is normalized to the loudness target. On: it keeps the level as rendered.
+ui-export-start = Export
+ui-export-cancel = Cancel export
+ui-export-again = Export again
+ui-close = Close
+ui-export-progress = Exporting { $name }
+ui-export-started = Exporting { $name }.
+# $duration is the length in words, $rate the sample rate with its unit, $loudness the
+# integrated loudness with its unit or the word for silence.
+ui-export-done = Exported { $name }: { $duration }, { $rate }, { $loudness }.
+ui-export-done-cues = Cues in { $cues }.
+ui-export-silent = silent
+ui-export-failed = Export failed: { $cause }
+ui-export-refused = Export not started: { $cause }
+ui-export-cancelled = Export cancelled.
+ui-export-duration =
+    { $minutes ->
+        [0]
+            { $seconds ->
+                [one] { $seconds } second
+               *[other] { $seconds } seconds
+            }
+        [one]
+            { $seconds ->
+                [one] { $minutes } minute { $seconds } second
+               *[other] { $minutes } minute { $seconds } seconds
+            }
+       *[other]
+            { $seconds ->
+                [one] { $minutes } minutes { $seconds } second
+               *[other] { $minutes } minutes { $seconds } seconds
+            }
+    }
