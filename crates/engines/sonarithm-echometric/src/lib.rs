@@ -24,5 +24,6 @@ pub mod detect;
 pub mod engine;
 pub mod harness;
 pub mod lint;
+pub mod query;
 
 pub use engine::Echometric;
