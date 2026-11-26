@@ -43,7 +43,7 @@ Chosen option: **A**, scoped to the save dialog.
 ### Confirmation
 
 * `cargo deny check` and the npm licence check pass with the plugin.
-* The host's capability test lists exactly the IPC commands and `dialog:allow-save`.
+* The capability test (`apps/desktop/test/capabilities.test.ts`) reads every capability file and checks that together they grant exactly the IPC commands and `dialog:allow-save`, with no file system, shell, network, opener or other dialog permission. An amendment adds its permission to that test's list.
 * The export E2E covers a chosen file, a cancelled dialog and a path `export_render` refuses.
 
 ## Pros and cons of the options
