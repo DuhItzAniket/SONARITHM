@@ -42,7 +42,11 @@ fn send(app: &mut App, request: &Value) -> Result<Value, IpcError> {
 }
 
 fn set(app: &mut App, text: &str) {
-    send(app, &json!({ "command": "spec_set", "args": { "text": text } })).unwrap();
+    send(
+        app,
+        &json!({ "command": "spec_set", "args": { "text": text } }),
+    )
+    .unwrap();
 }
 
 fn hashes(app: &mut App) -> (Value, Value) {
@@ -114,7 +118,7 @@ fn b05_t02_the_concept_table_lists_every_row_with_its_auto_polarity() {
     let effective = send(&mut app, &json!({ "command": "spec_effective" })).unwrap();
     assert_eq!(effective["text"], Value::Null);
     let concepts = effective["concepts"].as_array().unwrap();
-    assert!(!concepts.is_empty());
+    assert_ne!(concepts.as_slice(), &[] as &[Value]);
     for concept in concepts {
         let auto = concept["autoPolarity"].as_str().unwrap();
         let expected = if concept["polarity"] == "negative" {
@@ -140,15 +144,16 @@ fn b05_t02_the_concept_table_lists_every_row_with_its_auto_polarity() {
     assert_eq!(names, sorted);
 }
 
-/// B05-T02: an older spec is shown as migrated, so the inspector does not patch pointers
-/// that only exist in memory; a text that is not a spec says why.
+/// B05-T02: an older version the spec crate reads as written is not migrated, so its
+/// pointers are the text's and the inspector edits it; a text that is not a spec says why.
 #[test]
-fn b05_t02_a_migrated_or_unreadable_spec_is_reported_as_such() {
+fn b05_t02_an_older_or_unreadable_spec_is_reported_as_such() {
     let dir = TempDir::new("effective-migrated");
     let mut app = app(&dir);
     set(&mut app, &SPEC.replace("\"0.4\"", "\"0.1\""));
     let effective = send(&mut app, &json!({ "command": "spec_effective" })).unwrap();
-    assert_eq!(effective["migrated"], true);
+    assert_eq!(effective["migrated"], false);
+    assert_ne!(effective["text"], Value::Null);
     // spec_apply keeps a patched spec that no longer reads as a spec (B05-T01).
     set(&mut app, SPEC);
     send(
@@ -161,5 +166,8 @@ fn b05_t02_a_migrated_or_unreadable_spec_is_reported_as_such() {
     .unwrap();
     let effective = send(&mut app, &json!({ "command": "spec_effective" })).unwrap();
     assert_eq!(effective["text"], Value::Null);
-    assert!(!effective["diagnostics"].as_array().unwrap().is_empty());
+    assert_ne!(
+        effective["diagnostics"].as_array().unwrap().as_slice(),
+        &[] as &[Value]
+    );
 }

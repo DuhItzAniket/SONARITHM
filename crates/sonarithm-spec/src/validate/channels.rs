@@ -526,7 +526,11 @@ mod tests {
             let rule = channel_rule(name);
             let unit = limits.units.first().copied().filter(|_| !limits.plain);
             if let Some(min) = limits.min {
-                assert_eq!(in_bounds(&rule, unit, min), !limits.min_exclusive, "{name:?}");
+                assert_eq!(
+                    in_bounds(&rule, unit, min),
+                    !limits.min_exclusive,
+                    "{name:?}"
+                );
                 assert!(!in_bounds(&rule, unit, min - 1.0), "{name:?}");
             }
             if let Some(max) = limits.max {

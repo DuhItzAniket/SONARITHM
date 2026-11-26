@@ -17,6 +17,7 @@ export const REPLY_KINDS = {
   spec_set: "spec",
   spec_apply: "spec_patch",
   spec_validate: "validation",
+  spec_effective: "spec_effective",
   compile: "compile",
   transport_state: "transport",
   transport_play: "transport",
@@ -205,7 +206,7 @@ label: string | null, } } | { "command": "spec_validate", "args": {
 /**
  * The spec as JSON text.
  */
-text: string, } } | { "command": "compile" } | { "command": "transport_state" } | { "command": "transport_play" } | { "command": "transport_pause" } | { "command": "transport_stop" } | { "command": "transport_seek", "args": { 
+text: string, } } | { "command": "spec_effective" } | { "command": "compile" } | { "command": "transport_state" } | { "command": "transport_play" } | { "command": "transport_pause" } | { "command": "transport_stop" } | { "command": "transport_seek", "args": { 
 /**
  * Seconds from the start of the Score, at most its duration.
  */
@@ -514,7 +515,7 @@ appVersion: string, } | { "reply": "dataset" } & DatasetSummary | { "reply": "da
 /**
  * The datasets.
  */
-datasets: Array<DatasetSummary>, } | { "reply": "spec" } & SpecState | { "reply": "spec_patch" } & SpecPatchResult | { "reply": "validation", 
+datasets: Array<DatasetSummary>, } | { "reply": "spec" } & SpecState | { "reply": "spec_patch" } & SpecPatchResult | { "reply": "spec_effective" } & SpecEffective | { "reply": "validation", 
 /**
  * Every diagnostic, in the validator's order.
  */
@@ -798,6 +799,112 @@ diagnostics: Array<DiagnosticInfo>,
  * Errors, warnings and infos.
  */
 counts: Counts, };
+
+/**
+ * The session's spec as the compiler reads it (B05-T02): what an inspector shows,
+ * defaults included, without copying a research default into the UI (AGENTS rule 5).
+ */
+export type SpecEffective = { 
+/**
+ * The spec with every data-independent default written in, in canonical form, from
+ * the same functions a compile uses (`sonarithm_spec::prepare::effective`). `null`
+ * before a spec is set, or when the session's text is not a spec.
+ */
+text: string | null, 
+/**
+ * Each value that came from a default: its JSON pointer and the design rules it
+ * implements.
+ */
+defaults: Array<DefaultInfo>, 
+/**
+ * Whether the spec was migrated from an older version in memory. Its pointers then
+ * differ from the session text's, so an inspector shows it without patching it.
+ */
+migrated: boolean, 
+/**
+ * Why there is no text: the syntax, version or shape diagnostic.
+ */
+diagnostics: Array<DiagnosticInfo>, 
+/**
+ * NUMISONA's concept table, by name, for a concept selector.
+ */
+concepts: Array<ConceptInfo>, 
+/**
+ * The values each channel accepts, from the validator's own table, so an inspector
+ * states a range without copying it.
+ */
+channels: Array<ChannelLimitsInfo>, };
+
+/**
+ * A value that came from a default (`SNR-SPEC-080`).
+ */
+export type DefaultInfo = { 
+/**
+ * Where the default was written, as a JSON pointer.
+ */
+pointer: string, 
+/**
+ * The design rules it implements, such as `SDR-08`.
+ */
+rules: Array<string>, };
+
+/**
+ * One row of NUMISONA's concept table (SDR-12..14, SDR-41).
+ */
+export type ConceptInfo = { 
+/**
+ * The concept's name, such as `temperature`.
+ */
+id: string, 
+/**
+ * The table's direction: `positive`, `negative`, `avoid` or `unknown`.
+ */
+polarity: string, 
+/**
+ * The polarity `auto` gives the concept: `positive` or `negative`.
+ */
+autoPolarity: string, 
+/**
+ * Whether listeners disagree or no study exists, so a compile warns.
+ */
+flagged: boolean, 
+/**
+ * The design rules the row implements.
+ */
+rules: Array<string>, };
+
+/**
+ * The values one channel accepts (`sonarithm_spec::validate::channel_limits`).
+ */
+export type ChannelLimitsInfo = { 
+/**
+ * The channel's key, such as `pitch`.
+ */
+channel: string, 
+/**
+ * The unit keys a range or value may carry, such as `hz`.
+ */
+units: Array<string>, 
+/**
+ * Whether a plain number is accepted.
+ */
+plain: boolean, 
+/**
+ * The lowest value in the base unit (Hz, s, dB or plain), if bounded.
+ */
+min: number | null, 
+/**
+ * The highest value in the base unit, if bounded.
+ */
+max: number | null, 
+/**
+ * Whether `min` itself is excluded.
+ */
+minExclusive: boolean, 
+/**
+ * Whether only whole numbers are accepted.
+ */
+integer: boolean, };
 
 /**
  * One JSON Patch operation (RFC 6902 §4). Paths are JSON pointers (RFC 6901), the same

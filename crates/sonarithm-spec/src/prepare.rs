@@ -150,7 +150,8 @@ mod tests {
                 .iter()
                 .all(|d| d.code.as_str() == "SNR-SPEC-080" && d.location.is_some())
         );
-        assert!(resolved.migrated);
+        // Every readable version is read as written, so its pointers are the text's.
+        assert!(!resolved.migrated);
     }
 
     /// B05-T02: a spec that does not validate yet still has effective values.
