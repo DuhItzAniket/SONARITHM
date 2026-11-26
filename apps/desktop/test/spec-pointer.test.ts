@@ -61,6 +61,9 @@ test("pointer segments decode and encode RFC 6901 escapes", () => {
   assert.deepEqual(segments("/a~1b/c~0d/0"), ["a/b", "c~d", "0"]);
   assert.equal(pointerOf(["a/b", "c~d", 0]), "/a~1b/c~0d/0");
   assert.deepEqual(segments(""), []);
+  // `~` is encoded before `/` and decoded after it, so a key holding "~1" survives.
+  assert.equal(pointerOf(["a~1b"]), "/a~01b");
+  assert.deepEqual(segments(pointerOf(["a~1b", "c/d"])), ["a~1b", "c/d"]);
 });
 
 test("the first syntax error is found", () => {
@@ -95,9 +98,17 @@ test("the editor uses the newest generated spec schema", () => {
   assert.ok(editor.includes(`schemas/${SPEC_SCHEMA_FILE}`));
 });
 
-const labels = (text: string, pos = text.indexOf("|")) =>
-  completeAt(schema, text.replace("|", ""), pos)?.options.map((o) => o.label) ??
-  [];
+/** The completion labels at the caret, marked by the one "|" in `marked`. */
+function labels(marked: string): string[] {
+  const parts = marked.split("|");
+  assert.equal(parts.length, 2, "exactly one caret marker");
+  const [before = "", after = ""] = parts;
+  return (
+    completeAt(schema, before + after, before.length)?.options.map(
+      (o) => o.label,
+    ) ?? []
+  );
+}
 
 test("completion offers the top-level keys not yet written", () => {
   const offered = labels('{ "specVersion": "0.4", | }');
