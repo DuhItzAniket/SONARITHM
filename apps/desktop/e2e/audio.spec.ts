@@ -163,11 +163,21 @@ test("f_044_a_gpu_fallback_at_start_up_is_said_in_words", async ({ page }) => {
     Reflect.set(window, "__SONARITHM_START__", { gpuFallback: true });
   });
   await page.goto("/e2e.html");
+  const notice = "The high-performance GPU setting will apply after SONARITHM";
+  // Shown in the Status region, and in the announcement history, since it was said
+  // (A11Y-24, #502).
   await expect(
     page
       .getByRole("contentinfo")
-      .getByText("The high-performance GPU setting will apply after SONARITHM"),
+      .getByRole("paragraph")
+      .filter({ hasText: notice }),
   ).toBeVisible();
+  await expect(
+    page
+      .getByRole("log", { name: "Announcements" })
+      .getByRole("listitem")
+      .filter({ hasText: notice }),
+  ).toHaveCount(1);
 });
 
 test("b04_t04_preferences_store_the_measured_latency_of_the_selected_device", async ({
