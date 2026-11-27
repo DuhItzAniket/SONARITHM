@@ -7,7 +7,7 @@ import type {
   DatasetSummary,
   NavQuery,
 } from "@sonarithm/ipc";
-import { MenuButton, MenuItem } from "@sonarithm/ui";
+import { MenuButton, MenuItem, MenuSection } from "@sonarithm/ui";
 import type { RefObject } from "react";
 import { useId, useState } from "react";
 
@@ -108,10 +108,13 @@ export function Explorer({
         }}
       >
         <MenuItem id="summary">{t.format("ui-query-summary")}</MenuItem>
-        <MenuItem id="minimum">{t.format("ui-query-minimum")}</MenuItem>
-        <MenuItem id="maximum">{t.format("ui-query-maximum")}</MenuItem>
-        <MenuItem id="range">{t.format("ui-query-range")}</MenuItem>
-        <MenuItem id="valueAt">{t.format("ui-query-value-at")}</MenuItem>
+        {/* Values: read on the plot, moving a probe as the explorer keys do. */}
+        <MenuSection title={t.format("ui-query-section-values")}>
+          <MenuItem id="minimum">{t.format("ui-query-minimum")}</MenuItem>
+          <MenuItem id="maximum">{t.format("ui-query-maximum")}</MenuItem>
+          <MenuItem id="range">{t.format("ui-query-range")}</MenuItem>
+          <MenuItem id="valueAt">{t.format("ui-query-value-at")}</MenuItem>
+        </MenuSection>
       </MenuButton>
       <ValueDialog
         kind={valueAt ? "valueAt" : null}

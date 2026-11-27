@@ -68,6 +68,15 @@
   font-size: var(--type-12-size);
 }
 
+/* A menu section's heading, which names its group (MenuSection). */
+.sectionHeader {
+  padding-block: var(--space-1);
+  padding-inline: var(--space-3);
+  color: var(--text-2);
+  font-size: var(--type-12-size);
+  line-height: var(--type-12-line);
+}
+
 .separator {
   block-size: 0;
   margin-block: var(--space-1);

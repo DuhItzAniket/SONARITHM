@@ -203,6 +203,16 @@ ui-query-minimum = Minimum
 ui-query-maximum = Maximum
 ui-query-range = Range
 ui-query-value-at = Value at x…
+# The query menu's groups (keyboard §7): answers read on the plot, and statistics computed
+# from the table by ECHOMETRIC (C05-T06).
+ui-query-section-values = Values
+ui-query-section-statistics = Statistics
+ui-query-mean = Mean
+ui-query-median = Median
+ui-query-mode = Mode
+ui-query-standard-deviation = Standard deviation
+ui-query-sum = Sum
+ui-query-count = Count
 ui-explorer-value-at = Value at an x value
 ui-explorer-value-at-action = Ask
 # The cursor's row in the dataset's own order, from 1; $index is a number.
