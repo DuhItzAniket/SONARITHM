@@ -150,8 +150,10 @@ ui-braille-hint =
 # Said after Shift+B.
 # The braille field with no line (#513 review): it stays, so the focus never falls to the
 # page.
-ui-braille-off = Braille output is off. Press B in the chart explorer to turn it on.
-ui-braille-waiting = The braille line shows the cursor's point once the cursor is on the chart.
+ui-braille-off = Off. B in the chart explorer turns it on.
+ui-braille-waiting = No point yet. Move the cursor onto the chart.
+# Preferences › Braille: the same choice as B in the chart explorer.
+ui-braille-output = Braille output
 ui-braille-mode-changed =
     { $mode ->
         [sparkline] Braille sparkline

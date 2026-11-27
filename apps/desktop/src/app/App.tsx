@@ -299,6 +299,11 @@ export function App({
         isOpen={preferencesOpen}
         onOpenChange={setPreferencesOpen}
         onKeysChange={reloadKeys}
+        braille={braille}
+        onEffective={(settings) => {
+          setVisual(visualOn(settings));
+          setBraille(brailleOn(settings));
+        }}
       />
       <CommandPalette
         isOpen={paletteOpen}
