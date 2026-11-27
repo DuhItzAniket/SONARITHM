@@ -479,6 +479,11 @@ export function App({
         onSaved={(settings) => {
           setAutoComplete(settings.editor.autoComplete);
         }}
+        braille={braille}
+        onEffective={(settings) => {
+          setVisual(visualOn(settings));
+          setBraille(brailleOn(settings));
+        }}
       />
       {client !== null && (
         <ChartImageDialog

@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { Client, DeviceSummary, Settings } from "@sonarithm/ipc";
+import type {
+  Client,
+  DeviceSummary,
+  EffectiveSetting,
+  Settings,
+} from "@sonarithm/ipc";
 import {
   Button,
   DialogActions,
@@ -48,6 +53,8 @@ export function Preferences({
   onOpenChange,
   onKeysChange,
   onSaved,
+  braille = false,
+  onEffective,
 }: {
   readonly client: Client | null;
   readonly isOpen: boolean;
@@ -56,6 +63,10 @@ export function Preferences({
   readonly onKeysChange?: () => void;
   /** Called with the settings after each save, for views that follow a setting. */
   readonly onSaved?: (settings: Settings) => void;
+  /** Whether braille output is on (the effective modality, as B sets it). */
+  readonly braille?: boolean;
+  /** Gets the effective settings after the braille switch changed them. */
+  readonly onEffective?: (settings: readonly EffectiveSetting[]) => void;
 }) {
   const t = useLocalizer();
   const registry = useCommands();
@@ -279,6 +290,27 @@ export function Preferences({
             <h3 id="preferences-braille" className={styles.heading}>
               {t.format("ui-braille")}
             </h3>
+            {/* The same choice as B in the chart explorer (`modality_toggle`), so the two
+                never disagree; the app core refuses to leave no non-visual output. */}
+            <Switch
+              isSelected={braille}
+              isDisabled={client === null}
+              onChange={() => {
+                client
+                  ?.call({
+                    command: "modality_toggle",
+                    args: { modality: "braille" },
+                  })
+                  .then(
+                    (reply) => {
+                      onEffective?.(reply.settings);
+                    },
+                    () => undefined,
+                  );
+              }}
+            >
+              {t.format("ui-braille-output")}
+            </Switch>
             {/* B03-T10: unset by default, since a page cannot read the display's size. */}
             <NumberField
               label={t.format("ui-braille-cells")}
