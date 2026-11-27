@@ -100,6 +100,36 @@ test("kb_01_every_registered_command_runs_from_the_palette", async ({
   }
 });
 
+test("keyboard_9_1_typing_five_characters_leaves_one_count_in_the_log", async ({
+  page,
+}) => {
+  // A11Y-24: the palette's count is logged like any other announcement, but it updates
+  // on every keystroke, so the history keeps one entry: the count last heard (#502).
+  await openPalette(page);
+  const polite = page.locator('[data-announcer] [aria-live="polite"]');
+  await page.keyboard.type("regio");
+  await expect(polite).toHaveText("3 commands");
+  // The modal palette hides the rest of the page from the accessibility tree, so the log
+  // is read by its markup while the palette is open.
+  const counts = page
+    .locator('[role="log"] li')
+    .filter({ hasText: /^\d+ commands$/ });
+  await expect(counts).toHaveText(["3 commands"]);
+  // Escape first clears the search field, and the full count is heard again: the entry
+  // follows it instead of adding a second one.
+  await page.keyboard.press("Escape");
+  await expect(polite).toHaveText(/^\d+ commands$/);
+  const full = await polite.textContent();
+  await expect(counts).toHaveText([full ?? ""]);
+  await closeDialogs(page);
+  await expect(
+    page
+      .getByRole("log", { name: "Announcements" })
+      .getByRole("listitem")
+      .filter({ hasText: /^\d+ commands$/ }),
+  ).toHaveCount(1);
+});
+
 test("a11y_30_palette_results_are_announced", async ({ page }) => {
   await openPalette(page);
   const polite = page.locator('[data-announcer] [aria-live="polite"]');

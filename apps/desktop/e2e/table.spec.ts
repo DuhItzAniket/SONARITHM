@@ -136,4 +136,13 @@ test("b04_t05_enter_on_a_header_sorts_and_says_so", async ({ page }) => {
   // Sorting starts again at row 1; the mock reverses the order when descending.
   await expect(grid(page).getByRole("rowheader").first()).toHaveText("1");
   await expect(grid(page).getByRole("row").nth(1)).toContainText("99,999.9");
+  // The UI said these itself, and they are in the history too (A11Y-24, #502); each sort
+  // is kept (keyboard §9.1).
+  const log = page
+    .getByRole("log", { name: "Announcements" })
+    .getByRole("listitem");
+  await expect(log.filter({ hasText: /^Sorted by/ })).toHaveText([
+    "Sorted by time (s), ascending",
+    "Sorted by time (s), descending",
+  ]);
 });

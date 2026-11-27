@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { AnnouncementInfo, Client, Event } from "@sonarithm/ipc";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { RoutedAnnouncer } from "./announcer.ts";
-
-/** The most announcements the log keeps in the UI; the app core keeps the full history. */
-export const LOG_LIMIT = 200;
+import type { HistoryEntry } from "./history.ts";
+import { append } from "./history.ts";
 
 /**
  * Speaks one app-core announcement and returns what the log should show. A self-voiced
@@ -25,14 +24,55 @@ export function deliver(
 }
 
 /**
+ * An announcer that speaks through `announcer` and records each announcement with
+ * `record`, so an announcement the UI makes itself reaches the history too (A11Y-24,
+ * #502). It keeps `announcer`'s route.
+ */
+export function logged(
+  announcer: RoutedAnnouncer,
+  record: (entry: HistoryEntry) => void,
+): RoutedAnnouncer {
+  let count = 0;
+  return {
+    get route() {
+      return announcer.route;
+    },
+    setRoute(route) {
+      announcer.setRoute(route);
+    },
+    announce(announcement) {
+      announcer.announce(announcement);
+      count += 1;
+      record({
+        id: `ui-${String(count)}`,
+        display: announcement.text,
+        ...(announcement.live === undefined ? {} : { live: announcement.live }),
+      });
+    },
+  };
+}
+
+/**
  * Connects the announcer to the app core: reads the route from `speech.announcer`, then
- * speaks every event on the `announcements` channel and keeps the latest for the log.
+ * speaks every event on the `announcements` channel. Returns the announcement history
+ * (keyboard §9.1) and the announcer the UI speaks with, which writes to the same history,
+ * so everything heard is also in the log whoever said it.
  */
 export function useAnnouncementFeed(
   client: Client | null,
   announcer: RoutedAnnouncer,
-): readonly AnnouncementInfo[] {
-  const [log, setLog] = useState<readonly AnnouncementInfo[]>([]);
+): {
+  readonly log: readonly HistoryEntry[];
+  readonly announcer: RoutedAnnouncer;
+} {
+  const [log, setLog] = useState<readonly HistoryEntry[]>([]);
+  const ui = useMemo(
+    () =>
+      logged(announcer, (entry) => {
+        setLog((entries) => append(entries, entry));
+      }),
+    [announcer],
+  );
   useEffect(() => {
     if (client === null) {
       return;
@@ -47,9 +87,14 @@ export function useAnnouncementFeed(
     return client.subscribe("announcements", (event: Event) => {
       if (event.event === "announcement") {
         const info = deliver(event, announcer);
-        setLog((entries) => [...entries.slice(1 - LOG_LIMIT), info]);
+        setLog((entries) =>
+          append(entries, {
+            id: `core-${String(info.seq)}`,
+            display: info.display,
+          }),
+        );
       }
     });
   }, [client, announcer]);
-  return log;
+  return { log, announcer: ui };
 }
