@@ -249,6 +249,10 @@ test("keyboard_7_q_asks_about_the_series_and_moves_nothing", async ({
   const menu = page.getByRole("menu", { name: "Ask" });
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "Summary" })).toBeFocused();
+  // The plot's answers form a named group (keyboard §7).
+  await expect(
+    menu.getByRole("group", { name: "Values" }).getByRole("menuitem"),
+  ).toHaveCount(4);
   // Type-ahead: "ma" goes to Maximum (React Aria matches the typed prefix).
   await page.keyboard.type("ma");
   await page.keyboard.press("Enter");
