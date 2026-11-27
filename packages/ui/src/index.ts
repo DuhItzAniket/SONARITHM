@@ -63,6 +63,8 @@ export {
   type MenuButtonProps,
   MenuItem,
   type MenuItemProps,
+  MenuSection,
+  type MenuSectionProps,
   MenuSeparator,
   Submenu,
   type SubmenuProps,
