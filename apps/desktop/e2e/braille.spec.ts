@@ -217,6 +217,9 @@ test("b03_t10_the_field_follows_braille_changed_in_preferences", async ({
   await output.focus();
   await page.keyboard.press("Space");
   await expect(output).toBeChecked();
+  // A React Aria switch with its visible name and state; no serious axe violation.
+  await expect(output).toHaveAccessibleName("Braille output");
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(line).toHaveAccessibleDescription(/^No point yet\./);
