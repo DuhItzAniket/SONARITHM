@@ -74,7 +74,7 @@ type Start =
  */
 export function App({
   transport,
-  announcer,
+  announcer: route,
 }: {
   readonly transport: IpcTransport;
   readonly announcer: RoutedAnnouncer;
@@ -82,7 +82,8 @@ export function App({
   const t = useLocalizer();
   const [start, setStart] = useState<Start>({ state: "starting" });
   const client = start.state === "ready" ? start.client : null;
-  const log = useAnnouncementFeed(client, announcer);
+  // Every UI-side announcement goes through `announcer`, which also logs it (A11Y-24).
+  const { log, announcer } = useAnnouncementFeed(client, route);
   const [gpuFallback] = useState(() => startFacts().gpuFallback);
   // Said once the app is ready, and shown in the Status region: the GPU setting applies
   // after a full restart (B04-T02).

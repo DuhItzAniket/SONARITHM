@@ -57,6 +57,8 @@ export function CommandPalette({
       announcer.announce({
         text: t.format("command-results", { count: { number: count } }),
         assertive: false,
+        // One history entry while typing: the count last heard (keyboard §9.1).
+        live: "palette-count",
       });
     }
   }, [isOpen, count, announcer, t]);

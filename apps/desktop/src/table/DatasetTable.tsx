@@ -169,6 +169,8 @@ export function DatasetTable({
           announcer.announce({
             text: rangeText(t, next.start, next.rows.length, dataset.rows),
             assertive: false,
+            // Each page replaces the last window in the history (keyboard §9.1).
+            live: "table-window",
           });
         },
         () => undefined,

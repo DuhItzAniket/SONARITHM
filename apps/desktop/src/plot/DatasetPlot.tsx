@@ -201,6 +201,8 @@ export function DatasetPlot({
         to: { number: next.max, maximumFractionDigits: 3 },
       }),
       assertive: false,
+      // Each zoom or pan step replaces the last in the history (keyboard §9.1).
+      live: "plot-range",
     });
   };
   const at = point?.x ?? null;
