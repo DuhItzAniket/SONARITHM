@@ -92,6 +92,14 @@ function sampleArgs(style: string): MessageArgs {
     keys: "20",
     rule: "reserved",
     other: "21",
+    // Live streams (B06-T06): the target and topic are data.
+    transport: "websocket",
+    target: "28",
+    topic: "29",
+    connection: "connected",
+    notices: "active",
+    received: { number: 1234 },
+    invalid: { number: 2 },
   };
 }
 

@@ -167,6 +167,7 @@ Splitters follow the APG window-splitter pattern: arrows resize in 8 px steps, E
 | `transport.faster` / `slower` | Rate up / down one step | Chart explorer | Shift+Up / Shift+Down |
 | `transport.legend` | Play the auditory legend: axes, ranges, units, polarity (SDR-18) | Chart explorer | L |
 | `transport.loop` | Loop on or off | Toolbar, menu, palette | (unbound) |
+| `stream.connect` | Connect to a live stream: the source, then the consent prompt, before anything opens (ADR-0012; B06-T06) | Palette | (unbound) |
 | `audio.levelUp` / `levelDown` | Sonification level ±1 step | Toolbar slider, menu, palette | (unbound; open question for B07) |
 
 Escape precedence in the explorer: close an open overlay → stop playback → clear the selection → nothing. Because some screen-reader configurations may consume Escape to leave focus mode [CHECK in A02], stopping never depends on Escape alone: Ctrl+Period (Cmd+Period) and the toolbar Stop button always work.

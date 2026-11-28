@@ -11,6 +11,8 @@ import type {
   MockHandlers,
   Request,
   Settings,
+  StreamInfo,
+  StreamOfferInfo,
   ToggleTarget,
   TransportState,
 } from "@sonarithm/ipc";
@@ -112,14 +114,18 @@ function effective(): EffectiveSetting[] {
 }
 
 /** Says `text` as the app core would; `assertive` for an error. */
-function say(text: string, assertive = false): void {
+function say(
+  text: string,
+  assertive = false,
+  kind: "status" | "stream" = "status",
+): void {
   announced += 1;
   emit({
     event: "announcement",
     seq: announced,
     speech: text,
     display: text,
-    class: "status",
+    class: kind,
     assertive,
     interrupt: false,
     selfVoiced: false,
@@ -375,7 +381,108 @@ function navMove(verb: string): {
   return { row: target, outcome: "moved", edge: null };
 }
 
+/**
+ * Live streams as the app core keeps them (B06-T06): an offer is a one-time token for one
+ * description, and only `stream_connect` with it opens a stream (ADR-0012). A file is
+ * named alone, never with its folders.
+ */
+const offers = new Map<number, StreamOfferInfo>();
+let nextOffer = 1;
+let streams: StreamInfo[] = [];
+let nextStream = 1;
+const streamsReply = () => ({
+  reply: "streams" as const,
+  streams: streams.map((stream) => ({ ...stream })),
+});
+function streamAct(
+  id: string,
+  change: (stream: StreamInfo) => StreamInfo | null,
+): void {
+  const stream = streams.find((s) => s.id === id);
+  if (stream === undefined) {
+    throw new IpcFailure({
+      code: "SNR-APP-070",
+      message: `No open stream has the ID ${id}.`,
+      hint: null,
+      pointer: null,
+    });
+  }
+  const next = change(stream);
+  streams =
+    next === null
+      ? streams.filter((s) => s.id !== id)
+      : streams.map((s) => (s.id === id ? next : s));
+}
+
 const handlers: MockHandlers = {
+  stream_offer: (request) => {
+    const { transport, url, port, topic, path } = request.args;
+    const target =
+      transport === "tail"
+        ? ((path ?? "").split(/[\\/]/).pop() ?? "")
+        : (url ?? port ?? "");
+    const offer: StreamOfferInfo = {
+      token: nextOffer,
+      transport,
+      target,
+      topic: topic ?? null,
+    };
+    nextOffer += 1;
+    offers.set(offer.token, offer);
+    return { reply: "stream_offer" as const, ...offer };
+  },
+  stream_connect: (request) => {
+    const offer = offers.get(request.args.token);
+    if (offer === undefined) {
+      throw new IpcFailure({
+        code: "SNR-APP-072",
+        message: "That stream offer was used or is unknown. Ask again.",
+        hint: null,
+        pointer: null,
+      });
+    }
+    offers.delete(offer.token);
+    streams = [
+      ...streams,
+      {
+        id: `s${String(nextStream)}`,
+        transport: offer.transport,
+        target: offer.target,
+        connection: "connected",
+        notices: "active",
+        received: 0,
+        invalid: 0,
+      },
+    ];
+    nextStream += 1;
+    say(`${offer.target} connected.`, false, "stream");
+    return streamsReply();
+  },
+  stream_pause: (request) => {
+    streamAct(request.args.id, (s) => ({
+      ...s,
+      connection: "paused",
+      notices: "paused",
+    }));
+    return streamsReply();
+  },
+  stream_resume: (request) => {
+    streamAct(request.args.id, (s) => ({
+      ...s,
+      connection: "connected",
+      notices: "active",
+    }));
+    return streamsReply();
+  },
+  stream_hide: (request) => {
+    streamAct(request.args.id, (s) => ({ ...s, notices: "hidden" }));
+    return streamsReply();
+  },
+  stream_stop: (request) => {
+    streamAct(request.args.id, () => null);
+    return streamsReply();
+  },
+  stream_list: () => streamsReply(),
   nav_move: (request) => {
     const step = navMove(request.args.verb.verb);
     return {

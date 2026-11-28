@@ -27,6 +27,9 @@ import { brailleOn, visualOn } from "../explorer/effective.ts";
 import { ExplorerCommands } from "../explorer/ExplorerCommands.tsx";
 import { DatasetPlot } from "../plot/DatasetPlot.tsx";
 import { useCursor } from "../cursor/useCursor.ts";
+import { StreamConnectDialog } from "../streams/StreamConnectDialog.tsx";
+import { StreamsPanel } from "../streams/StreamsPanel.tsx";
+import { useStreams } from "../streams/useStreams.ts";
 import { DatasetTable } from "../table/DatasetTable.tsx";
 import { useTransport } from "../transport/useTransport.ts";
 import styles from "./App.module.css";
@@ -169,6 +172,12 @@ export function App({
   useCommand("app.preferences", () => {
     setPreferencesOpen(true);
   });
+  // Live streams (B06-T06): the connect dialog asks before anything opens (ADR-0012).
+  const streams = useStreams(client);
+  const [connectOpen, setConnectOpen] = useState(false);
+  useCommand("stream.connect", () => {
+    setConnectOpen(true);
+  });
 
   useEffect(() => {
     let live = true;
@@ -274,12 +283,20 @@ export function App({
               <TabList label={t.format("ui-region-status")}>
                 <Tab id="announcements">{t.format("ui-tab-announcements")}</Tab>
                 <Tab id="diagnostics">{t.format("ui-tab-diagnostics")}</Tab>
+                <Tab id="streams">{t.format("ui-tab-streams")}</Tab>
               </TabList>
               <TabPanel id="announcements">
                 <AnnouncementLog entries={log} />
               </TabPanel>
               <TabPanel id="diagnostics">
                 <p className={styles.status}>{t.format("ui-no-diagnostics")}</p>
+              </TabPanel>
+              <TabPanel id="streams">
+                <StreamsPanel
+                  client={client}
+                  streams={streams.streams}
+                  onChange={streams.set}
+                />
               </TabPanel>
             </Tabs>
           </>
@@ -293,6 +310,12 @@ export function App({
           setBraille(brailleOn(settings));
         }}
         onQueryMenu={openQueryMenu}
+      />
+      <StreamConnectDialog
+        client={client}
+        isOpen={connectOpen}
+        onOpenChange={setConnectOpen}
+        onConnected={streams.set}
       />
       <Preferences
         client={client}

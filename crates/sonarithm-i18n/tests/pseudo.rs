@@ -94,6 +94,14 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("keys", "20")
         .text("rule", "reserved")
         .text("other", "21")
+        // Live streams (B06-T06): the target and topic are data.
+        .text("transport", "websocket")
+        .text("target", "28")
+        .text("topic", "29")
+        .text("connection", "connected")
+        .text("notices", "active")
+        .number("received", 1234.0)
+        .number("invalid", 2.0)
 }
 
 #[test]
