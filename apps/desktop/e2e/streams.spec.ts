@@ -85,11 +85,13 @@ test("adr_0012_a_file_is_named_alone_in_the_prompt", async ({ page }) => {
 test("t_14_pause_hide_and_stop_a_live_stream_by_keyboard", async ({ page }) => {
   await openConnect(page);
   await describe(page, "ws://localhost:8080");
-  await page
-    .getByRole("dialog", { name: "Connect to this source?" })
-    .getByRole("button", { name: "Connect" })
-    .press("Enter");
-  expect(await commands(page)).toContain("stream_connect");
+  // As a listener would: the prompt starts on Cancel, Tab reaches Connect.
+  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(consent.getByRole("button", { name: "Connect" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => commands(page)).toContain("stream_connect");
   // The Streams tab of the status region.
   const tab = page.getByRole("tab", { name: "Streams" });
   await tab.focus();
