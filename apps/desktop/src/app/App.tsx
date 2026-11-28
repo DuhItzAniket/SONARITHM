@@ -214,7 +214,7 @@ export function App({
     <>
       <Frame
         startIn={start.state === "ready" ? "project" : null}
-        top={<TransportBar transport={transportView} />}
+        top={<TransportBar transport={transportView} announcer={announcer} />}
         project={
           <p className={styles.status}>{t.format("ui-workspace-empty")}</p>
         }

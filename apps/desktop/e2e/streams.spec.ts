@@ -60,7 +60,8 @@ test("adr_0012_the_consent_prompt_comes_before_any_connection", async ({
   expect(await commands(page)).toContain("stream_offer");
   expect(await commands(page)).not.toContain("stream_connect");
   expect(await seriousViolations(page)).toEqual([]);
-  await consent.getByRole("button", { name: "Cancel" }).focus();
+  // Cancel is the default focus, so Enter on the prompt opens nothing.
+  await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(consent).toBeHidden();
   expect(await commands(page)).not.toContain("stream_connect");

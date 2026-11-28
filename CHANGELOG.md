@@ -10,6 +10,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Added
 
+- Scrubbing without dragging (B06-T06): the transport toolbar has Back 5 seconds, Forward 5 seconds and Go to time…, which takes seconds or minutes and seconds such as 1:15. Each says the new position once.
 - Live streams in the desktop app (B06-T06): "Connect to a live stream…" in the command palette asks for the source, then shows exactly what will be opened and that nothing is sent, and connects only when you choose Connect. The Streams tab in the status area shows each stream's state in words, with Pause, Hide notices and Stop.
 - The announcement log holds everything spoken (#502): what the app says itself, such as the palette's result count, the plot's range after zoom or pan, the table's page and sort and the GPU notice, joins the app core's announcements. Counts that change on every keystroke keep one line, the one last heard, so typing in the palette does not fill the log.
 - Check and relink a linked file (RFC-0008): a project whose linked data cannot be verified, because it was saved before this release or the file has changed, opens with that dataset unavailable and points to **Check and relink this file**. The app core gains `dataset_relink_check` (the file's rows now and as recorded) and `dataset_relink`, which uses the file as it is now and marks the project unsaved; closing without saving undoes it. The dialog itself follows in the desktop app.

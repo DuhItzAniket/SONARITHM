@@ -86,6 +86,10 @@ Tauri offers three primitives with very different performance ([notes/05 §1](..
 
 **As built (B06-T06): stream UI.** "Connect to a live stream…" (`stream.connect`, unbound, palette) opens a two-step dialog: the source (WebSocket, OSC over UDP, serial, MQTT, a file that grows) and its address, then the consent prompt. The prompt shows `stream_offer`'s description of what will open, and only its Connect sends `stream_connect` with the offer's one-time token (ADR-0012). The status region's Streams tab shows each open stream as a named group: its status in words, Pause and Hide notices as toggle buttons with a pressed state, and Stop (A11Y-16). Rust owns the streams (§3): the list is read again from each control's reply, on every stream-class announcement, and every 2 s while one is open, for the message counts. There is no stream status event yet.
 
+- **Consent:** the consent step's default focus is Cancel, so Enter or Space on the prompt opens nothing. `loopback_consent.rs` proves at the socket that `stream_offer` connects nowhere and only `stream_connect` does. That binary connects to 127.0.0.1 on purpose, so `cargo xtask network-deny` leaves `loopback_*` binaries out.
+- **What is shown and kept:** the dialog and the Streams tab show only what the user typed, or a file's name alone (ADR-0017 §7). Connecting changes neither the spec nor the project, so nothing about the stream is saved.
+- **Scrubbing:** without a drag, the transport toolbar's Back and Forward 5 seconds and Go to time… send `transport_seek` inside the Score, or inside the live band. Each seek is said once (keyboard §5.10).
+
 ### 2.2 Versioning
 
 The IPC protocol has a version constant shared by host and UI. Because both ship together, mismatches only happen in development. They fail fast with a clear error.
