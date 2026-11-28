@@ -1105,6 +1105,18 @@ const handlers: MockHandlers = {
     reply({ ...transport, status: "stopped", positionS: 0 }),
   transport_set_loop: (request) =>
     reply({ ...transport, loopRange: request.args.range }),
+  // As the app core: at most the Score's end, and a stopped transport becomes paused.
+  transport_seek: (request) => {
+    const positionS = Math.min(request.args.seconds, transport.durationS);
+    return reply({
+      ...transport,
+      positionS,
+      status:
+        transport.status === "stopped" && positionS > 0
+          ? "paused"
+          : transport.status,
+    });
+  },
 };
 const host = createMockTransport(handlers, {
   binary: {

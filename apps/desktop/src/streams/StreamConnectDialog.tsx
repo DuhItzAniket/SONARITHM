@@ -10,7 +10,7 @@ import {
   Select,
   TextField,
 } from "@sonarithm/ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useLocalizer } from "../i18n.ts";
 
@@ -51,6 +51,17 @@ export function StreamConnectDialog({
   const [address, setAddress] = useState("");
   const [topic, setTopic] = useState("");
   const [offer, setOffer] = useState<StreamOfferInfo | null>(null);
+  // The consent step replaces the form inside the open dialog, so the field that had the
+  // focus is gone; Cancel takes it in the frame after, once the dialog's focus scope has
+  // settled (in WebKit an `autoFocus` here lost to it).
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (offer === null) return;
+    const frame = requestAnimationFrame(() => cancel.current?.focus());
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [offer]);
   const [error, setError] = useState<string | null>(null);
   const field = FIELD[transport];
   const reset = () => {
@@ -161,7 +172,10 @@ export function StreamConnectDialog({
               </p>
             )}
             <DialogActions>
-              <Button onPress={close}>{t.format("ui-cancel")}</Button>
+              {/* Cancel is the default (ADR-0012): Enter or Space on the prompt opens nothing. */}
+              <Button ref={cancel} onPress={close}>
+                {t.format("ui-cancel")}
+              </Button>
               <Button
                 onPress={() => {
                   client

@@ -168,6 +168,8 @@ Splitters follow the APG window-splitter pattern: arrows resize in 8 px steps, E
 | `transport.legend` | Play the auditory legend: axes, ranges, units, polarity (SDR-18) | Chart explorer | L |
 | `transport.loop` | Loop on or off | Toolbar, menu, palette | (unbound) |
 | `stream.connect` | Connect to a live stream: the source, then the consent prompt, before anything opens (ADR-0012; B06-T06) | Palette | (unbound) |
+| `transport.back` / `transport.forward` | Seek 5 seconds back or forward: scrubbing without a drag (A11Y-26; B06-T06) | Toolbar, palette | (unbound) |
+| `transport.goToTime` | Go to a typed time, in seconds or minutes and seconds (B06-T06) | Toolbar, palette | (unbound) |
 | `audio.levelUp` / `levelDown` | Sonification level ±1 step | Toolbar slider, menu, palette | (unbound; open question for B07) |
 
 Escape precedence in the explorer: close an open overlay → stop playback → clear the selection → nothing. Because some screen-reader configurations may consume Escape to leave focus mode [CHECK in A02], stopping never depends on Escape alone: Ctrl+Period (Cmd+Period) and the toolbar Stop button always work.
@@ -283,6 +285,10 @@ The Spec tab uses CodeMirror 6 with its standard editing keys.
 | Enter on an announcement | Move the cursor to the data node it describes |
 | Enter on a diagnostic | Go to its source (spec range in the editor, or the data node) |
 | Primary+C | Copy the entry text |
+
+**Streams tab (B06-T06).** Each open live stream is a named group with its status in words and three controls: Pause and Hide notices (toggle buttons with a pressed state) and Stop. Tab and Shift+Tab move between them; Space or Enter presses one (A11Y-16, T-14).
+
+**Scrubbing (B06-T06; A11Y-26).** Scrubbing means moving the playhead to another point in time. Its non-drag alternatives are the transport toolbar's Back 5 seconds and Forward 5 seconds (`transport.back`, `transport.forward`) and Go to time… (`transport.goToTime`), which takes seconds (75) or minutes and seconds (1:15). Every seek stays inside the Score; while playback is live, it stays inside the band the app core keeps behind the newest data, from 4 s to 0.5 s before it (2 × `LAG` to `LAG` / 4, `live.rs`). A time outside is refused in the field and nothing moves. Each seek says the new position once, politely ("At 42 seconds"). Seeks have the live kind `transport-position`, so repeated ones keep one history entry (§9.1). None has a default key (§13 rule 10).
 
 ### 5.11 Chart image calibration (C02-T10)
 

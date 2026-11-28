@@ -203,6 +203,26 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     keys: [],
   },
   {
+    // B06-T06: scrubbing without a drag (A11Y-26), unbound by default like Loop; reached
+    // from the toolbar and the palette.
+    id: "transport.back",
+    name: "command-transport-back",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "transport.forward",
+    name: "command-transport-forward",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "transport.goToTime",
+    name: "command-transport-go-to-time",
+    scope: "global",
+    keys: [],
+  },
+  {
     id: "transport.stopAll",
     name: "command-transport-stop-all",
     scope: "global",

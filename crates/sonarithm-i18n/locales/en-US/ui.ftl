@@ -25,6 +25,18 @@ ui-play = Play
 ui-pause = Pause
 ui-stop = Stop
 ui-loop = Loop
+# Scrubbing without a drag (B06-T06; A11Y-26): steps and a typed time.
+ui-seek-back = Back 5 seconds
+ui-seek-forward = Forward 5 seconds
+ui-go-to-time = Go to time…
+ui-go-to-time-title = Go to a time
+ui-go-to-time-field = Time
+ui-go-to-time-note = Seconds, or minutes and seconds such as 1:15, from { $from } to { $to } seconds.
+ui-go-to-time-invalid = Type seconds, or minutes and seconds such as 1:15.
+ui-go-to-time-outside = Choose a time from { $from } to { $to } seconds.
+ui-go-to-time-action = Go
+# Said once after each seek.
+ui-transport-at = At { $seconds } seconds
 # A control's name with its shortcut, for tooltips; $name is the name, $key the binding.
 ui-name-with-shortcut = { $name } ({ $key })
 ui-menu-file = File
@@ -342,6 +354,9 @@ command-view-announcements = Show the announcement history
 command-transport-play-pause = Play or pause
 command-transport-stop = Stop
 command-transport-loop = Loop on or off
+command-transport-back = Back 5 seconds
+command-transport-forward = Forward 5 seconds
+command-transport-go-to-time = Go to a time…
 command-transport-stop-all = Stop all audio
 command-view-next-region = Next region
 command-view-prev-region = Previous region

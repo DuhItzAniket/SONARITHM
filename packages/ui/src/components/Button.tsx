@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import type { ButtonProps as AriaButtonProps } from "react-aria-components";
 import {
   Button as AriaButton,
@@ -20,6 +20,8 @@ export interface ButtonProps extends Omit<
 > {
   /** `quiet` drops the fill and border, for buttons inside toolbars and rows. */
   readonly variant?: "default" | "quiet";
+  /** The button element, for moving the focus to it (React 19 passes `ref` as a prop). */
+  readonly ref?: Ref<HTMLButtonElement>;
 }
 
 /**
