@@ -1003,6 +1003,20 @@ startS: number,
 endS: number, };
 
 /**
+ * Where a seek may go while playback is live (B06-T06): the band behind the newest data
+ * that the transport keeps the playhead in. A seek outside it is moved back to it.
+ */
+export type LiveBand = { 
+/**
+ * The earliest position, in seconds.
+ */
+startS: number, 
+/**
+ * The latest position, in seconds.
+ */
+endS: number, };
+
+/**
  * The authoritative transport state (09 §3): the UI renders it and never assumes an intent
  * succeeded.
  */
@@ -1039,6 +1053,12 @@ device: string | null,
  * Whether playback follows a live stream (`live_start`).
  */
 live: boolean, 
+/**
+ * While live, the band behind the newest data the playhead is kept in, so a seek
+ * (scrubbing, B06-T06) can stay inside it; `None` otherwise. Added in protocol 1
+ * (additive, approved by the coordinator on 2026-11-28).
+ */
+liveBand: LiveBand | null, 
 /**
  * Underruns the output reported since the session started (PB-02, PB-11).
  */
