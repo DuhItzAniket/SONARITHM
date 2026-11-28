@@ -107,6 +107,15 @@ test("keyboard_13_the_recorder_refuses_reserved_keys_and_saves_a_free_one", asyn
   await expect
     .poll(async () => (await settings(page)).keymap["nav.whereAmI"])
     .toBe("Shift+W");
+  // The recorder returns the focus to Preferences in an animation frame (F-176); Escape
+  // before that reaches the page, not the dialog, so wait for it first.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.activeElement?.closest('[role="dialog"]') != null,
+      ),
+    )
+    .toBe(true);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await backInExplorer(page);
