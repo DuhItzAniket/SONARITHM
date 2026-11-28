@@ -1261,16 +1261,20 @@ mod tests {
     fn a11y_20_speech_waits_for_the_point_cue() {
         let mut control = null_control();
         assert!(control.player.is_none());
-        let now = control.now_ms();
         control.cue(point_cue());
         assert!(control.player.is_some(), "the first cue opens the output");
+        // Read after the cue: opening the output takes a moment, and the hold starts when
+        // the cue is sent.
+        let now = control.now_ms();
         control
             .sequencer
             .push(Announcement::status("Point", "Point"), now);
         assert!(!delivered(&control.sequencer.poll(now + 1, false, None)));
-        // The cue lasts 120 ms; 200 ms later the announcement is due.
-        let after = now + 200;
-        assert!(delivered(&control.sequencer.poll(after, false, None)));
+        // The cue lasts 120 ms and an uncalibrated device is assumed to take at least
+        // UNCALIBRATED_CUE_LATENCY_S (123.1 ms) to play it, so speech is still held at
+        // 200 ms and due by 250 ms.
+        assert!(!delivered(&control.sequencer.poll(now + 200, false, None)));
+        assert!(delivered(&control.sequencer.poll(now + 250, false, None)));
     }
 
     /// Keyboard §9.2 item 3: during playback the cursor follows the playhead silently, so a
