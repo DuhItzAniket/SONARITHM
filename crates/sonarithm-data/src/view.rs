@@ -291,6 +291,50 @@ fn values(column: &ArrayRef, rows: &[u64]) -> PageValues {
     }
 }
 
+/// A field's numbers by table row, `None` where a row has no finite value, or `None` when
+/// the field is absent or not numeric or temporal (the lint pass's facts, ADR-0032).
+#[must_use]
+pub fn field_numbers(table: &Table, field: &str) -> Option<Vec<Option<f64>>> {
+    let values = axis_values(table, field).ok()?;
+    Some(
+        (0..values.len())
+            .map(|row| {
+                (values.is_valid(row))
+                    .then(|| values.value(row))
+                    .filter(|v| v.is_finite())
+            })
+            .collect(),
+    )
+}
+
+/// How many distinct values a categorical field has (text, a dictionary of text, or
+/// booleans), missing values aside; `None` for other fields (the lint pass's facts,
+/// ADR-0032).
+#[must_use]
+pub fn category_count(table: &Table, field: &str) -> Option<usize> {
+    let column = table.column(field).ok()?;
+    let rows: Vec<u64> = (0..u64::try_from(column.len()).unwrap_or(0)).collect();
+    let distinct = match column.data_type() {
+        DataType::Boolean => column
+            .as_boolean()
+            .iter()
+            .flatten()
+            .map(|b| b.to_string())
+            .collect::<std::collections::BTreeSet<_>>(),
+        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View | DataType::Dictionary(_, _) => {
+            match text(&column, &rows) {
+                PageValues::Text(values) => values
+                    .into_iter()
+                    .flatten()
+                    .collect::<std::collections::BTreeSet<_>>(),
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    Some(distinct.len())
+}
+
 /// Text columns, dictionaries of text (provenance) and anything else, as text.
 fn text(column: &ArrayRef, rows: &[u64]) -> PageValues {
     let idx = |r: u64| usize::try_from(r).unwrap_or(usize::MAX);

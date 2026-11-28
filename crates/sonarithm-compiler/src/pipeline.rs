@@ -84,6 +84,22 @@ pub trait CompilerData {
     fn default_series(&self, _time: Option<&str>) -> Option<String> {
         None
     }
+
+    /// A field's numbers by table row, for the lint pass's facts (ADR-0032); `None` when
+    /// this data type cannot tell or the field is not numeric.
+    fn field_numbers(&self, _field: &str) -> Option<std::sync::Arc<[Option<f64>]>> {
+        None
+    }
+
+    /// How many distinct categories a categorical field has, for the lint pass's facts.
+    fn category_count(&self, _field: &str) -> Option<usize> {
+        None
+    }
+
+    /// The concept the data's own metadata gives a field, for the lint pass's facts.
+    fn field_concept(&self, _field: &str) -> Option<String> {
+        None
+    }
 }
 
 /// A successful compile.
@@ -303,6 +319,8 @@ impl<D: CompilerData> Run<'_, D> {
                 ),
             ))));
         }
+        // The lint pass reads the finished Score and records nothing in it (ADR-0032).
+        self.lint(spec, &data, &score, &annotations)?;
         let nav = self.navigate(spec, &score, &data, &annotations)?;
         Ok(Finished {
             provenance: data.provenance_mix(),
@@ -561,6 +579,36 @@ impl<D: CompilerData> Run<'_, D> {
             self.use_engine(&engine.clone());
             shaper.shape(score, &mut self.cx).map_err(stop)?;
             score.header.shapers.push(stage);
+            self.cx.check_cancelled().map_err(stop)?;
+        }
+        Ok(())
+    }
+
+    /// Runs every linter, in registration order, on the finished Score (ADR-0032). No
+    /// linter is recorded in the Score: neither its engine nor a shaper stage.
+    fn lint(
+        &mut self,
+        spec: &Spec,
+        data: &D,
+        score: &Score,
+        annotations: &[sonarithm_core::engine::Annotation],
+    ) -> Result<(), Stop> {
+        let registry = self.registry;
+        if registry.linters().next().is_none() {
+            return Ok(());
+        }
+        let config = crate::lint::config(spec);
+        let tracks = crate::lint::tracks(spec);
+        let fields = crate::lint::fields(spec, data);
+        let input = sonarithm_core::lint::LintInput::new(
+            score,
+            &config,
+            annotations,
+            &tracks,
+            &fields,
+        );
+        for (_, linter) in registry.linters() {
+            linter.lint(&input, &mut self.cx).map_err(stop)?;
             self.cx.check_cancelled().map_err(stop)?;
         }
         Ok(())

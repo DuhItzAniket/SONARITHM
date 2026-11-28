@@ -13,6 +13,7 @@
 
 pub mod codes;
 pub mod data;
+mod lint;
 pub mod pipeline;
 pub mod registry;
 mod template;
