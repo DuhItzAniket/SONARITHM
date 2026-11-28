@@ -244,6 +244,7 @@ ui-resize-region = Resize { $name }
 ui-width-pixels = { $value } pixels
 ui-tab-announcements = Announcements
 ui-tab-diagnostics = Diagnostics
+ui-tab-streams = Streams
 ui-no-announcements = No announcements yet.
 ui-no-diagnostics = No diagnostics.
 ui-inspector-empty = Nothing is selected.
@@ -382,6 +383,7 @@ command-mod-braille = Braille on or off
 command-mod-braille-mode = Braille review line or sparkline
 command-mod-visual = Visual highlight on or off
 command-mod-reset = Reset the toggles to the profile's defaults
+command-stream-connect = Connect to a live stream…
 # The palette's result count, announced as it filters; $count is a number.
 command-results =
     { $count ->
@@ -766,3 +768,54 @@ ui-points-deleted-next = { $point } deleted. { $next } selected.
 ui-points-undo-move = Correct { $point } to { $value }
 ui-points-undo-delete = Delete { $point }
 ui-points-undo-add = Add a point to { $series }
+## Live streams (B06-T06; A11Y-16, ADR-0012). $transport is websocket, osc, serial, mqtt
+## or tail; $target is what the app core names (a URL, a port, or a file name alone).
+
+ui-stream-connect = Connect to a live stream
+ui-stream-transport = Source
+ui-stream-transport-name =
+    { $transport ->
+        [websocket] WebSocket
+        [osc] OSC over UDP
+        [serial] Serial port
+        [mqtt] MQTT
+       *[tail] A file that grows
+    }
+ui-stream-url = Address
+ui-stream-url-note = For example ws://localhost:8080 or mqtt://broker:1883.
+ui-stream-port = Port
+ui-stream-port-note = A UDP port number for OSC, or a device such as COM3 or /dev/ttyUSB0 for serial.
+ui-stream-topic = Topic
+ui-stream-path = File to follow
+ui-stream-path-note = The full path of a file that grows, such as a log. Only new lines are read.
+ui-stream-required = Fill this in to continue.
+ui-stream-continue = Continue
+# The consent prompt (ADR-0012): nothing opens until the listener chooses Connect.
+ui-stream-consent-title = Connect to this source?
+ui-stream-consent =
+    SONARITHM will open { $transport ->
+        [websocket] a WebSocket connection to
+        [osc] OSC over UDP, listening on every network interface, on port
+        [serial] the serial port
+        [mqtt] an MQTT subscription at
+       *[tail] the file
+    } { $target }. It only receives data: nothing is sent from this computer. You can pause, hide or stop it in the Streams tab.
+ui-stream-consent-topic = Topic: { $topic }.
+ui-stream-connect-action = Connect
+ui-streams-empty = No live stream is open. Connect one with "Connect to a live stream…" in the command palette.
+# One stream in the Streams tab, by its target and transport.
+ui-stream-status =
+    { $target }: { $connection ->
+        [connecting] connecting
+        [connected] receiving
+        [paused] paused, data discarded
+        [reconnecting] lost, trying again
+       *[stopped] stopped
+    }, notices { $notices ->
+        [active] spoken
+        [paused] waiting
+       *[hidden] logged only
+    }. { $received } received, { $invalid } dropped.
+ui-stream-pause = Pause
+ui-stream-hide = Hide notices
+ui-stream-stop = Stop

@@ -30,6 +30,9 @@ import { FunctionCommands } from "../function/FunctionCommands.tsx";
 import { FunctionInspector } from "../function/FunctionInspector.tsx";
 import { DatasetPlot } from "../plot/DatasetPlot.tsx";
 import { useCursor } from "../cursor/useCursor.ts";
+import { StreamConnectDialog } from "../streams/StreamConnectDialog.tsx";
+import { StreamsPanel } from "../streams/StreamsPanel.tsx";
+import { useStreams } from "../streams/useStreams.ts";
 import { DatasetTable } from "../table/DatasetTable.tsx";
 import { Inspector } from "../inspector/Inspector.tsx";
 import { ExportDialog } from "../export/ExportDialog.tsx";
@@ -260,6 +263,12 @@ export function App({
     });
     setNextLowest((n) => n + 1);
   });
+  // Live streams (B06-T06): the connect dialog asks before anything opens (ADR-0012).
+  const streams = useStreams(client);
+  const [connectOpen, setConnectOpen] = useState(false);
+  useCommand("stream.connect", () => {
+    setConnectOpen(true);
+  });
 
   useEffect(() => {
     let live = true;
@@ -419,6 +428,7 @@ export function App({
               <TabList label={t.format("ui-region-status")}>
                 <Tab id="announcements">{t.format("ui-tab-announcements")}</Tab>
                 <Tab id="diagnostics">{t.format("ui-tab-diagnostics")}</Tab>
+                <Tab id="streams">{t.format("ui-tab-streams")}</Tab>
               </TabList>
               <TabPanel id="announcements">
                 <AnnouncementLog entries={log} />
@@ -440,6 +450,13 @@ export function App({
                     />
                   </Suspense>
                 </ChunkBoundary>
+              </TabPanel>
+              <TabPanel id="streams">
+                <StreamsPanel
+                  client={client}
+                  streams={streams.streams}
+                  onChange={streams.set}
+                />
               </TabPanel>
             </Tabs>
           </>
@@ -470,6 +487,12 @@ export function App({
         isOpen={exportOpen}
         onOpenChange={setExportOpen}
         suggestedName={dataset?.name ?? t.format("ui-export-default-name")}
+      />
+      <StreamConnectDialog
+        client={client}
+        isOpen={connectOpen}
+        onOpenChange={setConnectOpen}
+        onConnected={streams.set}
       />
       <Preferences
         client={client}

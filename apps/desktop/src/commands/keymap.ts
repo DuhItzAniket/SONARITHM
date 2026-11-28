@@ -440,6 +440,13 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     keys: ["V"],
   },
   {
+    // B06-T06: unbound by default; reached from the palette.
+    id: "stream.connect",
+    name: "command-stream-connect",
+    scope: "global",
+    keys: [],
+  },
+  {
     id: "mod.reset",
     name: "command-mod-reset",
     scope: "global",

@@ -1,0 +1,196 @@
+// SPDX-FileCopyrightText: 2026 SONARITHM contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import type { Client, StreamInfo, StreamOfferInfo } from "@sonarithm/ipc";
+import {
+  Button,
+  DialogActions,
+  ModalDialog,
+  Option,
+  Select,
+  TextField,
+} from "@sonarithm/ui";
+import { useState } from "react";
+
+import { useLocalizer } from "../i18n.ts";
+
+/** The stream sources of RFC-0001, in the order the dialog lists them. */
+const TRANSPORTS = ["websocket", "osc", "serial", "mqtt", "tail"] as const;
+type Transport = (typeof TRANSPORTS)[number];
+
+/** Which field each source asks for. */
+const FIELD: Readonly<Record<Transport, "url" | "port" | "path">> = {
+  websocket: "url",
+  osc: "port",
+  serial: "port",
+  mqtt: "url",
+  tail: "path",
+};
+
+/**
+ * Connect to a live stream (B06-T06; ADR-0012, A11Y-16). Two steps: the source and its
+ * address, then the consent prompt, which shows what the app core will open
+ * (`stream_offer` describes it without opening anything). Only the listener's Connect
+ * sends `stream_connect` with the offer's token, so one approval opens one connection;
+ * Cancel at either step opens nothing.
+ */
+export function StreamConnectDialog({
+  client,
+  isOpen,
+  onOpenChange,
+  onConnected,
+}: {
+  readonly client: Client | null;
+  readonly isOpen: boolean;
+  readonly onOpenChange: (isOpen: boolean) => void;
+  /** Gets the open streams after a connection. */
+  readonly onConnected: (streams: readonly StreamInfo[]) => void;
+}) {
+  const t = useLocalizer();
+  const [transport, setTransport] = useState<Transport>("websocket");
+  const [address, setAddress] = useState("");
+  const [topic, setTopic] = useState("");
+  const [offer, setOffer] = useState<StreamOfferInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const field = FIELD[transport];
+  const reset = () => {
+    setOffer(null);
+    setError(null);
+  };
+  const describe = () => {
+    if (client === null || address.trim() === "") return;
+    const value = address.trim();
+    client
+      .call({
+        command: "stream_offer",
+        args: {
+          transport,
+          url: field === "url" ? value : null,
+          port: field === "port" ? value : null,
+          topic:
+            transport === "mqtt" && topic.trim() !== "" ? topic.trim() : null,
+          path: field === "path" ? value : null,
+        },
+      })
+      .then(
+        (reply) => {
+          setError(null);
+          setOffer(reply);
+        },
+        (failure: unknown) => {
+          setError(
+            failure instanceof Error ? failure.message : String(failure),
+          );
+        },
+      );
+  };
+  return (
+    <ModalDialog
+      title={t.format(
+        offer === null ? "ui-stream-connect" : "ui-stream-consent-title",
+      )}
+      isOpen={isOpen}
+      onOpenChange={(open) => {
+        if (!open) reset();
+        onOpenChange(open);
+      }}
+    >
+      {(close) =>
+        offer === null ? (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              describe();
+            }}
+          >
+            <Select
+              label={t.format("ui-stream-transport")}
+              value={transport}
+              onChange={(key) => {
+                if (key !== null) {
+                  setTransport(key as Transport);
+                  setError(null);
+                }
+              }}
+            >
+              {TRANSPORTS.map((id) => (
+                <Option key={id} id={id}>
+                  {t.format("ui-stream-transport-name", { transport: id })}
+                </Option>
+              ))}
+            </Select>
+            <TextField
+              // The field's meaning changes with the source; remount it so its value and
+              // validation start fresh.
+              key={field}
+              label={t.format(`ui-stream-${field}`)}
+              description={t.format(`ui-stream-${field}-note`)}
+              value={address}
+              onChange={setAddress}
+              isRequired
+              validationBehavior="aria"
+              {...(error === null
+                ? {}
+                : { isInvalid: true, errorMessage: error })}
+            />
+            {transport === "mqtt" && (
+              <TextField
+                label={t.format("ui-stream-topic")}
+                value={topic}
+                onChange={setTopic}
+              />
+            )}
+            <DialogActions>
+              <Button onPress={close}>{t.format("ui-cancel")}</Button>
+              <Button type="submit" isDisabled={address.trim() === ""}>
+                {t.format("ui-stream-continue")}
+              </Button>
+            </DialogActions>
+          </form>
+        ) : (
+          <>
+            <p>
+              {t.format("ui-stream-consent", {
+                transport: offer.transport,
+                target: offer.target,
+              })}
+            </p>
+            {offer.topic !== null && (
+              <p>
+                {t.format("ui-stream-consent-topic", { topic: offer.topic })}
+              </p>
+            )}
+            <DialogActions>
+              <Button onPress={close}>{t.format("ui-cancel")}</Button>
+              <Button
+                onPress={() => {
+                  client
+                    ?.call({
+                      command: "stream_connect",
+                      args: { token: offer.token },
+                    })
+                    .then(
+                      (reply) => {
+                        onConnected(reply.streams);
+                        close();
+                      },
+                      (failure: unknown) => {
+                        setOffer(null);
+                        setError(
+                          failure instanceof Error
+                            ? failure.message
+                            : String(failure),
+                        );
+                      },
+                    );
+                }}
+              >
+                {t.format("ui-stream-connect-action")}
+              </Button>
+            </DialogActions>
+          </>
+        )
+      }
+    </ModalDialog>
+  );
+}
