@@ -9,6 +9,7 @@ import { mock, test } from "node:test";
 import { IpcFailure, connect, createMockTransport } from "@sonarithm/ipc";
 
 import { coalesce } from "../src/spec/coalesce.ts";
+import { EditorBridge } from "../src/spec/context.ts";
 import { formatJson } from "../src/spec/format.ts";
 import { stepDiagnostic } from "../src/spec/speech.ts";
 import { SpecStore, needsCheck } from "../src/spec/store.ts";
@@ -253,4 +254,27 @@ test("apply resets the text history as soon as the spec is set, before the compi
   release();
   assert.equal((await outcome).kind, "applied");
   assert.deepEqual(order, ["reset", "compiled"]);
+});
+
+test("commands queued for an editor that fails to load each say it is not available", () => {
+  const bridge = new EditorBridge();
+  const said: string[] = [];
+  let ran = 0;
+  bridge.withEditor(
+    () => (ran += 1),
+    () => said.push("first"),
+  );
+  bridge.withEditor(
+    () => (ran += 1),
+    () => said.push("second"),
+  );
+  bridge.markUnavailable();
+  assert.deepEqual(said, ["first", "second"]);
+  // A command after the failure says so at once; nothing ever runs.
+  bridge.withEditor(
+    () => (ran += 1),
+    () => said.push("later"),
+  );
+  assert.deepEqual(said, ["first", "second", "later"]);
+  assert.equal(ran, 0);
 });
