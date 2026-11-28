@@ -1552,6 +1552,23 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** the CI crash input (4437 bytes, SHA-1 500dcd70…), committed as `crates/engines/sonarithm-plotsona/fuzz/corpus/pdf_chart/seed-regression-cid-widths-overflow`; `tests/fuzz_regressions.rs` (no panic hook, every `seed-regression-*` PDF through the fuzz target's check); `pdf/content.rs` tests `cid_widths_never_overflow_or_run_away` and `a_repeated_cmap_range_is_bounded`.
 - **Evidence level / confidence:** EV-C / Strong (the crash input reproduced, then passed)
 - **Affects:** C01-T08 (the PDF tier), #510
+
+### F-242 · Thin, one-colour axis groups removed 12 axis misreads in the raster corpus and changed no clean line or bar score; area fills are still not read
+
+- **Date:** 2026-11-28 · **Phase:** C02 (maintenance, #516) · **Type:** engineering (accuracy) · **Status:** recorded
+- **Statement:** `find_axes` accepted any group of adjacent long dark lines as an axis, so an area chart's fill, or a column of dark bars, passed for one. Accepting only thin groups (at most 4 lines, or 1 % of the image) of one colour (a mean colour within 40 per channel) removes those misreads without moving any clean score.
+  - **The axes, before and after,** on all 36 DS-007 corpus PNGs:
+    - vl-area@1x and @2x read the fill as both axes and the plot area as `[419, 33]` to `[799, 283]` (and its 2x double); now they find no axes.
+    - vl-bar (4 renders) and plotly-bar (4 renders) read a bar as the y axis; now they find none.
+    - d3-bar and d3-line at 1.5x moved their axes by half a pixel (826 to 826.5, 106 to 105.5), because the colour rule splits off an anti-aliased edge row.
+    - The other 22 images are unchanged.
+  - **Accuracy, with the C02-T08 harness,** which now also scores area charts (reported, not held to the bar):
+    - every clean line and bar render scores exactly as before, and both runs meet the C02 bar;
+    - JPEG renders, which are reported only, mostly improved: d3-bar's points went from 1–2 to 5–9 per render (RMS-F1 from about 0.29–0.33 to 0.71–0.999), and d3-line@1x at q90 has the right class again. d3-bar@1.5x at q90 now finds 8 points but with a median error of 47 %.
+  - **What remains:** the area charts read 1 point before and after, at all variants except JPEG q60. The raster extractor does not read area fills yet, so area charts stay "reported" in the harness. That is a gap for the extractor, not for `find_axes`.
+- **Evidence:** `crates/engines/sonarithm-plotsona/src/raster.rs` (`outer_line`, `max_axis_thickness`, `SAME_COLOUR`), `raster/tests.rs` (`a_filled_area_is_not_read_as_axes`), `accuracy/raster.rs` (`REPORTED`); the before and after runs used the same harness, with only `raster.rs` swapped (#516's parent commit against the fix), at 2026-11-28 on Windows.
+- **Evidence level / confidence:** EV-C / Strong (all 36 corpus images and every variant measured both ways)
+- **Affects:** C02-T02, C02-T08, #516, #518 (the spec path's fallback order is measured next)
 - **Papers:** none
 
 ### F-252 · Raising the workspace `rust-version` made cargo re-pick dependency edges among versions already locked

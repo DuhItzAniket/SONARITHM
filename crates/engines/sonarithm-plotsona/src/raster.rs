@@ -321,7 +321,13 @@ pub fn find_axes(raster: &Raster, work: &mut Work) -> Result<Axes, Box<Diagnosti
         mean_colour((start..start + len).filter_map(|y| raster.pixel(x, y)))
     };
     let x = outer_line(raster.height, raster.width, true, row_run, row_colour);
-    let y = outer_line(raster.width, raster.height, false, column_run, column_colour);
+    let y = outer_line(
+        raster.width,
+        raster.height,
+        false,
+        column_run,
+        column_colour,
+    );
     let plot = match (x, y) {
         (Some(x), Some(y)) if x.end > y.position && y.start < x.position => Some(PixelRect {
             min: [y.position, y.start],

@@ -222,13 +222,7 @@ fn scores() -> Vec<Score> {
         }
         for quality in QUALITIES {
             if let Some(bytes) = jpeg(&png, quality) {
-                let mut lossy = score(
-                    &stem,
-                    &format!("JPEG q{quality}"),
-                    false,
-                    &bytes,
-                    &truth,
-                );
+                let mut lossy = score(&stem, &format!("JPEG q{quality}"), false, &bytes, &truth);
                 lossy.held = held;
                 out.push(lossy);
             }
