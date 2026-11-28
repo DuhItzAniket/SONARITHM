@@ -16,10 +16,6 @@
 //! a mechanism that stopped working cannot pass silently. testing-strategy §10 documents
 //! the mechanisms.
 //!
-//! Test binaries named `loopback_*` are left out: they connect to 127.0.0.1 on purpose,
-//! such as the check that no socket opens before a stream's consent (B06-T06), and the
-//! ordinary test run covers them.
-//!
 //! `--app <exe> [-- <args>]` runs one executable instead of the tests: the nightly workflow
 //! runs the installed desktop app with `--smoke`, so the packaged app is checked too
 //! (B01-T09). On Windows and macOS only the app's own process is checked, not the webview's
@@ -103,17 +99,10 @@ pub(crate) fn run(root: &Path, rest: &[String]) -> Result<()> {
         Mode::Tests { self_test } => build(root)?
             .into_iter()
             .filter(|exe| {
-                let name = exe
+                let is_probe = exe
                     .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                // `loopback_*` binaries connect to 127.0.0.1 on purpose (the consent test,
-                // B06-T06), which this check counts as an attempt; the ordinary test run
-                // covers them.
-                if name.starts_with("loopback_") {
-                    return false;
-                }
-                name.starts_with("network_probe") == self_test
+                    .is_some_and(|n| n.to_string_lossy().starts_with("network_probe"));
+                is_probe == self_test
             })
             .map(|exe| {
                 let args = if self_test {

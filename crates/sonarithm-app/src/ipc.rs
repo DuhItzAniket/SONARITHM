@@ -1691,6 +1691,17 @@ pub enum PlaybackStatus {
     Paused,
 }
 
+/// Where a seek may go while playback is live (B06-T06): the band behind the newest data
+/// that the transport keeps the playhead in. A seek outside it is moved back to it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveBand {
+    /// The earliest position, in seconds.
+    pub start_s: f64,
+    /// The latest position, in seconds.
+    pub end_s: f64,
+}
+
 /// A loop range in seconds.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1723,6 +1734,10 @@ pub struct TransportState {
     pub device: Option<String>,
     /// Whether playback follows a live stream (`live_start`).
     pub live: bool,
+    /// While live, the band behind the newest data the playhead is kept in, so a seek
+    /// (scrubbing, B06-T06) can stay inside it; `None` otherwise. Added in protocol 1
+    /// (additive, approved by the coordinator on 2026-11-28).
+    pub live_band: Option<LiveBand>,
     /// Underruns the output reported since the session started (PB-02, PB-11).
     pub xruns: u64,
     /// Sonification is off (B03-T09): the output is silent until it is turned on again.
@@ -1973,6 +1988,7 @@ mod tests {
             loaded: true,
             device: None,
             live: false,
+            live_band: None,
             xruns: 0,
             muted: false,
             excluded_tracks: Vec::new(),

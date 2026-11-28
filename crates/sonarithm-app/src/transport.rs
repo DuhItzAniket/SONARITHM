@@ -39,7 +39,9 @@ use sonarithm_speech::Speaker;
 use crate::codes;
 use crate::events::EventSink;
 use crate::ipc::meters::MeterFrame;
-use crate::ipc::{ClockAnchor, Event, IpcError, LoopSpan, PlaybackStatus, TransportState};
+use crate::ipc::{
+    ClockAnchor, Event, IpcError, LiveBand, LoopSpan, PlaybackStatus, TransportState,
+};
 use crate::live::LAG;
 use crate::speech::{Output, Sequencer, SequencerConfig, SpeakerSource, SpeechRoute};
 use crate::streams::{LiveStreams, StreamAction};
@@ -478,6 +480,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             loaded: self.score.is_some(),
             device: self.model.device.clone(),
             live: self.model.live.is_some(),
+            live_band: self.live_band(),
             xruns: self.model.xruns,
             muted: self.config.sonification_muted,
             excluded_tracks: self.model.excluded_tracks.clone(),
@@ -1034,6 +1037,18 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             .map(|device| device.id)
     }
 
+    /// In live mode, the band behind the newest data the playhead is kept in, from
+    /// `2 × LAG` to `LAG / 4` before the end; `None` outside live mode. Reported in
+    /// `TransportState.liveBand`, so a seek can stay inside it (B06-T06).
+    fn live_band(&self) -> Option<LiveBand> {
+        self.model.live?;
+        let duration = self.duration();
+        Some(LiveBand {
+            start_s: (duration - 2.0 * LAG).max(0.0),
+            end_s: (duration - LAG / 4.0).max(0.0),
+        })
+    }
+
     /// In live mode, where the playhead belongs when `position` has left the band behind
     /// the newest data, from `2 × LAG` to `LAG / 4` before the end: `LAG` before the end.
     /// `None` inside the band or outside live mode.
@@ -1041,7 +1056,8 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         self.model.live?;
         let duration = self.duration();
         let target = (duration - LAG).max(0.0);
-        let band = (duration - 2.0 * LAG).max(0.0)..=(duration - LAG / 4.0).max(0.0);
+        let band = self.live_band()?;
+        let band = band.start_s..=band.end_s;
         (!band.contains(&position)).then_some(target)
     }
 

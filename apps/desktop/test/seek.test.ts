@@ -15,7 +15,11 @@ import {
   stepTarget,
 } from "../src/transport/seek.ts";
 
-const state = (positionS: number, durationS: number, live = false) =>
+const state = (
+  positionS: number,
+  durationS: number,
+  liveBand: { startS: number; endS: number } | null = null,
+) =>
   ({
     status: "paused",
     positionS,
@@ -24,7 +28,8 @@ const state = (positionS: number, durationS: number, live = false) =>
     loopRange: null,
     loaded: true,
     device: null,
-    live,
+    live: liveBand !== null,
+    liveBand,
     xruns: 0,
     muted: false,
     excludedTracks: [],
@@ -47,10 +52,12 @@ test("a11y_26_steps_stay_inside_the_score", () => {
   assert.equal(stepTarget(state(58, 60), 1), 60);
 });
 
-test("b06_t06_live_seeks_stay_in_the_band_behind_the_newest_data", () => {
-  // The app core keeps the live playhead 4 s to 0.5 s behind the newest data.
-  assert.deepEqual(seekRange(state(98, 100, true)), { min: 96, max: 99.5 });
-  assert.equal(clampSeek(state(98, 100, true), 10), 96);
-  assert.equal(stepTarget(state(98, 100, true), 1), 99.5);
-  assert.deepEqual(seekRange(state(1, 2, true)), { min: 0, max: 1.5 });
+test("b06_t06_live_seeks_stay_in_the_band_the_app_core_reports", () => {
+  // TransportState.liveBand: the band behind the newest data the playhead is kept in.
+  const band = { startS: 96, endS: 99.5 };
+  assert.deepEqual(seekRange(state(98, 100, band)), { min: 96, max: 99.5 });
+  assert.equal(clampSeek(state(98, 100, band), 10), 96);
+  assert.equal(stepTarget(state(98, 100, band), 1), 99.5);
+  // Not live: the whole Score.
+  assert.deepEqual(seekRange(state(98, 100)), { min: 0, max: 100 });
 });

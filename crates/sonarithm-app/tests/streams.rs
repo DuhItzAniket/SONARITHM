@@ -146,3 +146,54 @@ fn a11y_16_errors_are_spoken_even_from_a_hidden_stream() {
         "no folder in the text: {error:?}"
     );
 }
+
+/// ADR-0012, AGENTS rule 9 (B06-T06): no connection is attempted before the user's
+/// confirmation. A recording connector stands in for the network: describing sources for
+/// the consent prompt (`stream_offer`) never calls it, and `stream_connect` calls it
+/// exactly once per approved offer. It opens nothing, so no network is touched.
+#[test]
+fn adr_0012_no_connection_is_attempted_before_the_consent() {
+    use std::sync::Mutex;
+
+    use sonarithm_app::StreamConnector;
+
+    let calls: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = Arc::clone(&calls);
+    let connector = StreamConnector::new(move |consent, _options| {
+        seen.lock().unwrap().push(consent.endpoint().describe());
+        Err(sonarithm_stream::StreamError::Source(
+            "recorded, never opened".to_owned(),
+        ))
+    });
+    let dir = TempDir::new("consent-record");
+    let config = AppConfig::new(dir.path().join("config"))
+        .with_audio(AudioOutput::null())
+        .with_stream_connector(connector);
+    let mut app = App::new(config, Arc::new(CollectingSink::new())).unwrap();
+    let mut send = |request: Value| app.dispatch_json(&request.to_string());
+    let file = dir.path().join("sensor.csv");
+    std::fs::write(&file, "").unwrap();
+    let mut tokens = Vec::new();
+    for args in [
+        json!({ "transport": "websocket", "url": "ws://192.0.2.1:9/" }),
+        json!({ "transport": "osc", "port": "9000" }),
+        json!({ "transport": "tail", "path": file }),
+    ] {
+        let offer = send(json!({ "command": "stream_offer", "args": args })).unwrap();
+        tokens.push(offer["token"].clone());
+    }
+    assert!(
+        calls.lock().unwrap().is_empty(),
+        "an offer attempted a connection: {:?}",
+        calls.lock().unwrap()
+    );
+    // The user approves the first one: one call, for that endpoint only.
+    let failed = send(json!({ "command": "stream_connect", "args": { "token": tokens[0] } }));
+    assert_eq!(failed.unwrap_err().code, "SNR-APP-072");
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    assert!(calls.lock().unwrap()[0].contains("192.0.2.1"));
+    // A used token is refused before any connection is attempted.
+    let again = send(json!({ "command": "stream_connect", "args": { "token": tokens[0] } }));
+    assert_eq!(again.unwrap_err().code, "SNR-APP-072");
+    assert_eq!(calls.lock().unwrap().len(), 1, "one approval, one attempt");
+}

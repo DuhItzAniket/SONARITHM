@@ -49,6 +49,10 @@ A reply is tagged by `reply`, for example `{ "reply": "transport", "status": "pa
 
 Every transport command replies with the authoritative `TransportState`. The UI renders it and never assumes an intent succeeded.
 
+> Amended 2026-11-28, B06-T06: `TransportState.liveBand` added, approved by the coordinator under the owner's delegation, additive.
+
+While playback is live, `liveBand` (a `LiveBand`, `{ startS, endS }` in Score seconds) is the band behind the newest data that the app core keeps the playhead in; it is `null` otherwise. The UI limits its seeks to it and never repeats the app core's lag constants. `PROTOCOL_VERSION` stays 1 (§5).
+
 Spec and data problems are results, not errors: `compile` replies with a `CompileReport` (diagnostics with codes, rules and JSON pointers, and whether a Score was produced). `IpcError` is for commands that could not run.
 
 ### 3. Errors
@@ -98,6 +102,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-11-26 | Functions, Projects: project format 1.1 stores a function dataset as its definition, so `SNR-APP-089` and the autosave notice are retired (C03-T08, RFC-0002 §12); no command or reply changes |
 | 2026-11-28 | `nav_query` and `NavQuery` added (B03-T09): the query menu's summary, minimum, maximum, range and value at x, answered as a response announcement without moving the cursor; `NavQuery` is non-exhaustive for ECHOMETRIC's statistics (C05-T06). `NavResult.cue` added: whether the move played the point's cue. Designed 2026-11-01; approved by the coordinator under the owner's delegation, 2026-11-28; additive |
 | 2026-11-28 | The settings gain `keyboard.singleKeyCommands` (KB-02's group switch) beside the existing `keymap` (B03-T09). `settings_set` refuses a reserved combination with `SNR-APP-091`; keys in a project's profile are ignored with the settings notice `SNR-APP-092` (ADR-0020, amended the same day). Designed 2026-11-01; approved by the coordinator under the owner's delegation, 2026-11-28; additive |
+| 2026-11-28 | `TransportState.liveBand` and `LiveBand` added (B06-T06): the live playhead's band, so the UI's seeks stay where the app core keeps the playhead; approved by the coordinator under the owner's delegation; additive. The injectable `StreamConnector` in `AppConfig` is an app-core API for tests, not part of the protocol |
 
 #### Cursor
 

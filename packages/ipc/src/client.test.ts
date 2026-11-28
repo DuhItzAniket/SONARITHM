@@ -21,6 +21,7 @@ const stopped: TransportState = {
   loaded: true,
   device: null,
   live: false,
+  liveBand: null,
   xruns: 0,
   muted: false,
   excludedTracks: [],

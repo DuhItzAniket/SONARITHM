@@ -7,24 +7,19 @@ import type { TransportState } from "@sonarithm/ipc";
 export const SEEK_STEP_S = 5;
 
 /**
- * The live lag of `sonarithm-app`'s `live.rs` (`LAG`, 2 s): while live, the app core keeps
- * the playhead from 2 × LAG to LAG / 4 behind the newest data and moves it back from
- * anywhere else. Mirrored here so a seek stays where it is sent; the two must change
- * together.
+ * Where a seek may go: the whole Score, or while live the band behind the newest data that
+ * the app core keeps the playhead in (`TransportState.liveBand`; ADR-0017), so a seek
+ * stays where it is sent.
  */
-export const LIVE_LAG_S = 2;
-
-/** Where a seek may go: the whole Score, or the band behind the newest data when live. */
 export function seekRange(state: TransportState): {
   readonly min: number;
   readonly max: number;
 } {
-  const end = state.durationS;
-  if (!state.live) return { min: 0, max: end };
-  return {
-    min: Math.max(0, end - 2 * LIVE_LAG_S),
-    max: Math.max(0, end - LIVE_LAG_S / 4),
-  };
+  const band = state.liveBand;
+  if (state.live && band !== null) {
+    return { min: band.startS, max: band.endS };
+  }
+  return { min: 0, max: state.durationS };
 }
 
 /** `seconds` inside the range. */

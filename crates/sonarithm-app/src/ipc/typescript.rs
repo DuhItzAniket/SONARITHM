@@ -116,6 +116,7 @@ pub fn typescript() -> String {
     declare::<TrackInfo>(&mut out, &cfg);
     declare::<PlaybackStatus>(&mut out, &cfg);
     declare::<LoopSpan>(&mut out, &cfg);
+    declare::<crate::ipc::LiveBand>(&mut out, &cfg);
     declare::<TransportState>(&mut out, &cfg);
     declare::<ClockAnchor>(&mut out, &cfg);
     declare::<crate::ipc::CursorState>(&mut out, &cfg);
