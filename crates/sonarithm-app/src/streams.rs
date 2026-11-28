@@ -13,15 +13,21 @@
 //! [`RateLimiter`] (at most one notice per stream every 5 s, summed up; errors and alarms
 //! never dropped) and hands the notices to the speech sequencer as stream announcements.
 //! Each stream can be paused, resumed, hidden and stopped at any time.
+//!
+//! The connection itself is opened by a [`StreamConnector`]: `sonarithm_stream::connect`
+//! unless the host supplies another. Tests supply a recording one to prove that
+//! `stream_offer` never connects and `stream_connect` connects exactly once, without
+//! touching any network (B06-T06).
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use sonarithm_audaxis::announce::{Announcement, Class};
 use sonarithm_core::Seconds;
 use sonarithm_i18n::{Args, Localizer};
 use sonarithm_sonotrace::rate_limit::{EventKind, Notice, RateLimiter, StreamEvent, StreamState};
-use sonarithm_stream::{Connection, ConnectionState, Endpoint};
+use sonarithm_stream::{Connection, ConnectionState, Consent, Endpoint, Options, StreamError};
 
 use crate::codes;
 use crate::ipc::{IpcError, StreamConnection, StreamInfo, StreamNotices};
@@ -29,6 +35,45 @@ use crate::ipc::{IpcError, StreamConnection, StreamInfo, StreamNotices};
 /// Rows a stream keeps: memory stays bounded at any rate (PB-11), and at 1 kHz this is
 /// 100 s of history. Live playback compiles only the spec's `window` of it (B06-T07).
 pub(crate) const STREAM_ROWS: u64 = 100_000;
+
+/// Opens an approved stream (ADR-0012): `sonarithm_stream::connect` by default. The app
+/// core calls it only from `stream_connect`, with the consent the user's confirmation of
+/// one offer made, so a recording connector in a test sees exactly the connections the
+/// user approved and nothing from `stream_offer` (B06-T06).
+#[derive(Clone)]
+pub struct StreamConnector(Arc<Connect>);
+
+type Connect = dyn Fn(Consent, Options) -> Result<Connection, StreamError> + Send + Sync;
+
+impl StreamConnector {
+    /// A connector that opens streams with `connect`.
+    pub fn new(
+        connect: impl Fn(Consent, Options) -> Result<Connection, StreamError> + Send + Sync + 'static,
+    ) -> Self {
+        Self(Arc::new(connect))
+    }
+
+    /// Opens the stream the user approved.
+    pub(crate) fn connect(
+        &self,
+        consent: Consent,
+        options: Options,
+    ) -> Result<Connection, StreamError> {
+        (self.0)(consent, options)
+    }
+}
+
+impl Default for StreamConnector {
+    fn default() -> Self {
+        Self::new(sonarithm_stream::connect)
+    }
+}
+
+impl std::fmt::Debug for StreamConnector {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StreamConnector")
+    }
+}
 
 /// The transport name and target of `endpoint` as the protocol shows them: a file by its
 /// name alone (ADR-0017 §7), URLs without user information.

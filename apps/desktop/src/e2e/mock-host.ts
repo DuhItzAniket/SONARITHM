@@ -47,6 +47,7 @@ let transport: TransportState = {
   loaded: false,
   device: null,
   live: false,
+  liveBand: null,
   xruns: 0,
   muted: false,
   excludedTracks: [],

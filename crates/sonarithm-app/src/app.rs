@@ -29,6 +29,7 @@ use crate::ipc::{
 use crate::jobs::{Failure, JobQueue, Output, Work};
 use crate::settings::{Settings, SettingsStore};
 use crate::speech::{SequencerConfig, SpeakerSource};
+use crate::streams::StreamConnector;
 use crate::streams::{self, StreamAction};
 use crate::transport::{Action, AudioOutput, OutputConfig, Transport};
 
@@ -57,6 +58,8 @@ pub struct AppConfig {
     pub data_dir: Option<PathBuf>,
     /// Makes the self-voicing speaker, if this host offers self-voicing (A11Y-19).
     pub speaker: Option<SpeakerSource>,
+    /// Opens approved live streams (ADR-0012): `sonarithm_stream::connect` by default.
+    pub streams: StreamConnector,
 }
 
 impl AppConfig {
@@ -68,7 +71,16 @@ impl AppConfig {
             audio: AudioOutput::System,
             data_dir: None,
             speaker: None,
+            streams: StreamConnector::default(),
         }
+    }
+
+    /// The same configuration with another stream connector, such as a recording one in a
+    /// test of the consent (B06-T06).
+    #[must_use]
+    pub fn with_stream_connector(mut self, streams: StreamConnector) -> Self {
+        self.streams = streams;
+        self
     }
 
     /// The same configuration with optional self-voicing through `speaker` (B03-T07).
@@ -125,6 +137,8 @@ enum Snapshot {
 /// a host keeps it behind one lock. Its threads report through the [`EventSink`].
 pub struct App {
     snr: Sonarithm,
+    /// Opens approved streams (`stream_connect` only; ADR-0012).
+    connector: StreamConnector,
     /// Formats announcements; `None` only if the embedded catalogue is broken.
     localizer: Option<Localizer>,
     /// Interaction choices made in this session: the explicit-UI-action layer (12 §3).
@@ -182,6 +196,7 @@ impl App {
             audio,
             data_dir,
             speaker,
+            streams: connector,
         } = config;
         let data_dir = data_dir.unwrap_or_else(|| config_dir.clone());
         let autosaves = crate::project::Autosaves::new(data_dir.join("autosave"));
@@ -203,6 +218,7 @@ impl App {
             .unwrap_or_else(|_| Sonarithm::new());
         let app = Self {
             snr,
+            connector,
             localizer: Localizer::new(LOCALE).ok(),
             session_prefs,
             offers: BTreeMap::new(),
@@ -422,7 +438,7 @@ impl App {
         let options =
             sonarithm_stream::Options::new(sonarithm_stream::Capacity::Rows(streams::STREAM_ROWS));
         let consent = sonarithm_stream::Consent::user_approved(endpoint.clone());
-        let connection = sonarithm_stream::connect(consent, options).map_err(|err| {
+        let connection = self.connector.connect(consent, options).map_err(|err| {
             IpcError::new(
                 &codes::STREAM_CONNECT,
                 format!("The stream could not start: {err}."),

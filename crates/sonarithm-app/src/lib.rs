@@ -54,5 +54,6 @@ mod transport;
 mod views;
 
 pub use app::{App, AppConfig};
+pub use streams::StreamConnector;
 pub use events::{CollectingSink, EventSink, NullSink};
 pub use transport::AudioOutput;
