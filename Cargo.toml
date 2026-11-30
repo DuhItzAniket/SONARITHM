@@ -125,7 +125,7 @@ cpal = { version = "0.18.2", features = ["realtime"] }
 # version cpal's `realtime` feature uses.
 audio_thread_priority = { version = "0.35", default-features = false }
 # The Windows WASAPI backend of ADR-0016 (RAW and exclusive mode); only sonarithm-audio.
-wasapi = "0.26.0"
+wasapi = "0.27.0"
 # The performance counter for latency measurement (the clock WASAPI timestamps use); the
 # version cpal and wasapi already use.
 windows = { version = "0.62.2", default-features = false, features = ["Win32_Foundation", "Win32_System_Performance"] }
