@@ -57,7 +57,7 @@ catalog:
   prettier: ^3.10.1
   # CSS lint: no hard-coded colours, spacing or durations, and the design-language
   # anti-patterns (coding-standards §12.6; B02-T01).
-  stylelint: ^17.16.0
+  stylelint: ^18.1.0
   # TypeScript stays on 6.0.x while typescript-eslint supports only TypeScript < 6.1.
   # typescript-eslint 8.73 takes minimatch ^11.0.1 (Dependabot alert 5, GHSA-g3hv-75wg-m249).
   typescript: ~6.0.3
