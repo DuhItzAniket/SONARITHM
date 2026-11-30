@@ -117,7 +117,7 @@ chardetng = "1.0.0"         # encoding guess for CSV that is not UTF-8
 csv = "1.4.0"
 encoding_rs = "0.8.42"
 # Civil date-time parsing only: no time-zone database, no system clock.
-jiff = { version = "0.2.38", default-features = false, features = ["std"] }
+jiff = { version = "1.0.2", default-features = false, features = ["std"] }
 # Audio output (ADR-0004), behind sonarithm-audio's AudioBackend; only that crate may use it.
 # `realtime` promotes the device thread (audio_thread_priority, MPL-2.0; no D-Bus).
 cpal = { version = "0.18.2", features = ["realtime"] }
