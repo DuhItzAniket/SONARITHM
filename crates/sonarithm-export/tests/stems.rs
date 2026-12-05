@@ -217,7 +217,7 @@ fn without_stems_the_manifest_stays_version_3() {
         .unwrap()
         .manifest;
     assert_eq!(manifest.manifest_version, MANIFEST_VERSION_BASE);
-    assert!(manifest.stems.is_empty());
+    assert_eq!(manifest.stems, []);
     let text = std::fs::read_to_string(dir.join("x.render.json")).unwrap();
     assert!(!text.contains("\"stems\""));
     assert!(!dir.join("x.data.wav").exists());
@@ -297,7 +297,7 @@ fn a_stored_version_3_manifest_still_reads() {
     assert!(schemas.validate(&instance, index).is_ok());
     let read: sonarithm_export::RenderManifest = serde_json::from_str(&text).unwrap();
     assert_eq!(read.manifest_version, 3);
-    assert!(read.stems.is_empty());
+    assert_eq!(read.stems, []);
     assert_eq!(read.required_version(), MANIFEST_VERSION_BASE);
     assert_eq!(read.to_json().unwrap(), text);
 }

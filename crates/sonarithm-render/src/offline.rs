@@ -233,7 +233,7 @@ mod tests {
     /// C04-T07 (FR-102): the stems of all buses sum to the master, below −120 dBFS.
     #[test]
     fn stems_sum_to_the_master() {
-        let (worst, limited) = residual(&two_buses(0.0));
+        let (worst, limited) = residual(&two_buses(-18.0));
         assert_eq!(limited, 0);
         assert!(worst < 1e-6, "largest residual {worst}");
     }

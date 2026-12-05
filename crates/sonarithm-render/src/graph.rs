@@ -931,48 +931,45 @@ impl Graph {
             (true, Some(tl), Some(tr)) => Some((tl, tr)),
             _ => None,
         };
-        match stem {
-            Some((tap_left, tap_right)) => {
-                for (((l, r), tl), tr) in left
-                    .iter_mut()
-                    .zip(right.iter_mut())
-                    .zip(tap_left.iter_mut())
-                    .zip(tap_right.iter_mut())
-                {
-                    let mut g = self.master_gain.next_value() * self.duck_gain.next_value();
-                    if let Some(ramp) = &mut self.startup {
-                        g *= ramp.next_gain();
-                    }
-                    *l *= g;
-                    *r *= g;
-                    *tl *= g;
-                    *tr *= g;
+        if let Some((tap_left, tap_right)) = stem {
+            for (((l, r), tl), tr) in left
+                .iter_mut()
+                .zip(right.iter_mut())
+                .zip(tap_left.iter_mut())
+                .zip(tap_right.iter_mut())
+            {
+                let mut g = self.master_gain.next_value() * self.duck_gain.next_value();
+                if let Some(ramp) = &mut self.startup {
+                    g *= ramp.next_gain();
                 }
-                // The master's limiter gain, applied to the stem too.
-                self.limiter
-                    .process_tapped(left, right, tap_left, tap_right);
-                for (frame, (l, r)) in out.iter_mut().zip(tap_left.iter().zip(tap_right.iter())) {
-                    *frame = [*l, *r];
-                    peak[0] = peak[0].max(l.abs());
-                    peak[1] = peak[1].max(r.abs());
-                }
+                *l *= g;
+                *r *= g;
+                *tl *= g;
+                *tr *= g;
             }
-            None => {
-                for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                    let mut g = self.master_gain.next_value() * self.duck_gain.next_value();
-                    if let Some(ramp) = &mut self.startup {
-                        g *= ramp.next_gain();
-                    }
-                    *l *= g;
-                    *r *= g;
+            // The master's limiter gain, applied to the stem too.
+            self.limiter
+                .process_tapped(left, right, tap_left, tap_right);
+            for (frame, (l, r)) in out.iter_mut().zip(tap_left.iter().zip(tap_right.iter())) {
+                *frame = [*l, *r];
+                peak[0] = peak[0].max(l.abs());
+                peak[1] = peak[1].max(r.abs());
+            }
+        } else {
+            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                let mut g = self.master_gain.next_value() * self.duck_gain.next_value();
+                if let Some(ramp) = &mut self.startup {
+                    g *= ramp.next_gain();
                 }
-                // Hearing safety: a true-peak limiter at −1 dBTP on the master (06 §10).
-                self.limiter.process(left, right);
-                for (frame, (l, r)) in out.iter_mut().zip(left.iter().zip(right.iter())) {
-                    *frame = [*l, *r];
-                    peak[0] = peak[0].max(l.abs());
-                    peak[1] = peak[1].max(r.abs());
-                }
+                *l *= g;
+                *r *= g;
+            }
+            // Hearing safety: a true-peak limiter at −1 dBTP on the master (06 §10).
+            self.limiter.process(left, right);
+            for (frame, (l, r)) in out.iter_mut().zip(left.iter().zip(right.iter())) {
+                *frame = [*l, *r];
+                peak[0] = peak[0].max(l.abs());
+                peak[1] = peak[1].max(r.abs());
             }
         }
     }

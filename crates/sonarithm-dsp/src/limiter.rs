@@ -388,7 +388,7 @@ mod tests {
         let part_a: Vec<f32> = master.iter().map(|s| s * 0.25).collect();
         let part_b: Vec<f32> = master.iter().zip(&part_a).map(|(m, a)| m - a).collect();
         let mut reference = TruePeakLimiter::new(RATE);
-        let (limited, _) = run(&mut reference, &master);
+        let (expected, _) = run(&mut reference, &master);
         let mut parts = Vec::new();
         for part in [&part_a, &part_b] {
             let mut limiter = TruePeakLimiter::new(RATE);
@@ -403,7 +403,7 @@ mod tests {
                 limiter.process_tapped(l, r, tl, tr);
             }
             // The master through a tapped limiter is the master through a plain one.
-            assert_eq!(left, limited);
+            assert_eq!(left, expected);
             assert_eq!(limiter.engaged_frames(), reference.engaged_frames());
             parts.push(tap_left);
         }
@@ -411,7 +411,7 @@ mod tests {
         let worst = parts[0]
             .iter()
             .zip(&parts[1])
-            .zip(&limited)
+            .zip(&expected)
             .map(|((a, b), m)| (f64::from(*a) + f64::from(*b) - f64::from(*m)).abs())
             .fold(0.0_f64, f64::max);
         assert!(worst < 1e-6, "largest residual {worst}");

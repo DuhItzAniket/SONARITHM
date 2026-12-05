@@ -1,0 +1,60 @@
+# 2026-12-06: C04 AXONOTE, quantize shaper and stem export
+
+> **Date(s):** 2026-12-06. **Phase:** C04. **Author:** AXONOTE lane, written by an AI agent (Claude), coordinated by the coordinator session; offline mode (no pushes, no PRs).
+> **Related:** [worklog conventions](README.md)
+
+## Context and phase
+
+- Phase: C04 ([roadmap](../../planning/roadmap.md)), tasks C04-T02 and C04-T07.
+- Starting point: only C04-T01 (#363) was done. The work was local only, on branches cut from `local/integration` at 7afb664f.
+
+## Goals
+
+- C04-T02: the `sonarithm-axonote` crate, with the `Quantize` shaper and the analysis guard.
+- C04-T07: stem export, one file per bus, with manifest entries.
+
+## What was done
+
+- **C04-T02** (branch `c04-t02-axonote-quantize`):
+  - Snapping to RFC-0004 §7 scales: named scales in 12-TET or custom cents, and custom scales. Ties go to the lower degree, and a pitch stays inside its track's range.
+  - `SNR-ENG-501` reports the resolution lost, in cents.
+  - A three-layer analysis guard (`SNR-SPEC-040`, the compiler's skip, `SNR-ENG-500`).
+  - The facade registers AXONOTE only when a spec has `music.quantize`.
+  - Tests: unit tests, a Score snapshot, property tests, and the `sdr_10` property over generated specs.
+- **C04-T07** (branch `c04-t07-stems`, on top of T02):
+  - `TruePeakLimiter::process_tapped`, `GraphConfig::stem` and `OfflineRender::stem`.
+  - `ExportOptions::with_stems`, `RenderOptions::with_stems` and CLI `--stems`.
+  - Render manifest v4 adds `stems`. A manifest records the lowest version that can read it, so exports without stems still write v3.
+  - Each stem takes the master's gains, so the stems sum to the master (F-282).
+
+## Decisions
+
+| Decision | Why | Record |
+|---|---|---|
+| AXONOTE is built per spec (`Axonote::for_spec`) and registered only when `music.quantize` is present | A shaper does not see the spec, and registering AXONOTE everywhere would change unrelated Score hashes | F-280; coordinator approval |
+| `just` tuning stays reserved | RFC-0004 Q13 asks for a cited 5-limit table, and none was found | F-281 |
+| Stems share the master's bus, limiter and normalization gains | Only this gives an exact sum. A stem played alone can sound "pumped" | F-282; ADR-0013 amendment 2026-12-06 |
+| A manifest writes the lowest version that can read it | 91 replication records and existing manifest hashes do not move | ADR-0013 amendment 2026-12-06 |
+
+## Problems and how they were solved
+
+| Problem | Cause | Resolution |
+|---|---|---|
+| The `SNR-ENG-503` test failed | Validation refuses an unknown scale in every spec version, not only 0.2 | `SNR-ENG-503` is documented as a backstop; the test now asserts `SNR-SPEC-043` |
+| The invariant property failed on shift size | A range edge moves a pitch to the degree on its other side, up to a whole step | The bound and the `SNR-ENG-501` text now say so |
+| A "quiet" stem fixture engaged the limiter | Overlapping mallet notes at 0 dB track gain | The fixture uses −18 dB; the sum held in both cases |
+| `cargo deny` advisories failed | calamine RUSTSEC-2026-0628 and a yanked pin-project-lite. Both predate this work and are outside C04 | Reported to the coordinator; not fixed here |
+
+## Measurements
+
+| What | Value | Conditions | Logged in |
+|---|---|---|---|
+| Golden audio with stems off | All cases identical, at blocks 64, 256 and 1024 | `cargo xtask golden`, Windows | here |
+| Replication | 91 specs; all 129 generated files match | `cargo xtask replication`, Windows | here |
+| Stem sum residual | < 1e-6 in float with the limiter engaged; < −90 dBFS in 24-bit | the tests in `stems.rs` and `offline.rs` | F-282 |
+
+## Next steps
+
+- The Integrator fast-forwards both branches into `local/integration` after checkpoint A.
+- Python `stems=` keyword (follow-up list).
+- C04-T03, the instrument library.
