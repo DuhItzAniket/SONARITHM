@@ -116,10 +116,11 @@ fn hex_sha256(path: &Path) -> String {
     format!("sha256:{hex}")
 }
 
-/// FR-102: in float WAV the stems sum to the master far below the tolerance, normalized
-/// and with the master limiter engaged (the stems take the master's gains).
+/// FR-102: in float WAV the stems sum to the master within 1e-6 (about −120 dBFS: f32
+/// rounding of the bus sum), normalized and with the master limiter engaged (the stems take
+/// the master's gains).
 #[test]
-fn fr_102_stems_sum_to_the_master() {
+fn fr_102_stems_sum_to_the_master_within_1e_6_in_float() {
     for (gain, limited) in [(-12.0, false), (18.0, true)] {
         let dir = scratch(&format!("sum-{gain}"));
         let options = ExportOptions::new(AudioFormat::Wav(WavEncoding::Float32)).with_stems();
@@ -140,9 +141,10 @@ fn fr_102_stems_sum_to_the_master() {
     }
 }
 
-/// The same within the golden tolerance in 24-bit PCM, where each file is quantized.
+/// The same within −90 dBFS, the golden tolerance (ADR-0013 §2), in 24-bit PCM, where each
+/// file's quantization adds at most half an LSB (about −144 dBFS).
 #[test]
-fn fr_102_stems_sum_to_the_master_in_24_bit() {
+fn fr_102_stems_sum_to_the_master_within_minus_90_dbfs_in_24_bit() {
     let dir = scratch("pcm24");
     let options = ExportOptions::new(AudioFormat::Wav(WavEncoding::Pcm24)).with_stems();
     let manifest = export(&score(0.0), &options, &ManifestInputs::default(), &dir, "x")
@@ -268,4 +270,34 @@ fn stems_are_deterministic_and_share_the_master_gain() {
         first.output.gain_db
     );
     let _ = (std::fs::remove_dir_all(a), std::fs::remove_dir_all(b));
+}
+
+/// The coordinator's reader condition for manifest version 4: a stored version 3 manifest
+/// (written before C04-T07) still validates against the version 3 schema, reads with this
+/// build's reader, keeps its version and has no stems, and writes back byte for byte.
+#[test]
+fn a_stored_version_3_manifest_still_reads() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/v3.render.json");
+    let text = std::fs::read_to_string(fixture)
+        .unwrap()
+        .replace("\r\n", "\n");
+    let instance: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let v3: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../schemas/sonarithm-render-manifest-3.schema.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let mut schemas = boon::Schemas::new();
+    let mut compiler = boon::Compiler::new();
+    compiler.add_resource("urn:v3-stored", v3).unwrap();
+    let index = compiler.compile("urn:v3-stored", &mut schemas).unwrap();
+    assert!(schemas.validate(&instance, index).is_ok());
+    let read: sonarithm_export::RenderManifest = serde_json::from_str(&text).unwrap();
+    assert_eq!(read.manifest_version, 3);
+    assert!(read.stems.is_empty());
+    assert_eq!(read.required_version(), MANIFEST_VERSION_BASE);
+    assert_eq!(read.to_json().unwrap(), text);
 }

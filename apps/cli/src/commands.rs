@@ -548,6 +548,9 @@ fn render_options(audio: &Output) -> RenderOptions {
     if audio.no_cues {
         options = options.without_cues();
     }
+    if audio.stems {
+        options = options.with_stems();
+    }
     options
 }
 
@@ -604,6 +607,7 @@ fn print_rendered(rendered: &Rendered) {
     if let Some(cues) = &rendered.cues {
         also.push(file_name(cues));
     }
+    also.extend(rendered.stems.iter().map(|stem| file_name(stem)));
     line(format!("Also wrote {}.", also.join(" and ")));
     if output.limited_frames > 0 {
         line(format!(

@@ -527,6 +527,35 @@ fn render_writes_audio_manifest_and_cues() {
     );
 }
 
+/// C04-T07, 11 §2: `--stems` also writes one file per bus that has tracks, names them on
+/// standard output, and the manifest lists them (version 4) without paths.
+#[test]
+fn render_stems_writes_one_file_per_bus() {
+    let dir = render_dir("stems");
+    let wav = dir.join("temps.wav");
+    let rendered = run(&[
+        "--plain",
+        "render",
+        "temps.spec.json",
+        "-o",
+        wav.to_str().unwrap(),
+        "--stems",
+    ]);
+    assert_eq!(rendered.code, 0, "{}", rendered.transcript());
+    assert!(dir.join("temps.data.wav").is_file());
+    assert!(
+        rendered.stdout.contains("temps.data.wav"),
+        "{}",
+        rendered.stdout
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("temps.render.json")).unwrap())
+            .unwrap();
+    assert_eq!(manifest["manifestVersion"], 4);
+    assert_eq!(manifest["stems"][0]["bus"], "data");
+    assert_eq!(manifest["stems"][0]["file"], "temps.data.wav");
+}
+
 #[test]
 fn render_json_carries_the_manifest_and_the_bytes_match_the_facade() {
     let dir = render_dir("json");

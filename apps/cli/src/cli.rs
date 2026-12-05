@@ -89,6 +89,10 @@ pub(crate) struct Output {
     /// Do not write the cue sidecar (.cues.vtt).
     #[arg(long)]
     pub(crate) no_cues: bool,
+    /// Also write one file per mix bus that has tracks (data, context, earcon, monitor),
+    /// named like temps.data.flac; the stems add up to the main file.
+    #[arg(long)]
+    pub(crate) stems: bool,
 }
 
 #[derive(Debug, Args)]

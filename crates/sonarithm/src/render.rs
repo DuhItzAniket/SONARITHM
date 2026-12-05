@@ -43,6 +43,9 @@ pub struct RenderOptions {
     pub normalization: Option<Normalization>,
     /// Whether to write the `WebVTT` cue sidecar (default yes).
     pub cues: bool,
+    /// Whether to write one stem per mix bus that has tracks, `<stem>.<bus>.<ext>`, beside
+    /// the master; they sum to it (C04-T07, 06 §7; default no).
+    pub stems: bool,
 }
 
 impl Default for RenderOptions {
@@ -52,6 +55,7 @@ impl Default for RenderOptions {
             sample_rate: None,
             normalization: None,
             cues: true,
+            stems: false,
         }
     }
 }
@@ -90,6 +94,13 @@ impl RenderOptions {
         self.cues = false;
         self
     }
+
+    /// The same options, also writing the stems (see [`RenderOptions::stems`]).
+    #[must_use]
+    pub fn with_stems(mut self) -> Self {
+        self.stems = true;
+        self
+    }
 }
 
 /// What [`Sonarithm::render_to_file`] wrote.
@@ -102,6 +113,8 @@ pub struct Rendered {
     pub manifest_path: PathBuf,
     /// The cue sidecar, `<stem>.cues.vtt`, when written.
     pub cues: Option<PathBuf>,
+    /// The stems, `<stem>.<bus>.<ext>`, in bus order, when asked for.
+    pub stems: Vec<PathBuf>,
     /// The manifest as written.
     pub manifest: RenderManifest,
     /// Render diagnostics, such as an unknown instrument replaced by the default.
@@ -147,6 +160,7 @@ fn settings(
     export.block_size = block;
     export.normalization = normalization;
     export.cues = options.cues;
+    export.stems = options.stems;
     Ok(Settings { options: export })
 }
 
@@ -250,7 +264,14 @@ impl Sonarithm {
             .cues
             .as_ref()
             .map(|cues| directory.join(&cues.file));
+        let stems = exported
+            .manifest
+            .stems
+            .iter()
+            .map(|stem| directory.join(&stem.file))
+            .collect();
         Ok(Rendered {
+            stems,
             audio: directory.join(&exported.manifest.output.file),
             manifest_path: directory.join(format!("{stem}.render.json")),
             cues,
