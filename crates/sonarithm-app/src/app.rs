@@ -294,6 +294,7 @@ impl App {
             Request::TransportPause => self.pause(),
             Request::TransportStop => self.act(Action::Stop),
             Request::TransportSeek { seconds } => self.act(Action::Seek(seconds)),
+            Request::TransportSeekBy { delta_s } => self.act(Action::SeekBy(delta_s)),
             Request::TransportSetSpeed { speed } => self.act(Action::Speed(speed)),
             Request::TransportSetLoop { range } => self.act(Action::Loop(range)),
             Request::StopAll => self.act(Action::StopAll),
@@ -308,15 +309,14 @@ impl App {
             Request::DevicesList => self.devices(),
             Request::DeviceSelect { id } => self.device_select(id),
             Request::AnnounceRepeat => self.announce_repeat(),
-            request @ Request::StreamOffer { .. } => self.stream_offer_request(request),
-            Request::StreamConnect { token } => self.stream_connect(token),
-            Request::StreamPause { id } => self.stream_act(id, StreamAction::Pause),
-            Request::StreamResume { id } => self.stream_act(id, StreamAction::Resume),
-            Request::StreamHide { id } => self.stream_act(id, StreamAction::Hide),
-            Request::StreamStop { id } => self.stream_act(id, StreamAction::Stop),
-            Request::StreamList => Ok(Reply::Streams {
-                streams: self.transport.stream_list()?,
-            }),
+            request @ (Request::StreamOffer { .. }
+            | Request::StreamConnect { .. }
+            | Request::StreamPause { .. }
+            | Request::StreamResume { .. }
+            | Request::StreamHide { .. }
+            | Request::StreamSet { .. }
+            | Request::StreamStop { .. }
+            | Request::StreamList) => self.streams_request(request),
             Request::LiveStart { stream } => self.live_start(stream),
             Request::LiveStop => self.live_stop(),
             Request::ProfileList => Ok(self.profile_list(&[])),
@@ -366,27 +366,6 @@ impl App {
         }
     }
 
-    /// `stream_offer`'s arguments from its request (kept out of [`App::run`] for its length).
-    fn stream_offer_request(&mut self, request: Request) -> Result<Reply, IpcError> {
-        let Request::StreamOffer {
-            transport,
-            url,
-            port,
-            topic,
-            path,
-        } = request
-        else {
-            return Err(IpcError::new(&codes::BAD_REQUEST, "Not a stream offer."));
-        };
-        self.stream_offer(
-            &transport,
-            url.as_deref(),
-            port.as_deref(),
-            topic.as_deref(),
-            path.as_deref(),
-        )
-    }
-
     /// Runs an editing command and, when it succeeds, marks the session changed (and
     /// autosaves when due).
     fn edit(
@@ -404,7 +383,39 @@ impl App {
         Ok(reply)
     }
 
+    /// The live stream commands (B06-T05, B06-T06).
+    fn streams_request(&mut self, request: Request) -> Result<Reply, IpcError> {
+        match request {
+            Request::StreamOffer {
+                transport,
+                url,
+                port,
+                topic,
+                path,
+            } => self.stream_offer(
+                &transport,
+                url.as_deref(),
+                port.as_deref(),
+                topic.as_deref(),
+                path.as_deref(),
+            ),
+            Request::StreamConnect { token } => self.stream_connect(token),
+            Request::StreamPause { id } => self.stream_act(id, StreamAction::Pause),
+            Request::StreamResume { id } => self.stream_act(id, StreamAction::Resume),
+            Request::StreamHide { id } => self.stream_act(id, StreamAction::Hide),
+            Request::StreamSet { id, paused, hidden } => {
+                self.stream_act(id, StreamAction::Set { paused, hidden })
+            }
+            Request::StreamStop { id } => self.stream_act(id, StreamAction::Stop),
+            _ => Ok(Reply::Streams {
+                streams: self.transport.stream_list()?,
+            }),
+        }
+    }
+
     /// Describes a stream source for the consent prompt and keeps it under a one-time token.
+    /// It reads only the text the user gave: nothing on disk or the network is touched
+    /// before the user confirms (ADR-0012; B06-T06 review).
     fn stream_offer(
         &mut self,
         transport: &str,
@@ -415,6 +426,9 @@ impl App {
     ) -> Result<Reply, IpcError> {
         let endpoint = streams::endpoint(transport, url, port, topic, path)?;
         let (transport, target, topic) = streams::target(&endpoint);
+        let host = path
+            .filter(|_| transport == "tail")
+            .and_then(streams::network_host);
         let token = self.next_offer;
         self.next_offer += 1;
         self.offers.insert(token, endpoint);
@@ -423,11 +437,13 @@ impl App {
             transport: transport.to_owned(),
             target,
             topic,
+            host,
         }))
     }
 
     /// Opens the offered stream: the user approved it (ADR-0012, A11Y-16). The token is
-    /// used up, so one approval opens one connection.
+    /// used up, so one approval opens one connection. Only now is a file to follow
+    /// resolved, since that may contact a network host.
     fn stream_connect(&mut self, token: u64) -> Result<Reply, IpcError> {
         let endpoint = self.offers.remove(&token).ok_or_else(|| {
             IpcError::new(
@@ -435,6 +451,7 @@ impl App {
                 format!("No stream offer has the token {token}, or it was used already."),
             )
         })?;
+        let endpoint = self.connector.resolve(endpoint)?;
         let options =
             sonarithm_stream::Options::new(sonarithm_stream::Capacity::Rows(streams::STREAM_ROWS));
         let consent = sonarithm_stream::Consent::user_approved(endpoint.clone());

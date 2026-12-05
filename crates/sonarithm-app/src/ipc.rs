@@ -56,6 +56,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("transport_pause", "transport"),
     ("transport_stop", "transport"),
     ("transport_seek", "transport"),
+    ("transport_seek_by", "transport"),
     ("transport_set_speed", "transport"),
     ("transport_set_loop", "transport"),
     ("stop_all", "transport"),
@@ -84,6 +85,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("stream_pause", "streams"),
     ("stream_resume", "streams"),
     ("stream_hide", "streams"),
+    ("stream_set", "streams"),
     ("stream_stop", "streams"),
     ("stream_list", "streams"),
     ("live_start", "transport"),
@@ -216,10 +218,19 @@ pub enum Request {
     TransportPause,
     /// Stops and returns to the start.
     TransportStop,
-    /// Moves the playhead.
+    /// Moves the playhead to a position: at most the Score's duration, and while live
+    /// inside `TransportState.liveBand`. The reply's position is where it went.
     TransportSeek {
         /// Seconds from the start of the Score, at most its duration.
         seconds: f64,
+    },
+    /// Moves the playhead by `deltaS` seconds from where it really is now, not from the
+    /// last state the UI saw (B06-T06 review; additive, approved by the coordinator on
+    /// 2026-11-28). Clamped to the Score, and while live to `TransportState.liveBand`;
+    /// the reply's position is where it went.
+    TransportSeekBy {
+        /// Seconds to move: negative is back, positive is forward.
+        delta_s: f64,
     },
     /// Changes the playback speed without changing pitch.
     TransportSetSpeed {
@@ -347,6 +358,17 @@ pub enum Request {
     StreamHide {
         /// The stream's ID.
         id: String,
+    },
+    /// Sets a stream's pause and hide together, so turning one off never lifts the other
+    /// for a moment (B06-T06 review; additive, approved by the coordinator on 2026-11-28).
+    /// Both off resumes it. Replies [`Reply::Streams`].
+    StreamSet {
+        /// The stream's ID.
+        id: String,
+        /// Paused: its data is discarded and its notices wait.
+        paused: bool,
+        /// Hidden: its notices go to the log only.
+        hidden: bool,
     },
     /// Stops and closes a stream. Replies [`Reply::Streams`].
     StreamStop {
@@ -717,6 +739,7 @@ impl Request {
             Self::TransportPause => "transport_pause",
             Self::TransportStop => "transport_stop",
             Self::TransportSeek { .. } => "transport_seek",
+            Self::TransportSeekBy { .. } => "transport_seek_by",
             Self::TransportSetSpeed { .. } => "transport_set_speed",
             Self::TransportSetLoop { .. } => "transport_set_loop",
             Self::StopAll => "stop_all",
@@ -745,6 +768,7 @@ impl Request {
             Self::StreamPause { .. } => "stream_pause",
             Self::StreamResume { .. } => "stream_resume",
             Self::StreamHide { .. } => "stream_hide",
+            Self::StreamSet { .. } => "stream_set",
             Self::StreamStop { .. } => "stream_stop",
             Self::StreamList => "stream_list",
             Self::LiveStart { .. } => "live_start",
@@ -1548,6 +1572,11 @@ pub struct StreamOfferInfo {
     pub target: String,
     /// The MQTT topic, if any.
     pub topic: Option<String>,
+    /// The host a file to follow is read from over the network (`\\host\share\…`), so
+    /// the prompt can say that host will be contacted; `null` for a local file and for
+    /// the other transports, whose target says where they connect. Read from the path's
+    /// text alone (B06-T06 review; additive, approved by the coordinator on 2026-11-28).
+    pub host: Option<String>,
 }
 
 /// A profile in the list (ADR-0020).

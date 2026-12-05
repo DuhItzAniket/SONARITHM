@@ -197,3 +197,94 @@ fn adr_0012_no_connection_is_attempted_before_the_consent() {
     assert_eq!(again.unwrap_err().code, "SNR-APP-072");
     assert_eq!(calls.lock().unwrap().len(), 1, "one approval, one attempt");
 }
+
+/// ADR-0012, AGENTS rule 9 (B06-T06 review): resolving a network path such as
+/// `\\203.0.113.5\share\log.csv` opens a session with that host, so `stream_offer` reads the
+/// path's text only. A recording resolver stands in for the filesystem: the offer never
+/// calls it, and names the host for the prompt; only `stream_connect` resolves, once,
+/// before any connection.
+#[test]
+fn adr_0012_an_offer_touches_no_filesystem_and_names_a_network_host() {
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+
+    use sonarithm_app::StreamConnector;
+
+    let resolved: Arc<Mutex<Vec<PathBuf>>> = Arc::default();
+    let connected: Arc<Mutex<u32>> = Arc::default();
+    let (seen, opened) = (Arc::clone(&resolved), Arc::clone(&connected));
+    let connector = StreamConnector::new(move |_consent, _options| {
+        *opened.lock().unwrap() += 1;
+        Err(sonarithm_stream::StreamError::Source(
+            "recorded, never opened".to_owned(),
+        ))
+    })
+    .with_resolver(move |path| {
+        seen.lock().unwrap().push(path.to_path_buf());
+        Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+    });
+    let dir = TempDir::new("consent-resolve");
+    let config = AppConfig::new(dir.path().join("config"))
+        .with_audio(AudioOutput::null())
+        .with_stream_connector(connector);
+    let mut app = App::new(config, Arc::new(CollectingSink::new())).unwrap();
+    let mut send = |request: Value| app.dispatch_json(&request.to_string());
+    // A network path where `\\` starts one (Windows); elsewhere an absolute path whose
+    // folder does not exist, which an offer that looked at the disk would refuse.
+    let (path, host) = if cfg!(windows) {
+        (r"\\203.0.113.5\share\log.csv", json!("203.0.113.5"))
+    } else {
+        ("/nonexistent-sonarithm-folder/log.csv", Value::Null)
+    };
+    let offer =
+        send(json!({ "command": "stream_offer", "args": { "transport": "tail", "path": path } }))
+            .unwrap();
+    assert_eq!(
+        offer["target"], "log.csv",
+        "the file alone, never its folders"
+    );
+    assert_eq!(offer["host"], host);
+    assert!(
+        resolved.lock().unwrap().is_empty(),
+        "the offer resolved the path"
+    );
+    // Confirmed: resolved once, and the unresolvable path connects to nothing.
+    let refused = send(json!({ "command": "stream_connect", "args": { "token": offer["token"] } }));
+    assert_eq!(refused.unwrap_err().code, "SNR-APP-071");
+    assert_eq!(resolved.lock().unwrap().len(), 1);
+    assert_eq!(*connected.lock().unwrap(), 0);
+    // A local file names no host.
+    let local = dir.path().join("sensor.csv");
+    let offer =
+        send(json!({ "command": "stream_offer", "args": { "transport": "tail", "path": local } }))
+            .unwrap();
+    assert_eq!(offer["host"], Value::Null);
+}
+
+/// B06-T06 review: `stream_set` sets pause and hide in one call, so resuming a hidden
+/// stream keeps it hidden throughout, and both off resumes it.
+#[test]
+fn a11y_16_pause_and_hide_are_set_together() {
+    let mut h = Harness::new("stream-set");
+    let file = h.dir.path().join("sensor.csv");
+    std::fs::write(&file, "").unwrap();
+    let id = h.follow(&file)["streams"][0]["id"].clone();
+    let state = |reply: Value| {
+        let stream = reply["streams"][0].clone();
+        (stream["connection"].clone(), stream["notices"].clone())
+    };
+    let set = |h: &mut Harness, paused: bool, hidden: bool| {
+        h.send(&json!({ "command": "stream_set", "args": { "id": id, "paused": paused, "hidden": hidden } }))
+            .unwrap()
+    };
+    let (_, notices) = state(set(&mut h, true, true));
+    assert_eq!(notices, "hidden");
+    let (connection, notices) = state(set(&mut h, false, true));
+    assert_ne!(connection, "paused");
+    assert_eq!(notices, "hidden", "resuming kept the hide");
+    let (_, notices) = state(set(&mut h, true, false));
+    assert_eq!(notices, "paused");
+    let (connection, notices) = state(set(&mut h, false, false));
+    assert_ne!(connection, "paused");
+    assert_eq!(notices, "active");
+}

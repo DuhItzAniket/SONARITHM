@@ -26,6 +26,7 @@ export const REPLY_KINDS = {
   transport_pause: "transport",
   transport_stop: "transport",
   transport_seek: "transport",
+  transport_seek_by: "transport",
   transport_set_speed: "transport",
   transport_set_loop: "transport",
   stop_all: "transport",
@@ -54,6 +55,7 @@ export const REPLY_KINDS = {
   stream_pause: "streams",
   stream_resume: "streams",
   stream_hide: "streams",
+  stream_set: "streams",
   stream_stop: "streams",
   stream_list: "streams",
   live_start: "transport",
@@ -231,7 +233,11 @@ text: string, } } | { "command": "spec_effective" } | { "command": "compile" } |
 /**
  * Seconds from the start of the Score, at most its duration.
  */
-seconds: number, } } | { "command": "transport_set_speed", "args": { 
+seconds: number, } } | { "command": "transport_seek_by", "args": { 
+/**
+ * Seconds to move: negative is back, positive is forward.
+ */
+deltaS: number, } } | { "command": "transport_set_speed", "args": { 
 /**
  * The speed, 0.25 to 4.
  */
@@ -315,7 +321,19 @@ id: string, } } | { "command": "stream_hide", "args": {
 /**
  * The stream's ID.
  */
-id: string, } } | { "command": "stream_stop", "args": { 
+id: string, } } | { "command": "stream_set", "args": { 
+/**
+ * The stream's ID.
+ */
+id: string, 
+/**
+ * Paused: its data is discarded and its notices wait.
+ */
+paused: boolean, 
+/**
+ * Hidden: its notices go to the log only.
+ */
+hidden: boolean, } } | { "command": "stream_stop", "args": { 
 /**
  * The stream's ID.
  */
@@ -2531,7 +2549,14 @@ target: string,
 /**
  * The MQTT topic, if any.
  */
-topic: string | null, };
+topic: string | null, 
+/**
+ * The host a file to follow is read from over the network (`\\host\share\…`), so
+ * the prompt can say that host will be contacted; `null` for a local file and for
+ * the other transports, whose target says where they connect. Read from the path's
+ * text alone (B06-T06 review; additive, approved by the coordinator on 2026-11-28).
+ */
+host: string | null, };
 
 /**
  * An open stream (A11Y-16).

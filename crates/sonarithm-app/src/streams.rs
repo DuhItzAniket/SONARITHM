@@ -20,7 +20,7 @@
 //! touching any network (B06-T06).
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sonarithm_audaxis::announce::{Announcement, Class};
@@ -40,17 +40,40 @@ pub(crate) const STREAM_ROWS: u64 = 100_000;
 /// core calls it only from `stream_connect`, with the consent the user's confirmation of
 /// one offer made, so a recording connector in a test sees exactly the connections the
 /// user approved and nothing from `stream_offer` (B06-T06).
+///
+/// A file to follow is resolved by it too, and also only in `stream_connect`: resolving a
+/// network path (`\\host\share\…`) contacts that host, so `stream_offer` checks the path's
+/// text alone (B06-T06 review).
 #[derive(Clone)]
-pub struct StreamConnector(Arc<Connect>);
+pub struct StreamConnector {
+    connect: Arc<Connect>,
+    resolve: Arc<Resolve>,
+}
 
 type Connect = dyn Fn(Consent, Options) -> Result<Connection, StreamError> + Send + Sync;
+type Resolve = dyn Fn(&Path) -> std::io::Result<PathBuf> + Send + Sync;
 
 impl StreamConnector {
-    /// A connector that opens streams with `connect`.
+    /// A connector that opens streams with `connect` and resolves files to follow on the
+    /// filesystem (their folder canonicalised).
     pub fn new(
         connect: impl Fn(Consent, Options) -> Result<Connection, StreamError> + Send + Sync + 'static,
     ) -> Self {
-        Self(Arc::new(connect))
+        Self {
+            connect: Arc::new(connect),
+            resolve: Arc::new(resolve_file),
+        }
+    }
+
+    /// Resolves files to follow with `resolve` instead: an absolute path the user chose, to
+    /// the path to open.
+    #[must_use]
+    pub fn with_resolver(
+        mut self,
+        resolve: impl Fn(&Path) -> std::io::Result<PathBuf> + Send + Sync + 'static,
+    ) -> Self {
+        self.resolve = Arc::new(resolve);
+        self
     }
 
     /// Opens the stream the user approved.
@@ -59,8 +82,62 @@ impl StreamConnector {
         consent: Consent,
         options: Options,
     ) -> Result<Connection, StreamError> {
-        (self.0)(consent, options)
+        (self.connect)(consent, options)
     }
+
+    /// The endpoint to open for an approved one: a file to follow resolved, anything else
+    /// as it is.
+    ///
+    /// # Errors
+    ///
+    /// `SNR-APP-071` when a file to follow is not in an existing folder.
+    pub(crate) fn resolve(&self, endpoint: Endpoint) -> Result<Endpoint, IpcError> {
+        let Endpoint::Tail { path } = &endpoint else {
+            return Ok(endpoint);
+        };
+        let resolved = (self.resolve)(path).map_err(|_| refused(IN_A_FOLDER))?;
+        Endpoint::from_parts("tail", None, None, None, Some(&resolved.to_string_lossy()))
+            .map_err(|err| refused(&err.to_string()))
+    }
+}
+
+/// The default resolver: the file's folder canonicalised, so it must exist.
+fn resolve_file(path: &Path) -> std::io::Result<PathBuf> {
+    let missing = || std::io::Error::from(std::io::ErrorKind::NotFound);
+    let name = path.file_name().ok_or_else(missing)?;
+    let folder = path.parent().ok_or_else(missing)?.canonicalize()?;
+    Ok(folder.join(name))
+}
+
+const IN_A_FOLDER: &str = "a file to follow must be an absolute path in an existing folder";
+
+fn refused(detail: &str) -> IpcError {
+    IpcError::new(
+        &codes::STREAM_SOURCE,
+        format!("The stream source is not valid: {detail}."),
+    )
+}
+
+/// The host a file path reaches over the network, if it is a network path: `\\host\…`,
+/// `\\?\UNC\host\…`, or on Windows `//host/…`. Read from the text alone, so nothing is
+/// contacted to find out (B06-T06 review).
+pub(crate) fn network_host(path: &str) -> Option<String> {
+    let separator = |c: char| c == '\\' || (cfg!(windows) && c == '/');
+    let lower = path.to_ascii_lowercase();
+    let rest = if lower.starts_with(r"\\?\unc\") {
+        &path[8..]
+    } else if lower.starts_with(r"\\?\") || lower.starts_with(r"\\.\") {
+        // A verbatim or device path to a local drive.
+        return None;
+    } else {
+        let mut chars = path.chars();
+        match (chars.next(), chars.next()) {
+            (Some(a), Some(b)) if separator(a) && separator(b) => &path[2..],
+            _ => return None,
+        }
+    };
+    let host = rest.split(separator).next().unwrap_or_default();
+    (!host.is_empty()).then(|| host.to_owned())
 }
 
 impl Default for StreamConnector {
@@ -105,13 +182,15 @@ fn without_userinfo(url: &str) -> String {
     format!("{scheme}://{host}{path}")
 }
 
-/// The endpoint of a stream source the user chose. A file to follow must be an absolute
-/// path in an existing folder; it is canonicalised here (ADR-0017 §7).
+/// The endpoint of a stream source the user chose, from its text alone: nothing on disk or
+/// the network is touched, since this runs before the consent prompt (ADR-0012). A file to
+/// follow must be an absolute path with a file name; [`StreamConnector::resolve`] checks
+/// its folder after the user confirms (ADR-0017 §7).
 ///
 /// # Errors
 ///
-/// `SNR-APP-071` for an unknown transport, a missing or bad address, or a file outside an
-/// existing folder.
+/// `SNR-APP-071` for an unknown transport, a missing or bad address, or a file that is not
+/// an absolute path with a name.
 pub(crate) fn endpoint(
     transport: &str,
     url: Option<&str>,
@@ -119,28 +198,15 @@ pub(crate) fn endpoint(
     topic: Option<&str>,
     path: Option<&str>,
 ) -> Result<Endpoint, IpcError> {
-    let refused = |detail: String| {
-        IpcError::new(
-            &codes::STREAM_SOURCE,
-            format!("The stream source is not valid: {detail}."),
-        )
-    };
-    let path = match path {
-        Some(path) if transport == "tail" => {
-            let path = Path::new(path);
-            let name = path.file_name().filter(|_| path.is_absolute());
-            let folder = path.parent().and_then(|folder| folder.canonicalize().ok());
-            let (Some(name), Some(folder)) = (name, folder) else {
-                return Err(refused(
-                    "a file to follow must be in an existing folder".to_owned(),
-                ));
-            };
-            Some(folder.join(name).to_string_lossy().into_owned())
+    if let Some(path) = path
+        && transport == "tail"
+    {
+        let path = Path::new(path);
+        if !path.is_absolute() || path.file_name().is_none() {
+            return Err(refused(IN_A_FOLDER));
         }
-        other => other.map(str::to_owned),
-    };
-    Endpoint::from_parts(transport, url, port, topic, path.as_deref())
-        .map_err(|err| refused(err.to_string()))
+    }
+    Endpoint::from_parts(transport, url, port, topic, path).map_err(|err| refused(&err.to_string()))
 }
 
 /// What the user does to a stream.
@@ -149,6 +215,13 @@ pub(crate) enum StreamAction {
     Pause,
     Resume,
     Hide,
+    /// Both at once (B06-T06 review): `paused` pauses the data and holds the notices,
+    /// `hidden` logs the notices only, and both off resumes. One call, so turning one off
+    /// never lifts the other for a moment.
+    Set {
+        paused: bool,
+        hidden: bool,
+    },
     Stop,
 }
 
@@ -210,6 +283,18 @@ impl LiveStreams {
                 self.limiter.resume(id);
             }
             StreamAction::Hide => self.limiter.hide(id),
+            StreamAction::Set { paused, hidden } => {
+                if paused {
+                    live.connection.pause();
+                } else {
+                    live.connection.resume();
+                }
+                match (paused, hidden) {
+                    (_, true) => self.limiter.hide(id),
+                    (true, false) => self.limiter.pause(id),
+                    (false, false) => self.limiter.resume(id),
+                }
+            }
             StreamAction::Stop => {
                 if let Some(mut live) = self.streams.remove(id) {
                     live.connection.stop();
@@ -382,9 +467,39 @@ mod tests {
         assert_eq!(target(&endpoint), ("tail", "sensor.csv".to_owned(), None));
         let relative = endpoint_err("tail", Some("sensor.csv"));
         assert_eq!(relative, "SNR-APP-071");
-        let nowhere = dir.join("no such folder").join("sensor.csv");
-        assert_eq!(endpoint_err("tail", nowhere.to_str()), "SNR-APP-071");
         assert_eq!(endpoint_err("carrier pigeon", None), "SNR-APP-071");
+    }
+
+    /// B06-T06 review: an offer reads the path's text only, so a file in a folder that does
+    /// not exist is offered, and refused when it is resolved after the user confirms.
+    #[test]
+    fn a_missing_folder_is_refused_at_connect_not_at_offer() {
+        let nowhere = std::env::temp_dir()
+            .join("no such folder")
+            .join("sensor.csv");
+        let offered = endpoint("tail", None, None, None, nowhere.to_str()).unwrap();
+        let resolved = StreamConnector::default().resolve(offered);
+        assert_eq!(resolved.unwrap_err().code, "SNR-APP-071");
+    }
+
+    #[test]
+    fn network_paths_name_their_host_from_the_text() {
+        assert_eq!(
+            network_host(r"\\203.0.113.5\share\log.csv").as_deref(),
+            Some("203.0.113.5")
+        );
+        assert_eq!(
+            network_host(r"\\?\UNC\files.example\share\log.csv").as_deref(),
+            Some("files.example")
+        );
+        assert_eq!(network_host(r"\\?\C:\data\log.csv"), None);
+        assert_eq!(network_host(r"C:\data\log.csv"), None);
+        assert_eq!(network_host("/var/log/sensor.csv"), None);
+        assert_eq!(network_host(r"\\"), None);
+        assert_eq!(
+            network_host("//files.example/share/log.csv").as_deref(),
+            cfg!(windows).then_some("files.example")
+        );
     }
 
     fn endpoint_err(transport: &str, path: Option<&str>) -> String {

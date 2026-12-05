@@ -291,7 +291,8 @@ pub const UNKNOWN_STREAM: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
-/// A stream source cannot be offered: an unknown transport or a bad address.
+/// A stream source cannot be offered (an unknown transport or a bad address), or a file to
+/// follow is not in an existing folder when the user confirms it.
 pub const STREAM_SOURCE: CodeInfo = CodeInfo {
     code: "SNR-APP-071",
     severity: Severity::Error,
