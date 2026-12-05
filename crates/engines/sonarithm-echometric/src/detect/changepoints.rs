@@ -158,7 +158,7 @@ fn iterated_slope(values: &[f64]) -> f64 {
 /// The series' straight trend and its segments: of three slopes (none, the least-squares
 /// line, and the slope pooled within PELT's segments, [`iterated_slope`]), the one whose
 /// segmentation has the least penalised cost, the squared deviations from each segment's
-/// mean plus the penalty per segment, as PELT itself scores. On a ramp, the line with one
+/// mean plus the penalty per cut, and one more for a fitted slope, as PELT itself scores. On a ramp, the line with one
 /// segment wins; on a step, no slope and two segments win, so a step is never tilted into
 /// false changes; on a ramp with a step, the pooled slope and two segments win. Ties keep
 /// the earlier candidate, so a flat series keeps no slope.
@@ -171,18 +171,26 @@ fn trend_and_cuts(values: &[f64]) -> (f64, Vec<usize>) {
         0.0
     };
     let mut best: Option<(f64, f64, Vec<usize>)> = None;
-    for slope in [0.0, line_slope(values), iterated_slope(values)] {
+    for (candidate, slope) in [0.0, line_slope(values), iterated_slope(values)]
+        .into_iter()
+        .enumerate()
+    {
         let level = without(values, slope);
         let cuts = pelt(&level);
         let sums = Sums::new(&level);
         let mut bounds = vec![0usize];
         bounds.extend(cuts.iter().copied());
         bounds.push(n);
+        // A fitted slope is one more parameter, so it pays one more penalty, as a cut does:
+        // a level series keeps no slope unless a trend earns it (maint-decisions review).
+        // The first candidate fits no slope.
+        let slope_penalty = if candidate == 0 { 0.0 } else { beta };
         let cost: f64 = bounds
             .windows(2)
             .map(|pair| sums.cost(pair[0], pair[1]))
             .sum::<f64>()
-            + beta * cuts.len() as f64;
+            + beta * cuts.len() as f64
+            + slope_penalty;
         if best.as_ref().is_none_or(|(least, _, _)| cost < *least) {
             best = Some((cost, slope, cuts));
         }
@@ -312,9 +320,10 @@ fn pelt(values: &[f64]) -> Vec<usize> {
 #[must_use]
 pub fn detect(series: &Series) -> Vec<Finding> {
     let values = series.values();
-    let found = starts(values);
+    // The trend and the cuts once: each costs a dozen PELT passes.
+    let (slope, found) = trend_and_cuts(values);
     let sums = Sums::new(values);
-    let level = Sums::new(&detrended(values));
+    let level = Sums::new(&without(values, slope));
     let mut bounds = found.clone();
     bounds.push(values.len());
     let mut previous = 0usize;
