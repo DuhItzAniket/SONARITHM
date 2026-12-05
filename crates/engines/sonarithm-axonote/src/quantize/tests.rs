@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+#![allow(clippy::panic, reason = "unit tests panic on the wrong variant")]
+
 use proptest::prelude::*;
 use serde_json::json;
 use sonarithm_core::engine::{Budget, CancelToken};
@@ -164,7 +166,9 @@ proptest! {
         let shaper = Quantize::new(Scale::from_spec(&json!("F# minor pentatonic"), None).unwrap());
         shaper.shape(&mut score, &mut cx()).unwrap();
         prop_assert!(score.check().is_ok(), "{:?}", score.check());
-        let limit = shaper.scale().unwrap().max_shift().0 + 1e-9;
+        // Half the widest step, or a whole step where the range pushes a pitch to the
+        // degree on its other side.
+        let limit = 2.0 * shaper.scale().unwrap().max_shift().0 + 1e-9;
         for (after, before) in score.tracks.iter().zip(&before.tracks) {
             prop_assert_eq!(after.events.len(), before.events.len());
             for (a, b) in after.events.iter().zip(&before.events) {

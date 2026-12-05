@@ -12,6 +12,8 @@
     reason = "integration test; clippy treats its helpers as non-test code"
 )]
 
+use std::fmt::Write as _;
+
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use sonarithm_axonote::Axonote;
@@ -92,13 +94,14 @@ fn rfc_0004_presentation_score_snapshot() {
     .unwrap_or_else(|failure| panic!("{failure:?}"));
     let mut text = release_independent(&compiled.score).review_json(&ReviewOptions::default());
     text.push_str("\nAXONOTE diagnostics:\n");
-    for diagnostic in compiled.diagnostics.iter() {
+    for diagnostic in &compiled.diagnostics {
         if diagnostic.code.as_str().starts_with("SNR-ENG-5") {
-            text.push_str(&format!(
-                "- {}: {}\n",
+            let _ = writeln!(
+                text,
+                "- {}: {}",
                 diagnostic.code.as_str(),
                 diagnostic.message
-            ));
+            );
         }
     }
     insta::assert_snapshot!(text);
@@ -142,17 +145,23 @@ fn sdr_10_analysis_spec_with_music_is_refused() {
     );
 }
 
+/// An unknown scale is refused by validation in every spec version, before AXONOTE runs;
+/// the shaper's own `SNR-ENG-503` is only a backstop (unit-tested in `quantize::tests`).
 #[test]
-fn a_v0_1_document_with_an_unknown_scale_is_not_skipped_silently() {
-    let mut spec = presentation(&json!({ "scale": "C ionian" }));
-    spec["specVersion"] = json!("0.1");
-    let Err(Failure::Invalid(diagnostics)) = compile(&spec, true) else {
-        panic!("an unreadable scale must fail");
-    };
-    assert!(
-        diagnostics.iter().any(|d| d.code.as_str() == "SNR-ENG-503"),
-        "{diagnostics:?}"
-    );
+fn an_unknown_scale_is_refused_in_every_spec_version() {
+    for version in ["0.1", "0.2"] {
+        let mut spec = presentation(&json!({ "scale": "C ionian" }));
+        spec["specVersion"] = json!(version);
+        let Err(Failure::Invalid(diagnostics)) = compile(&spec, true) else {
+            panic!("an unreadable scale must fail in {version}");
+        };
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.code.as_str() == "SNR-SPEC-043"),
+            "{version}: {diagnostics:?}"
+        );
+    }
 }
 
 #[test]
@@ -198,7 +207,7 @@ proptest! {
                 }
                 prop_assert!(!diagnostics.iter().any(|d| d.code.as_str() == "SNR-ENG-500"));
             }
-            Err(Failure::Cancelled) => prop_assert!(false, "not cancelled"),
+            Err(other) => prop_assert!(false, "unexpected failure: {other:?}"),
         }
         // Without `music`, AXONOTE registered with a scale changes nothing outside
         // Presentation: the compiler skips the stage and invariant 5 holds.

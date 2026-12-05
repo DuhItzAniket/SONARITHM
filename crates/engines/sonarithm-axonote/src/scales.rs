@@ -36,9 +36,8 @@ const SEMITONE: f64 = 100.0;
 /// Pitch class of A, the Score IR's reference (A4 = 0 cents).
 const A_CLASS: u8 = 9;
 
-/// Why a `music.quantize` section cannot be read. Validation reports these first for
-/// specs that declare `"0.2"` (`SNR-SPEC-043`, `SNR-SPEC-044`); a `"0.1"` document is read
-/// as it is (RFC-0004 §9), so the shaper reports them for it (`SNR-ENG-503`).
+/// Why a `music.quantize` section cannot be read. Validation reports these first, in every
+/// spec version (`SNR-SPEC-043`, `SNR-SPEC-044`); the shaper's `SNR-ENG-503` is a backstop.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ScaleError {

@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+#![allow(
+    clippy::float_cmp,
+    reason = "snapped pitches are computed exactly from degree indices"
+)]
+
 use proptest::prelude::*;
 use serde_json::json;
 

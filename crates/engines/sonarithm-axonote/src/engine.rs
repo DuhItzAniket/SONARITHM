@@ -56,8 +56,8 @@ impl Axonote {
 
     /// The engine for `spec` (as JSON): with a Quantize shaper when the spec has
     /// `music.quantize`, otherwise none. A section that cannot be read still gets a shaper,
-    /// which reports `SNR-ENG-503` when it runs, so a `"0.1"` document's unknown scale is
-    /// never skipped silently; a `"0.2"` document is refused by validation first.
+    /// which reports `SNR-ENG-503` if it ever runs, so an unknown scale is never skipped
+    /// silently; validation refuses such a spec first (`SNR-SPEC-043`, `SNR-SPEC-044`).
     #[must_use]
     pub fn for_spec(spec: &Value) -> Self {
         let Some(section) = spec.pointer("/music/quantize") else {

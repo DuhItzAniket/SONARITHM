@@ -75,8 +75,8 @@ impl Quantize {
     }
 
     /// A shaper for a `music.quantize` section that could not be read; shaping reports
-    /// `SNR-ENG-503`. Only a `"0.1"` document reaches it, because validation refuses such
-    /// a section in `"0.2"` (`SNR-SPEC-043`, `SNR-SPEC-044`).
+    /// `SNR-ENG-503`. A compile never reaches it, because validation refuses such a section
+    /// first (`SNR-SPEC-043`, `SNR-SPEC-044`); it guards a host that skips validation.
     #[must_use]
     pub fn unreadable(error: ScaleError) -> Self {
         Self { scale: Err(error) }
@@ -151,7 +151,7 @@ impl Shaper for Quantize {
                     Diagnostic::new(
                         &codes::RESOLUTION_LOSS,
                         format!(
-                            "Track `{}`: {} pitches moved to {}; largest shift {:.1} cents, mean {:.1} cents (at most {:.1} cents on this scale).",
+                            "Track `{}`: {} pitches moved to {}; largest shift {:.1} cents, mean {:.1} cents. This scale moves a pitch up to {:.1} cents, and up to a whole step at the edges of the track's range.",
                             track.id.as_str(),
                             loss.quantized,
                             scale.label(),

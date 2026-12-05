@@ -47,16 +47,16 @@ pub const NO_DEGREE_IN_RANGE: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
-/// A `"0.1"` document's `music.quantize` does not fit RFC-0004 §7's vocabulary. A
-/// `"0.2"` document is refused by validation first (`SNR-SPEC-043`, `SNR-SPEC-044`).
+/// `music.quantize` does not fit RFC-0004 §7's vocabulary. Validation refuses such a spec
+/// first, in every spec version (`SNR-SPEC-043`, `SNR-SPEC-044`); this is the shaper's
+/// backstop for a host that runs it without validation.
 pub const UNREADABLE_SCALE: CodeInfo = CodeInfo {
     code: "SNR-ENG-503",
     severity: Severity::Error,
     summary: "The scale or tuning cannot be read",
     help: "Write the scale as a tonic and a mode, such as \"D minor pentatonic\", or as \
            `{ \"tonic\": \"D\", \"cents\": [0, 150, ...] }`; the tuning is \"12-TET\" or \
-           twelve cents. Declaring `\"specVersion\": \"0.2\"` makes validation point at the \
-           exact problem.",
+           twelve cents. Validating the spec points at the exact problem.",
     rules: &[],
     status: CodeStatus::Active,
 };

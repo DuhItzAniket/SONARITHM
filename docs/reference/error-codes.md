@@ -275,6 +275,15 @@ Owner: `sonarithm-curvasona`. Numbers SNR-ENG-400 to SNR-ENG-499.
 | `SNR-ENG-465` | error | There is no series to audify | The `audify` mark plays the field with the y role, else the first numeric field that is not the time field. Give the data a numeric field. | — |
 | `SNR-ENG-466` | error | The audify track's filter cannot be applied | An `audify` track plays the rows its `filter` keeps, as every encoder does. Check the filter's expression against the data's fields. | — |
 
+Owner: `sonarithm-axonote`. Numbers SNR-ENG-500 to SNR-ENG-599.
+
+| Code | Severity | Meaning | How to fix | Rules |
+|---|---|---|---|---|
+| `SNR-ENG-500` | error | Quantization refused outside Presentation mode | Analysis and Monitoring modes keep pitch continuous, so every difference in the data stays audible (SDR-10). Set `"mode": "presentation"` to quantize, or remove `music.quantize`. | SDR-10 |
+| `SNR-ENG-501` | info | Pitch quantized to a scale | Quantizing moves each pitch to the nearest scale degree, so values closer than a scale step can sound the same. The message gives the largest and mean shift in cents; use Analysis mode to hear the data unquantized (SDR-10). | SDR-10 |
+| `SNR-ENG-502` | warning | No scale degree in the track's pitch range | A pitch moves only to a degree inside its track's range, so the pitch stays where the data put it. Widen the track's pitch range, or choose a scale with smaller steps. | SDR-10 |
+| `SNR-ENG-503` | error | The scale or tuning cannot be read | Write the scale as a tonic and a mode, such as "D minor pentatonic", or as `{ "tonic": "D", "cents": [0, 150, ...] }`; the tuning is "12-TET" or twelve cents. Validating the spec points at the exact problem. | — |
+
 Owner: `sonarithm-echometric`. Numbers SNR-ENG-600 to SNR-ENG-699.
 
 | Code | Severity | Meaning | How to fix | Rules |
