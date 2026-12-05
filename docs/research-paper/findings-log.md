@@ -1060,7 +1060,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
   - **The score:** the level shift against the chosen line.
   - **The record:** the annotation records `trend` `penalised-choice`.
 - **Measured after the fix (100 seeds, 100 points, σ = 1):**
-  - **Noisy ramps (slope 0.1):** 21 false changes in all, against 13 on the same noise with no trend.
+  - **Noisy ramps (slope 0.1):** 21 false changes in all, against about 480 before the fix (the review's 4.8 per series), and against 13 on the same noise with no trend. Those 13 are what PELT's penalty lets through on any noise. So the trend still adds about 8 false changes per 100 ramps, the gap that remains.
   - **GEN-012:** precision 0.9868 and recall 1.0, unchanged.
   - **Exact lines:** 0..59, 2x + 1 over 100 points and a 365-day counter all give none.
   - **A step of 10 on a ramp of 0.5 per row:** found at its row, with a shift of about 10.
