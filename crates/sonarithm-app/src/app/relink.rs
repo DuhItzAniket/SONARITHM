@@ -110,6 +110,7 @@ impl App {
                 origin: Some(read.origin),
                 chart: None,
                 function: None,
+                function_info: None,
                 file: Some(read.file),
             },
         );

@@ -239,6 +239,7 @@ impl App {
                     origin: dataset.origin,
                     chart,
                     function: dataset.function,
+                    function_info: None,
                     file: dataset.file,
                 },
             );

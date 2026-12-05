@@ -116,6 +116,10 @@ struct Open {
     /// For a dataset sampled from a function: its definition (C03-T08). Projects cannot
     /// save it yet (`SNR-APP-089`).
     function: Option<sonarithm::FunctionSpec>,
+    /// That function's summary and critical points, once computed: `function_open` fills
+    /// it, and `function_info` fills it on first use for a function reopened from a project,
+    /// so a function is sampled once per open, not once per query (#520 review).
+    function_info: Option<crate::ipc::FunctionInfo>,
     /// For data read from a file, the file's size and SHA-256 when it was read: what a
     /// saved link records (format 1.2, RFC-0008 §6).
     file: Option<crate::project::LinkedFile>,
@@ -714,6 +718,7 @@ impl App {
                 origin: Some(path.clone()),
                 chart: chart_state,
                 function: None,
+                function_info: None,
                 file,
             },
         );
