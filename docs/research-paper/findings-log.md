@@ -489,12 +489,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-084 · NUMISONA calls a series volatile beyond three trend reversals, the most the cited density study used
 
-- **Date:** 2026-10-19 · **Phase:** A06 · **Type:** engineering · **Status:** new
+- **Date:** 2026-10-19 · **Phase:** A06 · **Type:** engineering · **Status:** resolved in part (2026-12-06)
 - **Statement:** SDR-21 asks that volatile series be slowed or smoothed, because trend reversals hurt estimates more than density (Nees & Walker 2008). The encoder counts sign changes between successive non-zero steps of the pitch field and, above three reversals, reports `SNR-ENG-012` with the count and rate and advises a `smooth` transform or a slower pace; it never alters the data. Three is the largest reversal count the research notes report for the study's stimuli ("one or three reversals"), so the exact levels need checking against the paper (TODO(verify)). Without hysteresis, noisy series exceed it easily: the DS-001-like temperature example reverses 76 times in 120 points.
 - **Evidence:** A06-T09 PR (`encode::STUDIED_REVERSALS`, test `sdr_21_volatile_series_get_smoothing_advice`); research notes 02 §2 (Nees & Walker 2008)
 - **Evidence level / confidence:** EV-C / Weak (the threshold is anchored on a summary of the study, not the paper itself)
 - **Affects:** SDR-21; ECHOMETRIC lint (C05), which should own this check with hysteresis; H-02 and EXP-002 (reversals × density)
 - **Papers:** none yet
+- **Update (2026-12-06, C05-T07):**
+  - The check moved to ECHOMETRIC's lint pass, as `SNR-LINT-002`.
+  - The threshold of 3 stands (F-110 resolved its TODO(verify)), and the default count is unchanged.
+  - Hysteresis, which this finding suggested, is available as an INFER option behind `lint.experimental`, because no evidence sets the band's size. The DS-001-like series' 76 reversals are still reported by default.
 
 ### F-110 · Nees & Walker (2008) crossed 1, 2, 4 and 8 points/s with 0, 1, 2 and 3 reversals, but publish no generating function
 

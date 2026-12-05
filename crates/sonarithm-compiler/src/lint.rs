@@ -69,10 +69,14 @@ pub(crate) fn tracks(spec: &Spec) -> Vec<TrackFacts> {
         .collect()
 }
 
-/// The facts of every field a track maps, once each, in field-name order.
+/// The facts of every field a track maps, once each, in field-name order. The costly ones
+/// are built only for the fields a rule reads, so a compile does not copy every column:
+/// values for a pitch field (SDR-21), labels for a timbre field (A11Y-14's repeating
+/// timbres). The facts come from the primary table only, as the encoders read it.
 pub(crate) fn fields<D: CompilerData>(spec: &Spec, data: &D) -> Vec<FieldFacts> {
     // A field's pitch polarity: `Spec` when any track sets it explicitly, else `Auto`.
     let mut polarity: BTreeMap<&str, PolaritySource> = BTreeMap::new();
+    let mut timbre: Vec<&str> = Vec::new();
     let mut names: Vec<&str> = Vec::new();
     for track in &spec.tracks {
         for (name, channel) in track.channels.present() {
@@ -81,6 +85,9 @@ pub(crate) fn fields<D: CompilerData>(spec: &Spec, data: &D) -> Vec<FieldFacts> 
             };
             if !names.contains(&field) {
                 names.push(field);
+            }
+            if name == ChannelName::Timbre && !timbre.contains(&field) {
+                timbre.push(field);
             }
             if name == ChannelName::Pitch {
                 let source = match channel.polarity {
@@ -98,7 +105,11 @@ pub(crate) fn fields<D: CompilerData>(spec: &Spec, data: &D) -> Vec<FieldFacts> 
     names
         .into_iter()
         .map(|name| {
-            let values = data.field_numbers(name).unwrap_or_else(|| Vec::new().into());
+            let values = if polarity.contains_key(name) {
+                data.field_numbers(name).unwrap_or_else(|| Vec::new().into())
+            } else {
+                Vec::new().into()
+            };
             let mut facts = FieldFacts::new(name, values);
             let declared = spec
                 .data
@@ -112,7 +123,16 @@ pub(crate) fn fields<D: CompilerData>(spec: &Spec, data: &D) -> Vec<FieldFacts> 
                     .map(|concept| (concept, ConceptSource::Data)),
             };
             facts.polarity = polarity.get(name).copied();
-            facts.categories = data.category_count(name);
+            if timbre.contains(&name) {
+                facts.labels = data.category_labels(name);
+                facts.categories = facts.labels.as_ref().map(|labels| {
+                    labels
+                        .iter()
+                        .flatten()
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .len()
+                });
+            }
             facts
         })
         .collect()

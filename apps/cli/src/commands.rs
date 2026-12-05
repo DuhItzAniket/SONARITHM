@@ -850,12 +850,19 @@ struct Linted<'a> {
     diagnostics: Diagnostics,
 }
 
-/// The lint pass's findings (`SNR-LINT-*`, ADR-0032), and any error, which stops the compile
-/// before lint can say anything.
+/// The lint findings: the lint pass's (`SNR-LINT-*`, ADR-0032), every other diagnostic that
+/// carries a rule `lint` governs (SDR-14's flagged concept, SDR-17's static reference and
+/// AUDAXIS's pan-alone check, still reported by their engines under their own codes), and
+/// any error, which stops the compile before lint can say anything.
 fn lint_findings(all: &Diagnostics) -> Diagnostics {
     let mut kept = Diagnostics::new();
     for diagnostic in all.iter() {
+        let governed = diagnostic
+            .rules
+            .iter()
+            .any(|rule| sonarithm::LINT_RULES.contains(&rule.as_str()));
         if diagnostic.code.as_str().starts_with("SNR-LINT-")
+            || governed
             || diagnostic.severity == sonarithm::Severity::Error
         {
             kept.push(diagnostic.clone());

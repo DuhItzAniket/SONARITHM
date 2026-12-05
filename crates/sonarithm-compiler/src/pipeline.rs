@@ -96,6 +96,11 @@ pub trait CompilerData {
         None
     }
 
+    /// A categorical field's labels by row, for the lint pass's facts.
+    fn category_labels(&self, _field: &str) -> Option<std::sync::Arc<[Option<String>]>> {
+        None
+    }
+
     /// The concept the data's own metadata gives a field, for the lint pass's facts.
     fn field_concept(&self, _field: &str) -> Option<String> {
         None

@@ -247,8 +247,9 @@ fn spatial(score: &Score, facts: &TrackFacts, reported: bool, out: &mut Vec<Find
     }
 }
 
-/// A11Y-14 and SDR-25: a categorical timbre field has more categories than the track's
-/// notes have distinct timbres, so timbres repeat (was `SNR-ENG-054`).
+/// A11Y-14 and SDR-25: the categories the track plays outnumber the distinct timbres its
+/// notes have, so timbres repeat (was `SNR-ENG-054`). Both are counted over the notes the
+/// track plays, so a filter that keeps a few categories is not reported.
 fn timbres(
     input: &LintInput<'_>,
     facts: &TrackFacts,
@@ -258,11 +259,20 @@ fn timbres(
     let Some(field) = facts.field_of("timbre") else {
         return;
     };
-    let Some(categories) = input.field(field).and_then(|f| f.categories) else {
+    let Some(labels) = input.field(field).and_then(|f| f.labels.as_ref()) else {
         return;
     };
-    let timbres: BTreeSet<&str> = notes(track)
-        .into_iter()
+    let played = notes(track);
+    let categories = played
+        .iter()
+        .filter_map(|note| {
+            let row = usize::try_from(note.src?.row).ok()?;
+            labels.get(row)?.as_deref()
+        })
+        .collect::<BTreeSet<&str>>()
+        .len();
+    let timbres: BTreeSet<&str> = played
+        .iter()
         .filter_map(|note| note.timbre.preset.as_ref().map(|p| p.0.as_str()))
         .collect();
     if !timbres.is_empty() && categories > timbres.len() {

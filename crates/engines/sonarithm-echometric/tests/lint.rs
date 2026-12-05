@@ -97,6 +97,10 @@ fn sdr_19_fast_tones_are_linted_and_a_calm_pace_is_not() {
     assert_eq!(finding.severity, Severity::Warning);
     assert!(finding.rules.iter().any(|r| r.as_str() == "SDR-19"));
     assert!(!has(&compile(&plain(&pitch)), "SNR-LINT-001"));
+    // A glide is not a discrete mark: at the same fast pace it is not linted.
+    let mut glide = fast.clone();
+    glide["tracks"][0]["mark"] = json!("glide");
+    assert!(!has(&compile(&glide), "SNR-LINT-001"));
 }
 
 /// SDR-21 (SHOULD): a pitch field that reverses more often than the studied stimuli is
@@ -177,6 +181,11 @@ fn a11y_14_repeating_timbres_are_linted() {
     let channels = json!({ "pitch": { "field": "y" }, "timbre": { "field": "kind" } });
     assert!(has(&compile(&spec(&channels, 9, &json!({}))), "SNR-LINT-006"));
     assert!(!has(&compile(&spec(&channels, 3, &json!({}))), "SNR-LINT-006"));
+    // Counted over the rows the track plays: 9 categories in the data, but a filter that
+    // keeps 3 of them is not reported (maint-decisions review).
+    let mut filtered = spec(&channels, 9, &json!({}));
+    filtered["tracks"][0]["filter"] = json!({ "expr": "t < 3" });
+    assert!(!has(&compile(&filtered), "SNR-LINT-006"));
 }
 
 /// RFC-0004 §4: a rule's level comes from `lint.rules`; an off or suppressed rule is

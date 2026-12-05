@@ -65,6 +65,10 @@ impl CompilerData for DataBundle {
         sonarithm_data::view::category_count(self.primary()?, field)
     }
 
+    fn category_labels(&self, field: &str) -> Option<std::sync::Arc<[Option<String>]>> {
+        sonarithm_data::view::category_labels(self.primary()?, field).map(Into::into)
+    }
+
     fn field_concept(&self, field: &str) -> Option<String> {
         let meta = self.primary()?.field_meta(field).ok()?;
         meta.concept.map(|concept| concept.to_string())

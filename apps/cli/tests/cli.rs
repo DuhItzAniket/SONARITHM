@@ -274,6 +274,27 @@ fn lint_reports_the_perceptual_rules_with_their_exit_codes() {
     let json = run(&["--json", "lint", "loud.spec.json"]);
     assert_eq!(json.json()["counts"]["warnings"], 1);
 
+    // Rules `lint` governs but other engines still report keep their own codes, and count
+    // for the exit code (maint-decisions review): A11Y-14's pan alone (AUDAXIS, SNR-ENG-100),
+    // SDR-14's flagged concept (SNR-SPEC-042 when the spec declares it), SDR-17's static
+    // reference (AUDAXIS, SNR-ENG-104).
+    // (Pan alone is AUDAXIS's SNR-ENG-100 when navigation is on, else the lint pass's
+    // SNR-LINT-004: one of them, never both.)
+    for (fixture, codes) in [
+        ("pan-only.spec.json", &["SNR-ENG-100", "SNR-LINT-004"][..]),
+        ("prices.spec.json", &["SNR-SPEC-042"][..]),
+        ("static-reference.spec.json", &["SNR-ENG-104"][..]),
+    ] {
+        let linted = run(&["--plain", "lint", fixture]);
+        let found = codes.iter().filter(|c| linted.stderr.contains(**c)).count();
+        assert_eq!(found, 1, "{fixture}: {}", linted.stderr);
+        assert_eq!(
+            run(&["lint", "--deny-warnings", fixture]).code,
+            3,
+            "{fixture}"
+        );
+    }
+
     let quiet = run(&["lint", "--deny-warnings", "loud-suppressed.spec.json"]);
     assert_eq!(quiet.code, 0, "{}", quiet.transcript());
     let verbose = run(&["--plain", "lint", "--verbose", "loud-suppressed.spec.json"]);

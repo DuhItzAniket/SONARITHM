@@ -225,9 +225,13 @@ pub struct FieldFacts {
     /// Where its pitch polarity comes from, for a field a pitch channel maps.
     pub polarity: Option<PolaritySource>,
     /// Its values by table row, `None` where missing or not numeric; shared, not copied.
+    /// Built only for a field a rule reads (a pitch field); empty otherwise.
     pub values: Arc<[Option<f64>]>,
     /// How many distinct categories it has, for a categorical field.
     pub categories: Option<usize>,
+    /// Its category label by table row, for a categorical field a rule reads (a timbre
+    /// field); shared, not copied.
+    pub labels: Option<Arc<[Option<String>]>>,
 }
 
 impl FieldFacts {
@@ -240,6 +244,7 @@ impl FieldFacts {
             polarity: None,
             values,
             categories: None,
+            labels: None,
         }
     }
 }

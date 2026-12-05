@@ -111,6 +111,10 @@ pub use spec::{Migration, Spec};
 pub use sonarithm_core::engine::{CancelToken, EngineManifest};
 pub use sonarithm_core::score::{Mode, SpecVersion, TrackRole};
 pub use sonarithm_core::{Diagnostic, Diagnostics, Score, Severity};
+/// The design rules the spec's `lint` governs (RFC-0004 §4): the lint pass's and the ones
+/// still reported by their engines (SDR-14 by NUMISONA, SDR-17 and A11Y-14's pan-alone check
+/// by AUDAXIS, ADR-0032).
+pub use sonarithm_spec::v02::LINT_RULES;
 #[cfg(feature = "fs")]
 pub use sonarithm_data::read_file;
 pub use sonarithm_data::{

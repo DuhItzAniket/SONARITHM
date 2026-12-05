@@ -135,4 +135,7 @@ C05-T07:
   - **By default:** they are still counted as NUMISONA counted them, as sign changes between successive non-zero steps (F-084).
   - **Hysteresis (`extrema`'s band, as the A06 phase review asked):** it runs only with `lint.experimental` and is INFER. The study's 0 to 3 reversals were designed trend reversals, not noise wiggles (F-110), which supports a band, but no evidence sets its size (rule 5). With it on, a small zigzag inside the band is not volatile, so the warning fires on fewer series.
 - **Duplicates:** the lint pass does not repeat a pan-alone finding for a track AUDAXIS has already reported (`SNR-ENG-100` at the track).
+- **Facts:**
+  - They come from the bundle's primary table only, as the encoders read it. A rule over a secondary table would need facts from it: a gap, recorded here.
+  - Values are built only for pitch fields (SDR-21), and labels only for timbre fields. Repeating timbres compares the categories the track plays with the timbres it plays.
 - **Registration:** the facade registers ECHOMETRIC on every compile, so its linter runs; its analyzers still run only for the detectors a spec names.

@@ -307,32 +307,42 @@ pub fn field_numbers(table: &Table, field: &str) -> Option<Vec<Option<f64>>> {
     )
 }
 
-/// How many distinct values a categorical field has (text, a dictionary of text, or
-/// booleans), missing values aside; `None` for other fields (the lint pass's facts,
-/// ADR-0032).
+/// A categorical field's labels by table row (text, a dictionary of text, or booleans),
+/// `None` where missing; `None` for other fields (the lint pass's facts, ADR-0032).
 #[must_use]
-pub fn category_count(table: &Table, field: &str) -> Option<usize> {
+pub fn category_labels(table: &Table, field: &str) -> Option<Vec<Option<String>>> {
     let column = table.column(field).ok()?;
     let rows: Vec<u64> = (0..u64::try_from(column.len()).unwrap_or(0)).collect();
-    let distinct = match column.data_type() {
-        DataType::Boolean => column
-            .as_boolean()
-            .iter()
-            .flatten()
-            .map(|b| b.to_string())
-            .collect::<std::collections::BTreeSet<_>>(),
+    match column.data_type() {
+        DataType::Boolean => Some(
+            column
+                .as_boolean()
+                .iter()
+                .map(|b| b.map(|b| b.to_string()))
+                .collect(),
+        ),
         DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View | DataType::Dictionary(_, _) => {
             match text(&column, &rows) {
-                PageValues::Text(values) => values
-                    .into_iter()
-                    .flatten()
-                    .collect::<std::collections::BTreeSet<_>>(),
-                _ => return None,
+                PageValues::Text(values) => Some(values),
+                _ => None,
             }
         }
-        _ => return None,
-    };
-    Some(distinct.len())
+        _ => None,
+    }
+}
+
+/// How many distinct values a categorical field has, missing values aside; `None` for other
+/// fields (the lint pass's facts, ADR-0032).
+#[must_use]
+pub fn category_count(table: &Table, field: &str) -> Option<usize> {
+    let labels = category_labels(table, field)?;
+    Some(
+        labels
+            .into_iter()
+            .flatten()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+    )
 }
 
 /// Text columns, dictionaries of text (provenance) and anything else, as text.
