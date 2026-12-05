@@ -106,6 +106,7 @@ fn requests(dir: &TempDir) -> Vec<Value> {
             { "op": "replace", "path": "/tracks/0/id", "value": "t" }
         ], "label": "Rename track" } }),
         json!({ "command": "spec_validate", "args": { "text": "{}" } }),
+        json!({ "command": "spec_effective" }),
         json!({ "command": "compile" }),
         json!({ "command": "transport_state" }),
         json!({ "command": "transport_seek", "args": { "seconds": 0.5 } }),

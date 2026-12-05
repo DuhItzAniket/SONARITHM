@@ -27,6 +27,7 @@ Owner: `sonarithm-app`.
 | `SNR-APP-020` | error | No job has this ID | export_render returns the job's ID; job_list lists the jobs of this session. | — |
 | `SNR-APP-021` | error | Export path not usable | Choose a file ending in .wav or .flac in a folder that exists. | — |
 | `SNR-APP-022` | error | Export failed | Check that the folder is writable and the disk is not full, then export again. | — |
+| `SNR-APP-023` | error | Export file exists | Confirm that the file may be replaced, or choose another name. | — |
 | `SNR-APP-030` | error | The project has no file yet | Use project_save_as to choose where to save it. | — |
 | `SNR-APP-031` | error | The project needs a newer SONARITHM | Update SONARITHM to open this project; this version does not guess at newer formats. | — |
 | `SNR-APP-032` | error | The project cannot be opened safely | The file is damaged, altered or not a SONARITHM project. Open a copy you trust, or an autosave. | — |

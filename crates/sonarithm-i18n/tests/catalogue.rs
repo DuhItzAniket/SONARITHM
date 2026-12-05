@@ -133,6 +133,10 @@ fn sample_args(style: UnitStyle) -> Args {
         // `label` is shared with the function messages above.
         .text("cause", "24")
         .text("duration", "25")
+        // The export dialog (B05-T05).
+        .text("rate", "23")
+        .text("loudness", "24")
+        .text("cues", "25")
 }
 
 #[test]

@@ -193,6 +193,26 @@ No event is added. A `cursor` event follows only under the rules above (Cursor).
 
 **No lockout (INFER, OD-30).** A toggle that would leave speech, sonification and braille all off is refused with `SNR-APP-094`, and the refusal is announced as an error, so it is heard whatever is off. Nothing changes. A blind listener cannot silence the app by accident; the screen-reader walkthrough checks it.
 
+#### Spec effective values
+
+> Amended 2026-11-26, B05-T02: `spec_effective` and the `spec_effective` reply added, approved by the coordinator, additive (as `cursor_set`). `PROTOCOL_VERSION` stays 1 (§5).
+
+**Why.** The inspector shows what will sound, including the defaults a spec does not write: the pitch range (SDR-08), the pitch space (SDR-09), polarity from the concept (SDR-12..14), the pace (SDR-19) and the context cues (SDR-16..18). Copying those defaults into the UI would duplicate research defaults without their rule IDs (AGENTS rule 5), so the app core reports them.
+
+* `spec_effective` (no arguments) replies `spec_effective { text, defaults, migrated, diagnostics, concepts, channels }`. It changes nothing; the UI asks again after every reply that changes the spec. No event is added.
+* `text` is the session's spec with every data-independent default written in, in canonical form, from `sonarithm_spec::prepare::effective`: the same migration, parse and `apply_defaults` a compile runs, so compiling `text` gives the same spec hash and Score as compiling the spec (a test checks it). It does not validate, so a spec being edited has effective values too. `null` before a spec is set, or when the text is not a spec; `diagnostics` then says why.
+* `defaults` lists each value that came from a default as `{ pointer, rules }`, from its `SNR-SPEC-080` diagnostic, so the inspector can say "Default (SDR-08)". Writing a value there with `spec_apply` adds the key; removing the key goes back to the default.
+* `migrated` is `true` when the spec was read from an older version in memory. Its pointers then differ from the session text's, so an inspector shows it but does not patch it.
+* `channels` gives each channel's limits from the validator's own table (`sonarithm_spec::validate::channel_limits`): `{ channel, units, plain, min, max, minExclusive, integer }`, in the base unit (Hz, s, dB or plain), so the inspector states a range ("20 to 20000 Hz") without copying it.
+* `concepts` is NUMISONA's concept table, by name: `{ id, polarity, autoPolarity, flagged, rules }`, where `polarity` is the table's direction (`positive`, `negative`, `avoid`, `unknown`) and `autoPolarity` what `polarity: "auto"` gives (`positive` or `negative`).
+
+#### Export overwrite
+
+> Amended 2026-12-06, B05-T05: `ExportRequest.overwrite` and `SNR-APP-023` added, approved by the coordinator, additive (ADR-0033 amendment). `PROTOCOL_VERSION` stays 1 (§5).
+
+* `export_render { options: { path, sampleRate?, cues, preserveLevel, overwrite } }`: `overwrite` defaults to `true`, so a request without it behaves as before.
+* With `overwrite: false` and a file already at the path, the request fails with `SNR-APP-023` and the message "<name> already exists.", with the file's name only (§7). No job is created. The desktop UI sends `false` only when it added the file's extension after the save dialog (ADR-0033).
+
 #### Braille
 
 > Amended 2026-11-01, B03-T10: `braille_route`, the `braille` origin, `CursorState.braille` and the `braille` settings added, approved by the coordinator, additive.

@@ -62,7 +62,9 @@ export default function DiagnosticsPanel({
       rows={rows}
       empty={
         checked === null && current.trim() !== ""
-          ? t.format("ui-spec-checking")
+          ? snapshot.failed === current
+            ? t.format("ui-spec-check-failed")
+            : t.format("ui-spec-checking")
           : t.format("ui-no-diagnostics")
       }
       onActivate={(id) => {

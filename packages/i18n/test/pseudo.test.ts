@@ -108,6 +108,10 @@ function sampleArgs(style: string): MessageArgs {
     // `label` is shared with the function messages above.
     cause: "24",
     duration: "25",
+    // The export dialog (B05-T05).
+    rate: "23",
+    loudness: "24",
+    cues: "25",
   };
 }
 

@@ -9,6 +9,7 @@ import { mock, test } from "node:test";
 import { IpcFailure, connect, createMockTransport } from "@sonarithm/ipc";
 
 import { coalesce } from "../src/spec/coalesce.ts";
+import { EditorBridge } from "../src/spec/context.ts";
 import { formatJson } from "../src/spec/format.ts";
 import { stepDiagnostic } from "../src/spec/speech.ts";
 import { SpecStore, needsCheck } from "../src/spec/store.ts";
@@ -253,4 +254,60 @@ test("apply resets the text history as soon as the spec is set, before the compi
   release();
   assert.equal((await outcome).kind, "applied");
   assert.deepEqual(order, ["reset", "compiled"]);
+});
+
+test("commands queued for an editor that fails to load each say it is not available", () => {
+  const bridge = new EditorBridge();
+  const said: string[] = [];
+  let ran = 0;
+  bridge.withEditor(
+    () => (ran += 1),
+    () => said.push("first"),
+  );
+  bridge.withEditor(
+    () => (ran += 1),
+    () => said.push("second"),
+  );
+  bridge.markUnavailable();
+  assert.deepEqual(said, ["first", "second"]);
+  // A command after the failure says so at once; nothing ever runs.
+  bridge.withEditor(
+    () => (ran += 1),
+    () => said.push("later"),
+  );
+  assert.deepEqual(said, ["first", "second", "later"]);
+  assert.equal(ran, 0);
+});
+
+test("a missing effective spec is fetched again without counting a change", async () => {
+  let effectiveUp = false;
+  const client = await connect(
+    createMockTransport({
+      spec_get: () => ({ reply: "spec" as const, text: SPEC, undoToken: null }),
+      spec_effective: () => {
+        if (!effectiveUp) throw new Error("Not yet.");
+        return {
+          reply: "spec_effective" as const,
+          text: SPEC,
+          defaults: [],
+          migrated: false,
+          diagnostics: [],
+          concepts: [],
+          channels: [],
+        };
+      },
+    }),
+  );
+  const store = new SpecStore(client);
+  await store.refresh();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(store.snapshot().revision, 1);
+  assert.equal(store.snapshot().effective, null);
+  // The same text again: no new revision (the editor would say the spec changed outside
+  // it), but the effective spec is asked for again.
+  effectiveUp = true;
+  await store.refresh();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(store.snapshot().revision, 1);
+  assert.notEqual(store.snapshot().effective, null);
 });

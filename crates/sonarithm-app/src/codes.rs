@@ -166,6 +166,16 @@ pub const EXPORT_PATH: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// The export file exists and the request asked not to replace it (ADR-0033).
+pub const EXPORT_EXISTS: CodeInfo = CodeInfo {
+    code: "SNR-APP-023",
+    severity: Severity::Error,
+    summary: "Export file exists",
+    help: "Confirm that the file may be replaced, or choose another name.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// The export failed while rendering or writing.
 pub const EXPORT_FAILED: CodeInfo = CodeInfo {
     code: "SNR-APP-022",
@@ -539,6 +549,7 @@ pub const CODES: CodeTable = CodeTable {
         UNKNOWN_JOB,
         EXPORT_PATH,
         EXPORT_FAILED,
+        EXPORT_EXISTS,
         NO_PROJECT_PATH,
         PROJECT_MAJOR,
         PROJECT_DAMAGED,

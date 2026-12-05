@@ -146,6 +146,19 @@ pub enum ChannelName {
 }
 
 impl ChannelName {
+    /// Every channel, in the order of [`Channels`].
+    pub const ALL: [Self; 9] = [
+        Self::Pitch,
+        Self::Duration,
+        Self::Taps,
+        Self::Loudness,
+        Self::Pan,
+        Self::Timbre,
+        Self::Brightness,
+        Self::Rate,
+        Self::Density,
+    ];
+
     /// The channel's key in the spec.
     #[must_use]
     pub const fn key(self) -> &'static str {

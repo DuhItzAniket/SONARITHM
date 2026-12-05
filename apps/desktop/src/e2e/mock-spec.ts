@@ -9,6 +9,9 @@ import type {
 } from "@sonarithm/ipc";
 import { IpcFailure } from "@sonarithm/ipc";
 
+import type { Json, PatchOp } from "../inspector/model.ts";
+import { applyPatch, at, setPatch } from "../inspector/model.ts";
+
 /**
  * The spec commands of the mock host (B05-T03): the session's spec, its undo history, and a
  * small validator with the app core's codes and messages for the cases the E2E tests use
@@ -96,6 +99,24 @@ export function validate(text: string): DiagnosticInfo[] {
       }
     }
   });
+  tracks.forEach((track: unknown, index) => {
+    const range =
+      isObject(track) &&
+      isObject(track.channels) &&
+      isObject(track.channels.pitch)
+        ? track.channels.pitch.range
+        : undefined;
+    const pair = isObject(range) && Array.isArray(range.hz) ? range.hz : null;
+    if (pair !== null && Number(pair[0]) >= Number(pair[1])) {
+      out.push(
+        diagnostic(
+          "SNR-SPEC-031",
+          `Pitch range [${String(pair[0])}, ${String(pair[1])}] Hz is reversed. Use "polarity": "negative" to invert the mapping instead.`,
+          `/tracks/${String(index)}/channels/pitch/range`,
+        ),
+      );
+    }
+  });
   if (spec.mode === undefined) {
     out.push(
       diagnostic(
@@ -107,6 +128,113 @@ export function validate(text: string): DiagnosticInfo[] {
     );
   }
   return out;
+}
+
+/**
+ * The defaults the mock writes in for `spec_effective`, with their rules: a stand-in for the
+ * app core's `apply_defaults` (whose own tests check the real values).
+ */
+const DEFAULTS: readonly (readonly [string, Json, readonly string[]])[] = [
+  ["/mode", "analysis", ["SDR-36"]],
+  ["/context/ticks/enabled", "auto", ["SDR-16"]],
+  ["/context/reference/kind", "dynamic-extreme", ["SDR-17"]],
+  ["/substrate/time/pace/pointsPerSecond", 3, ["SDR-19"]],
+];
+const PITCH_DEFAULTS: readonly (readonly [string, Json, readonly string[]])[] =
+  [
+    ["range", { hz: [400, 1400] }, ["SDR-08"]],
+    ["space", "log-frequency", ["SDR-09"]],
+    ["polarity", "auto", ["SDR-12", "SDR-13", "SDR-14"]],
+    ["scale/type", "linear", []],
+  ];
+
+/** A few rows of NUMISONA's concept table, as `spec_effective` lists it. */
+const CONCEPTS = [
+  {
+    id: "depth",
+    polarity: "negative",
+    autoPolarity: "negative",
+    flagged: false,
+    rules: ["SDR-13"],
+  },
+  {
+    id: "size",
+    polarity: "avoid",
+    autoPolarity: "positive",
+    flagged: true,
+    rules: ["SDR-14"],
+  },
+  {
+    id: "temperature",
+    polarity: "positive",
+    autoPolarity: "positive",
+    flagged: false,
+    rules: ["SDR-12"],
+  },
+];
+
+/** The validator's channel limits for the channels the tests use. */
+const CHANNELS = [
+  {
+    channel: "pitch",
+    units: ["hz", "midi", "cents"],
+    plain: false,
+    min: 20,
+    max: 20000,
+    minExclusive: false,
+    integer: false,
+  },
+  {
+    channel: "pan",
+    units: [],
+    plain: true,
+    min: -1,
+    max: 1,
+    minExclusive: false,
+    integer: false,
+  },
+];
+
+function effective(text: string | null) {
+  const base = {
+    migrated: false,
+    diagnostics: [],
+    concepts: CONCEPTS,
+    channels: CHANNELS,
+  };
+  if (text === null) return { ...base, text: null, defaults: [] };
+  let spec: Json;
+  try {
+    spec = JSON.parse(text) as Json;
+  } catch {
+    return {
+      ...base,
+      text: null,
+      defaults: [],
+      diagnostics: [
+        validate(text)[0] ?? diagnostic("SNR-SPEC-001", "Invalid JSON.", null),
+      ],
+    };
+  }
+  const defaults: { pointer: string; rules: string[] }[] = [];
+  const fill = (path: string, value: Json, rules: readonly string[]) => {
+    if (at(spec, path) === undefined) {
+      spec = applyPatch(spec, setPatch(spec, path, value));
+      defaults.push({ pointer: path, rules: [...rules] });
+    }
+  };
+  for (const [path, value, rules] of DEFAULTS) fill(path, value, rules);
+  const tracks = at(spec, "/tracks");
+  (Array.isArray(tracks) ? tracks : []).forEach((_, index) => {
+    const pitch = `/tracks/${String(index)}/channels/pitch`;
+    if (at(spec, `${pitch}/field`) === undefined) return;
+    for (const [key, value, rules] of PITCH_DEFAULTS)
+      fill(`${pitch}/${key}`, value, rules);
+  });
+  // The app core reports a spec it migrated in memory (ADR-0017); a test sets
+  // `window.__SONARITHM_MOCK_MIGRATED__` to see the inspector's read-only state.
+  const migrated = Reflect.get(window, "__SONARITHM_MOCK_MIGRATED__") === true;
+  return { ...base, text: JSON.stringify(spec), defaults, migrated };
 }
 
 /** A number a test set on `window`, or 0. */
@@ -173,22 +301,15 @@ export function mockSpec(): MockSpec {
       };
     },
     spec_apply: (request): SpecPatchResult & { reply: "spec_patch" } => {
-      const document: unknown = JSON.parse(text ?? "{}");
-      for (const op of request.args.patch) {
-        if (op.op === "replace" || op.op === "add") {
-          const parts = op.path.slice(1).split("/");
-          const last = parts.pop() ?? "";
-          let target: unknown = document;
-          for (const part of parts) {
-            target =
-              isObject(target) || Array.isArray(target)
-                ? (target as Record<string, unknown>)[part]
-                : undefined;
-          }
-          if (isObject(target)) target[last] = op.value;
-        }
-      }
-      const next = JSON.stringify(document, null, 2);
+      const document = JSON.parse(text ?? "{}") as Json;
+      const ops: PatchOp[] = request.args.patch.flatMap((op): PatchOp[] =>
+        op.op === "add" || op.op === "replace"
+          ? [{ op: "add", path: op.path, value: op.value as Json }]
+          : op.op === "remove"
+            ? [{ op: "remove", path: op.path }]
+            : [],
+      );
+      const next = JSON.stringify(applyPatch(document, ops), null, 2);
       const undoToken = record(request.args.label ?? "Edit spec", next);
       const diagnostics = validate(next);
       return {
@@ -199,6 +320,10 @@ export function mockSpec(): MockSpec {
         counts: counts(diagnostics),
       };
     },
+    spec_effective: () => ({
+      reply: "spec_effective" as const,
+      ...effective(text),
+    }),
     compile: async (): Promise<CompileReport & { reply: "compile" }> => {
       const delay = knob("__SONARITHM_MOCK_COMPILE_MS__");
       if (delay > 0) {

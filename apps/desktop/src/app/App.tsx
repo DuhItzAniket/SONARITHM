@@ -31,6 +31,8 @@ import { FunctionInspector } from "../function/FunctionInspector.tsx";
 import { DatasetPlot } from "../plot/DatasetPlot.tsx";
 import { useCursor } from "../cursor/useCursor.ts";
 import { DatasetTable } from "../table/DatasetTable.tsx";
+import { Inspector } from "../inspector/Inspector.tsx";
+import { ExportDialog } from "../export/ExportDialog.tsx";
 import { EditorBridge, SpecContext } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { SpecStore } from "../spec/store.ts";
@@ -132,6 +134,11 @@ export function App({
       live = false;
     };
   }, [client]);
+  // The fields the inspector offers for a channel (B05-T02).
+  const dataFields = useMemo(
+    () => dataset?.fields.map((field) => field.name) ?? [],
+    [dataset],
+  );
   // The one cursor, Rust's (B04-T06): the table and the readout show it.
   const cursor = useCursor(client);
   // The visual highlight (V, B03-T09): the plot shows the cursor only while it is on.
@@ -219,6 +226,11 @@ export function App({
       live = false;
     };
   }, [client]);
+  // Export audio (B05-T05): Ctrl+E, Cmd+E, and the palette.
+  const [exportOpen, setExportOpen] = useState(false);
+  useCommand("file.export", () => {
+    setExportOpen(true);
+  });
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   useCommand("app.preferences", () => {
     setPreferencesOpen(true);
@@ -346,15 +358,22 @@ export function App({
           </Tabs>
         }
         inspector={
-          client !== null && dataset !== null ? (
-            <FunctionInspector
-              client={client}
-              dataset={dataset}
-              cursor={cursor}
-              announcer={announcer}
-            />
-          ) : (
+          client === null ? (
             <p className={styles.status}>{t.format("ui-inspector-empty")}</p>
+          ) : (
+            <>
+              {/* The spec's settings (B05-T02), then the shown dataset's sections: the
+                  function and the audification calculator (C03-T08b). */}
+              <Inspector announcer={announcer} dataFields={dataFields} />
+              {dataset !== null && (
+                <FunctionInspector
+                  client={client}
+                  dataset={dataset}
+                  cursor={cursor}
+                  announcer={announcer}
+                />
+              )}
+            </>
           )
         }
         status={
@@ -411,6 +430,13 @@ export function App({
         onOpened={(next) => {
           setDataset(next.dataset);
         }}
+      />
+      <ExportDialog
+        client={client}
+        announcer={announcer}
+        isOpen={exportOpen}
+        onOpenChange={setExportOpen}
+        suggestedName={dataset?.name ?? t.format("ui-export-default-name")}
       />
       <Preferences
         client={client}

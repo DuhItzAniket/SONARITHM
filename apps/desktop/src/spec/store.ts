@@ -9,6 +9,7 @@ import type {
   HistoryState,
   IpcError,
   PatchOp,
+  SpecEffective,
   SpecPatchResult,
 } from "@sonarithm/ipc";
 import { IpcFailure } from "@sonarithm/ipc";
@@ -30,6 +31,11 @@ export interface SpecSnapshot {
   readonly checked: Checked | null;
   /** Whether a newer text is being validated. */
   readonly checking: boolean;
+  /**
+   * The spec as the compiler reads it, defaults included (`spec_effective`, B05-T02), for
+   * the session's current text; `null` until it arrives.
+   */
+  readonly effective: SpecEffective | null;
   /**
    * The text whose check could not run (the transport failed), so views say so instead of
    * "Checking"; the next change checks again.
@@ -69,6 +75,7 @@ const EMPTY: SpecSnapshot = {
   revision: 0,
   checked: null,
   checking: false,
+  effective: null,
   failed: null,
 };
 
@@ -96,6 +103,7 @@ export class SpecStore {
   private state: SpecSnapshot = EMPTY;
   private readonly listeners = new Set<() => void>();
   private validation = 0;
+  private effectiveTicket = 0;
   private readonly client: Client;
 
   constructor(client: Client) {
@@ -242,12 +250,28 @@ export class SpecStore {
   }
 
   private setText(text: string | null, checked?: Checked): void {
+    // Only a new text is a change: the revision counts changes of the spec, and the editor
+    // reads a new revision as a change made outside it (#505 review).
     const changed = text !== this.state.text;
     this.update({
       text,
       revision: changed ? this.state.revision + 1 : this.state.revision,
       ...(checked === undefined ? {} : { checked, checking: false }),
     });
+    // The effective spec follows the text; one still missing (its fetch failed) is asked
+    // for again, without counting a change.
+    if (changed || this.state.effective === null) void this.loadEffective();
+  }
+
+  /** Asks for the effective spec of the current text; an older answer never wins. */
+  private async loadEffective(): Promise<void> {
+    const ticket = ++this.effectiveTicket;
+    try {
+      const reply = await this.client.call({ command: "spec_effective" });
+      if (ticket === this.effectiveTicket) this.update({ effective: reply });
+    } catch {
+      // A host without the command (an older app core) leaves the inspector empty.
+    }
   }
 
   private update(next: Partial<SpecSnapshot>): void {

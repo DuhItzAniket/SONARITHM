@@ -311,6 +311,16 @@ test("a_check_that_fails_says_so_and_the_next_change_checks_again", async ({
   await expect(summary(page)).toHaveText(
     "Could not check the spec. It is checked again at your next change.",
   );
+  // The Diagnostics tab says the same, not "Checking" (#505 re-review).
+  await page.getByRole("tab", { name: "Diagnostics" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("grid", { name: "Diagnostics" }).getByRole("row"),
+  ).toHaveText([
+    "Could not check the spec. It is checked again at your next change.",
+  ]);
+  await editor(page).focus();
+  await page.keyboard.press(`${await textPrimary(page)}+End`);
   await page.keyboard.type(" ");
   await expect(summary(page)).toHaveText("1 error, 0 warnings, 0 notes.");
 });

@@ -517,6 +517,37 @@ fn export_paths_are_checked() {
 }
 
 #[test]
+fn an_export_replaces_an_existing_file_only_when_allowed() {
+    let mut h = Harness::new("export-exists");
+    h.open_and_compile();
+    let wav = h.dir.path().join("take1.wav");
+    std::fs::write(&wav, b"not audio").unwrap();
+    // Not allowed: refused by name, the file untouched, no job started.
+    let err = h
+        .send(&json!({ "command": "export_render",
+            "args": { "options": { "path": wav, "overwrite": false } } }))
+        .unwrap_err();
+    assert_eq!(err.code, "SNR-APP-023");
+    assert_eq!(err.message, "take1.wav already exists.");
+    assert_eq!(std::fs::read(&wav).unwrap(), b"not audio");
+    let jobs = h.ok(&json!({ "command": "job_list" }));
+    assert_eq!(jobs["jobs"].as_array().map(Vec::len), Some(0), "{jobs}");
+    // Allowed (the default, as when the save dialog asked): replaced.
+    let job = h.ok(&json!({ "command": "export_render",
+        "args": { "options": { "path": wav, "overwrite": true } } }));
+    assert!(h.app.wait_for_jobs(Duration::from_secs(60)));
+    let done = h.ok(&json!({ "command": "job_status", "args": { "id": job["id"] } }));
+    assert_eq!(done["state"], "finished", "{done}");
+    assert_ne!(std::fs::read(&wav).unwrap(), b"not audio");
+    // A file that does not exist is written either way.
+    let fresh = h.dir.path().join("take2.wav");
+    h.ok(&json!({ "command": "export_render",
+        "args": { "options": { "path": fresh, "overwrite": false } } }));
+    assert!(h.app.wait_for_jobs(Duration::from_secs(60)));
+    assert!(fresh.is_file());
+}
+
+#[test]
 fn settings_round_trip_and_device_selection() {
     let mut h = Harness::new("settings");
     let mut settings: Value = h.ok(&json!({ "command": "settings_get" }));

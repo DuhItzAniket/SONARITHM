@@ -61,6 +61,9 @@ test("pointer segments decode and encode RFC 6901 escapes", () => {
   assert.deepEqual(segments("/a~1b/c~0d/0"), ["a/b", "c~d", "0"]);
   assert.equal(pointerOf(["a/b", "c~d", 0]), "/a~1b/c~0d/0");
   assert.deepEqual(segments(""), []);
+  // `~` is encoded before `/` and decoded after it, so a key holding "~1" survives.
+  assert.equal(pointerOf(["a~1b"]), "/a~01b");
+  assert.deepEqual(segments(pointerOf(["a~1b", "c/d"])), ["a~1b", "c/d"]);
 });
 
 test("the first syntax error is found", () => {

@@ -13,7 +13,10 @@ import type { SpecSnapshot, SpecStore } from "./store.ts";
  */
 export class EditorBridge {
   private handle: CodeEditorHandle | null = null;
-  private pending: ((handle: CodeEditorHandle) => void)[] = [];
+  private pending: {
+    readonly action: (handle: CodeEditorHandle) => void;
+    readonly unavailable: (() => void) | undefined;
+  }[] = [];
   private placed: readonly PlacedDiagnostic[] = [];
   private text: string | null = null;
   private readonly listeners = new Set<() => void>();
@@ -57,7 +60,7 @@ export class EditorBridge {
     this.handle = handle;
     const waiting = this.pending;
     this.pending = [];
-    for (const action of waiting) action(handle);
+    for (const { action } of waiting) action(handle);
   }
 
   /** Called by the editor when it unmounts. */
@@ -72,10 +75,15 @@ export class EditorBridge {
 
   private failed = false;
 
-  /** Called when the editor's code could not load: nothing queued will ever run. */
+  /**
+   * Called when the editor's code could not load: nothing queued will ever run, so each
+   * queued command says why instead.
+   */
   markUnavailable(): void {
     this.failed = true;
+    const waiting = this.pending;
     this.pending = [];
+    for (const { unavailable } of waiting) unavailable?.();
   }
 
   /**
@@ -88,7 +96,7 @@ export class EditorBridge {
   ): void {
     if (this.handle !== null) action(this.handle);
     else if (this.failed) unavailable?.();
-    else this.pending.push(action);
+    else this.pending.push({ action, unavailable });
   }
 }
 
@@ -110,6 +118,7 @@ const NO_SPEC: SpecSnapshot = {
   revision: 0,
   checked: null,
   checking: false,
+  effective: null,
   failed: null,
 };
 const noop = () => () => undefined;

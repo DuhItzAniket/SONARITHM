@@ -146,8 +146,8 @@ test("kb_01_every_registered_command_runs_from_the_palette", async ({
       .toBe(id);
     // These open a dialog of their own, just after the palette closes: the palette again,
     // the key references (help.explorer is the explorer's, B03-T09), Preferences, and
-    // the explorer's value dialogs (G, Primary+F), Open chart image (C02-T10) and New
-    // function (C03-T08b).
+    // the explorer's value dialogs (G, Primary+F), Open chart image (C02-T10), New
+    // function (C03-T08b) and Export audio (B05-T05).
     if (
       [
         "app.palette",
@@ -158,6 +158,7 @@ test("kb_01_every_registered_command_runs_from_the_palette", async ({
         "nav.findValue",
         "chart.openImage",
         "data.newFunction",
+        "file.export",
       ].includes(id)
     ) {
       await expect(page.getByRole("dialog")).toHaveCount(1);

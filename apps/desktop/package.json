@@ -25,6 +25,7 @@
     "@sonarithm/ui": "workspace:*",
     "@sonarithm/viz": "workspace:*",
     "@tauri-apps/api": "catalog:",
+    "@tauri-apps/plugin-dialog": "catalog:",
     "react": "catalog:",
     "react-aria-components": "catalog:",
     "react-dom": "catalog:",

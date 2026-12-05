@@ -527,3 +527,156 @@ command-spec-previous-diagnostic = Go to the previous diagnostic
 command-spec-format = Format the spec
 command-spec-complete = Show completions
 command-spec-find = Find in the spec
+
+## The inspector (B05-T02; keyboard-and-navigation §5.8, engine-identity §7). Section titles say
+## what they hold first and the engine second. Values come with their unit and range.
+
+ui-section-mapping = Mapping, NUMISONA
+ui-section-concepts = Data concepts, NUMISONA
+ui-section-cues = Context cues, AUDAXIS
+ui-section-mode = Mode
+ui-inspector-no-spec = No spec yet. Make one in the Spec tab.
+ui-inspector-migrated = This spec is from an older version, so it is shown here without editing. Update it with `sonarithm spec migrate` to edit it here.
+ui-inspector-track = Track
+ui-inspector-mark = Mark
+ui-mark-tone = Tone
+ui-mark-glide = Glide
+ui-mark-grain = Grain
+ui-mark-audify = Audification
+ui-mark-sample = Sample
+ui-mark-model = Model
+ui-mark-auto = Automatic
+ui-channel-pitch = Pitch
+ui-channel-duration = Duration
+ui-channel-taps = Taps
+ui-channel-loudness = Loudness
+ui-channel-pan = Pan
+ui-channel-timbre = Timbre
+ui-channel-brightness = Brightness
+ui-channel-rate = Rate
+ui-channel-density = Density
+ui-inspector-field = Data field
+ui-inspector-range = { $name } range
+ui-inspector-range-low = { $name } range low
+ui-inspector-range-high = { $name } range high
+# A range's limits; $from and $to are values with their unit.
+ui-inspector-range-limits = { $from } to { $to }.
+ui-inspector-range-at-least = At least { $from }.
+ui-inspector-range-at-most = At most { $to }.
+ui-inspector-not-a-number = Not a number in { $unit }. Type a number, with or without its unit.
+# A typed value outside the setting's limits, or not whole, was kept as this nearest value.
+ui-inspector-adjusted = Set to { $value }, the nearest allowed value.
+# A value that came from a default; $detail lists the design rules, such as SDR-08.
+ui-inspector-default = Default ({ $detail }).
+ui-inspector-default-plain = Default.
+ui-inspector-reset = Reset { $name } to default
+ui-inspector-reset-done = Reset to default: { $name }.
+# The name of an edit in the undo history; $name is the setting.
+ui-edit-set = Set { $name }
+ui-edit-reset = Reset { $name }
+ui-inspector-refused = Not changed: { $cause }
+ui-inspector-polarity = { $name } polarity
+ui-polarity-auto = Automatic
+ui-polarity-positive = Positive
+ui-polarity-negative = Negative
+ui-polarity-effect-positive = Polarity positive: higher values sound higher.
+ui-polarity-effect-negative = Polarity negative: higher values sound lower.
+ui-polarity-effect-auto-positive = Automatic, from the field's concept: higher values sound higher.
+ui-polarity-effect-auto-negative = Automatic, from the field's concept: higher values sound lower.
+ui-inspector-scale = { $name } scale
+ui-scale-symlog = Symmetric logarithmic
+ui-scale-sqrt = Square root
+ui-scale-pow = Power
+ui-scale-psychophysical = Psychophysical
+ui-scale-quantile = Quantile
+ui-scale-band = Band
+ui-scale-ordinal = Ordinal
+ui-inspector-space = Pitch space
+ui-space-log-frequency = Logarithmic frequency (semitones)
+ui-space-linear-frequency = Linear frequency (hertz)
+ui-space-mel = Mel
+ui-space-erb = ERB rate
+ui-space-bark = Bark
+ui-inspector-concept = Concept of { $name }
+ui-concept-none = No concept
+ui-concept-flagged = Listeners disagree about this concept's direction, or no study exists, so a compile warns.
+ui-inspector-ticks = Ticks
+ui-toggle-auto = Automatic
+ui-toggle-on = On
+ui-toggle-off = Off
+ui-inspector-reference = Reference tone
+ui-reference-none = None
+ui-reference-dynamic-extreme = Running extreme
+ui-reference-static-value = Fixed value
+ui-reference-zero-line = Zero line
+ui-inspector-pace = Pace
+ui-inspector-pace-value =
+    { $value ->
+        [one] { $value } point per second
+       *[other] { $value } points per second
+    }
+ui-inspector-mode =
+    { $mode ->
+        [presentation] Presentation mode.
+        [monitoring] Monitoring mode.
+       *[analysis] Analysis mode.
+    }
+ui-inspector-mode-note = Change the mode in the Spec tab for now.
+
+## The export dialog (B05-T05; FR-100, FR-101; A11Y-17, A11Y-24). The result is said once,
+## with its length, sample rate and loudness; progress is shown, never spoken step by step.
+
+ui-export-title = Export audio
+ui-export-format = Format
+ui-export-wav = WAV, 24-bit
+ui-export-flac = FLAC, 24-bit
+ui-export-choose = Choose file…
+# The file name the save dialog suggests when no dataset is open (no extension).
+ui-export-default-name = sonification
+ui-export-file = File: { $name }
+ui-export-no-file = No file chosen yet. Choose where to save it first.
+ui-export-sample-rate = Sample rate
+ui-export-rate-spec = From the spec
+ui-export-cues = Write the cue sidecar (WebVTT)
+ui-export-cues-note = A text track of the speech and insight cues, with their times, for players and for reading.
+ui-export-level = Keep the rendered level
+ui-export-level-note = Off: the file is normalized to the loudness target. On: it keeps the level as rendered.
+# After an export, Export runs again with the same file.
+ui-export-start = Export
+ui-export-cancel = Cancel export
+ui-close = Close
+# The progress bar's name; it shows once a file is chosen.
+ui-export-progress = Export of { $name }
+ui-export-not-started = Not started
+# The alert dialog when the file exists and the save dialog did not ask about it (the
+# extension was added after it): Cancel is the default.
+ui-export-exists = { $name } already exists. Replace it?
+ui-export-keep = Cancel
+ui-export-replace = Replace
+ui-export-started = Exporting { $name }.
+# $duration is the length in words, $rate the sample rate with its unit, $loudness the
+# integrated loudness with its unit or the word for silence.
+ui-export-done = Exported { $name }: { $duration }, { $rate }, { $loudness }.
+ui-export-done-cues = Cues in { $cues }.
+ui-export-silent = silent
+ui-export-failed = Export failed: { $cause }
+ui-export-refused = Export not started: { $cause }
+ui-export-cancelled = Export cancelled.
+ui-export-duration =
+    { $minutes ->
+        [0]
+            { $seconds ->
+                [one] { $seconds } second
+               *[other] { $seconds } seconds
+            }
+        [one]
+            { $seconds ->
+                [one] { $minutes } minute { $seconds } second
+               *[other] { $minutes } minute { $seconds } seconds
+            }
+       *[other]
+            { $seconds ->
+                [one] { $minutes } minutes { $seconds } second
+               *[other] { $minutes } minutes { $seconds } seconds
+            }
+    }

@@ -49,6 +49,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("spec_set", "spec"),
     ("spec_apply", "spec_patch"),
     ("spec_validate", "validation"),
+    ("spec_effective", "spec_effective"),
     ("compile", "compile"),
     ("transport_state", "transport"),
     ("transport_play", "transport"),
@@ -196,6 +197,11 @@ pub enum Request {
         /// The spec as JSON text.
         text: String,
     },
+    /// The session's spec with every data-independent default the compiler applies written
+    /// in, which defaults those are, and NUMISONA's concept table, for the inspector
+    /// (B05-T02, ADR-0017 "Spec effective values"). Changes nothing. Replies
+    /// [`Reply::SpecEffective`].
+    SpecEffective,
     /// Compiles the session's spec against the open datasets. Replies [`Reply::Compile`].
     /// Compiling never starts playback (A11Y-15).
     Compile,
@@ -667,6 +673,7 @@ impl Request {
             Self::SpecSet { .. } => "spec_set",
             Self::SpecApply { .. } => "spec_apply",
             Self::SpecValidate { .. } => "spec_validate",
+            Self::SpecEffective => "spec_effective",
             Self::Compile => "compile",
             Self::TransportState => "transport_state",
             Self::TransportPlay => "transport_play",
@@ -767,6 +774,8 @@ pub enum Reply {
     Spec(SpecState),
     /// The spec after a patch.
     SpecPatch(SpecPatchResult),
+    /// The spec as the compiler reads it (B05-T02).
+    SpecEffective(SpecEffective),
     /// The diagnostics of spec text.
     Validation {
         /// Every diagnostic, in the validator's order.
@@ -1851,6 +1860,80 @@ pub struct SpecPatchResult {
     pub counts: Counts,
 }
 
+/// The session's spec as the compiler reads it (B05-T02): what an inspector shows,
+/// defaults included, without copying a research default into the UI (AGENTS rule 5).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct SpecEffective {
+    /// The spec with every data-independent default written in, in canonical form, from
+    /// the same functions a compile uses (`sonarithm_spec::prepare::effective`). `null`
+    /// before a spec is set, or when the session's text is not a spec.
+    pub text: Option<String>,
+    /// Each value that came from a default: its JSON pointer and the design rules it
+    /// implements.
+    pub defaults: Vec<DefaultInfo>,
+    /// Whether the spec was migrated from an older version in memory. Its pointers then
+    /// differ from the session text's, so an inspector shows it without patching it.
+    pub migrated: bool,
+    /// Why there is no text: the syntax, version or shape diagnostic.
+    pub diagnostics: Vec<DiagnosticInfo>,
+    /// NUMISONA's concept table, by name, for a concept selector.
+    pub concepts: Vec<ConceptInfo>,
+    /// The values each channel accepts, from the validator's own table, so an inspector
+    /// states a range without copying it.
+    pub channels: Vec<ChannelLimitsInfo>,
+}
+
+/// The values one channel accepts (`sonarithm_spec::validate::channel_limits`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ChannelLimitsInfo {
+    /// The channel's key, such as `pitch`.
+    pub channel: String,
+    /// The unit keys a range or value may carry, such as `hz`.
+    pub units: Vec<String>,
+    /// Whether a plain number is accepted.
+    pub plain: bool,
+    /// The lowest value in the base unit (Hz, s, dB or plain), if bounded.
+    pub min: Option<f64>,
+    /// The highest value in the base unit, if bounded.
+    pub max: Option<f64>,
+    /// Whether `min` itself is excluded.
+    pub min_exclusive: bool,
+    /// Whether only whole numbers are accepted.
+    pub integer: bool,
+}
+
+/// A value that came from a default (`SNR-SPEC-080`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct DefaultInfo {
+    /// Where the default was written, as a JSON pointer.
+    pub pointer: String,
+    /// The design rules it implements, such as `SDR-08`.
+    pub rules: Vec<String>,
+}
+
+/// One row of NUMISONA's concept table (SDR-12..14, SDR-41).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ConceptInfo {
+    /// The concept's name, such as `temperature`.
+    pub id: String,
+    /// The table's direction: `positive`, `negative`, `avoid` or `unknown`.
+    pub polarity: String,
+    /// The polarity `auto` gives the concept: `positive` or `negative`.
+    pub auto_polarity: String,
+    /// Whether listeners disagree or no study exists, so a compile warns.
+    pub flagged: bool,
+    /// The design rules the row implements.
+    pub rules: Vec<String>,
+}
+
 /// The result of a compile.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -2008,6 +2091,11 @@ pub struct ExportRequest {
     /// Keep the rendered level instead of normalizing loudness.
     #[serde(default)]
     pub preserve_level: bool,
+    /// Replace the audio file if it exists (default yes: the OS save dialog has asked). The UI
+    /// sends `false` when it added the extension itself, because then the dialog asked about
+    /// another name; an existing file is then refused with `SNR-APP-023` (ADR-0033).
+    #[serde(default = "yes")]
+    pub overwrite: bool,
 }
 
 impl ExportRequest {
@@ -2019,6 +2107,7 @@ impl ExportRequest {
             sample_rate: None,
             cues: true,
             preserve_level: false,
+            overwrite: true,
         }
     }
 }
