@@ -5,13 +5,15 @@ import { Button, DialogActions, ModalDialog, TextField } from "@sonarithm/ui";
 import { useState } from "react";
 
 import { useLocalizer } from "../i18n.ts";
-import { parseTime } from "./seek.ts";
+import { decimalSeparator, parseTime } from "./seek.ts";
 
 /**
  * "Go to time…" (B06-T06; A11Y-26): a typed time, in seconds or minutes and seconds, as the
  * non-drag alternative to scrubbing a long way. The range is the Score's, or the band
- * behind the newest data while live; a time outside it, or text that is not a time, is
- * refused in the field and nothing moves.
+ * behind the newest data while live, shown rounded inwards so every time shown is
+ * accepted; a time outside it, or text that is not a time, is refused in the field and
+ * nothing moves. The locale's decimal separator is accepted as well as ".", and the app
+ * core clamps the seek to the exact range (B06-T06 review).
  */
 export function TimeDialog({
   range,
@@ -47,7 +49,7 @@ export function TimeDialog({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            const seconds = parseTime(text);
+            const seconds = parseTime(text, decimalSeparator(t.locale));
             if (seconds === null) {
               setError(t.format("ui-go-to-time-invalid"));
               return;

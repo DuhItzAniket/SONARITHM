@@ -82,6 +82,26 @@ test("adr_0012_a_file_is_named_alone_in_the_prompt", async ({ page }) => {
   await expect(consent).not.toContainText("someone");
 });
 
+test("adr_0012_a_network_file_names_the_computer_it_contacts", async ({
+  page,
+}) => {
+  await openConnect(page);
+  const dialog = page.getByRole("dialog", { name: "Connect to a live stream" });
+  await dialog.getByRole("button", { name: /Source/ }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("option", { name: "A file that grows" }).press("Enter");
+  await dialog
+    .getByRole("textbox", { name: "File to follow" })
+    .fill("\\\\203.0.113.5\\share\\log.csv");
+  await page.keyboard.press("Enter");
+  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  await expect(consent).toContainText(
+    "from another computer, 203.0.113.5, over the network",
+  );
+  await expect(consent).not.toContainText("nothing is sent");
+  expect(await commands(page)).not.toContain("stream_connect");
+});
+
 test("t_14_pause_hide_and_stop_a_live_stream_by_keyboard", async ({ page }) => {
   await openConnect(page);
   await describe(page, "ws://localhost:8080");
@@ -117,17 +137,88 @@ test("t_14_pause_hide_and_stop_a_live_stream_by_keyboard", async ({ page }) => {
   await expect(hide).toHaveAttribute("aria-pressed", "true");
   await expect(stream).toContainText("receiving, notices logged only");
   expect(await seriousViolations(page)).toEqual([]);
-  // Stop closes it.
+  // Stop closes it, and the focus goes to the empty-state text, not to the page.
   await stream.getByRole("button", { name: "Stop" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByText("No live stream is open.")).toBeVisible();
+  const empty = page.getByText("No live stream is open.");
+  await expect(empty).toBeVisible();
+  await expect(empty).toBeFocused();
+  // Both toggles send stream_set with both flags, so resuming never lifted the hide.
   const sent = await commands(page);
-  for (const command of [
-    "stream_pause",
-    "stream_hide",
-    "stream_resume",
-    "stream_stop",
-  ]) {
-    expect(sent).toContain(command);
-  }
+  expect(sent).toContain("stream_set");
+  expect(sent).toContain("stream_stop");
+  expect(sent).not.toContain("stream_resume");
+});
+
+/** Connects to `address` from the palette, by keyboard. */
+async function connect(page: Page, address: string): Promise<void> {
+  await openConnect(page);
+  await describe(page, address);
+  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  // Cancel takes the focus a frame after the prompt appears; wait for it, then Tab to
+  // Connect as a listener would (focusing Connect first lost the race to Cancel).
+  await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(consent.getByRole("button", { name: "Connect" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(consent).toBeHidden();
+}
+
+async function streamsTab(page: Page): Promise<void> {
+  const tab = page.getByRole("tab", { name: "Streams" });
+  await tab.focus();
+  await page.keyboard.press("Enter");
+}
+
+test("b06_t06_stop_moves_the_focus_to_the_next_stream", async ({ page }) => {
+  await connect(page, "ws://localhost:8080");
+  await connect(page, "ws://localhost:8081");
+  await streamsTab(page);
+  const first = page.getByRole("group", { name: /localhost:8080/ });
+  const second = page.getByRole("group", { name: /localhost:8081/ });
+  await first.getByRole("button", { name: "Stop" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(first).toBeHidden();
+  await expect(second.getByRole("button", { name: "Pause" })).toBeFocused();
+});
+
+test("b06_t06_a_failed_stream_control_is_said", async ({ page }) => {
+  await connect(page, "ws://localhost:8080");
+  await streamsTab(page);
+  await page.evaluate(() => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        failStreams(on: boolean): void;
+      }
+    ).failStreams(true);
+  });
+  const stream = page.getByRole("group", { name: /localhost:8080/ });
+  await stream.getByRole("button", { name: "Pause" }).focus();
+  await page.keyboard.press("Space");
+  // Said assertively, with the app core's reason (the history sits behind the Streams tab).
+  await expect(
+    page.locator('[data-announcer] [aria-live="assertive"]'),
+  ).toHaveText(
+    "Could not pause ws://localhost:8080. No open stream has the ID s1.",
+  );
+});
+
+test("b06_t06_connect_pressed_twice_sends_the_token_once", async ({ page }) => {
+  await openConnect(page);
+  await describe(page, "ws://localhost:8080");
+  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  await consent.getByRole("button", { name: "Connect" }).dblclick();
+  await expect(consent).toBeHidden();
+  await expect
+    .poll(async () =>
+      (await commands(page)).filter((c) => c === "stream_connect"),
+    )
+    .toEqual(["stream_connect"]);
+  // No stale error waits in the dialog the next time it opens.
+  await openConnect(page);
+  await expect(
+    page
+      .getByRole("dialog", { name: "Connect to a live stream" })
+      .getByRole("textbox", { name: "Address" }),
+  ).not.toHaveAttribute("aria-invalid", "true");
 });

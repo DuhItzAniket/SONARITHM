@@ -129,6 +129,9 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("notices", "active")
         .number("received", 1234.0)
         .number("invalid", 2.0)
+        // A network file's host is data; a failed control names its action (B06-T06 review).
+        .text("host", "30")
+        .text("action", "pause")
 }
 
 #[test]

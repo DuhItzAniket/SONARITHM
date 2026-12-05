@@ -474,6 +474,8 @@ const offers = new Map<number, StreamOfferInfo>();
 let nextOffer = 1;
 let streams: StreamInfo[] = [];
 let nextStream = 1;
+/** While set, stream controls fail as a lost stream's would (B06-T06 review). */
+let streamsFail = false;
 const streamsReply = () => ({
   reply: "streams" as const,
   streams: streams.map((stream) => ({ ...stream })),
@@ -483,7 +485,7 @@ function streamAct(
   change: (stream: StreamInfo) => StreamInfo | null,
 ): void {
   const stream = streams.find((s) => s.id === id);
-  if (stream === undefined) {
+  if (stream === undefined || streamsFail) {
     throw new IpcFailure({
       code: "SNR-APP-070",
       message: `No open stream has the ID ${id}.`,
@@ -945,11 +947,17 @@ const handlers: MockHandlers = {
       transport === "tail"
         ? ((path ?? "").split(/[\\/]/).pop() ?? "")
         : (url ?? port ?? "");
+    // As the app core: the host of a network path, read from the text alone.
+    const network =
+      transport === "tail"
+        ? /^[\\/]{2}([^\\/?.][^\\/]*)/.exec(path ?? "")
+        : null;
     const offer: StreamOfferInfo = {
       token: nextOffer,
       transport,
       target,
       topic: topic ?? null,
+      host: network?.[1] ?? null,
     };
     nextOffer += 1;
     offers.set(offer.token, offer);
@@ -1000,6 +1008,15 @@ const handlers: MockHandlers = {
   },
   stream_hide: (request) => {
     streamAct(request.args.id, (s) => ({ ...s, notices: "hidden" }));
+    return streamsReply();
+  },
+  stream_set: (request) => {
+    const { paused, hidden } = request.args;
+    streamAct(request.args.id, (s) => ({
+      ...s,
+      connection: paused ? "paused" : "connected",
+      notices: hidden ? "hidden" : paused ? "paused" : "active",
+    }));
     return streamsReply();
   },
   stream_stop: (request) => {
@@ -1106,6 +1123,22 @@ const handlers: MockHandlers = {
     reply({ ...transport, status: "stopped", positionS: 0 }),
   transport_set_loop: (request) =>
     reply({ ...transport, loopRange: request.args.range }),
+  // As the app core: from the true position (which `setPosition` may have moved without
+  // telling the UI), clamped to the Score.
+  transport_seek_by: (request) => {
+    const positionS = Math.min(
+      transport.durationS,
+      Math.max(0, transport.positionS + request.args.deltaS),
+    );
+    return reply({
+      ...transport,
+      positionS,
+      status:
+        transport.status === "stopped" && positionS > 0
+          ? "paused"
+          : transport.status,
+    });
+  },
   // As the app core: at most the Score's end, and a stopped transport becomes paused.
   transport_seek: (request) => {
     const positionS = Math.min(request.args.seconds, transport.durationS);
@@ -1253,6 +1286,17 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   /** The transport as the mock host holds it. */
   transport(): TransportState {
     return transport;
+  },
+  /**
+   * Moves the playhead without telling the UI, as playback does between clock anchors
+   * (B06-T06 review).
+   */
+  setPosition(positionS: number) {
+    transport = { ...transport, positionS };
+  },
+  /** Makes every stream control fail (`true`) or work again (B06-T06 review). */
+  failStreams(on: boolean) {
+    streamsFail = on;
   },
   /** The settings as the UI last saved them. */
   settings(): Settings {

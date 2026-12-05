@@ -456,6 +456,7 @@ export function App({
                   client={client}
                   streams={streams.streams}
                   onChange={streams.set}
+                  announcer={announcer}
                 />
               </TabPanel>
             </Tabs>
