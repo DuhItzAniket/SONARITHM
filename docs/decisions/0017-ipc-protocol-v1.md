@@ -53,6 +53,10 @@ Every transport command replies with the authoritative `TransportState`. The UI 
 
 While playback is live, `liveBand` (a `LiveBand`, `{ startS, endS }` in Score seconds) is the band behind the newest data that the app core keeps the playhead in; it is `null` otherwise. The UI limits its seeks to it and never repeats the app core's lag constants. `PROTOCOL_VERSION` stays 1 (§5).
 
+> Amended 2026-12-06, B06-T06 review: `transport_seek_by` added, approved by the coordinator under the owner's delegation, additive.
+
+`transport_seek_by { deltaS }` moves the playhead by `deltaS` seconds from where the app core's playhead is now, not from the last state the UI saw, which can be one anchor period (2 s) old. Back and Forward send it. The app core clamps every seek, absolute or relative, to the Score and, while live, to `liveBand`; the UI says the position of the reply, never one it computed.
+
 Spec and data problems are results, not errors: `compile` replies with a `CompileReport` (diagnostics with codes, rules and JSON pointers, and whether a Score was produced). `IpcError` is for commands that could not run.
 
 ### 3. Errors
@@ -103,6 +107,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-11-28 | `nav_query` and `NavQuery` added (B03-T09): the query menu's summary, minimum, maximum, range and value at x, answered as a response announcement without moving the cursor; `NavQuery` is non-exhaustive for ECHOMETRIC's statistics (C05-T06). `NavResult.cue` added: whether the move played the point's cue. Designed 2026-11-01; approved by the coordinator under the owner's delegation, 2026-11-28; additive |
 | 2026-11-28 | The settings gain `keyboard.singleKeyCommands` (KB-02's group switch) beside the existing `keymap` (B03-T09). `settings_set` refuses a reserved combination with `SNR-APP-091`; keys in a project's profile are ignored with the settings notice `SNR-APP-092` (ADR-0020, amended the same day). Designed 2026-11-01; approved by the coordinator under the owner's delegation, 2026-11-28; additive |
 | 2026-11-28 | `TransportState.liveBand` and `LiveBand` added (B06-T06): the live playhead's band, so the UI's seeks stay where the app core keeps the playhead; approved by the coordinator under the owner's delegation; additive. The injectable `StreamConnector` in `AppConfig` is an app-core API for tests, not part of the protocol |
+| 2026-12-06 | B06-T06 review, three additions: `transport_seek_by { deltaS }`, a seek from the app core's true position, with every seek clamped to the Score and the live band; `stream_set { id, paused, hidden }`, both flags in one call, so resuming a hidden stream never shows its notices for a moment; `StreamOfferInfo.host`, the host of a network file path, read from its text, for the consent prompt. `stream_offer` no longer touches the filesystem; a file is resolved in `stream_connect` (§7). Approved by the coordinator under the owner's delegation; additive |
 
 #### Cursor
 
@@ -308,6 +313,7 @@ B01-T02 generates the header constants for TypeScript from the Rust constants; B
 * `IpcError` messages and hints, diagnostics, replies and events never contain an absolute user path or personal data. A file is named by its file name alone, as the data layer's redacted locator does (03 §2, `locator_redacted`); an export result names the files it wrote, not their folder.
 * Paths a user passes in (a dataset to open, an export target, later a project) are canonicalised and validated in the app core, not in the host: the file must exist and be a regular file of a supported type, or, for a target, its folder must exist; nothing outside what the user chose is read or written.
 * The protocol has no command that sends data off the machine; network features (B06 streams) need their own per-action consent (ADR-0012).
+* `stream_offer` reads only the text it is given: nothing on disk or the network is touched before the user confirms. A file to follow is resolved in `stream_connect`, because resolving a network path (`\\host\share\…`) opens a session with that host. The offer's `host` names that host, read from the path's text, so the consent prompt says which computer will be contacted. (Amended 2026-12-06, B06-T06 review; `StreamOfferInfo.host` and `stream_set` approved by the coordinator under the owner's delegation, additive.)
 
 ### 8. Layering
 
