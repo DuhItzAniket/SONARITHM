@@ -316,7 +316,7 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 
 #### Chart points and edits
 
-> Amended 2026-12-06, C02-T11: `chart_points` and `chart_point_edit`, the `chart_points` reply and `SNR-APP-097` added, approved by the coordinator under the owner's delegation, additive. `PROTOCOL_VERSION` stays 1 (§5).
+> Amended 2026-12-06, C02-T11: `chart_points` and `chart_point_edit`, the `chart_points` reply, `SNR-APP-097` and `SNR-APP-098` added, approved by the coordinator under the owner's delegation, additive. `PROTOCOL_VERSION` stays 1 (§5).
 
 **Why.** A correction names a point by its stable ID (RFC-0005 §4: `<series>#<index>` as extracted, `+e<n>` for an added point). After corrections, a table row no longer gives that ID, and no point carries its place on a chart image. So the correction view asks the app core for the points, and the app core writes each edit.
 
@@ -339,7 +339,7 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
   * **The one write path:** the app core writes the RFC-0005 edit, its `was` guard and `before` taken from the point as last read, and applies it through `corrections_apply`: one undoable edit, re-read at once. An edit that does not apply is in `notApplied` (`SNR-ENG-386`).
   * **Edit IDs** are monotonic for the session: past every `e<n>` the document holds and every one `chart_point_edit` gave out, so an edit undone and another made never share an ID, nor an added point its `+e<n>`. The counter is the app core's, not a key of the correction file (RFC-0005's format is unchanged); a reopened project starts past the highest ID its document holds.
 * **The `corrections_changed` event** (`app` channel) `{ dataset }` follows every change of a chart dataset's corrections: an edit, an undo or redo, an import. Views of its points read them again.
-  * **Errors:** a point the dataset does not have is `SNR-APP-097`; a read-only document is `SNR-APP-085`.
+  * **Errors:** a point the dataset does not have is `SNR-APP-097`; a point whose value is no longer `was` is `SNR-APP-098`; a read-only document is `SNR-APP-085`.
 * **Export and import** are `corrections_export` and `corrections_import`, as before; their paths are typed and checked like every typed path, and errors name the file alone (rule 9).
 
 **Not here.** An overlay for vector charts (SVG, PDF, Office) would draw the file itself in the webview; that needs its own review (CSP, scripts in SVG) and is a plan follow-up of C02-T11. Retyping a point (`retype`) and edits of several points at once are not commands yet.
