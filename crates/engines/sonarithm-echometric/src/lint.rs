@@ -56,7 +56,13 @@ impl Linter for PerceptualLint {
             pace(facts, track, &mut findings);
             volatility(input, facts, track, &mut findings);
             loudness(facts, &mut findings);
-            spatial(input.score, facts, &mut findings);
+            // AUDAXIS's spatial shaper ran before the lint pass and reports a track whose
+            // pan alone varies (`SNR-ENG-100`, A11Y-14, at the track): it is not said twice.
+            let reported = cx.diagnostics().iter().any(|d| {
+                d.rules.iter().any(|r| r.as_str() == "A11Y-14")
+                    && d.location.as_ref() == Some(&facts.at)
+            });
+            spatial(input.score, facts, reported, &mut findings);
             timbres(input, facts, track, &mut findings);
         }
         report(input.config, findings, cx);
@@ -197,7 +203,7 @@ fn loudness(facts: &TrackFacts, out: &mut Vec<Finding>) {
 
 /// A11Y-14 and SDR-27: pan must not be the only carrier of a field (was `SNR-ENG-052`), and
 /// in Analysis mode it should not repeat the pitch field (was `SNR-ENG-053`).
-fn spatial(score: &Score, facts: &TrackFacts, out: &mut Vec<Finding>) {
+fn spatial(score: &Score, facts: &TrackFacts, reported: bool, out: &mut Vec<Finding>) {
     let Some(pan) = facts.field_of("pan") else {
         return;
     };
@@ -206,7 +212,7 @@ fn spatial(score: &Score, facts: &TrackFacts, out: &mut Vec<Finding>) {
         .channels
         .iter()
         .any(|(channel, field)| channel != "pan" && field == pan);
-    if !carried {
+    if !carried && !reported {
         out.push(Finding {
             code: &codes::LINT_PAN_ONLY,
             rule: "A11Y-14",

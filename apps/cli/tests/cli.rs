@@ -253,16 +253,31 @@ fn the_cli_compiles_the_same_score_as_the_facade() {
     );
 }
 
+/// C05-T07: `sonarithm lint` reports the perceptual lint's findings (`SNR-LINT-*`), and
+/// its exit code follows them: 0 when clean, 3 with `--deny-warnings` on a warning, and 0
+/// again when the rule is suppressed (which is reported as information).
 #[test]
-fn lint_is_a_stub_that_lists_warnings() {
-    let linted = run(&["--plain", "lint", "temps.spec.json"]);
-    assert_eq!(linted.code, 0);
-    assert!(linted.stderr.contains("SNR-COMP-023"), "{}", linted.stderr);
-    assert!(linted.stderr.contains("ECHOMETRIC"), "{}", linted.stderr);
-    assert_eq!(run(&["lint", "--deny-warnings", "temps.spec.json"]).code, 3);
+fn lint_reports_the_perceptual_rules_with_their_exit_codes() {
+    let clean = run(&["--plain", "lint", "temps.spec.json"]);
+    assert_eq!(clean.code, 0, "{}", clean.transcript());
+    assert!(!clean.stderr.contains("SNR-LINT-"), "{}", clean.stderr);
+    assert_eq!(run(&["lint", "--deny-warnings", "temps.spec.json"]).code, 0);
     let json = run(&["--json", "lint", "temps.spec.json"]);
-    assert_eq!(json.json()["stub"], true);
+    assert_eq!(json.json()["stub"], false);
+    assert_eq!(json.json()["counts"]["warnings"], 0);
+
+    let loud = run(&["--plain", "lint", "loud.spec.json"]);
+    assert_eq!(loud.code, 0, "a warning alone does not fail: {}", loud.transcript());
+    assert!(loud.stderr.contains("SNR-LINT-003"), "{}", loud.stderr);
+    assert!(loud.stderr.contains("SDR-23"), "{}", loud.stderr);
+    assert_eq!(run(&["lint", "--deny-warnings", "loud.spec.json"]).code, 3);
+    let json = run(&["--json", "lint", "loud.spec.json"]);
     assert_eq!(json.json()["counts"]["warnings"], 1);
+
+    let quiet = run(&["lint", "--deny-warnings", "loud-suppressed.spec.json"]);
+    assert_eq!(quiet.code, 0, "{}", quiet.transcript());
+    let verbose = run(&["--plain", "lint", "--verbose", "loud-suppressed.spec.json"]);
+    assert!(verbose.stderr.contains("SNR-LINT-007"), "{}", verbose.stderr);
 }
 
 #[test]
