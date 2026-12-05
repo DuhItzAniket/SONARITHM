@@ -1042,6 +1042,32 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-261 · Change points cut every trend into a staircase; choosing the slope by PELT's own penalised cost removed it
+
+- **Date:** 2026-12-06 · **Phase:** C05 · **Type:** engineering (detector design) · **Status:** new
+- **Statement:** a02-closeout's re-check of #520 found that `changepoints` cut trends into a staircase.
+  - **On exact lines:** an exact line has a difference MAD of 0, takes the zero-noise fallback, and was cut every `MIN_SEGMENT` rows. A 0..59 ramp gave 5, 10 … 55; 2x + 1 over 100 points gave 19 cuts; a 365-day counter gave 72.
+  - **On the normal path:** noisy ramps were cut too, about 4.8 times per 100 points at slope 0.1 and σ = 1. A mean-shift model sees a ramp as a run of level shifts.
+- **What did not work (HW-01, same sets):**
+  - **A least-squares detrend:** it tilts the plateaus of a real step.
+  - **The median first difference as the slope:** it varies so much on noise that it induced drifts of many σ. On the offset test, a flat series gained 10 cuts.
+  - **The slope pooled within one pass's segments:** 351 false changes per 100 ramps. PELT places cuts where the noise makes pieces flattest, so the pooled slope is understated.
+  - **Iterating it to a fixed point:** 176 false changes per 100 ramps.
+- **Fix:** the slope is chosen the way PELT chooses segments.
+  - **The candidates:** no slope, the least-squares line, and the iterated pooled slope (at most 8 passes, INFER).
+  - **The choice:** whichever slope gives the least penalised cost (squared deviations from each segment's mean, plus the same penalty per cut). Ties keep no slope.
+  - **The fallback:** with no measurable noise, it uses the smallest departure from the median difference, so an exact line has none.
+  - **The score:** the level shift against the chosen line.
+  - **The record:** the annotation records `trend` `penalised-choice`.
+- **Measured after the fix (100 seeds, 100 points, σ = 1):**
+  - **Noisy ramps (slope 0.1):** 21 false changes in all, against 13 on the same noise with no trend.
+  - **GEN-012:** precision 0.9868 and recall 1.0, unchanged.
+  - **Exact lines:** 0..59, 2x + 1 over 100 points and a 365-day counter all give none.
+  - **A step of 10 on a ramp of 0.5 per row:** found at its row, with a shift of about 10.
+- **Evidence:** `f_261_an_exact_line_has_no_change_points`, `f_261_a_step_on_a_ramp_is_found_against_the_line`, `f_261_a_noisy_ramp_has_few_false_change_points`, `c05_t03_changepoints_precision_and_recall_on_gen_012`.
+- **Evidence level / confidence:** EV-D / Strong on generated sets with ground truth. Curved trends are not covered: a parabola is still cut, by design of a level-shift model.
+- **Affects:** `detect/changepoints.rs`; `changepoints`' parameters.
+
 ### F-260 · Removing only the mean made a noisy trend look periodic; removing a least-squares line fixed it
 
 - **Date:** 2026-11-28 · **Phase:** C05 · **Type:** engineering (detector design) · **Status:** new

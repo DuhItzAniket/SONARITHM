@@ -6,6 +6,13 @@
 //! squared deviations from each segment's mean plus a penalty per change, exactly, pruning
 //! the candidates that can no longer win (ADR-0031). The penalty scales with the noise,
 //! estimated robustly from the first differences, so the same shift is found in any unit.
+//!
+//! A straight trend is removed first ([`detrended`]). Without that, PELT cut a ramp into a
+//! staircase of level shifts, every [`MIN_SEGMENT`] rows on an exact line and about 5 per 100
+//! points on a noisy one (#520 review, F-261). The slope is chosen, like the segments, by
+//! PELT's own penalised cost among no slope, the least-squares line and the slope pooled
+//! within the segments: a least-squares line alone would tilt a step's plateaus into false
+//! changes, and a pooled slope alone settles on a staircase.
 
 use sonarithm_core::math;
 
@@ -26,6 +33,7 @@ const MAD_SCALE: f64 = 0.6745;
 pub fn params() -> Params {
     Params::from([
         ("method", Param::Text("pelt-l2")),
+        ("trend", Param::Text("penalised-choice")),
         ("penalty", Param::Number(PENALTY)),
         ("minSegment", Param::Number(MIN_SEGMENT as f64)),
     ])
@@ -85,6 +93,110 @@ impl Sums {
     }
 }
 
+/// The least-squares slope over the row index pooled within the segments that start at
+/// `starts` (and at 0): each segment's values are compared with its own mean, so a level
+/// shift between segments does not count as a trend. 0 when no segment has two values.
+fn pooled_slope(values: &[f64], starts: &[usize]) -> f64 {
+    let mut bounds = vec![0usize];
+    bounds.extend(starts.iter().copied());
+    bounds.push(values.len());
+    let (mut sxy, mut sxx) = (0.0, 0.0);
+    for pair in bounds.windows(2) {
+        let (start, end) = (pair[0], pair[1]);
+        let Some(segment) = values.get(start..end) else {
+            continue;
+        };
+        if segment.len() < 2 {
+            continue;
+        }
+        let count = segment.len() as f64;
+        let x_mean = start as f64 + (count - 1.0) / 2.0;
+        let y_mean = segment.iter().sum::<f64>() / count;
+        for (offset, &y) in segment.iter().enumerate() {
+            let dx = (start + offset) as f64 - x_mean;
+            sxy += dx * (y - y_mean);
+            sxx += dx * dx;
+        }
+    }
+    if sxx > 0.0 { sxy / sxx } else { 0.0 }
+}
+
+/// How many times the pooled slope and the segments are re-estimated, at most. INFER
+/// (ADR-0031).
+const TREND_PASSES: usize = 8;
+
+/// `values` less `slope` per row.
+fn without(values: &[f64], slope: f64) -> Vec<f64> {
+    values
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| v - slope * i as f64)
+        .collect()
+}
+
+/// The least-squares slope of `values` over the row index, as one segment.
+fn line_slope(values: &[f64]) -> f64 {
+    pooled_slope(values, &[])
+}
+
+/// The slope pooled within the segments PELT finds, re-estimated on the series less that
+/// slope until the segments stop changing (at most [`TREND_PASSES`] times).
+fn iterated_slope(values: &[f64]) -> f64 {
+    let mut cuts = pelt(values);
+    let mut slope = 0.0;
+    for _ in 0..TREND_PASSES {
+        slope = pooled_slope(values, &cuts);
+        let next = pelt(&without(values, slope));
+        if next == cuts {
+            break;
+        }
+        cuts = next;
+    }
+    slope
+}
+
+/// The series' straight trend and its segments: of three slopes (none, the least-squares
+/// line, and the slope pooled within PELT's segments, [`iterated_slope`]), the one whose
+/// segmentation has the least penalised cost, the squared deviations from each segment's
+/// mean plus the penalty per segment, as PELT itself scores. On a ramp, the line with one
+/// segment wins; on a step, no slope and two segments win, so a step is never tilted into
+/// false changes; on a ramp with a step, the pooled slope and two segments win. Ties keep
+/// the earlier candidate, so a flat series keeps no slope.
+fn trend_and_cuts(values: &[f64]) -> (f64, Vec<usize>) {
+    let n = values.len();
+    let variance = noise_variance(values);
+    let beta = if n > 1 && variance.is_finite() {
+        PENALTY * variance * math::ln(n as f64)
+    } else {
+        0.0
+    };
+    let mut best: Option<(f64, f64, Vec<usize>)> = None;
+    for slope in [0.0, line_slope(values), iterated_slope(values)] {
+        let level = without(values, slope);
+        let cuts = pelt(&level);
+        let sums = Sums::new(&level);
+        let mut bounds = vec![0usize];
+        bounds.extend(cuts.iter().copied());
+        bounds.push(n);
+        let cost: f64 = bounds
+            .windows(2)
+            .map(|pair| sums.cost(pair[0], pair[1]))
+            .sum::<f64>()
+            + beta * cuts.len() as f64;
+        if best.as_ref().is_none_or(|(least, _, _)| cost < *least) {
+            best = Some((cost, slope, cuts));
+        }
+    }
+    best.map_or((0.0, Vec::new()), |(_, slope, cuts)| (slope, cuts))
+}
+
+/// `values` less their straight trend, the slope [`trend_and_cuts`] chooses. A ramp becomes
+/// level; a level shift is kept.
+#[must_use]
+pub fn detrended(values: &[f64]) -> Vec<f64> {
+    without(values, trend_and_cuts(values).0)
+}
+
 /// The noise variance, from the MAD of the first differences: a level shift moves one
 /// difference and does not inflate it (σ² = (MAD / 0.6745)² / 2).
 fn noise_variance(values: &[f64]) -> f64 {
@@ -105,12 +217,13 @@ fn noise_variance(values: &[f64]) -> f64 {
         return sigma * sigma / 2.0;
     }
     // No noise to measure: a noise-free or integer-plateau series, whose differences are
-    // mostly exactly 0. The smallest step it takes stands in for the noise, so any sustained
-    // shift between segments of at least MIN_SEGMENT values is a change, and a series that
-    // never moves has none (#520 review). INFER (ADR-0031).
-    let smallest = differences
+    // mostly exactly their median. The smallest departure from that median stands in for the
+    // noise, so any sustained shift between segments of at least MIN_SEGMENT values is a
+    // change, and a series that never departs (a constant or an exact line) has none (#520
+    // review, F-261). INFER (ADR-0031).
+    let smallest = deviations
         .iter()
-        .map(|d| d.abs())
+        .copied()
         .filter(|d| *d > 0.0)
         .fold(f64::INFINITY, f64::min);
     if smallest.is_finite() {
@@ -122,10 +235,16 @@ fn noise_variance(values: &[f64]) -> f64 {
 
 /// The indices where a new segment starts, increasing: PELT over `values` with the
 /// penalty [`PENALTY`] · σ² · ln n and segments of at least [`MIN_SEGMENT`] values. Empty for
-/// a series too short to split or that never changes. Without measurable noise (the
-/// differences' MAD is 0), σ² comes from the series' smallest step.
+/// a series too short to split or that never changes. The series' straight trend is removed
+/// first ([`detrended`]), so a ramp is one segment. Without measurable noise (the
+/// differences' MAD is 0), σ² comes from the smallest departure from the median difference.
 #[must_use]
 pub fn starts(values: &[f64]) -> Vec<usize> {
+    trend_and_cuts(values).1
+}
+
+/// One PELT pass over `values` as they are (no trend removed).
+fn pelt(values: &[f64]) -> Vec<usize> {
     let n = values.len();
     if n < 2 * MIN_SEGMENT {
         return Vec::new();
@@ -187,27 +306,30 @@ pub fn starts(values: &[f64]) -> Vec<usize> {
 }
 
 /// The change points of `series`, in row order: the first row of each new segment, with
-/// the new segment's mean as the value and the shift from the segment before as the score.
+/// the new segment's mean as the value and, as the score, its level shift from the segment
+/// before measured against the series' trend line (so a ramp's rise is not counted as a
+/// shift).
 #[must_use]
 pub fn detect(series: &Series) -> Vec<Finding> {
     let values = series.values();
     let found = starts(values);
     let sums = Sums::new(values);
+    let level = Sums::new(&detrended(values));
     let mut bounds = found.clone();
     bounds.push(values.len());
     let mut previous = 0usize;
     let mut out = Vec::with_capacity(found.len());
     for (index, &start) in found.iter().enumerate() {
         let end = bounds.get(index + 1).copied().unwrap_or(values.len());
-        let before = sums.mean(previous, start);
         let after = sums.mean(start, end);
+        let shift = level.mean(start, end) - level.mean(previous, start);
         if let Some(&row) = series.rows().get(start) {
             out.push(Finding {
                 label: "change point",
                 first: row,
                 last: row,
                 value: after,
-                score: Some(after - before),
+                score: Some(shift),
             });
         }
         previous = start;
@@ -251,6 +373,31 @@ mod tests {
             "{:?}",
             found[0]
         );
+    }
+
+    /// #520 review (F-261): an exact line is one segment, not a staircase every
+    /// MIN_SEGMENT rows, whatever its slope or length.
+    #[test]
+    fn f_261_an_exact_line_has_no_change_points() {
+        let ramp: Vec<f64> = (0..60).map(f64::from).collect();
+        assert_eq!(starts(&ramp), Vec::<usize>::new());
+        let line: Vec<f64> = (0..100).map(|i| 2.0 * f64::from(i) + 1.0).collect();
+        assert_eq!(starts(&line), Vec::<usize>::new());
+        let counter: Vec<f64> = (0..365).map(f64::from).collect();
+        assert_eq!(starts(&counter), Vec::<usize>::new());
+    }
+
+    /// F-261: a step on a ramp is still found, and its score is the step against the line,
+    /// not the ramp's rise.
+    #[test]
+    fn f_261_a_step_on_a_ramp_is_found_against_the_line() {
+        let values: Vec<f64> = (0..60)
+            .map(|i| 0.5 * i as f64 + if i < 30 { 0.0 } else { 10.0 } + wiggle(i))
+            .collect();
+        assert_eq!(starts(&values), [30]);
+        let found = detect(&series(&values));
+        let shift = found[0].score.unwrap();
+        assert!((shift - 10.0).abs() < 1.0, "{shift}");
     }
 
     /// A small deterministic wiggle, so the noise estimate is not zero.
