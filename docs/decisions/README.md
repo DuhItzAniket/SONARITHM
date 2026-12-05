@@ -47,6 +47,7 @@ Write an ADR when a decision is hard to reverse, affects several crates or engin
 | [0031](0031-echometric-numerics.md) | ECHOMETRIC numerics: detectors on libm, statrs and augurs as test references | accepted (2026-11-26, coordinator under owner delegation) | C05-T01 to T03: the detectors, the `reference` test crate, the float canary |
 | [0033](0033-native-save-dialog.md) | Native save dialog through `tauri-plugin-dialog`, save only | accepted (2026-11-26, coordinator under owner delegation) | B05-T05: the export dialog's file choice; any further dialog permission needs an amendment |
 | [0032](0032-the-lint-pass.md) | The lint pass: a core `Linter` that reads the compile and writes nothing to the Score | accepted (2026-11-26, coordinator under owner delegation) | C05-T07: the `Linter` trait, `LintInput`, `SNR-LINT` codes, the move of NUMISONA's warnings |
+| [0034](0034-msrv-1-89.md) | Raise the minimum supported Rust version to 1.89 | accepted (2026-12-06, coordinator under owner delegation) | RUSTSEC-2026-0628: calamine 0.39.0 needs Rust 1.89 |
 
 ## Process
 

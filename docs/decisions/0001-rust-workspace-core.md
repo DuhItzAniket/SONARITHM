@@ -27,7 +27,7 @@ SONARITHM must deliver real-time audio, deterministic offline rendering, a deskt
 
 ## Decision outcome
 
-Chosen option: **a Rust Cargo workspace**, edition 2024. The core crates (`core`, `spec`, `data`, `compiler`, `dsp`, `render`, engines) have **MSRV 1.88**. Leaf crates may require more (Tauri 1.90, wasmtime 1.96). CI builds with the pinned latest stable (1.99.x as of 2026-10-18).
+Chosen option: **a Rust Cargo workspace**, edition 2024. The core crates (`core`, `spec`, `data`, `compiler`, `dsp`, `render`, engines) have **MSRV 1.88**, raised to **1.89** by [ADR-0034](0034-msrv-1-89.md) (2026-12-06). Leaf crates may require more (Tauri 1.90, wasmtime 1.96). CI builds with the pinned latest stable (1.99.x as of 2026-10-18).
 
 ### Consequences
 

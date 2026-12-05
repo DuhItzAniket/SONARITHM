@@ -193,7 +193,7 @@ jobs:
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-hack
-      # Checks each crate with the toolchain of its own `rust-version` (1.88 for core
+      # Checks each crate with the toolchain of its own `rust-version` (1.89 for core
       # crates; higher for leaf crates that declare it). The desktop host (Tauri's 1.90)
       # builds in the `desktop` job, which has the WebKitGTK libraries.
       - run: cargo hack check --rust-version --workspace --exclude sonarithm-desktop --all-targets --locked

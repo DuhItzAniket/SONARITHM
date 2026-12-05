@@ -33,7 +33,7 @@ Workspace configuration files named here (`Cargo.toml`, `clippy.toml`, `rustfmt.
 | Edition | `edition = "2024"` for every crate, set once in `[workspace.package]` and inherited. |
 | Resolver | `resolver = "3"` in `[workspace]` (MSRV-aware resolution; required explicitly in a virtual manifest). |
 | Toolchain | `rust-toolchain.toml` pins a stable release for CI reproducibility. `rustup` installs it automatically on first `cargo` call. Nightly is used only for Miri and cargo-fuzz, never to build shipped artifacts. |
-| Core MSRV | **1.88** for every crate unless the crate declares otherwise. Set as `rust-version = "1.88"` in `[workspace.package]` and inherited with `rust-version.workspace = true`. |
+| Core MSRV | **1.89** ([ADR-0034](../decisions/0034-msrv-1-89.md); 1.88 until 2026-12-06) for every crate unless the crate declares otherwise. Set as `rust-version = "1.89"` in `[workspace.package]` and inherited with `rust-version.workspace = true`. |
 | Leaf-crate MSRV | A leaf crate may declare a higher `rust-version` when a dependency requires it (for example `sonarithm-desktop` at 1.90 for Tauri, `sonarithm-plugin-host` at 1.96 for wasmtime; see [02 §2](../architecture/02-repository-and-crate-layout.md#2-crate-catalogue)). A crate with a higher MSRV must never become a dependency of a crate with a lower one. |
 | CI | The MSRV job builds each crate with its declared `rust-version`; the main jobs use the pinned stable. See [ci-cd](ci-cd.md). |
 

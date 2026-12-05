@@ -46,7 +46,7 @@ exclude = [
 # PR (release-plz.toml, one version group).
 version = "0.1.0-alpha"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"   # ADR-0034 (was 1.88)
 repository = "https://github.com/DuhItzAniket/SONARITHM"
 license = "MIT OR Apache-2.0"   # ADR-0010
 homepage = "https://github.com/DuhItzAniket/SONARITHM"
@@ -115,7 +115,7 @@ arrow-select = "60.2.0"
 arrow-pyarrow = "60.2.0"
 bytes = "1.12.1"            # Parquet input buffers
 cargo_metadata = "0.23.1"   # xtask check-deps
-calamine = "0.38.0"         # XLSX, XLSM, XLSB, XLS and ODS (sonarithm-data `xlsx` feature)
+calamine = "0.39.0"         # XLSX, XLSM, XLSB, XLS and ODS (sonarithm-data `xlsx` feature); 0.39 fixes RUSTSEC-2026-0628 (ADR-0034)
 chardetng = "1.0.0"         # encoding guess for CSV that is not UTF-8
 csv = "1.4.0"
 encoding_rs = "0.8.42"

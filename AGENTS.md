@@ -66,7 +66,7 @@ Full layout and dependency rules: [docs/architecture/02-repository-and-crate-lay
 
 ## Code style (summary)
 
-- **Rust:** edition 2024; core MSRV 1.88; `thiserror` in libraries, `miette` diagnostics with codes `SNR-<AREA>-<NNN>`; no `unwrap`/`expect` outside tests; `unsafe` only in allow-listed crates with `// SAFETY:` comments; public items documented; units as newtypes (`Hz`, `Cents`, `Db`, `Seconds`, `Frames`).
+- **Rust:** edition 2024; core MSRV 1.89 ([ADR-0034](docs/decisions/0034-msrv-1-89.md)); `thiserror` in libraries, `miette` diagnostics with codes `SNR-<AREA>-<NNN>`; no `unwrap`/`expect` outside tests; `unsafe` only in allow-listed crates with `// SAFETY:` comments; public items documented; units as newtypes (`Hz`, `Cents`, `Db`, `Seconds`, `Frames`).
 - **TypeScript/React:** strict TS; React Aria Components for widgets; Zustand for UI state, XState for transport and export machines; Rust is authoritative for session, transport and cursor state; hot paths (playhead, meters) bypass React via `requestAnimationFrame`; CSS Modules + design tokens only (no hard-coded colours or spacing); every string externalized.
 - **UI look:** follow [design-language.md](docs/design/design-language.md). Its anti-patterns (gradients, glassmorphism, emoji icons, oversized rounded cards, default shadcn/Tailwind look, decorative motion) are review blockers.
 - Details: [docs/engineering/coding-standards.md](docs/engineering/coding-standards.md).
