@@ -100,7 +100,8 @@ fn sdr_19_fast_tones_are_linted_and_a_calm_pace_is_not() {
 }
 
 /// SDR-21 (SHOULD): a pitch field that reverses more often than the studied stimuli is
-/// linted, counted with `extrema`'s hysteresis; a smooth one is not.
+/// linted, its reversals counted as NUMISONA counted them; a smooth one is not. With
+/// `lint.experimental`, a zigzag inside `extrema`'s hysteresis band is not volatile (INFER).
 #[test]
 fn sdr_21_a_volatile_series_is_linted_and_a_smooth_one_is_not() {
     let volatile = compile(&plain(&json!({ "pitch": { "field": "saw" } })));
@@ -112,6 +113,28 @@ fn sdr_21_a_volatile_series_is_linted_and_a_smooth_one_is_not() {
     assert_eq!(advice.severity, Severity::Info);
     assert!(advice.rules.iter().any(|r| r.as_str() == "SDR-21"));
     assert!(!has(&compile(&plain(&json!({ "pitch": { "field": "y" } }))), "SNR-LINT-002"));
+    // A small zigzag around a ramp: volatile by the default count, as NUMISONA reported it
+    // (`SNR-ENG-012` before C05-T07); not with the experimental hysteresis.
+    let rows: Vec<Value> = (0..20)
+        .map(|i| json!({ "t": i, "y": f64::from(i) + if i % 2 == 0 { 0.8 } else { -0.8 } }))
+        .collect();
+    let zigzag = |experimental: bool| {
+        json!({
+            "specVersion": "0.4",
+            "data": { "source": { "kind": "inline", "values": rows } },
+            "substrate": { "time": { "field": "t" } },
+            "tracks": [{ "id": "a", "mark": "tone", "channels": { "pitch": { "field": "y" } } }],
+            "lint": { "experimental": experimental },
+        })
+    };
+    let counted = compile(&zigzag(false));
+    let advice = counted
+        .diagnostics
+        .iter()
+        .find(|d| d.code.as_str() == "SNR-LINT-002")
+        .unwrap();
+    assert!(advice.message.contains("18 times"), "{}", advice.message);
+    assert!(!has(&compile(&zigzag(true)), "SNR-LINT-002"));
 }
 
 /// SDR-23 (MUST): loudness carrying a field is linted; constant loudness is not.

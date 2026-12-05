@@ -49,7 +49,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
   | Old | New | Rule |
   |---|---|---|
   | `SNR-ENG-049` | `SNR-LINT-001` | SDR-19, tones faster than 8 per second |
-  | `SNR-ENG-012` | `SNR-LINT-002` | SDR-21, a volatile series, now counted with hysteresis |
+  | `SNR-ENG-012` | `SNR-LINT-002` | SDR-21, a volatile series (as before; with `lint.experimental`, reversals inside `extrema`'s band are ignored, so it fires on fewer series; INFER) |
   | `SNR-ENG-051` | `SNR-LINT-003` | SDR-23, loudness carries data |
   | `SNR-ENG-052` | `SNR-LINT-004` | A11Y-14, pan alone |
   | `SNR-ENG-053` | `SNR-LINT-005` | SDR-27, pan repeats pitch |

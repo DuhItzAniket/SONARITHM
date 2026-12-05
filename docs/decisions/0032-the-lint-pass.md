@@ -130,6 +130,9 @@ C05-T07:
   | SDR-27 | `SNR-ENG-053` | `SNR-LINT-005` |
   | A11Y-14, SDR-25 (timbres repeat) | `SNR-ENG-054` | `SNR-LINT-006` |
 
-  `SNR-LINT-007` records a rule that is off or suppressed. Severities and meanings are unchanged. SDR-21 now counts reversals with `extrema`'s hysteresis, as planned, so a small zigzag inside the band is no longer volatile.
+  `SNR-LINT-007` records a rule that is off or suppressed. Severities, meanings and when each fires are unchanged.
+- **SDR-21's reversals:**
+  - **By default:** they are still counted as NUMISONA counted them, as sign changes between successive non-zero steps (F-084).
+  - **Hysteresis (`extrema`'s band, as the A06 phase review asked):** it runs only with `lint.experimental` and is INFER. The study's 0 to 3 reversals were designed trend reversals, not noise wiggles (F-110), which supports a band, but no evidence sets its size (rule 5). With it on, a small zigzag inside the band is not volatile, so the warning fires on fewer series.
 - **Duplicates:** the lint pass does not repeat a pan-alone finding for a track AUDAXIS has already reported (`SNR-ENG-100` at the track).
 - **Registration:** the facade registers ECHOMETRIC on every compile, so its linter runs; its analyzers still run only for the detectors a spec names.

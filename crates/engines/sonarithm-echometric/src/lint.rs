@@ -151,7 +151,12 @@ fn pace(facts: &TrackFacts, track: Option<&ScoreTrack>, out: &mut Vec<Finding>) 
 }
 
 /// SDR-21: the pitch field reverses direction more often than the studied stimuli did (was
-/// `SNR-ENG-012`), counted with `extrema`'s hysteresis on the values the notes play.
+/// `SNR-ENG-012`). By default the reversals are counted as NUMISONA counted them, as sign
+/// changes between successive non-zero steps of the values the notes play, so the move
+/// changes no finding. With `lint.experimental`, they are counted with `extrema`'s
+/// hysteresis instead, which ignores wiggles inside its band. The study's 0 to 3 reversals
+/// were designed trend reversals, not noise (F-110), but no evidence sets the band's size,
+/// so that count is INFER (rule 5; F-084).
 fn volatility(
     input: &LintInput<'_>,
     facts: &TrackFacts,
@@ -170,7 +175,11 @@ fn volatility(
         Some((row, Some(value)))
     });
     let series = Series::new(played);
-    let reversals = extrema::turns(&series, extrema::HYSTERESIS).len();
+    let reversals = if input.config.experimental {
+        extrema::turns(&series, extrema::HYSTERESIS).len()
+    } else {
+        sign_changes(series.values())
+    };
     if reversals > STUDIED_REVERSALS {
         out.push(Finding {
             code: &codes::LINT_VOLATILE,
@@ -269,4 +278,21 @@ fn timbres(
             at: facts.at.key("channels").key("timbre"),
         });
     }
+}
+
+/// The number of trend reversals in `values`: sign changes between successive non-zero
+/// steps (NUMISONA's count for SDR-21 before C05-T07, F-084).
+fn sign_changes(values: &[f64]) -> usize {
+    let mut direction = std::cmp::Ordering::Equal;
+    let mut count = 0;
+    for pair in values.windows(2) {
+        let step = pair[1].total_cmp(&pair[0]);
+        if step != std::cmp::Ordering::Equal {
+            if direction != std::cmp::Ordering::Equal && step != direction {
+                count += 1;
+            }
+            direction = step;
+        }
+    }
+    count
 }
