@@ -342,6 +342,7 @@ impl App {
             Request::CursorGet => Ok(self.cursor_get()),
             request @ (Request::FunctionCheck { .. }
             | Request::FunctionOpen { .. }
+            | Request::FunctionInfo { .. }
             | Request::AudifyCalculate { .. }) => self.functions(request),
             request @ (Request::ChartRasterOpen { .. }
             | Request::ChartCalibrationCheck { .. }
