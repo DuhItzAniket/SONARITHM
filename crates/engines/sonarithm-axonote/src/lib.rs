@@ -9,7 +9,8 @@
 //! [`guard`] refuses to quantize in any other mode, because Analysis mode keeps pitch
 //! continuous (SDR-10). Instruments, MIDI and OSC arrive in later C04 tasks; live MIDI ports
 //! and OSC sockets will live in `sonarithm-axonote-live`, so this crate stays pure and
-//! builds for `wasm32-unknown-unknown`.
+//! builds for `wasm32-unknown-unknown`. C04-T03 adds the [`instruments`] catalogue: the
+//! built-in presets of the instrument library, whose DSP is the render engine's.
 //!
 //! Quantized pitches reach the Score, so they are computed with exact IEEE 754 operations
 //! only (ADR-0013); `clippy.toml` denies the `std` transcendental functions here. The engine
@@ -21,6 +22,7 @@
 pub mod codes;
 pub mod engine;
 pub mod guard;
+pub mod instruments;
 pub mod quantize;
 pub mod scales;
 

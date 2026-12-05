@@ -73,8 +73,9 @@ impl Bus {
     }
 }
 
-/// A built-in instrument preset (sound-design §3.1, FR-071). Instrument libraries and
-/// sampled instruments come with AXONOTE (C04).
+/// A built-in instrument preset (sound-design §3.1, FR-071). AXONOTE's catalogue
+/// (`sonarithm_axonote::instruments`, C04-T03) names the presets of the instrument library
+/// and their evidence; SoundFont instruments come with C04-T04.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Instrument {
@@ -94,9 +95,29 @@ pub enum Instrument {
     /// A broadband click: seeded white noise low-passed near 8 kHz for comfort, for the
     /// tick track (SDR-16; sound-design §7.1). It ignores pitch and brightness.
     Click,
+    /// Clarinet-like: the band-limited square's odd partials through a darker low-pass
+    /// than the BLV square's (C04-T03). A sound-design proposal (INFER): its filter mapping
+    /// is TODO(verify) until the listening check (HP-21).
+    ClarinetLike,
+    /// A soft pad: a triangle through a dark low-pass, with onset and release ramps twice
+    /// the note's (C04-T03; never shorter than SDR-22's). A sound-design proposal (INFER):
+    /// its filter and ramps are TODO(verify) until the listening check (HP-21).
+    SoftPad,
 }
 
 impl Instrument {
+    /// Every preset, in declaration order.
+    pub const ALL: [Self; 8] = [
+        Self::Mallet,
+        Self::Sine,
+        Self::Square,
+        Self::Triangle,
+        Self::Saw,
+        Self::Click,
+        Self::ClarinetLike,
+        Self::SoftPad,
+    ];
+
     /// The preset named `name` in a Score's `InstrumentRef`, or `None` if it is unknown.
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
@@ -107,6 +128,8 @@ impl Instrument {
             "triangle" => Some(Self::Triangle),
             "saw" => Some(Self::Saw),
             "click" => Some(Self::Click),
+            "clarinet-like" => Some(Self::ClarinetLike),
+            "soft-pad" => Some(Self::SoftPad),
             _ => None,
         }
     }
@@ -121,6 +144,8 @@ impl Instrument {
             Self::Triangle => "triangle",
             Self::Saw => "saw",
             Self::Click => "click",
+            Self::ClarinetLike => "clarinet-like",
+            Self::SoftPad => "soft-pad",
         }
     }
 }

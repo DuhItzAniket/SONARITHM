@@ -1,0 +1,15 @@
+{
+  "description": "Instrument library (C04-T03, FR-071): one phrase played by the pure sine (SDR-29). Nine notes from 165 Hz to 1.3 kHz (inside SDR-08's range), a 20 ms note at the ramp floor (SDR-22), brightness 0.2 and 0.8, and a 1 s held note.",
+  "source": {
+    "kind": "score"
+  },
+  "sampleRate": 48000,
+  "blockSize": 256,
+  "tolerances": {
+    "nullResidualDbfs": -90.0,
+    "lufsDelta": 0.1,
+    "centroidRelative": 0.01
+  },
+  "reference": null,
+  "reason": "Case added in C04-T03; the first reference is written with `cargo xtask golden --update` on a builder slot."
+}
