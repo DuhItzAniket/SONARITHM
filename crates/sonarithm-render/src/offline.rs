@@ -14,7 +14,7 @@
 use sonarithm_core::{Frames, SampleRate};
 
 use crate::graph::{Command, Graph, GraphConfig};
-use crate::plan::RenderPlan;
+use crate::plan::{Bus, RenderPlan};
 
 /// The default offline block size: 256 frames (testing-strategy §5.1).
 pub const DEFAULT_BLOCK: usize = 256;
@@ -32,9 +32,22 @@ impl OfflineRender {
     /// start. Allocates the graph.
     #[must_use]
     pub fn new(plan: RenderPlan, block_size: usize) -> Self {
-        let block = block_size.max(1);
+        Self::with_config(plan, GraphConfig::offline(block_size.max(1)))
+    }
+
+    /// A render of `bus`'s part of `plan`'s master: the stem of that bus (C04-T07, 06 §7).
+    /// The master is mixed and limited as in [`OfflineRender::new`], and the stem takes its
+    /// gains and limiter gain frame by frame, so the stems of all buses sum to the master
+    /// render up to f32 rounding. [`OfflineRender::limited_frames`] reports the master's.
+    #[must_use]
+    pub fn stem(plan: RenderPlan, block_size: usize, bus: Bus) -> Self {
+        Self::with_config(plan, GraphConfig::offline(block_size.max(1)).with_stem(bus))
+    }
+
+    fn with_config(plan: RenderPlan, config: GraphConfig) -> Self {
+        let block = config.max_block;
         let length = plan.length.0;
-        let mut graph = Graph::new(plan, GraphConfig::offline(block));
+        let mut graph = Graph::new(plan, config);
         graph.apply(Command::Play);
         // Skip the limiter's delay so the output lines up with the Score.
         let mut skip = vec![0.0; 2 * block];
@@ -154,6 +167,100 @@ mod tests {
         for block in [1, 100, 1_000, 30_000] {
             assert!(
                 OfflineRender::new(plan(), block).render_all() == reference,
+                "block {block}"
+            );
+        }
+    }
+
+    /// A data track and a context track, loud enough (`gain`) to engage the limiter.
+    fn two_buses(gain: f64) -> RenderPlan {
+        let mut header = ScoreHeader::new(SpecVersion::V0_1, Mode::Analysis, 1);
+        header.duration = Seconds(1.5);
+        let mut score = Score::new(header);
+        for (id, role, pitch) in [
+            ("d", TrackRole::Data, 0.0),
+            ("c", TrackRole::Context, 700.0),
+        ] {
+            let mut track = ScoreTrack::new(
+                TrackId::new(id),
+                role,
+                EngineId::from_static("numisona"),
+                InstrumentRef("mallet".to_owned()),
+            );
+            track.gain = sonarithm_core::Db(gain);
+            track.events = (0..5_u32)
+                .map(|i| {
+                    ScoreEvent::Note(Note::new(
+                        Seconds(0.05 + f64::from(i) * 0.2),
+                        Seconds(0.3),
+                        Cents(pitch + f64::from(i) * 100.0),
+                    ))
+                })
+                .collect();
+            score.tracks.push(track);
+        }
+        RenderPlan::build(&score, &PlanConfig::new(SampleRate::HZ_48000))
+            .unwrap()
+            .plan
+    }
+
+    /// The largest |Σ stems − master| over every sample, summed in f64.
+    fn residual(plan: &RenderPlan) -> (f64, u64) {
+        let master = OfflineRender::new(plan.clone(), DEFAULT_BLOCK);
+        let master_limited = {
+            let mut render = OfflineRender::new(plan.clone(), DEFAULT_BLOCK);
+            let mut buffer = vec![0.0; 2 * DEFAULT_BLOCK];
+            while !render.next_block(&mut buffer).is_empty() {}
+            render.limited_frames()
+        };
+        let master = master.render_all();
+        let mut sum = vec![0.0_f64; master.len()];
+        for bus in Bus::ALL {
+            let stem = OfflineRender::stem(plan.clone(), DEFAULT_BLOCK, bus).render_all();
+            assert_eq!(stem.len(), master.len());
+            for (total, sample) in sum.iter_mut().zip(&stem) {
+                *total += f64::from(*sample);
+            }
+        }
+        let worst = sum
+            .iter()
+            .zip(&master)
+            .map(|(s, m)| (s - f64::from(*m)).abs())
+            .fold(0.0, f64::max);
+        (worst, master_limited)
+    }
+
+    /// C04-T07 (FR-102): the stems of all buses sum to the master, below −120 dBFS.
+    #[test]
+    fn stems_sum_to_the_master() {
+        let (worst, limited) = residual(&two_buses(0.0));
+        assert_eq!(limited, 0);
+        assert!(worst < 1e-6, "largest residual {worst}");
+    }
+
+    /// The same while the master limiter engages and releases: each stem takes the master's
+    /// limiter gain, so the sum still matches.
+    #[test]
+    fn stems_sum_to_the_master_under_limiting() {
+        let (worst, limited) = residual(&two_buses(18.0));
+        assert!(limited > 0, "the fixture must engage the limiter");
+        assert!(worst < 1e-6, "largest residual {worst}");
+    }
+
+    #[test]
+    fn a_bus_without_tracks_gives_a_silent_stem_and_stems_ignore_block_size() {
+        let plan = two_buses(0.0);
+        assert!(
+            OfflineRender::stem(plan.clone(), DEFAULT_BLOCK, Bus::Monitor)
+                .render_all()
+                .iter()
+                .all(|s| *s == 0.0)
+        );
+        let reference = OfflineRender::stem(plan.clone(), DEFAULT_BLOCK, Bus::Data).render_all();
+        assert!(reference.iter().any(|s| s.abs() > 0.01));
+        for block in [1, 1_000, 30_000] {
+            assert!(
+                OfflineRender::stem(plan.clone(), block, Bus::Data).render_all() == reference,
                 "block {block}"
             );
         }

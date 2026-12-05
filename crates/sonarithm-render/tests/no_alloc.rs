@@ -161,6 +161,25 @@ fn rt_voice_steals_never_allocate_on_the_audio_thread() {
     blocks(&mut audio, &mut out, 100, "seek inside a crossfade");
 }
 
+/// C04-T07: a stem graph taps its bus and runs the tapped limiter with preallocated
+/// buffers only; the stem path shares `Graph::process` with playback.
+#[test]
+fn rt_stem_tap_never_allocates_on_the_audio_thread() {
+    let plan = RenderPlan::build(
+        &benchmark_score(4.0, BENCHMARK_SEED),
+        &PlanConfig::new(SampleRate::HZ_48000),
+    )
+    .unwrap()
+    .plan;
+    for bus in Bus::ALL {
+        let config = GraphConfig::new(256).with_stem(bus);
+        let (mut control, mut audio) = realtime(Graph::new(plan.clone(), config));
+        let mut out = vec![0.0; 512];
+        control.send(Command::Play);
+        blocks(&mut audio, &mut out, 200, bus.name());
+    }
+}
+
 #[test]
 fn rt_audification_never_allocates_on_the_audio_thread() {
     use sonarithm_core::score::{Audify, Score, ScoreEvent, ScoreHeader, ScoreTrack};

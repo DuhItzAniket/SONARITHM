@@ -55,6 +55,7 @@ A05: a golden suite runs on all three CI OSes and passes the tolerances. H-08 is
 | Date | Change | Approved |
 |---|---|---|
 | 2026-11-26 | The data fingerprint is value-based (fingerprint scheme 2, [RFC-0008](../rfcs/0008-value-based-data-fingerprint.md)), and every record names its scheme: `data_fingerprint_scheme` in the Score header (Score IR version 3), `data.fingerprintScheme` in render manifest version 3, and `datasets[].fingerprintScheme` in project format 1.2 | Coordinator, under the owner's delegation of contract approvals (RFC-0008 accepted 2026-11-26) |
+| 2026-12-06 | Render manifest version 4 adds `stems`, one entry per stem file (bus, file, format, bits per sample, channels, frames, SHA-256, integrated loudness, true peak; C04-T07, 06 §7). From version 4 a manifest records the **lowest version that can read it**, as a Score does its IR version (RFC-0007 §4): a manifest without stems stays at version 3, byte for byte, so committed replication records do not move. Stems take the master's bus gains, limiter gain and normalization gain, so they sum to the master | TODO(verify): coordinator approval of the manifest v4 contract, requested 2026-12-06 |
 
 **Amendment 1: what "the data fingerprint" is.** Item 3's data fingerprint was SHA-256 over the Arrow IPC bytes of a canonical copy of the data (scheme 1, A04-T09). arrow-ipc's encoder output is not SONARITHM's to fix, and a minor Arrow release moved every fingerprint without changing any data (F-222), so a record could not be checked by a later build. From RFC-0008 on:
 

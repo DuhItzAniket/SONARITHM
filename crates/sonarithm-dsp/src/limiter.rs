@@ -53,6 +53,9 @@ pub struct TruePeakLimiter {
     head: usize,
     /// Delay lines per channel, `latency + 1` long, written circularly.
     delay: [Vec<f32>; 2],
+    /// Delay lines for a tapped signal ([`TruePeakLimiter::process_tapped`]), as long as
+    /// `delay` and written at the same positions.
+    tap: [Vec<f32>; 2],
     /// Monotonic queue of (sample index, required gain) for the window minimum.
     queue: Vec<(u64, f32)>,
     queue_head: usize,
@@ -93,6 +96,7 @@ impl TruePeakLimiter {
             history: [[0.0; 2 * TAPS]; 2],
             head: 0,
             delay: [vec![0.0; latency + 1], vec![0.0; latency + 1]],
+            tap: [vec![0.0; latency + 1], vec![0.0; latency + 1]],
             queue: vec![(0, 1.0); window + 1],
             queue_head: 0,
             queue_len: 0,
@@ -132,7 +136,32 @@ impl TruePeakLimiter {
     ///
     /// RT-safe: no allocation; bounded by the buffer length and the window size.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+        self.run(left, right, None);
+    }
+
+    /// As [`TruePeakLimiter::process`], and also delays `tap_left` and `tap_right` by the
+    /// same latency and multiplies them by the same per-frame gain. The gain is computed
+    /// from `left` and `right` alone, so a part of the master (one bus, C04-T07) comes out
+    /// exactly as it sounds inside the limited master: the parts' outputs sum to the
+    /// master's output up to f32 rounding, whether or not the limiter engaged. Non-finite
+    /// tap samples are treated as silence, as master samples are. The tap slices are
+    /// processed up to the length of `left`; missing tap samples count as silence.
+    ///
+    /// # Real-time safety
+    ///
+    /// RT-safe: no allocation; the tap delay lines are allocated at construction.
+    pub fn process_tapped(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        tap_left: &mut [f32],
+        tap_right: &mut [f32],
+    ) {
+        self.run(left, right, Some([tap_left, tap_right]));
+    }
+
+    fn run(&mut self, left: &mut [f32], right: &mut [f32], mut tap: Option<[&mut [f32]; 2]>) {
+        for (frame, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
             let input = [finite(*l), finite(*r)];
             let peak = self.true_peak(input);
             let required = if peak > self.target {
@@ -161,6 +190,17 @@ impl TruePeakLimiter {
                     *slot = sample;
                 }
                 *out = line.get(read).copied().unwrap_or(0.0) * self.gain;
+            }
+            if let Some(tap) = &mut tap {
+                for (line, channel) in self.tap.iter_mut().zip(tap.iter_mut()) {
+                    let out = channel.get_mut(frame);
+                    if let Some(slot) = line.get_mut(self.write) {
+                        *slot = out.as_deref().map_or(0.0, |x| finite(*x));
+                    }
+                    if let Some(out) = out {
+                        *out = line.get(read).copied().unwrap_or(0.0) * self.gain;
+                    }
+                }
             }
             self.write = read;
             if self.gain < ENGAGED {
@@ -327,6 +367,76 @@ mod tests {
             &[f32::NAN, f32::INFINITY, 0.1, 0.0].repeat(100),
         );
         assert!(left.iter().all(|s| s.is_finite()));
+    }
+
+    /// A signal that drives the limiter hard: silence, then a loud square wave.
+    fn loud(len: usize) -> Vec<f32> {
+        (0..len)
+            .map(|i| match i {
+                0..1_000 => 0.0,
+                _ if (i / 20) % 2 == 0 => 3.0,
+                _ => -3.0,
+            })
+            .collect()
+    }
+
+    /// C04-T07: two parts of a master, tapped through two limiters fed the same master,
+    /// sum to the limited master, also while the limiter engages and releases.
+    #[test]
+    fn tapped_parts_sum_to_the_limited_master() {
+        let master = loud(9_600);
+        let part_a: Vec<f32> = master.iter().map(|s| s * 0.25).collect();
+        let part_b: Vec<f32> = master.iter().zip(&part_a).map(|(m, a)| m - a).collect();
+        let mut reference = TruePeakLimiter::new(RATE);
+        let (limited, _) = run(&mut reference, &master);
+        let mut parts = Vec::new();
+        for part in [&part_a, &part_b] {
+            let mut limiter = TruePeakLimiter::new(RATE);
+            let (mut left, mut right) = (master.clone(), master.clone());
+            let (mut tap_left, mut tap_right) = (part.clone(), part.clone());
+            for (((l, r), tl), tr) in left
+                .chunks_mut(256)
+                .zip(right.chunks_mut(256))
+                .zip(tap_left.chunks_mut(256))
+                .zip(tap_right.chunks_mut(256))
+            {
+                limiter.process_tapped(l, r, tl, tr);
+            }
+            // The master through a tapped limiter is the master through a plain one.
+            assert_eq!(left, limited);
+            assert_eq!(limiter.engaged_frames(), reference.engaged_frames());
+            parts.push(tap_left);
+        }
+        assert!(reference.engaged_frames() > 0);
+        let worst = parts[0]
+            .iter()
+            .zip(&parts[1])
+            .zip(&limited)
+            .map(|((a, b), m)| (f64::from(*a) + f64::from(*b) - f64::from(*m)).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(worst < 1e-6, "largest residual {worst}");
+    }
+
+    #[test]
+    fn a_tap_on_the_whole_master_is_the_master() {
+        let master = loud(4_800);
+        let mut limiter = TruePeakLimiter::new(RATE);
+        let (mut left, mut right) = (master.clone(), master.clone());
+        let (mut tap_left, mut tap_right) = (master.clone(), master);
+        limiter.process_tapped(&mut left, &mut right, &mut tap_left, &mut tap_right);
+        assert_eq!(tap_left, left);
+        assert_eq!(tap_right, right);
+    }
+
+    #[test]
+    fn non_finite_tap_samples_become_silence() {
+        let mut limiter = TruePeakLimiter::new(RATE);
+        let mut left = vec![0.1_f32; 400];
+        let mut right = left.clone();
+        let mut tap_left = [f32::NAN, f32::INFINITY, 0.1, 0.0].repeat(100);
+        let mut tap_right = tap_left.clone();
+        limiter.process_tapped(&mut left, &mut right, &mut tap_left, &mut tap_right);
+        assert!(tap_left.iter().chain(&tap_right).all(|s| s.is_finite()));
     }
 
     #[test]

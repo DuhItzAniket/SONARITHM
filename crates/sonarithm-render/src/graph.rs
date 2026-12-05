@@ -169,6 +169,12 @@ pub struct GraphConfig {
     /// Whether the master starts at [`STARTUP_LEVEL`] and rises to its level over
     /// [`STARTUP_TIME`], so a stream never opens at full scale (06 §10, NFR-10).
     pub startup_ramp: bool,
+    /// The one bus whose part of the master the graph outputs instead of the master, for
+    /// stem export (C04-T07, 06 §7). The master is still mixed and limited as usual, and
+    /// the stem takes the same bus gain, master gain, duck and limiter gain per frame
+    /// ([`TruePeakLimiter::process_tapped`]), so the stems of every bus sum to the master's
+    /// output. `None` (the default) outputs the master.
+    pub stem: Option<Bus>,
 }
 
 impl GraphConfig {
@@ -179,7 +185,15 @@ impl GraphConfig {
         Self {
             max_block: max_block.max(1),
             startup_ramp: true,
+            stem: None,
         }
+    }
+
+    /// The same settings, outputting `bus`'s part of the master (see [`GraphConfig::stem`]).
+    #[must_use]
+    pub fn with_stem(mut self, bus: Bus) -> Self {
+        self.stem = Some(bus);
+        self
     }
 
     /// An offline render: as [`GraphConfig::new`] but without the start-up ramp, so a file
@@ -309,6 +323,10 @@ pub struct Graph {
     master_gain: LinearSmoother,
     duck_gain: LinearSmoother,
     startup: Option<StartupRamp>,
+    /// The bus whose part of the master is output instead of the master (stem export).
+    stem: Option<Bus>,
+    /// That bus's part of the master, `max_block` long; empty without a stem.
+    tap: Stereo,
     limiter: TruePeakLimiter,
     meter: MeterWindow,
     playing: bool,
@@ -383,6 +401,12 @@ impl Graph {
             master_gain: LinearSmoother::new(1.0, SMOOTHING_TIME, rate),
             duck_gain: LinearSmoother::new(1.0, SMOOTHING_TIME, rate),
             startup: config.startup_ramp.then(|| StartupRamp::new(rate)),
+            stem: config.stem,
+            tap: if config.stem.is_some() {
+                stereo()
+            } else {
+                [Vec::new(), Vec::new()]
+            },
             limiter: TruePeakLimiter::new(rate),
             meter: MeterWindow::new(rate),
             plan,
@@ -855,16 +879,41 @@ impl Graph {
 
     fn mix(&mut self, out: &mut [[f32; 2]], peak: &mut [f32; 2]) {
         let [master_left, master_right] = &mut self.master;
+        let [tap_left, tap_right] = &mut self.tap;
         for (left, right) in master_left.iter_mut().zip(master_right.iter_mut()) {
             *left = 0.0;
             *right = 0.0;
         }
-        for ([left, right], gain) in self.buses.iter().zip(&mut self.bus_gains) {
+        for ((bus_id, [left, right]), gain) in Bus::ALL
+            .into_iter()
+            .zip(self.buses.iter())
+            .zip(&mut self.bus_gains)
+        {
             let bus = left.iter().zip(right.iter()).take(out.len());
-            for ((ml, mr), (l, r)) in master_left.iter_mut().zip(master_right.iter_mut()).zip(bus) {
-                let g = gain.next_value();
-                *ml += l * g;
-                *mr += r * g;
+            if self.stem == Some(bus_id) {
+                // Stem export (C04-T07): this bus's part of the master, scaled by the same
+                // smoothed gain as the master's sum.
+                let tap = tap_left.iter_mut().zip(tap_right.iter_mut());
+                for (((ml, mr), (tl, tr)), (l, r)) in master_left
+                    .iter_mut()
+                    .zip(master_right.iter_mut())
+                    .zip(tap)
+                    .zip(bus)
+                {
+                    let g = gain.next_value();
+                    *ml += l * g;
+                    *mr += r * g;
+                    *tl = l * g;
+                    *tr = r * g;
+                }
+            } else {
+                for ((ml, mr), (l, r)) in
+                    master_left.iter_mut().zip(master_right.iter_mut()).zip(bus)
+                {
+                    let g = gain.next_value();
+                    *ml += l * g;
+                    *mr += r * g;
+                }
             }
         }
         let frames = out.len();
@@ -874,20 +923,57 @@ impl Graph {
         ) else {
             return;
         };
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let mut g = self.master_gain.next_value() * self.duck_gain.next_value();
-            if let Some(ramp) = &mut self.startup {
-                g *= ramp.next_gain();
+        let stem = match (
+            self.stem.is_some(),
+            tap_left.get_mut(..frames),
+            tap_right.get_mut(..frames),
+        ) {
+            (true, Some(tl), Some(tr)) => Some((tl, tr)),
+            _ => None,
+        };
+        match stem {
+            Some((tap_left, tap_right)) => {
+                for (((l, r), tl), tr) in left
+                    .iter_mut()
+                    .zip(right.iter_mut())
+                    .zip(tap_left.iter_mut())
+                    .zip(tap_right.iter_mut())
+                {
+                    let mut g = self.master_gain.next_value() * self.duck_gain.next_value();
+                    if let Some(ramp) = &mut self.startup {
+                        g *= ramp.next_gain();
+                    }
+                    *l *= g;
+                    *r *= g;
+                    *tl *= g;
+                    *tr *= g;
+                }
+                // The master's limiter gain, applied to the stem too.
+                self.limiter
+                    .process_tapped(left, right, tap_left, tap_right);
+                for (frame, (l, r)) in out.iter_mut().zip(tap_left.iter().zip(tap_right.iter())) {
+                    *frame = [*l, *r];
+                    peak[0] = peak[0].max(l.abs());
+                    peak[1] = peak[1].max(r.abs());
+                }
             }
-            *l *= g;
-            *r *= g;
-        }
-        // Hearing safety: a true-peak limiter at −1 dBTP on the master (06 §10).
-        self.limiter.process(left, right);
-        for (frame, (l, r)) in out.iter_mut().zip(left.iter().zip(right.iter())) {
-            *frame = [*l, *r];
-            peak[0] = peak[0].max(l.abs());
-            peak[1] = peak[1].max(r.abs());
+            None => {
+                for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                    let mut g = self.master_gain.next_value() * self.duck_gain.next_value();
+                    if let Some(ramp) = &mut self.startup {
+                        g *= ramp.next_gain();
+                    }
+                    *l *= g;
+                    *r *= g;
+                }
+                // Hearing safety: a true-peak limiter at −1 dBTP on the master (06 §10).
+                self.limiter.process(left, right);
+                for (frame, (l, r)) in out.iter_mut().zip(left.iter().zip(right.iter())) {
+                    *frame = [*l, *r];
+                    peak[0] = peak[0].max(l.abs());
+                    peak[1] = peak[1].max(r.abs());
+                }
+            }
         }
     }
 }

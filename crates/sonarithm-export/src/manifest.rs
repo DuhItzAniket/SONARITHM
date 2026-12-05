@@ -37,18 +37,27 @@ pub fn mode_name(mode: Mode) -> &'static str {
 ///
 /// Version 3 adds `data.fingerprintScheme` (RFC-0008 §6), always written. Versions 1 and 2
 /// still read, as fingerprint scheme 1.
-pub const MANIFEST_VERSION: u32 = 3;
+///
+/// Version 4 adds `stems`, the per-bus stem files (C04-T07, 06 §7). From version 4 a
+/// manifest records the lowest version that can read it ([`RenderManifest::required_version`]),
+/// as a Score does its IR version (RFC-0007 §4): a manifest without stems stays at
+/// version 3, so its bytes and hash do not change.
+pub const MANIFEST_VERSION: u32 = 4;
+
+/// The version of a manifest that uses no addition after version 3.
+pub const MANIFEST_VERSION_BASE: u32 = 3;
 
 /// Where the generated schema is committed, relative to the workspace root. The version 1
-/// and 2 schemas stay as written.
-pub const MANIFEST_SCHEMA_PATH: &str = "schemas/sonarithm-render-manifest-3.schema.json";
+/// to 3 schemas stay as written.
+pub const MANIFEST_SCHEMA_PATH: &str = "schemas/sonarithm-render-manifest-4.schema.json";
 
 /// A render manifest.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[non_exhaustive]
 pub struct RenderManifest {
-    /// The manifest format version (`MANIFEST_VERSION`, currently 3; 1 and 2 still read).
+    /// The lowest manifest format version that can read this manifest: 4 with stems, else
+    /// 3 (`MANIFEST_VERSION` is 4; 1 to 3 still read).
     pub manifest_version: u32,
     /// The software that rendered.
     pub sonarithm: Software,
@@ -64,8 +73,40 @@ pub struct RenderManifest {
     pub output: OutputInfo,
     /// The cue sidecar, if one was written.
     pub cues: Option<CueInfo>,
+    /// One file per bus that has tracks, when stems were exported (C04-T07, manifest
+    /// version 4); left out otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stems: Vec<StemInfo>,
     /// Where it ran.
     pub platform: Platform,
+}
+
+/// One stem: a bus's part of the master, in its own file (C04-T07, 06 §7). It was rendered
+/// with the master's bus, master and limiter gains and its normalization gain (`output`'s
+/// `gainDb` and `limitedFrames` apply), so the stems sum to the master.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[non_exhaustive]
+pub struct StemInfo {
+    /// The bus: `data`, `context`, `earcon` or `monitor`.
+    pub bus: String,
+    /// The file name, with no directory.
+    pub file: String,
+    /// `wav` or `flac`, as the master.
+    pub format: String,
+    /// Bits per sample.
+    pub bits_per_sample: u16,
+    /// Channels.
+    pub channels: u16,
+    /// Frames per channel, as the master.
+    pub frames: u64,
+    /// SHA-256 of the file's bytes.
+    #[schemars(regex(pattern = r"^sha256:[0-9a-f]{64}$"))]
+    pub sha256: String,
+    /// Integrated loudness in LUFS (EBU R128), or `None` for silence.
+    pub integrated_lufs: Option<f64>,
+    /// True peak in dBTP.
+    pub true_peak_dbtp: f64,
 }
 
 /// Versions of the software.
@@ -256,6 +297,17 @@ pub fn file_name(name: &str) -> String {
 }
 
 impl RenderManifest {
+    /// The lowest manifest version that can read this manifest: [`MANIFEST_VERSION`] when
+    /// it lists stems, else [`MANIFEST_VERSION_BASE`].
+    #[must_use]
+    pub fn required_version(&self) -> u32 {
+        if self.stems.is_empty() {
+            MANIFEST_VERSION_BASE
+        } else {
+            MANIFEST_VERSION
+        }
+    }
+
     /// The manifest as pretty-printed JSON with a trailing newline.
     ///
     /// # Errors

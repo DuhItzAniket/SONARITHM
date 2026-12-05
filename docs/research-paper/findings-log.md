@@ -1614,3 +1614,19 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** n/a (gap)
 - **Affects:** RFC-0004 §7 and Q13; C04-T09's tuning picker
 - **Papers:** none
+
+### F-282 · Stems sum to the master only if they share the master limiter's gain, and `limitedFrames == 0` does not prove the limiter left the audio alone
+
+- **Date:** 2026-12-06 · **Phase:** C04-T07 · **Type:** engineering (DSP, determinism) · **Status:** resolved in code (unbuilt at the time of writing; tests in `sonarithm-render` `offline.rs` and `sonarithm-export/tests/stems.rs`)
+- **Statement:** the master true-peak limiter is the only nonlinear stage between the buses and the file. Its output is the delayed input times one gain per frame, and that gain is computed from the summed, stereo-linked master. Two naive ways to make stems would not sum to the master:
+  - **Mute the other buses and render again.** Each such render runs its own limiter, with a different gain.
+  - **Skip the limiter for stems.** This also shifts the stems by the limiter's latency.
+  
+  Worse, "the limiter never engaged" is not the safe case it looks like. `engaged_frames` counts frames with a gain below 0.999. After any engagement, the one-pole release (100 ms) takes about a second to climb back to exactly 1.0, and those frames are not counted. A gain of 0.9999 on a 0.5 sample is an error of 5e-5, about −86 dBFS, which is outside the −90 dBFS golden tolerance.
+- **The fix:** stems are taken from the master render itself. `TruePeakLimiter::process_tapped` applies the master's delay and per-frame gain to a second stereo signal, the bus's part of the master, scaled by the same smoothed bus, master and duck gains. Stems also share the master's normalization gain. The sum then equals the master up to f32 rounding, whether or not the limiter engaged.
+- **The cost:** a stem played alone carries limiting that the master needed, so it can "pump" where the master was loud.
+- **Manifest:** listing stems needs manifest version 4. To avoid moving the 91 committed replication records and every existing manifest hash, a manifest now records the lowest version that can read it, as the Score IR does (RFC-0007 §4).
+- **Evidence:** `crates/sonarithm-dsp/src/limiter.rs` (`process`, `ENGAGED`, `RELEASE`); the tests `tapped_parts_sum_to_the_limited_master`, `stems_sum_to_the_master_under_limiting` and `fr_102_stems_sum_to_the_master`
+- **Evidence level / confidence:** EV-C / Strong by analysis; the tests confirm it once built
+- **Affects:** 06 §7; ADR-0013 (amendment 2026-12-06); `sonarithm-dsp`, `sonarithm-render`, `sonarithm-export`
+- **Papers:** none

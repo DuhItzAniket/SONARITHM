@@ -19,13 +19,13 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 use sonarithm_core::{Db, Frames, Score};
 use sonarithm_dsp::meter::{LoudnessMeter, MeterError};
-use sonarithm_render::{OfflineRender, PlanConfig, PlanError, RenderPlan};
+use sonarithm_render::{Bus, OfflineRender, PlanConfig, PlanError, RenderPlan};
 
-use crate::audio::{AudioFormat, ExportError, write_audio_observed};
+use crate::audio::{AudioFormat, AudioReport, ExportError, write_audio_observed};
 use crate::cues::{cues, webvtt};
 use crate::manifest::{
-    CueInfo, DataInfo, DataSource, MANIFEST_VERSION, OutputInfo, Platform, RenderManifest,
-    RenderSettings, ScoreInfo, Software, SpecInfo, file_name, mode_name, sha256_text,
+    CueInfo, DataInfo, DataSource, OutputInfo, Platform, RenderManifest, RenderSettings, ScoreInfo,
+    Software, SpecInfo, StemInfo, file_name, mode_name, sha256_text,
 };
 
 /// How the export level is set.
@@ -66,6 +66,9 @@ pub struct ExportOptions {
     pub normalization: Normalization,
     /// Whether to write the WebVTT cue sidecar.
     pub cues: bool,
+    /// Whether to write one stem per bus that has tracks, beside the master (C04-T07,
+    /// 06 §7; off by default).
+    pub stems: bool,
 }
 
 impl ExportOptions {
@@ -78,7 +81,15 @@ impl ExportOptions {
             block_size: sonarithm_render::offline::DEFAULT_BLOCK,
             normalization: Normalization::SPEC_DEFAULT,
             cues: true,
+            stems: false,
         }
+    }
+
+    /// The same options, also writing stems (see [`ExportOptions::stems`]).
+    #[must_use]
+    pub fn with_stems(mut self) -> Self {
+        self.stems = true;
+        self
     }
 }
 
@@ -133,7 +144,11 @@ pub struct Exported {
 }
 
 /// Renders `score` into `directory` as `<stem>.<ext>`, `<stem>.render.json` and, if asked,
-/// `<stem>.cues.vtt`.
+/// `<stem>.cues.vtt` and one `<stem>.<bus>.<ext>` per bus that has tracks.
+///
+/// Stems (C04-T07) are each the bus's part of the master: rendered with the master's bus
+/// gains, limiter gain and normalization gain, so they sum to the master file up to
+/// rounding (and 24-bit quantization in integer formats).
 ///
 /// # Errors
 ///
@@ -148,7 +163,6 @@ pub fn export(
     let stem = file_name(stem);
     let planned = RenderPlan::build(score, &options.plan)?;
     let plan = planned.plan;
-    let rate = plan.sample_rate;
     let gain = match options.normalization {
         Normalization::Preserve => Db::ZERO,
         Normalization::Target { lufs, true_peak } => {
@@ -161,25 +175,40 @@ pub fn export(
 
     let audio_name = format!("{stem}.{}", options.format.extension());
     let audio_path = directory.join(&audio_name);
+    let buses: Vec<Bus> = if options.stems {
+        Bus::ALL
+            .into_iter()
+            .filter(|bus| plan.tracks.iter().any(|track| track.bus == *bus))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let stem_plan = (!buses.is_empty()).then(|| plan.clone());
     let mut render = OfflineRender::new(plan, options.block_size);
-    // The manifest's loudness is measured on the samples as written, before quantization.
-    let mut meter = LoudnessMeter::new(rate)?;
-    let mut metered = Ok(());
-    let report = write_audio_observed(
-        &mut render,
-        options.format,
-        linear,
-        BufWriter::new(File::create(&audio_path)?),
-        &mut |samples| {
-            if metered.is_ok() {
-                metered = meter.add(samples);
-            }
-        },
-    )?;
-    metered?;
-    let loudness = meter.loudness();
+    let (report, loudness) = write_metered(&mut render, options.format, linear, &audio_path)?;
     let limited_frames = render.limited_frames();
     let file_hash = hash_file(&audio_path)?;
+
+    let mut stems = Vec::with_capacity(buses.len());
+    if let Some(plan) = stem_plan {
+        for bus in buses {
+            let name = format!("{stem}.{}.{}", bus.name(), options.format.extension());
+            let path = directory.join(&name);
+            let mut render = OfflineRender::stem(plan.clone(), options.block_size, bus);
+            let (written, loudness) = write_metered(&mut render, options.format, linear, &path)?;
+            stems.push(StemInfo {
+                bus: bus.name().to_owned(),
+                file: name,
+                format: options.format.extension().to_owned(),
+                bits_per_sample: written.bits_per_sample,
+                channels: written.channels,
+                frames: written.frames,
+                sha256: hash_file(&path)?,
+                integrated_lufs: loudness.integrated.map(|db| round(db.0, 100.0)),
+                true_peak_dbtp: round(loudness.true_peak.0, 100.0),
+            });
+        }
+    }
 
     let cue_info = if options.cues {
         let list = cues(score);
@@ -207,6 +236,7 @@ pub fn export(
             gain,
             limited_frames,
             cues: cue_info,
+            stems,
         },
     )?;
     std::fs::write(
@@ -230,6 +260,32 @@ struct Written {
     gain: Db,
     limited_frames: u64,
     cues: Option<CueInfo>,
+    stems: Vec<StemInfo>,
+}
+
+/// Writes `render` to `path` in `format`, scaled by `gain`, and measures the loudness of
+/// the samples as written, before quantization.
+fn write_metered(
+    render: &mut OfflineRender,
+    format: AudioFormat,
+    gain: f32,
+    path: &Path,
+) -> Result<(AudioReport, sonarithm_dsp::Loudness), ExportFailure> {
+    let mut meter = LoudnessMeter::new(render.sample_rate())?;
+    let mut metered = Ok(());
+    let report = write_audio_observed(
+        render,
+        format,
+        gain,
+        BufWriter::new(File::create(path)?),
+        &mut |samples| {
+            if metered.is_ok() {
+                metered = meter.add(samples);
+            }
+        },
+    )?;
+    metered?;
+    Ok((report, meter.loudness()))
 }
 
 fn manifest(
@@ -240,8 +296,8 @@ fn manifest(
 ) -> Result<RenderManifest, ExportFailure> {
     let header = &score.header;
     let rate = options.plan.sample_rate;
-    Ok(RenderManifest {
-        manifest_version: MANIFEST_VERSION,
+    let mut manifest = RenderManifest {
+        manifest_version: 0,
         sonarithm: Software {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             git: inputs.git.clone(),
@@ -288,8 +344,11 @@ fn manifest(
             limited_frames: written.limited_frames,
         },
         cues: written.cues,
+        stems: written.stems,
         platform: Platform::current(),
-    })
+    };
+    manifest.manifest_version = manifest.required_version();
+    Ok(manifest)
 }
 
 /// The integrated loudness and true peak of the unnormalized render.

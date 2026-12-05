@@ -60,6 +60,17 @@ impl Bus {
             Self::Monitor => 3,
         }
     }
+    /// The bus's name in files and manifests: `data`, `context`, `earcon` or `monitor`
+    /// (stem export, C04-T07).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Data => "data",
+            Self::Context => "context",
+            Self::Earcon => "earcon",
+            Self::Monitor => "monitor",
+        }
+    }
 }
 
 /// A built-in instrument preset (sound-design §3.1, FR-071). Instrument libraries and
