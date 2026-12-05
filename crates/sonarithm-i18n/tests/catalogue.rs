@@ -55,6 +55,7 @@ fn sample_args(style: UnitStyle) -> Args {
         .number("conflicts", 1.0)
         .number("duplicates", 0.0)
         .text("point", "29")
+        .text("next", "30")
         .text("unit", "furlongs")
         // Data arguments have no letters, so the pseudo-locale test sees only catalogue
         // text; selectors fall back to their default variant.

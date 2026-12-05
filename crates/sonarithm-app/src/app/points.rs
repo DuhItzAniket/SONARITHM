@@ -6,13 +6,14 @@
 //! A dataset read from a chart keeps a snapshot of its points after corrections: each
 //! point's stable ID (RFC-0005 §4), table row, value, provenance and confidence, and whether
 //! it lies in its series' lowest-confidence stretch. `chart_points` sends it in pages, with
-//! each point's pixel on a raster chart's image through the calibration. `chart_point_edit`
-//! writes one RFC-0005 edit, its `was` guard and `before` taken from the snapshot, and
-//! applies it through `corrections_apply`: the one write path, undoable as one edit.
+//! each point's pixel on a raster chart's image through the calibration (fitted once per
+//! page) and the image itself, encoded once per dataset. `chart_point_edit` checks the value
+//! the user saw (`was`), writes one RFC-0005 edit with its guard, `before` and a new edit ID
+//! that is never reused in the session, and applies it through `corrections_apply`: the one
+//! write path, undoable as one edit.
 
 use sonarithm::XValue;
 use sonarithm_core::ProvenanceClass;
-use sonarithm_spec::v02::Calibration;
 
 use super::App;
 use crate::codes;
@@ -38,11 +39,23 @@ pub(super) struct PointInfo {
     lowest: bool,
 }
 
+/// A point's x as a number to order by, as AUDAXIS orders a series (`nav/tree.rs`): numbers
+/// and times by value; categories keep the table order (`None`).
+fn x_order(x: &XValue) -> Option<f64> {
+    match x {
+        XValue::Number(n) => Some(*n),
+        #[expect(clippy::cast_precision_loss, reason = "milliseconds fit f64's mantissa")]
+        XValue::Time(ms) => Some(*ms as f64),
+        XValue::Category(_) => None,
+    }
+}
+
 /// The points of `data` in table order (series by series, each in its order), with their
 /// stable IDs and provenance as the table holds them (03 §4).
 ///
 /// The lowest-confidence stretch is the one announcements name (C02-T09): each series'
-/// estimates that have a confidence, in order, through
+/// estimates that have a confidence, ordered as AUDAXIS orders the series (by x when x is a
+/// number or a time, a scatter's markers being in no order; else in table order), through
 /// [`sonarithm_core::lowest_confidence_stretch`], as AUDAXIS's estimate summary and the
 /// facade's descriptions compute it. A relative rule on purpose: no absolute cut-off is
 /// justified while confidence is uncalibrated (OD-07).
@@ -77,6 +90,16 @@ pub(super) fn point_list(data: &sonarithm::ChartData) -> Vec<PointInfo> {
                 confidence,
                 lowest: false,
             });
+        }
+        // In the series' spoken order: by x when every rated x is a number or a time.
+        let xs: Option<Vec<f64>> = rated
+            .iter()
+            .map(|(at, _)| out.get(*at).and_then(|p| x_order(&p.x)))
+            .collect();
+        if let Some(xs) = xs {
+            let mut order: Vec<usize> = (0..rated.len()).collect();
+            order.sort_by(|&a, &b| xs[a].total_cmp(&xs[b]));
+            rated = order.into_iter().map(|i| rated[i]).collect();
         }
         let confidences: Vec<f32> = rated.iter().map(|(_, c)| *c).collect();
         if let Some(stretch) = sonarithm_core::lowest_confidence_stretch(&confidences) {
@@ -116,26 +139,58 @@ fn unknown_point(point: &str) -> IpcError {
 
 /// The RFC-0005 `series` and `point` of a stable ID: `<series>#<index>` for an extracted
 /// point (the series it was extracted in, its index there), or `+e<n>` for an added one,
-/// whose series is the one it is in now.
+/// whose series is the one it is in now. Anything else is no point.
 fn point_ref(info: &PointInfo) -> Option<(String, serde_json::Value)> {
-    if info.id.starts_with('+') {
-        return Some((info.series.clone(), serde_json::json!(info.id)));
+    if let Some(number) = info.id.strip_prefix("+e") {
+        return (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| (info.series.clone(), serde_json::json!(info.id)));
     }
     let (series, index) = info.id.rsplit_once('#')?;
+    if index.is_empty() || !index.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
     let index: u64 = index.parse().ok()?;
     Some((series.to_owned(), serde_json::json!(index)))
 }
 
+/// The number of an edit ID `e<n>`.
+fn edit_number(id: &str) -> Option<u64> {
+    id.strip_prefix('e').and_then(|n| n.parse().ok())
+}
+
+#[cfg(test)]
+pub(super) static ENCODES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A raster chart's image as the overlay shows it: under the raster rules (at most 20 MiB,
+/// the media type from the bytes' signature); `None` for any other chart.
+fn encode_image(bytes: &[u8]) -> Option<ChartImageInfo> {
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > super::raster::MAX_IMAGE_BYTES {
+        return None;
+    }
+    let info = sonarithm::raster::inspect(bytes, &sonarithm::Budgets::DEFAULT).ok()?;
+    #[cfg(test)]
+    ENCODES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Some(ChartImageInfo {
+        image: format!("data:{};base64,{}", info.mime, super::raster::base64(bytes)),
+        width_px: info.width,
+        height_px: info.height,
+    })
+}
+
 impl App {
     /// `chart_points` and `chart_point_edit` (ADR-0017 "Chart points and edits").
-    pub(super) fn points_request(&mut self, request: crate::ipc::Request) -> Result<Reply, IpcError> {
+    pub(super) fn points_request(
+        &mut self,
+        request: crate::ipc::Request,
+    ) -> Result<Reply, IpcError> {
         use crate::ipc::Request;
         match request {
             Request::ChartPoints {
                 dataset,
                 offset,
                 limit,
-            } => self.chart_points(&dataset, offset, limit),
+                image,
+            } => self.chart_points(&dataset, offset, limit, image),
             Request::ChartPointEdit {
                 dataset,
                 edit,
@@ -153,11 +208,17 @@ impl App {
         dataset: &str,
         offset: u32,
         limit: Option<u32>,
+        with_image: bool,
     ) -> Result<Reply, IpcError> {
         let (_, _, chart) = self.chart_open(dataset)?;
         let total = u32::try_from(chart.points.len()).unwrap_or(u32::MAX);
         let limit = limit.unwrap_or(DEFAULT_PAGE).min(MAX_PAGE);
-        let calibration: Option<&Calibration> = chart.file.calibration.as_ref();
+        // The calibration is fitted once for the page, not once per point.
+        let map = chart
+            .file
+            .calibration
+            .as_ref()
+            .and_then(sonarithm::raster::PixelMap::new);
         let first = usize::try_from(offset).unwrap_or(usize::MAX);
         let points = chart
             .points
@@ -174,32 +235,18 @@ impl App {
                 provenance: class_name(p.class),
                 confidence: p.confidence,
                 lowest: p.lowest,
-                at: calibration
+                at: map
+                    .as_ref()
                     .zip(p.y)
-                    .and_then(|(c, y)| sonarithm::raster::pixel_of(c, &p.x, y)),
+                    .and_then(|(map, y)| map.pixel_of(&p.x, y)),
             })
             .collect();
-        // The image goes with the first page only, under the raster rules (20 MiB, the
-        // media type from the bytes' signature); a vector chart has none.
-        let image = (offset == 0)
+        // The image goes with the first page, when asked for; it is encoded once for the
+        // dataset and kept, since the chart's bytes never change while it is open.
+        let image = (offset == 0 && with_image)
             .then(|| chart.bytes.as_ref())
             .flatten()
-            .filter(|bytes| {
-                u64::try_from(bytes.len()).unwrap_or(u64::MAX) <= super::raster::MAX_IMAGE_BYTES
-            })
-            .and_then(|bytes| {
-                let info =
-                    sonarithm::raster::inspect(bytes, &sonarithm::Budgets::DEFAULT).ok()?;
-                Some(ChartImageInfo {
-                    image: format!(
-                        "data:{};base64,{}",
-                        info.mime,
-                        super::raster::base64(bytes)
-                    ),
-                    width_px: info.width,
-                    height_px: info.height,
-                })
-            });
+            .and_then(|bytes| chart.image.get_or_init(|| encode_image(bytes)).clone());
         Ok(Reply::ChartPoints(ChartPointsPage {
             dataset: dataset.to_owned(),
             total,
@@ -218,7 +265,7 @@ impl App {
         edit: &PointEdit,
         label: Option<String>,
     ) -> Result<Reply, IpcError> {
-        let (_, _, chart) = self.chart_open(dataset)?;
+        let (number, _, chart) = self.chart_open(dataset)?;
         // A reopened project's corrections are read-only, as `corrections_apply` says.
         if chart.bytes.is_none() {
             return Err(IpcError::new(
@@ -226,14 +273,16 @@ impl App {
                 "Open the chart file again to correct it.",
             ));
         }
-        // The next edit ID: one past the highest `e<n>` the document holds (never reused).
+        // The next edit ID: past every ID this session gave out, so an edit undone and
+        // then another made never share one (nor an added point its `+e<n>`).
         let next = chart
             .file
             .edits
             .iter()
-            .filter_map(|e| e.id().strip_prefix('e').and_then(|n| n.parse::<u64>().ok()))
+            .filter_map(|e| edit_number(e.id()))
             .max()
             .unwrap_or(0)
+            .max(chart.next_edit.saturating_sub(1))
             + 1;
         let id = format!("e{next}");
         let find = |point: &str| {
@@ -243,12 +292,34 @@ impl App {
                 .find(|p| p.id == point)
                 .ok_or_else(|| unknown_point(point))
         };
+        // The value the user saw must still be the point's (the view may be stale).
+        let check = |info: &PointInfo, was: Option<f64>| {
+            let same = match (info.y, was) {
+                (Some(now), Some(was)) => now.to_bits() == was.to_bits(),
+                (None, None) => true,
+                _ => false,
+            };
+            if same {
+                Ok(())
+            } else {
+                Err(IpcError::new(
+                    &codes::POINT_CHANGED,
+                    format!(
+                        "Point `{}` has changed since it was shown; ask for its points again.",
+                        info.id
+                    ),
+                ))
+            }
+        };
         let guard = |info: &PointInfo| {
             let mut was = serde_json::Map::new();
             if let Some(y) = info.y {
                 was.insert("y".to_owned(), serde_json::json!(y));
             } else {
-                was.insert("x".to_owned(), serde_json::to_value(x_text(&info.x)).unwrap_or_default());
+                was.insert(
+                    "x".to_owned(),
+                    serde_json::to_value(x_text(&info.x)).unwrap_or_default(),
+                );
             }
             let mut before = serde_json::json!({ "class": class_name(info.class) });
             if let Some(c) = info.confidence {
@@ -257,8 +328,9 @@ impl App {
             (serde_json::Value::Object(was), before)
         };
         let (value, name) = match edit {
-            PointEdit::Move { point, y } => {
+            PointEdit::Move { point, was, y } => {
                 let info = find(point)?;
+                check(info, *was)?;
                 let (series, index) = point_ref(info).ok_or_else(|| unknown_point(point))?;
                 let (was, before) = guard(info);
                 (
@@ -267,8 +339,9 @@ impl App {
                     format!("Move {point} to {y}"),
                 )
             }
-            PointEdit::Delete { point } => {
+            PointEdit::Delete { point, was } => {
                 let info = find(point)?;
+                check(info, *was)?;
                 let (series, index) = point_ref(info).ok_or_else(|| unknown_point(point))?;
                 let (was, before) = guard(info);
                 (
@@ -286,8 +359,21 @@ impl App {
         let patch: Vec<PatchOp> = serde_json::from_value(serde_json::json!([
             { "op": "add", "path": "/edits/-", "value": value }
         ]))
-        .map_err(|err| IpcError::new(&codes::BAD_REQUEST, format!("The edit is not valid: {err}.")))?;
-        self.corrections_apply(dataset, &patch, Some(label.unwrap_or(name)))
+        .map_err(|err| {
+            IpcError::new(
+                &codes::BAD_REQUEST,
+                format!("The edit is not valid: {err}."),
+            )
+        })?;
+        let reply = self.corrections_apply(dataset, &patch, Some(label.unwrap_or(name)))?;
+        if let Some(chart) = self
+            .datasets
+            .get_mut(&number)
+            .and_then(|open| open.chart.as_mut())
+        {
+            chart.next_edit = next + 1;
+        }
+        Ok(reply)
     }
 }
 
@@ -329,10 +415,137 @@ mod tests {
             ..ChartData::default()
         };
         let points = point_list(&data);
-        let lowest: Vec<&str> = points.iter().filter(|p| p.lowest).map(|p| p.id.as_str()).collect();
+        let lowest: Vec<&str> = points
+            .iter()
+            .filter(|p| p.lowest)
+            .map(|p| p.id.as_str())
+            .collect();
         assert_eq!(lowest, ["rain#3", "rain#4", "rain#5"]);
         assert_eq!(points[0].class, ProvenanceClass::UserEdited);
         assert_eq!(points[0].confidence, None);
         assert_eq!(points[10].id, "snow#0");
+    }
+
+    /// The #517 review of C02-T11: the tab's stretch is the one the facade's description
+    /// names, on a scatter whose markers are in no order. Both read the series by x.
+    #[test]
+    fn c02_t11_the_stretch_agrees_with_the_spoken_one_on_an_unsorted_scatter() {
+        // x out of order; the dip in confidence is at x = 8, 9, 10, spread over the rows.
+        let xs = [5.0, 19.0, 9.0, 0.0, 14.0, 8.0, 2.0, 17.0, 10.0, 12.0, 1.0, 3.0, 15.0, 4.0,
+            6.0, 7.0, 11.0, 13.0, 16.0, 18.0];
+        let confidence = |x: f64| if (8.0..=10.0).contains(&x) { 0.3 } else { 0.9 };
+        let mut series = sonarithm::Series::exact(
+            "markers",
+            xs.iter().map(|&x| sonarithm::Point::xy(x, x)).collect(),
+        );
+        series.provenance = Provenance {
+            class: ProvenanceClass::CvEstimate,
+            confidence: Confidence::new(0.9),
+        };
+        series.confidences = xs
+            .iter()
+            .map(|&x| Confidence::new(confidence(x)).unwrap_or(Confidence::CERTAIN))
+            .collect();
+        let data = ChartData {
+            series: vec![series],
+            ..ChartData::default()
+        };
+        let marked: Vec<f64> = point_list(&data)
+            .iter()
+            .filter(|p| p.lowest)
+            .filter_map(|p| x_order(&p.x))
+            .collect();
+        let mut marked_sorted = marked.clone();
+        marked_sorted.sort_by(f64::total_cmp);
+        assert_eq!(marked_sorted, [8.0, 9.0, 10.0]);
+        // The facade's description over the same rows, in the same table order.
+        let values: Vec<serde_json::Value> = xs
+            .iter()
+            .map(|&x| {
+                serde_json::json!({ "x": x, "y": x, "__snr_prov": "cv_estimate",
+                    "__snr_conf": confidence(x) })
+            })
+            .collect();
+        let spec = serde_json::json!({
+            "specVersion": "0.2",
+            "data": { "source": { "kind": "inline", "values": values } },
+            "substrate": { "time": { "field": "x" } },
+            "tracks": [{ "id": "y", "mark": "tone", "channels": { "pitch": { "field": "y" } } }]
+        });
+        let spec = sonarithm::Spec::from_json_str(spec.to_string()).unwrap();
+        let description = sonarithm::Sonarithm::new().compile(&spec).unwrap().describe();
+        // The spoken stretch's middle is x = 9, which is table row 2.
+        let row = xs.iter().position(|&x| x == 9.0).unwrap();
+        assert!(
+            description
+                .l2
+                .iter()
+                .any(|line| line.contains(&format!("(row {row})"))),
+            "{description}"
+        );
+    }
+
+    /// The #517 review of C02-T11: IDs that are not a stable ID name no point.
+    #[test]
+    fn c02_t11_only_stable_ids_name_points() {
+        let info = |id: &str| PointInfo {
+            id: id.to_owned(),
+            series: "rain".to_owned(),
+            x: XValue::Number(1.0),
+            y: Some(1.0),
+            class: ProvenanceClass::CvEstimate,
+            confidence: None,
+            lowest: false,
+        };
+        assert!(point_ref(&info("rain#4")).is_some());
+        assert!(point_ref(&info("+e12")).is_some());
+        for bad in ["+e", "+x3", "+e3a", "rain#", "rain#-1", "rain#4x"] {
+            assert_eq!(point_ref(&info(bad)), None, "{bad}");
+        }
+    }
+
+    /// The #517 review of C02-T11: the image is encoded once per open chart. A second page,
+    /// a reload of the first and a request without the image encode nothing again.
+    #[test]
+    fn c02_t11_the_image_is_encoded_once() {
+        use std::sync::Arc;
+        use std::sync::atomic::Ordering;
+
+        let dir = crate::testing::TempDir::new("points-image-once");
+        let config = crate::AppConfig::new(dir.path().join("config"))
+            .with_audio(crate::AudioOutput::null());
+        let mut app = App::new(config, Arc::new(crate::NullSink)).unwrap();
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let image = dir.path().join("rain.png");
+        std::fs::copy(
+            manifest.join("../engines/sonarithm-plotsona/tests/corpus/raster/d3-line@1x.png"),
+            &image,
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(
+            manifest.join("tests/fixtures/raster/d3-line@1x.calibration.json"),
+        )
+        .unwrap();
+        let spec: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let calibration = serde_json::json!({ "x": spec["axes"]["x"], "y": spec["axes"]["y"] });
+        let mut send = |request: serde_json::Value| app.dispatch_json(&request.to_string()).unwrap();
+        let id = send(serde_json::json!({ "command": "chart_raster_open", "args": { "path": image } }))
+            ["id"]
+            .clone();
+        send(serde_json::json!({ "command": "chart_calibration_apply",
+            "args": { "id": id, "calibration": calibration } }));
+        let before = ENCODES.load(Ordering::Relaxed);
+        let first = send(serde_json::json!({ "command": "chart_points",
+            "args": { "dataset": "d1", "limit": 5 } }));
+        assert!(first["image"]["image"].is_string());
+        send(serde_json::json!({ "command": "chart_points",
+            "args": { "dataset": "d1", "offset": 5, "limit": 5 } }));
+        let again = send(serde_json::json!({ "command": "chart_points",
+            "args": { "dataset": "d1", "limit": 5 } }));
+        assert_eq!(again["image"], first["image"]);
+        let without = send(serde_json::json!({ "command": "chart_points",
+            "args": { "dataset": "d1", "limit": 5, "image": false } }));
+        assert_eq!(without["image"], serde_json::Value::Null);
+        assert_eq!(ENCODES.load(Ordering::Relaxed) - before, 1, "encoded once");
     }
 }

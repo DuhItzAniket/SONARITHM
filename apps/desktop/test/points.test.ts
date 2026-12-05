@@ -8,7 +8,13 @@ import { test } from "node:test";
 import type { ChartPointInfo } from "@sonarithm/ipc";
 import { SOURCE_LOCALE, createLocalizer } from "@sonarithm/i18n";
 
-import { nextLowest, pointRows, sortPoints } from "../src/points/model.ts";
+import {
+  markKind,
+  nextLowest,
+  parseX,
+  pointRows,
+  sortPoints,
+} from "../src/points/model.ts";
 
 const locales = new URL(
   "../../../crates/sonarithm-i18n/locales/en-US/",
@@ -84,4 +90,25 @@ test("c02_t11 the next lowest-confidence point follows the cursor and wraps", ()
   assert.equal(nextLowest(POINTS, 1)?.row, 2);
   assert.equal(nextLowest(POINTS, 2)?.row, 1, "wraps to the first");
   assert.equal(nextLowest([point(0, 1, 0.5)], null), null);
+});
+
+test("c02_t11 an added point's x is a number only as the locale writes one", () => {
+  assert.equal(parseX(" 12.5 ", "en-US"), 12.5);
+  assert.equal(parseX("-3", "en-US"), -3);
+  assert.equal(parseX("12,5", "de-DE"), 12.5);
+  // Number() would take these; the view keeps them as text for the app core.
+  assert.equal(parseX("0x10", "en-US"), "0x10");
+  assert.equal(parseX("1e3", "en-US"), "1e3");
+  assert.equal(parseX("12,5", "en-US"), "12,5");
+  assert.equal(parseX("Dec", "en-US"), "Dec");
+  assert.equal(parseX("2026-01-02", "en-US"), "2026-01-02");
+});
+
+test("c02_t11 an overlay mark comes from the provenance class, not the confidence", () => {
+  assert.equal(markKind("user_edited"), "edited");
+  assert.equal(markKind("exact"), "exact");
+  assert.equal(markKind("vector"), "exact");
+  // An estimate without a confidence is still an estimate (rule 7).
+  assert.equal(markKind("cv_estimate"), "estimate");
+  assert.equal(markKind("derived"), "estimate");
 });

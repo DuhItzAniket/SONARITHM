@@ -137,6 +137,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("announcement", "announcements"),
     ("live_notice", "app"),
     ("cursor", "cursor"),
+    ("corrections_changed", "app"),
 ];
 
 /// A command from the UI (09 §2.1).
@@ -579,6 +580,10 @@ pub enum Request {
         /// The most points to send; at most 2 000, and 500 when absent.
         #[serde(default)]
         limit: Option<u32>,
+        /// Whether to send the image with the first page; true when absent. The view asks
+        /// for it once per dataset.
+        #[serde(default = "yes")]
+        image: bool,
     },
     /// Corrects one point of a dataset read from a chart: the app core writes the RFC-0005
     /// edit with its `was` guard from the point's current value and applies it as
@@ -1127,6 +1132,12 @@ pub enum Event {
     },
     /// The one cursor moved, or the data under it changed (B04-T06, ADR-0017 "Cursor").
     Cursor(CursorState),
+    /// A chart dataset's corrections changed, by an edit, an undo or redo, or an import:
+    /// views of its points read them again (C02-T11).
+    CorrectionsChanged {
+        /// The dataset's ID.
+        dataset: String,
+    },
 }
 
 impl Event {
@@ -1140,7 +1151,8 @@ impl Event {
             | Self::DeviceChanged { .. }
             | Self::AudioFailed { .. }
             | Self::SettingsNotice { .. }
-            | Self::LiveNotice { .. } => Channel::App,
+            | Self::LiveNotice { .. }
+            | Self::CorrectionsChanged { .. } => Channel::App,
             Self::Announcement(_) => Channel::Announcements,
             Self::Cursor(_) => Channel::Cursor,
         }
@@ -1778,6 +1790,9 @@ pub enum PointEdit {
     Move {
         /// The point's stable ID.
         point: String,
+        /// The value the user saw; the edit is refused (`SNR-APP-098`) when the point's
+        /// value is no longer that. `null` for a gap.
+        was: Option<f64>,
         /// Its new value.
         y: f64,
     },
@@ -1794,6 +1809,8 @@ pub enum PointEdit {
     Delete {
         /// The point's stable ID.
         point: String,
+        /// The value the user saw, as for `move`.
+        was: Option<f64>,
     },
 }
 
@@ -2488,6 +2505,9 @@ mod tests {
             }),
             Event::LiveNotice { error },
             Event::Cursor(CursorState::default()),
+            Event::CorrectionsChanged {
+                dataset: "d1".to_owned(),
+            },
         ];
         assert_eq!(events.len(), EVENTS.len());
         for (event, (name, channel)) in events.iter().zip(EVENTS) {

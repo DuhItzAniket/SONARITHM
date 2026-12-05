@@ -267,6 +267,12 @@ const mockPoints: MockPoint[] = [0.9, 0.85, 0.3, 0.25, 0.35, 0.8].map(
   }),
 );
 const mockEdits: { id: string }[] = [];
+// Edit IDs are never reused in a session, as the app core numbers them (ADR-0017).
+let mockNextEdit = 1;
+// How many times a page carried the image: the view asks for it on the first load only.
+let mockImageSends = 0;
+// How to take back each edit, newest last, for an undo from elsewhere (the history).
+const mockUndo: (() => void)[] = [];
 
 function correctionsReply() {
   return { reply: "corrections" as const, ...correctionsState() };
@@ -711,6 +717,8 @@ function applied() {
 const handlers: MockHandlers = {
   chart_points: (request) => {
     const { offset, limit } = request.args;
+    const withImage = offset === 0 && request.args.image !== false;
+    if (withImage) mockImageSends += 1;
     const points = mockPoints
       .slice(offset, offset + (limit ?? 500))
       .map((p, i) => ({
@@ -731,10 +739,9 @@ const handlers: MockHandlers = {
       total: mockPoints.length,
       offset,
       points,
-      image:
-        offset === 0
-          ? { image: CHART_IMAGE, widthPx: 200, heightPx: 120 }
-          : null,
+      image: withImage
+        ? { image: CHART_IMAGE, widthPx: 200, heightPx: 120 }
+        : null,
       editable: true,
     };
   },
@@ -753,8 +760,12 @@ const handlers: MockHandlers = {
   },
   chart_point_edit: (request) => {
     const { edit } = request.args;
-    const id = `e${String(mockEdits.length + 1)}`;
+    const id = `e${String(mockNextEdit)}`;
     if (edit.op === "add") {
+      mockUndo.push(() => {
+        const at = mockPoints.findIndex((p) => p.id === `+${id}`);
+        if (at >= 0) mockPoints.splice(at, 1);
+      });
       mockPoints.push({
         id: `+${id}`,
         series: edit.series,
@@ -775,6 +786,21 @@ const handlers: MockHandlers = {
           pointer: null,
         });
       }
+      // The value the view showed must still be the point's value (SNR-APP-098).
+      if (edit.was !== undefined && edit.was !== found.y) {
+        throw new IpcFailure({
+          code: "SNR-APP-098",
+          message: `Point \`${edit.point}\` has changed since it was shown; ask for its points again.`,
+          hint: null,
+          pointer: null,
+        });
+      }
+      const before = { ...found };
+      mockUndo.push(() => {
+        const now = mockPoints.findIndex((p) => p.id === before.id);
+        if (now >= 0) mockPoints[now] = before;
+        else mockPoints.splice(at, 0, before);
+      });
       if (edit.op === "move") {
         found.y = edit.y;
         found.provenance = "user_edited";
@@ -785,6 +811,8 @@ const handlers: MockHandlers = {
       }
     }
     mockEdits.push({ id });
+    mockNextEdit += 1;
+    emit({ event: "corrections_changed", dataset: request.args.dataset });
     return correctionsReply();
   },
   chart_raster_open: (request) => {
@@ -1050,6 +1078,16 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     });
   },
   emit,
+  /** Undoes the newest correction as the history would, and says so (`corrections_changed`). */
+  undoCorrection() {
+    mockUndo.pop()?.();
+    mockEdits.pop();
+    emit({ event: "corrections_changed", dataset: dataset?.id ?? "d1" });
+  },
+  /** How many `chart_points` pages carried the image. */
+  imageSends(): number {
+    return mockImageSends;
+  },
   /** Moves the cursor as another view would, such as the plot (B04-T06). */
   moveCursor,
   /** The cursor as the mock host holds it. */

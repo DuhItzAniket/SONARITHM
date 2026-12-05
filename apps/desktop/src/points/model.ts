@@ -10,6 +10,37 @@ import { classText } from "../table/paging.ts";
 /** The extraction summary's code: a dataset that has one was read from a chart (10 §5). */
 export const SUMMARY_CODE = "SNR-ENG-385";
 
+/** The code the app core gives for a dataset that was not read from a chart. */
+export const NOT_A_CHART = "SNR-APP-086";
+
+/** The classes stated plainly (03 §4 rule 3): every other class is an estimate. */
+const PLAIN = new Set(["exact", "vector", "user_edited"]);
+
+/**
+ * A point's mark on the overlay, from its provenance class as speech chooses its words, not
+ * from whether it has a confidence (rule 7; the #517 review of C02-T11).
+ */
+export function markKind(provenance: string): "edited" | "exact" | "estimate" {
+  if (provenance === "user_edited") return "edited";
+  return PLAIN.has(provenance) ? "exact" : "estimate";
+}
+
+/**
+ * A typed x: a number only when the whole text is one as `locale` writes it (digits, an
+ * optional sign and its decimal separator); anything else, such as "0x10", a label or a
+ * date, stays text for the app core to read.
+ */
+export function parseX(text: string, locale: string): number | string {
+  const trimmed = text.trim();
+  const decimal =
+    new Intl.NumberFormat(locale)
+      .formatToParts(1.5)
+      .find((part) => part.type === "decimal")?.value ?? ".";
+  const escaped = decimal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const number = new RegExp(`^[+-]?\\d+(${escaped}\\d+)?$`);
+  return number.test(trimmed) ? Number(trimmed.replace(decimal, ".")) : trimmed;
+}
+
 /** The column IDs of the points table. */
 export const COLUMNS = [
   "point",

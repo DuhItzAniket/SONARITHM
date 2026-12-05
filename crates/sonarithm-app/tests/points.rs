@@ -83,6 +83,22 @@ impl Harness {
         let first = self.page(0, 2_000);
         first["points"].as_array().unwrap().clone()
     }
+
+    /// The value point `id` has now, as the view shows it.
+    fn y_of(&mut self, id: &str) -> Value {
+        self.all_points()
+            .into_iter()
+            .find(|p| p["id"] == id)
+            .map_or(Value::Null, |p| p["y"].clone())
+    }
+
+    /// Edits as the view does: with the value it shows.
+    fn point_edit(&mut self, mut edit: Value) -> Result<Value, IpcError> {
+        if let Some(point) = edit.get("point").and_then(Value::as_str).map(str::to_owned) {
+            edit["was"] = self.y_of(&point);
+        }
+        self.send(&json!({ "command": "chart_point_edit", "args": { "dataset": "d1", "edit": edit } }))
+    }
 }
 
 /// Pages hold the points in table order with their stable IDs, rows, provenance and
@@ -150,8 +166,9 @@ fn c02_t11_a_raster_chart_sends_its_image_once_and_every_points_pixel() {
 fn c02_t11_an_edit_goes_through_the_one_write_path() {
     let mut h = Harness::new("points-edit");
     h.open_vector();
-    let moved = h.ok(&json!({ "command": "chart_point_edit", "args": {
-        "dataset": "d1", "edit": { "op": "move", "point": "north#0", "y": 99.5 } } }));
+    let moved = h
+        .point_edit(json!({ "op": "move", "point": "north#0", "y": 99.5 }))
+        .unwrap();
     assert_eq!(moved["reply"], "corrections");
     assert_eq!(moved["notApplied"], json!([]), "{moved}");
     let file: Value = serde_json::from_str(moved["text"].as_str().unwrap()).unwrap();
@@ -168,10 +185,10 @@ fn c02_t11_an_edit_goes_through_the_one_write_path() {
     assert_eq!(north0["provenance"], "user_edited");
     assert_eq!(north0["confidence"], Value::Null);
     // Added and deleted points keep every other point's ID.
-    h.ok(&json!({ "command": "chart_point_edit", "args": {
-        "dataset": "d1", "edit": { "op": "add", "series": "south", "x": "Dec", "y": 1.0 } } }));
-    h.ok(&json!({ "command": "chart_point_edit", "args": {
-        "dataset": "d1", "edit": { "op": "delete", "point": "south#0" } } }));
+    h.point_edit(json!({ "op": "add", "series": "south", "x": "Dec", "y": 1.0 }))
+        .unwrap();
+    h.point_edit(json!({ "op": "delete", "point": "south#0" }))
+        .unwrap();
     let ids: Vec<String> = h
         .all_points()
         .iter()
@@ -183,10 +200,44 @@ fn c02_t11_an_edit_goes_through_the_one_write_path() {
     let undone = h.ok(&json!({ "command": "history_undo" }));
     assert_eq!(undone["corrections"]["edits"], 2, "{undone}");
     let err = h
-        .send(&json!({ "command": "chart_point_edit", "args": {
-            "dataset": "d1", "edit": { "op": "delete", "point": "north#99" } } }))
+        .point_edit(json!({ "op": "delete", "point": "north#99" }))
         .unwrap_err();
     assert_eq!(err.code, "SNR-APP-097", "{err}");
+}
+
+/// The #517 review of C02-T11, the scenario as found: add a point, undo, add again. The
+/// second point gets a new ID (`+e2`, never the undone `+e1`), and a stale row still naming
+/// `+e1` cannot delete it. A stale value is refused too (`SNR-APP-098`).
+#[test]
+fn c02_t11_an_undone_edit_id_is_never_reused_and_stale_rows_change_nothing() {
+    let mut h = Harness::new("points-stale");
+    h.open_vector();
+    h.point_edit(json!({ "op": "add", "series": "south", "x": "Dec", "y": 1.0 }))
+        .unwrap();
+    assert_ne!(h.y_of("+e1"), Value::Null, "the first added point");
+    h.ok(&json!({ "command": "history_undo" }));
+    assert_eq!(h.y_of("+e1"), Value::Null, "undone");
+    h.point_edit(json!({ "op": "add", "series": "south", "x": "Dec", "y": 2.0 }))
+        .unwrap();
+    assert_eq!(h.y_of("+e1"), Value::Null, "the undone ID is not reused");
+    assert_eq!(h.y_of("+e2"), json!(2.0));
+    // A view still showing `+e1` deletes nothing.
+    let err = h
+        .send(&json!({ "command": "chart_point_edit", "args": { "dataset": "d1",
+            "edit": { "op": "delete", "point": "+e1", "was": 1.0 } } }))
+        .unwrap_err();
+    assert_eq!(err.code, "SNR-APP-097", "{err}");
+    assert_eq!(h.y_of("+e2"), json!(2.0), "the new point is untouched");
+    // A view showing an old value changes nothing either.
+    let stale = h.y_of("north#0");
+    h.point_edit(json!({ "op": "move", "point": "north#0", "y": 7.0 }))
+        .unwrap();
+    let err = h
+        .send(&json!({ "command": "chart_point_edit", "args": { "dataset": "d1",
+            "edit": { "op": "delete", "point": "north#0", "was": stale } } }))
+        .unwrap_err();
+    assert_eq!(err.code, "SNR-APP-098", "{err}");
+    assert_eq!(h.y_of("north#0"), json!(7.0));
 }
 
 /// The round trip the coordinator asked for: edit, undo, redo, export, and import into a
@@ -195,10 +246,10 @@ fn c02_t11_an_edit_goes_through_the_one_write_path() {
 fn c02_t11_edit_undo_export_import_gives_the_same_points() {
     let mut h = Harness::new("points-trip");
     h.open_vector();
-    h.ok(&json!({ "command": "chart_point_edit", "args": {
-        "dataset": "d1", "edit": { "op": "move", "point": "east#3", "y": 12.25 } } }));
-    h.ok(&json!({ "command": "chart_point_edit", "args": {
-        "dataset": "d1", "edit": { "op": "delete", "point": "north#5" } } }));
+    h.point_edit(json!({ "op": "move", "point": "east#3", "y": 12.25 }))
+        .unwrap();
+    h.point_edit(json!({ "op": "delete", "point": "north#5" }))
+        .unwrap();
     h.ok(&json!({ "command": "history_undo" }));
     h.ok(&json!({ "command": "history_redo" }));
     let expected = h.all_points();

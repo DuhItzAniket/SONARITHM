@@ -747,3 +747,10 @@ ui-points-imported =
         [one] One edit imported.
        *[other] { $applies } edits imported.
     }
+ui-points-load-failed = The points could not be loaded.
+# After a delete, the next point takes the focus; $point is the deleted one, $next the next.
+ui-points-deleted-next = { $point } deleted. { $next } selected.
+# Names of corrections in the undo history.
+ui-points-undo-move = Correct { $point } to { $value }
+ui-points-undo-delete = Delete { $point }
+ui-points-undo-add = Add a point to { $series }

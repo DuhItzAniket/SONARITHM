@@ -33,6 +33,12 @@ pub(super) struct ChartState {
     pub(super) not_applied: Vec<String>,
     /// The chart's points after its corrections, in table order (C02-T11).
     pub(super) points: Vec<super::points::PointInfo>,
+    /// The chart's image for the correction view's overlay, encoded once (the bytes never
+    /// change while the chart is open); `None` inside for a chart that is not a raster.
+    pub(super) image: std::sync::OnceLock<Option<crate::ipc::ChartImageInfo>>,
+    /// The next edit number `chart_point_edit` may use: past every one it gave out this
+    /// session, so an undone edit's ID is never reused.
+    pub(super) next_edit: u64,
 }
 
 impl ChartState {
@@ -45,6 +51,8 @@ impl ChartState {
             file: CorrectionFile::new(chart),
             not_applied: Vec::new(),
             points: Vec::new(),
+            image: std::sync::OnceLock::new(),
+            next_edit: 1,
         }
     }
 
@@ -242,6 +250,9 @@ impl App {
                 chart.not_applied = not_applied;
                 chart.points = points;
             }
+            // Every view of the points reads them again, whatever changed them: an edit,
+            // an undo or redo, or an import (C02-T11).
+            self.sink.emit(crate::ipc::Event::CorrectionsChanged { dataset: id });
         }
         Ok(())
     }
@@ -554,6 +565,8 @@ pub(super) fn from_member(reserved: &BTreeMap<String, Vec<u8>>, id: &str) -> Opt
         file,
         not_applied: Vec::new(),
         points: Vec::new(),
+        image: std::sync::OnceLock::new(),
+        next_edit: 1,
     })
 }
 

@@ -49,8 +49,10 @@ struct Pending {
     size: [u32; 2],
     /// The plot area the axis lines bound, when one was found.
     detected: Option<PixelRect>,
-    /// The decoded image, for the check that a series reaches past the area read.
-    raster: Arc<sonarithm::raster::Raster>,
+    /// Which pixels are coloured, for the check that a series reaches past the area read:
+    /// one bit per pixel, not the decoded image (6 MB rather than 150 MB at the 50 MP
+    /// budget), and no decode on each check (#517 review of C02-T11).
+    mask: Arc<sonarithm::raster::ColourMask>,
 }
 
 /// The open calibration sessions, by ID, oldest first.
@@ -58,6 +60,10 @@ struct Pending {
 pub(super) struct Sessions {
     open: BTreeMap<u64, Pending>,
     next: u64,
+    /// The last read: its dataset, whether the project was unsaved before it, and the
+    /// session's change count after it. Closing that dataset at once (a read the user
+    /// cancelled, closed when its reply came) leaves the project as it was (#517 review).
+    pub(super) last_read: Option<(String, bool, u64)>,
 }
 
 impl Default for Sessions {
@@ -65,6 +71,7 @@ impl Default for Sessions {
         Self {
             open: BTreeMap::new(),
             next: 1,
+            last_read: None,
         }
     }
 }
@@ -297,7 +304,13 @@ impl App {
                 have,
             } => self.calibration_check(id, &calibration, at, &have),
             Request::ChartCalibrationApply { id, calibration } => {
-                self.edit(|app| app.calibration_apply(id, &calibration))
+                let unsaved = self.project.unsaved;
+                let reply = self.edit(|app| app.calibration_apply(id, &calibration))?;
+                if let Reply::Dataset(summary) = &reply {
+                    self.raster.last_read =
+                        Some((summary.id.clone(), unsaved, self.project.changes));
+                }
+                Ok(reply)
             }
             Request::ChartRasterClose { id } => self.raster_close(id),
             _ => Err(IpcError::new(
@@ -325,7 +338,7 @@ impl App {
                 bytes: Arc::new(bytes),
                 size: [info.width, info.height],
                 detected: info.plot,
-                raster: Arc::new(raster),
+                mask: Arc::new(sonarithm::raster::ColourMask::of(&raster)),
             },
         );
         while sessions.open.len() > MAX_SESSIONS {
@@ -366,7 +379,7 @@ impl App {
         // cuts nothing off; an area that cannot be made yet (too few anchors) is not checked.
         if calibration.plot_area.is_some() || calibration.area != ReadArea::Image {
             if let Ok(area) = read_area(calibration, &spec, pending)
-                && let Some(warning) = sonarithm::raster::series_past(&pending.raster, area)
+                && let Some(warning) = sonarithm::raster::series_past(&pending.mask, area)
             {
                 checked.diagnostics.push(warning);
             }
@@ -459,6 +472,58 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The #517 review of C02-T11: a read the user cancelled, its dataset closed when the
+    /// reply came, leaves the project as unsaved as it was; anything done in between keeps
+    /// it unsaved.
+    #[test]
+    fn c02_t10_a_cancelled_read_leaves_the_project_as_it_was() {
+        let dir = crate::testing::TempDir::new("raster-unsaved");
+        let config = crate::AppConfig::new(dir.path().join("config"))
+            .with_audio(crate::AudioOutput::null());
+        let mut app = App::new(config, Arc::new(crate::NullSink)).unwrap();
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let image = dir.path().join("rain.png");
+        std::fs::copy(
+            manifest.join("../engines/sonarithm-plotsona/tests/corpus/raster/d3-line@1x.png"),
+            &image,
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(
+            manifest.join("tests/fixtures/raster/d3-line@1x.calibration.json"),
+        )
+        .unwrap();
+        let spec: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let calibration = serde_json::json!({ "x": spec["axes"]["x"], "y": spec["axes"]["y"] });
+        let read = |app: &mut App| -> String {
+            let id = app
+                .dispatch_json(&serde_json::json!({ "command": "chart_raster_open",
+                    "args": { "path": image } }).to_string())
+                .unwrap()["id"]
+                .clone();
+            app.dispatch_json(&serde_json::json!({ "command": "chart_calibration_apply",
+                "args": { "id": id, "calibration": calibration } }).to_string())
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let close = |app: &mut App, id: &str| {
+            app.dispatch_json(&serde_json::json!({ "command": "dataset_close",
+                "args": { "id": id } }).to_string())
+                .unwrap();
+        };
+        assert!(!app.project.unsaved, "a new session starts saved");
+        let cancelled = read(&mut app);
+        assert!(app.project.unsaved);
+        close(&mut app, &cancelled);
+        assert!(!app.project.unsaved, "as it was before the read");
+        // Something else happened in between: the project stays unsaved.
+        let kept = read(&mut app);
+        let _other = read(&mut app);
+        close(&mut app, &kept);
+        assert!(app.project.unsaved);
+    }
 
     /// The read is the bound: a file that holds more than the limit when it is read is
     /// refused, whatever its size was when it was checked.

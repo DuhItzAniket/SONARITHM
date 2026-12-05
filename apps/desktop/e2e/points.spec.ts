@@ -120,3 +120,68 @@ test("c02_t11_the_correction_file_exports_and_imports_with_a_preview", async ({
   await expect(polite(page)).toContainText("2 edits imported.");
   expect(await commands(page)).toContain("corrections_import");
 });
+
+/** The mock host's test hooks for the correction view. */
+type PointsMock = { imageSends(): number; undoCorrection(): void };
+const imageSends = (page: Page) =>
+  page.evaluate(() =>
+    (Reflect.get(window, "__SONARITHM_MOCK__") as PointsMock).imageSends(),
+  );
+const undoElsewhere = (page: Page) =>
+  page.evaluate(() => {
+    (Reflect.get(window, "__SONARITHM_MOCK__") as PointsMock).undoCorrection();
+  });
+
+test("c02_t11_after_a_delete_the_next_row_has_the_focus_and_a_second_press_does_nothing", async ({
+  page,
+}) => {
+  await run(page, "Points");
+  const table = page.getByRole("grid", { name: "Points of Readings" });
+  await table.getByRole("rowheader", { name: "Series 1#2" }).focus();
+  const remove = page.getByRole("button", { name: "Delete point" });
+  await remove.focus();
+  // Two presses at once: the second, while the first is under way, does nothing.
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toContainText(
+    "Series 1#2 deleted. Series 1#3 selected.",
+  );
+  await expect(
+    table.getByRole("rowheader", { name: "Series 1#3" }),
+  ).toBeFocused();
+  await expect(table.getByRole("row")).toHaveCount(1 + 5);
+  expect(
+    (await commands(page)).filter((c) => c === "chart_point_edit"),
+  ).toHaveLength(1);
+  // The image came with the first load only.
+  expect(await imageSends(page)).toBe(1);
+
+  // The last row's delete gives the focus to the one before it.
+  await table.getByRole("rowheader", { name: "Series 1#5" }).focus();
+  await remove.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    table.getByRole("rowheader", { name: "Series 1#4" }),
+  ).toBeFocused();
+});
+
+test("c02_t11_an_undo_elsewhere_reads_the_points_again_and_a_new_point_gets_a_new_id", async ({
+  page,
+}) => {
+  await run(page, "Points");
+  const table = page.getByRole("grid", { name: "Points of Readings" });
+  await setField(page, "x", "Jul");
+  await setField(page, "Value", "20");
+  await page.getByRole("button", { name: "Add point" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(table.getByRole("rowheader", { name: "+e1" })).toBeVisible();
+  // Undone from the history, not from this view: the tab reads its points again.
+  await undoElsewhere(page);
+  await expect(table.getByRole("rowheader", { name: "+e1" })).toHaveCount(0);
+  await setField(page, "x", "Jul");
+  await setField(page, "Value", "25");
+  await page.getByRole("button", { name: "Add point" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(table.getByRole("rowheader", { name: "+e2" })).toBeVisible();
+  await expect(table.getByRole("rowheader", { name: "+e1" })).toHaveCount(0);
+});

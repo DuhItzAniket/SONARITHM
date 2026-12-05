@@ -33,7 +33,10 @@ import styles from "./points.module.css";
 import type { Column } from "./model.ts";
 import {
   COLUMNS,
+  NOT_A_CHART,
+  markKind,
   nextLowest,
+  parseX,
   pointRows,
   sortPoints,
   xText,
@@ -100,6 +103,7 @@ export function PointsView({
   const [image, setImage] = useState<ChartImageInfo | null>(null);
   const [editable, setEditable] = useState(false);
   const [notChart, setNotChart] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [sort, setSort] = useState<DataSort | null>(null);
   const [failure, setFailureState] = useState<Failure | null>(null);
   const failures = useRef(0);
@@ -116,7 +120,11 @@ export function PointsView({
   const [withImage, setWithImage] = useState(false);
   const [importPath, setImportPath] = useState("");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const [busy, setBusy] = useState(false);
+  // A press while a correction is under way does nothing; no button is disabled under the
+  // focus (the #517 review of C02-T11).
+  const busy = useRef(false);
+  // The point to focus once the points are read again (after a delete).
+  const refocus = useRef<{ id: string; deleted: string } | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const sentRow = useRef<number | null>(null);
   const loadId = useRef(0);
@@ -125,43 +133,94 @@ export function PointsView({
     error instanceof Error ? error.message : String(error);
 
   // Every point, page by page (at most MAX_POINTS); a newer load replaces an older one.
-  const load = useCallback(async (): Promise<readonly ChartPointInfo[]> => {
-    const id = ++loadId.current;
-    const all: ChartPointInfo[] = [];
-    let offset = 0;
-    for (;;) {
-      const page = await client.call({
-        command: "chart_points",
-        args: { dataset: dataset.id, offset, limit: PAGE },
-      });
-      if (id !== loadId.current) return all;
-      if (offset === 0) {
-        setImage(page.image);
-        setEditable(page.editable);
-        setTotal(page.total);
+  // The image comes with the first load only: it does not change while the chart is open.
+  const load = useCallback(
+    async (withPicture: boolean): Promise<readonly ChartPointInfo[]> => {
+      const id = ++loadId.current;
+      const all: ChartPointInfo[] = [];
+      let offset = 0;
+      for (;;) {
+        const page = await client.call({
+          command: "chart_points",
+          args: {
+            dataset: dataset.id,
+            offset,
+            limit: PAGE,
+            image: withPicture && offset === 0,
+          },
+        });
+        if (id !== loadId.current) return all;
+        if (offset === 0) {
+          if (withPicture) setImage(page.image);
+          setEditable(page.editable);
+          setTotal(page.total);
+        }
+        all.push(...page.points);
+        offset += page.points.length;
+        if (
+          page.points.length === 0 ||
+          offset >= page.total ||
+          offset >= MAX_POINTS
+        ) {
+          break;
+        }
       }
-      all.push(...page.points);
-      offset += page.points.length;
-      if (
-        page.points.length === 0 ||
-        offset >= page.total ||
-        offset >= MAX_POINTS
-      ) {
-        break;
-      }
-    }
-    setPoints(all);
-    return all;
-  }, [client, dataset.id]);
+      setPoints(all);
+      return all;
+    },
+    [client, dataset.id],
+  );
 
   useEffect(() => {
     setPoints(null);
+    setImage(null);
     setNotChart(false);
-    load().catch((error: unknown) => {
-      if (error instanceof IpcFailure) setNotChart(true);
-      else setFailure(message(error));
+    setLoadFailed(false);
+    load(true).catch((error: unknown) => {
+      // Only "not a chart" says so; anything else is a failure to load (rule 7: never
+      // claim the data is something it is not).
+      if (error instanceof IpcFailure && error.code === NOT_A_CHART) {
+        setNotChart(true);
+      } else {
+        setLoadFailed(true);
+        setFailure(message(error));
+      }
     });
   }, [load, setFailure]);
+
+  // Read the points again whenever the corrections change, whoever changed them: an edit
+  // here, an undo or redo, an import (`corrections_changed`).
+  useEffect(
+    () =>
+      client.subscribe("app", (event) => {
+        if (
+          event.event === "corrections_changed" &&
+          event.dataset === dataset.id &&
+          !busy.current
+        ) {
+          load(false).catch(() => undefined);
+        }
+      }),
+    [client, dataset.id, load],
+  );
+
+  // After a delete, the next point's row (or the previous) takes the focus, and it is said.
+  useEffect(() => {
+    const target = refocus.current;
+    if (target === null || points === null) return;
+    refocus.current = null;
+    const cell = container.current?.querySelector<HTMLElement>(
+      `[data-key="${CSS.escape(target.id)}"] [role="rowheader"]`,
+    );
+    cell?.focus();
+    announcer.announce({
+      text: t.format("ui-points-deleted-next", {
+        point: target.deleted,
+        next: target.id,
+      }),
+      assertive: false,
+    });
+  }, [points, announcer, t]);
 
   const cursorRow =
     cursor !== null && cursor.dataset === dataset.id ? cursor.row : null;
@@ -214,20 +273,22 @@ export function PointsView({
   /**
    * Applies one correction, reads the points again and says what changed: the corrected
    * point from the new reading, or, when the edit did not apply (`SNR-ENG-386`), why.
+   * `said` returns `null` when something else says it (a delete moves the focus).
    */
   const correct = (
     edit: PointEdit,
-    said: (after: readonly ChartPointInfo[]) => string,
+    label: string,
+    said: (after: readonly ChartPointInfo[]) => string | null,
   ) => {
-    if (busy) return;
-    setBusy(true);
+    if (busy.current) return;
+    busy.current = true;
     client
       .call({
         command: "chart_point_edit",
-        args: { dataset: dataset.id, edit, label: null },
+        args: { dataset: dataset.id, edit, label },
       })
       .then(async (state: CorrectionsState) => {
-        const after = await load();
+        const after = await load(false);
         setFailure(null);
         // The edit just made is the document's last; it may not have applied.
         const document = JSON.parse(state.text) as {
@@ -239,17 +300,31 @@ export function PointsView({
             t.format("ui-points-not-applied", { point: pointName(edit) }),
           );
         } else {
-          announcer.announce({ text: said(after), assertive: false });
+          const text = said(after);
+          if (text !== null) announcer.announce({ text, assertive: false });
         }
       })
       .catch((error: unknown) => {
+        refocus.current = null;
         setFailure(message(error));
       })
       .finally(() => {
-        setBusy(false);
+        busy.current = false;
       });
   };
 
+  if (loadFailed && points === null) {
+    return (
+      <>
+        <p className={styles.status}>{t.format("ui-points-load-failed")}</p>
+        {failure !== null && (
+          <p key={failure.key} role="alert" className={styles.failure}>
+            {failure.text}
+          </p>
+        )}
+      </>
+    );
+  }
   if (notChart) {
     return <p className={styles.status}>{t.format("ui-points-not-chart")}</p>;
   }
@@ -269,12 +344,7 @@ export function PointsView({
           {
             id: p.id,
             at: [p.at[0], p.at[1]] as const,
-            kind:
-              p.provenance === "user_edited"
-                ? ("edited" as const)
-                : p.confidence !== null
-                  ? ("estimate" as const)
-                  : ("exact" as const),
+            kind: markKind(p.provenance),
           },
         ],
   );
@@ -339,16 +409,23 @@ export function PointsView({
                 className={styles.row}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (!Number.isFinite(newValue)) return;
+                  if (!Number.isFinite(newValue) || busy.current) return;
                   const y = newValue;
                   const id = selected.id;
-                  correct({ op: "move", point: id, y }, (after) => {
-                    const now = after.find((p) => p.id === id);
-                    return t.format("ui-points-edited", {
+                  correct(
+                    { op: "move", point: id, was: selected.y, y },
+                    t.format("ui-points-undo-move", {
                       point: id,
-                      value: yText(t, now?.y ?? y),
-                    });
-                  });
+                      value: yText(t, y),
+                    }),
+                    (after) => {
+                      const now = after.find((p) => p.id === id);
+                      return t.format("ui-points-edited", {
+                        point: id,
+                        value: yText(t, now?.y ?? y),
+                      });
+                    },
+                  );
                   setNewValue(Number.NaN);
                 }}
               >
@@ -360,18 +437,25 @@ export function PointsView({
                   value={newValue}
                   onChange={setNewValue}
                 />
+                <Button type="submit">{t.format("ui-points-correct")}</Button>
                 <Button
-                  type="submit"
-                  isDisabled={busy || !Number.isFinite(newValue)}
-                >
-                  {t.format("ui-points-correct")}
-                </Button>
-                <Button
-                  isDisabled={busy}
                   onPress={() => {
+                    if (busy.current) return;
                     const id = selected.id;
-                    correct({ op: "delete", point: id }, () =>
-                      t.format("ui-points-deleted", { point: id }),
+                    // The next row in the table's order, else the previous one.
+                    const order = sortPoints(points, sort);
+                    const at = order.findIndex((p) => p.id === id);
+                    const neighbour = order[at + 1] ?? order[at - 1];
+                    correct(
+                      { op: "delete", point: id, was: selected.y },
+                      t.format("ui-points-undo-delete", { point: id }),
+                      () => {
+                        if (neighbour === undefined) {
+                          return t.format("ui-points-deleted", { point: id });
+                        }
+                        refocus.current = { id: neighbour.id, deleted: id };
+                        return null;
+                      },
                     );
                   }}
                 >
@@ -395,15 +479,18 @@ export function PointsView({
                 if (
                   to === undefined ||
                   addX.trim() === "" ||
-                  !Number.isFinite(addY)
+                  !Number.isFinite(addY) ||
+                  busy.current
                 ) {
                   return;
                 }
-                const x = Number.isFinite(Number(addX))
-                  ? Number(addX)
-                  : addX.trim();
-                correct({ op: "add", series: to, x, y: addY }, () =>
-                  t.format("ui-points-added", { series: to }),
+                // A number only as the locale writes one; anything else ("0x10", a
+                // label, a date) is text the app core reads.
+                const x = parseX(addX, t.locale);
+                correct(
+                  { op: "add", series: to, x, y: addY },
+                  t.format("ui-points-undo-add", { series: to }),
+                  () => t.format("ui-points-added", { series: to }),
                 );
                 setAddX("");
                 setAddY(Number.NaN);
@@ -433,14 +520,7 @@ export function PointsView({
                 value={addY}
                 onChange={setAddY}
               />
-              <Button
-                type="submit"
-                isDisabled={
-                  busy || addX.trim() === "" || !Number.isFinite(addY)
-                }
-              >
-                {t.format("ui-points-add")}
-              </Button>
+              <Button type="submit">{t.format("ui-points-add")}</Button>
             </form>
           </section>
         </>
@@ -543,9 +623,10 @@ export function PointsView({
           <div className={styles.row}>
             <p className={styles.status}>{summaryText(preview)}</p>
             <Button
-              isDisabled={busy || preview.applies.length === 0}
+              isDisabled={preview.applies.length === 0}
               onPress={() => {
-                setBusy(true);
+                if (busy.current) return;
+                busy.current = true;
                 client
                   .call({
                     command: "corrections_import",
@@ -556,7 +637,7 @@ export function PointsView({
                     },
                   })
                   .then(async (reply) => {
-                    await load();
+                    await load(false);
                     setPreview(null);
                     setFailure(null);
                     announcer.announce({
@@ -570,7 +651,7 @@ export function PointsView({
                     setFailure(message(error));
                   })
                   .finally(() => {
-                    setBusy(false);
+                    busy.current = false;
                   });
               }}
             >

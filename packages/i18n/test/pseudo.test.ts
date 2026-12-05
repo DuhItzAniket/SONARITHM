@@ -32,6 +32,7 @@ function sampleArgs(style: string): MessageArgs {
     conflicts: { number: 1 },
     duplicates: { number: 0 },
     point: "29",
+    next: "30",
     unit: "furlongs",
     // Data arguments have no letters, so the test sees only catalogue text.
     text: "12.5",

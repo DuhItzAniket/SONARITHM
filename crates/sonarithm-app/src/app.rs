@@ -600,7 +600,18 @@ impl App {
     fn datasets_request(&mut self, request: Request) -> Result<Reply, IpcError> {
         match request {
             Request::DatasetOpen { path } => self.edit(|app| app.dataset_open(Path::new(&path))),
-            Request::DatasetClose { id } => self.edit(|app| app.dataset_close(&id)),
+            Request::DatasetClose { id } => {
+                // A dataset closed straight after the read that opened it, with nothing in
+                // between, leaves the project as unsaved as it was before (#517 review).
+                let restore = self.raster.last_read.take().and_then(|(read, unsaved, at)| {
+                    (read == id && at == self.project.changes).then_some(unsaved)
+                });
+                let reply = self.edit(|app| app.dataset_close(&id))?;
+                if let Some(unsaved) = restore {
+                    self.project.unsaved = unsaved;
+                }
+                Ok(reply)
+            }
             Request::DatasetList => Ok(self.datasets()),
             Request::DatasetRelinkCheck { id } => self.dataset_relink_check(&id),
             Request::DatasetRelink { id } => self.dataset_relink(&id),

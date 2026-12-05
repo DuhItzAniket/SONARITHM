@@ -187,22 +187,45 @@ pub fn check(
 /// the anchors' labels, a value a log scale cannot hold).
 #[must_use]
 pub fn pixel_of(calibration: &SpecCalibration, x: &XValue, y: f64) -> Option<[f64; 2]> {
-    let mut checks = Vec::new();
-    let (x_fit, labels) = super::axis(&calibration.axes.x, "x", 0, &mut checks).ok()?;
-    let (y_fit, _) = super::axis(&calibration.axes.y, "y", 1, &mut checks).ok()?;
-    let x_value = match (x, labels.as_deref()) {
-        (XValue::Category(label), Some(labels)) => {
-            let index = labels.iter().position(|l| l == label)?;
-            #[expect(clippy::cast_precision_loss, reason = "label counts are small")]
-            let index = index as f64;
-            index
-        }
-        (XValue::Number(n), None) => *n,
-        #[expect(clippy::cast_precision_loss, reason = "milliseconds fit f64's mantissa")]
-        (XValue::Time(ms), None) => *ms as f64,
-        _ => return None,
-    };
-    Some([x_fit.position_of(x_value)?, y_fit.position_of(y)?])
+    PixelMap::new(calibration)?.pixel_of(x, y)
+}
+
+/// A calibration fitted once, to place many points: the correction view places a page of
+/// points with one fit, not one per point (#517 review of C02-T11).
+#[derive(Clone, Debug)]
+pub struct PixelMap {
+    x: crate::calibrate::Calibration,
+    y: crate::calibrate::Calibration,
+    labels: Option<Vec<String>>,
+}
+
+impl PixelMap {
+    /// Fits both axes of `calibration`; `None` when either does not fit.
+    #[must_use]
+    pub fn new(calibration: &SpecCalibration) -> Option<Self> {
+        let mut checks = Vec::new();
+        let (x, labels) = super::axis(&calibration.axes.x, "x", 0, &mut checks).ok()?;
+        let (y, _) = super::axis(&calibration.axes.y, "y", 1, &mut checks).ok()?;
+        Some(Self { x, y, labels })
+    }
+
+    /// Where a point lies on the image, as [`pixel_of`] says.
+    #[must_use]
+    pub fn pixel_of(&self, x: &XValue, y: f64) -> Option<[f64; 2]> {
+        let x_value = match (x, self.labels.as_deref()) {
+            (XValue::Category(label), Some(labels)) => {
+                let index = labels.iter().position(|l| l == label)?;
+                #[expect(clippy::cast_precision_loss, reason = "label counts are small")]
+                let index = index as f64;
+                index
+            }
+            (XValue::Number(n), None) => *n,
+            #[expect(clippy::cast_precision_loss, reason = "milliseconds fit f64's mantissa")]
+            (XValue::Time(ms), None) => *ms as f64,
+            _ => return None,
+        };
+        Some([self.x.position_of(x_value)?, self.y.position_of(y)?])
+    }
 }
 
 /// The box the anchors span, widened as the extraction widens it when no plot area is
@@ -258,31 +281,81 @@ fn coloured(pixel: Option<[u8; 3]>) -> bool {
     pixel.is_some_and(|[r, g, b]| r.max(g).max(b) - r.min(g).min(b) >= 60)
 }
 
+/// Which pixels of an image are coloured, one bit each: all [`series_past`] needs, so a
+/// calibration session keeps this instead of the decoded image, about 24 times smaller
+/// (6 MB at the 50-megapixel budget against 150 MB; #517 review of C02-T11).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColourMask {
+    width: u32,
+    height: u32,
+    bits: Vec<u64>,
+}
+
+impl ColourMask {
+    /// The mask of `raster`.
+    #[must_use]
+    pub fn of(raster: &Raster) -> Self {
+        let (width, height) = (raster.width(), raster.height());
+        let count = usize::try_from(u64::from(width) * u64::from(height)).unwrap_or(0);
+        let mut bits = vec![0_u64; count.div_ceil(64)];
+        let mut index = 0_usize;
+        for y in 0..height {
+            for x in 0..width {
+                if coloured(raster.pixel(x, y))
+                    && let Some(word) = bits.get_mut(index / 64)
+                {
+                    *word |= 1 << (index % 64);
+                }
+                index += 1;
+            }
+        }
+        Self {
+            width,
+            height,
+            bits,
+        }
+    }
+
+    /// Whether the pixel at `(x, y)` is coloured; false outside the image.
+    #[must_use]
+    pub fn get(&self, x: u32, y: u32) -> bool {
+        if x >= self.width || y >= self.height {
+            return false;
+        }
+        let index = usize::try_from(u64::from(y) * u64::from(self.width) + u64::from(x))
+            .unwrap_or(usize::MAX);
+        self.bits
+            .get(index / 64)
+            .is_some_and(|word| word >> (index % 64) & 1 == 1)
+    }
+}
+
 /// A warning when a series crosses an edge of `area`: a coloured pixel just outside the
 /// edge next to one just inside it, at two places or more. What lies past the box is not
 /// read, so a series cut off there loses its ends (#517 review). A legend beside the plot
 /// is not next to it, so it does not count; a series drawn in grey or black is not seen.
 #[must_use]
-pub fn series_past(raster: &Raster, area: PixelRect) -> Option<Diagnostic> {
+pub fn series_past(mask: &ColourMask, area: PixelRect) -> Option<Diagnostic> {
+    let raster = mask;
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "clamped to the image first"
     )]
     let clamp = |v: f64, len: u32| v.clamp(0.0, f64::from(len)) as u32;
-    let (w, h) = (raster.width(), raster.height());
+    let (w, h) = (raster.width, raster.height);
     let (x0, x1) = (clamp(area.min[0].floor(), w), clamp(area.max[0].ceil(), w));
     let (y0, y1) = (clamp(area.min[1].floor(), h), clamp(area.max[1].ceil(), h));
     // A crossing at (outside, inside) along an edge, inside allowing one pixel either way.
     let crosses = |outside: (u32, u32), inside: (u32, u32), vertical_edge: bool| {
-        coloured(raster.pixel(outside.0, outside.1))
+        raster.get(outside.0, outside.1)
             && (0..3).any(|d| {
                 let (x, y) = if vertical_edge {
                     (inside.0, (inside.1 + d).saturating_sub(1))
                 } else {
                     ((inside.0 + d).saturating_sub(1), inside.1)
                 };
-                coloured(raster.pixel(x, y))
+                raster.get(x, y)
             })
     };
     let mut edges: Vec<&str> = Vec::new();
@@ -544,7 +617,7 @@ mod tests {
                 pixels[(y * w + x) as usize] = [255, 127, 14];
             }
         }
-        let raster = Raster::from_rgb(w, h, pixels).unwrap();
+        let raster = ColourMask::of(&Raster::from_rgb(w, h, pixels).unwrap());
         let narrow = PixelRect {
             min: [10.0, 10.0],
             max: [70.0, 50.0],
