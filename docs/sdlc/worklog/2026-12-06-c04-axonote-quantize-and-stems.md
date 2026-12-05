@@ -53,6 +53,17 @@
 | Replication | 91 specs; all 129 generated files match | `cargo xtask replication`, Windows | here |
 | Stem sum residual | < 1e-6 in float with the limiter engaged; < −90 dBFS in 24-bit | the tests in `stems.rs` and `offline.rs` | F-282 |
 
+## C04-T03 (branch `c04-t03-instruments`)
+
+- The render engine's `Instrument` gains `clarinet-like` and `soft-pad`, both sound-design proposals (INFER) until HP-21. AXONOTE gets the `instruments` catalogue, and the mallet stays the default (SDR-29).
+- Not a spec change. A track's `instrument` is a free string in the spec (`TrackSpec::instrument: Option<String>`), and the schema lists no preset names, so the new names need no codegen and no RFC. The render engine resolves names, and its `SNR-RENDER-001` help text lists the presets.
+- Five golden cases, `instrument-*`, are added; their first references are written on a builder slot. No existing reference may move.
+- `VoiceProvider` is deferred to C04-T04 (ADR-0014). No SoundFont is bundled (OD-22).
+
+## Owner steps
+
+- [ ] HP-21: listening check of AXONOTE's presets (owner or co-design partners). Covers the clarinet-like and soft-pad sounds (golden cases `instrument-clarinet-like` and `instrument-soft-pad`) and their filter and ramp proposals in sound-design §3.1. Record the result in the findings log. Not blocking (implementation-plan HP-21).
+
 ## Next steps
 
 - The Integrator fast-forwards both branches into `local/integration` after checkpoint A.
