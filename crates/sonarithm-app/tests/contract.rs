@@ -171,6 +171,8 @@ fn requests(dir: &TempDir) -> Vec<Value> {
             "op": "move", "id": "e1", "series": "north", "point": 0, "was": { "y": 99.2 }, "to": { "y": 100 }, "before": { "class": "exact" } } }] } }),
         json!({ "command": "corrections_export", "args": { "dataset": "d2", "path": corrections } }),
         json!({ "command": "corrections_import", "args": { "dataset": "d2", "path": corrections } }),
+        json!({ "command": "chart_points", "args": { "dataset": "d2", "limit": 3 } }),
+        json!({ "command": "chart_point_edit", "args": { "dataset": "d2", "edit": { "op": "delete", "point": "south#0" } } }),
         json!({ "command": "function_check", "args": { "expr": "x^2 - 1" } }),
         json!({ "command": "function_open", "args": { "expr": "sin(x)", "domain": [0, 10] } }),
         json!({ "command": "function_info", "args": { "dataset": "d3" } }),

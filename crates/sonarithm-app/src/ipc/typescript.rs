@@ -162,7 +162,12 @@ pub fn typescript() -> String {
     declare::<crate::ipc::ValueAt>(&mut out, &cfg);
     declare::<crate::ipc::AxisValues>(&mut out, &cfg);
     declare::<crate::ipc::AxisTable>(&mut out, &cfg);
+    declare::<crate::ipc::FitKeys>(&mut out, &cfg);
     declare::<crate::ipc::ReadArea>(&mut out, &cfg);
+    declare::<crate::ipc::ChartPointsPage>(&mut out, &cfg);
+    declare::<crate::ipc::ChartPointInfo>(&mut out, &cfg);
+    declare::<crate::ipc::ChartImageInfo>(&mut out, &cfg);
+    declare::<crate::ipc::PointEdit>(&mut out, &cfg);
     declare::<crate::ipc::RecentProject>(&mut out, &cfg);
     declare::<crate::ipc::AutosaveInfo>(&mut out, &cfg);
     declare::<ViewRange>(&mut out, &cfg);

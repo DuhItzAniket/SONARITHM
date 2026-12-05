@@ -25,8 +25,8 @@ use super::corrections::ChartState;
 use super::{App, Open, file_name, summarize};
 use crate::codes;
 use crate::ipc::{
-    AnchorText, AxisFitInfo, AxisTable, AxisValues, DiagnosticInfo, IpcError, PlotAreaInfo,
-    RasterCalibration, ReadArea, Reply, Request, ValueAt,
+    AnchorText, AxisFitInfo, AxisTable, AxisValues, DiagnosticInfo, FitKeys, IpcError,
+    PlotAreaInfo, RasterCalibration, ReadArea, Reply, Request, ValueAt,
 };
 
 /// The most calibration sessions open at once; a fifth drops the oldest.
@@ -49,8 +49,8 @@ struct Pending {
     size: [u32; 2],
     /// The plot area the axis lines bound, when one was found.
     detected: Option<PixelRect>,
-    /// The key of the fit whose values each axis was last sent: values go once per fit.
-    sent: [Option<String>; 2],
+    /// The decoded image, for the check that a series reaches past the area read.
+    raster: Arc<sonarithm::raster::Raster>,
 }
 
 /// The open calibration sessions, by ID, oldest first.
@@ -198,10 +198,16 @@ pub(super) fn with_anchors_area(calibration: &Calibration) -> Calibration {
 }
 
 fn read_value(value: Option<&ReadValue>) -> Option<AnchorText> {
-    match value? {
-        ReadValue::Number(n) => Some(AnchorText::Number(*n)),
-        ReadValue::Text(text) => Some(AnchorText::Text(text.clone())),
-        _ => None,
+    value.map(pixel_value)
+}
+
+/// A value as the protocol sends it. A kind this build does not know becomes empty text, so
+/// a per-pixel table keeps one entry per pixel and its indexes never shift.
+fn pixel_value(value: &ReadValue) -> AnchorText {
+    match value {
+        ReadValue::Number(n) => AnchorText::Number(*n),
+        ReadValue::Text(text) => AnchorText::Text(text.clone()),
+        _ => AnchorText::Text(String::new()),
     }
 }
 
@@ -212,32 +218,27 @@ fn fit_key(axis: &crate::ipc::RasterAxis) -> String {
     digest.chars().take(16).collect()
 }
 
-/// Each fitted axis's table: its key, and its values unless `sent` already has that key.
-/// `sent` is updated to what this reply carries.
+/// Each fitted axis's table: its key, and its values unless the dialog already holds that
+/// fit (`have`, the keys it sent). Stateless: a dialog that lost its tables (a remount, a
+/// language change) names none and gets them again (#517 review).
 fn axis_tables(
     checked: &CalibrationCheck,
     calibration: &RasterCalibration,
-    sent: &mut [Option<String>; 2],
+    have: &FitKeys,
 ) -> AxisValues {
-    let mut table = |index: usize, axis: &crate::ipc::RasterAxis| {
+    let table = |index: usize, axis: &crate::ipc::RasterAxis, held: Option<&str>| {
         let values = checked.values[index].as_ref()?;
         let fit = fit_key(axis);
-        let fresh = sent[index].as_deref() != Some(fit.as_str());
-        sent[index] = Some(fit.clone());
+        let fresh = held != Some(fit.as_str());
         Some(AxisTable {
             fit,
-            values: fresh.then(|| values.iter().filter_map(|v| read_value(Some(v))).collect()),
+            values: fresh.then(|| values.iter().map(pixel_value).collect()),
         })
     };
-    let x = table(0, &calibration.x);
-    let y = table(1, &calibration.y);
-    if x.is_none() {
-        sent[0] = None;
+    AxisValues {
+        x: table(0, &calibration.x, have.x.as_deref()),
+        y: table(1, &calibration.y, have.y.as_deref()),
     }
-    if y.is_none() {
-        sent[1] = None;
-    }
-    AxisValues { x, y }
 }
 
 fn check_reply(checked: &CalibrationCheck, at: bool, values: AxisValues) -> Reply {
@@ -265,7 +266,7 @@ fn check_reply(checked: &CalibrationCheck, at: bool, values: AxisValues) -> Repl
 }
 
 /// Base64 (RFC 4648 §4, with padding), for the image's `data:` URL.
-fn base64(bytes: &[u8]) -> String {
+pub(super) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -293,7 +294,8 @@ impl App {
                 id,
                 calibration,
                 at,
-            } => self.calibration_check(id, &calibration, at),
+                have,
+            } => self.calibration_check(id, &calibration, at, &have),
             Request::ChartCalibrationApply { id, calibration } => {
                 self.edit(|app| app.calibration_apply(id, &calibration))
             }
@@ -310,7 +312,7 @@ impl App {
         let name = file_name(&canonical);
         let bytes = read_bounded(&canonical, &name)?;
         // Decoded under the budgets before anything is encoded or kept.
-        let info = sonarithm::raster::inspect(&bytes, &sonarithm::Budgets::DEFAULT)
+        let (info, raster) = sonarithm::raster::inspect_image(&bytes, &sonarithm::Budgets::DEFAULT)
             .map_err(|diagnostic| IpcError::from_diagnostic(&diagnostic))?;
         let image = format!("data:{};base64,{}", info.mime, base64(&bytes));
         let sessions = &mut self.raster;
@@ -323,7 +325,7 @@ impl App {
                 bytes: Arc::new(bytes),
                 size: [info.width, info.height],
                 detected: info.plot,
-                sent: [None, None],
+                raster: Arc::new(raster),
             },
         );
         while sessions.open.len() > MAX_SESSIONS {
@@ -343,16 +345,13 @@ impl App {
     }
 
     fn calibration_check(
-        &mut self,
+        &self,
         id: u64,
         calibration: &RasterCalibration,
         at: Option<[f64; 2]>,
+        have: &FitKeys,
     ) -> Result<Reply, IpcError> {
-        let pending = self
-            .raster
-            .open
-            .get_mut(&id)
-            .ok_or_else(|| no_session(id))?;
+        let pending = self.raster.open.get(&id).ok_or_else(|| no_session(id))?;
         let spec = spec_calibration(calibration)?;
         let mut checked = sonarithm::raster::check(&spec, at, Some(pending.size));
         // Reading the detected area while anchors lie outside it is likely wrong (#516).
@@ -363,7 +362,16 @@ impl App {
         {
             checked.diagnostics.push(warning);
         }
-        let values = axis_tables(&checked, calibration, &mut pending.sent);
+        // A series cut off by the area read loses its ends (#517 review). The whole image
+        // cuts nothing off; an area that cannot be made yet (too few anchors) is not checked.
+        if calibration.plot_area.is_some() || calibration.area != ReadArea::Image {
+            if let Ok(area) = read_area(calibration, &spec, pending)
+                && let Some(warning) = sonarithm::raster::series_past(&pending.raster, area)
+            {
+                checked.diagnostics.push(warning);
+            }
+        }
+        let values = axis_tables(&checked, calibration, have);
         Ok(check_reply(&checked, at.is_some(), values))
     }
 
@@ -418,6 +426,7 @@ impl App {
         };
         let bytes = Arc::try_unwrap(pending.bytes).unwrap_or_else(|shared| (*shared).clone());
         let mut state = ChartState::new(bytes, &pending.name, &extractor, &version);
+        state.set_points(chart.data());
         state.file.calibration = Some(calibration);
         let bundle = chart.into_bundle();
         self.next_dataset += 1;

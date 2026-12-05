@@ -616,6 +616,31 @@ function audifyReadout(wanted: number | null) {
   };
 }
 
+/** The dataset a calibrated chart image opens as (C02-T10). */
+function applied() {
+  return {
+    reply: "dataset" as const,
+    ...(dataset ?? {
+      id: "d1",
+      name: "rain.png",
+      rows: 0,
+      fields: [],
+      diagnostics: [],
+    }),
+    name: "rain.png",
+    diagnostics: [
+      {
+        severity: "info",
+        code: "SNR-ENG-385",
+        rules: [],
+        message:
+          "36 points: 0 exact, 0 calibrated, 36 estimated, median confidence 0.82",
+        pointer: null,
+      },
+    ],
+  };
+}
+
 const handlers: MockHandlers = {
   chart_raster_open: (request) => {
     const name = request.args.path.split(/[\\/]/).pop() ?? "chart.png";
@@ -687,27 +712,14 @@ const handlers: MockHandlers = {
       values: { x: table(along(0, 200)), y: table(along(1, 120)) },
     };
   },
-  chart_calibration_apply: () => ({
-    reply: "dataset" as const,
-    ...(dataset ?? {
-      id: "d1",
-      name: "rain.png",
-      rows: 0,
-      fields: [],
-      diagnostics: [],
-    }),
-    name: "rain.png",
-    diagnostics: [
-      {
-        severity: "info",
-        code: "SNR-ENG-385",
-        rules: [],
-        message:
-          "36 points: 0 exact, 0 calibrated, 36 estimated, median confidence 0.82",
-        pointer: null,
-      },
-    ],
-  }),
+  // `window.__SONARITHM_MOCK_SLOW_READ__ = <ms>` delays the read, so a test can cancel it.
+  chart_calibration_apply: async () => {
+    const slow: unknown = Reflect.get(window, "__SONARITHM_MOCK_SLOW_READ__");
+    if (typeof slow === "number") {
+      await new Promise((resolve) => setTimeout(resolve, slow));
+    }
+    return applied();
+  },
   chart_raster_close: (request) => ({
     reply: "raster_closed" as const,
     id: request.args.id,

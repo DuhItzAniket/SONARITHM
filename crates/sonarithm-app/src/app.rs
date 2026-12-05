@@ -41,6 +41,7 @@ mod modalities;
 mod nav;
 mod profiles;
 mod projects;
+mod points;
 mod raster;
 mod relink;
 
@@ -326,7 +327,9 @@ impl App {
             request @ (Request::CorrectionsGet { .. }
             | Request::CorrectionsApply { .. }
             | Request::CorrectionsExport { .. }
-            | Request::CorrectionsImport { .. }) => self.corrections_request(request),
+            | Request::CorrectionsImport { .. }
+            | Request::ChartPoints { .. }
+            | Request::ChartPointEdit { .. }) => self.corrections_request(request),
             Request::ProjectNew => Ok(self.project_new()),
             Request::ProjectOpen { path } => self.project_open(Path::new(&path)),
             Request::ProjectOpenRecent { index } => self.project_open_recent(index),
@@ -1242,7 +1245,8 @@ fn open_chart(
             }
             let extractor = chart.report().extractor.clone();
             let version = chart.bundle().source().extractor_version.clone();
-            let state = corrections::ChartState::new(bytes, name, &extractor, &version);
+            let mut state = corrections::ChartState::new(bytes, name, &extractor, &version);
+            state.set_points(chart.data());
             Ok(Some((chart.into_bundle(), diagnostics, state)))
         }
         Err(err) if chart_only => Err(err.diagnostics().iter().next().map_or_else(

@@ -16,9 +16,11 @@
 use sonarithm_core::Diagnostic;
 use sonarithm_spec::v02::{AxisKind, Calibration as SpecCalibration, CalibrationAxis};
 
-use super::{Axes, PixelRect, RasterCalibration, decode, estimate, find_axes};
+use crate::model::XValue;
+
+use super::{Axes, PixelRect, Raster, RasterCalibration, decode, estimate, find_axes};
 use crate::budget::{Budgets, Work};
-use crate::calibrate::ticks::iso_from_ms;
+pub use crate::calibrate::ticks::iso_from_ms;
 use crate::codes;
 use crate::detect::{Container, sniff};
 
@@ -46,6 +48,19 @@ pub struct RasterInfo {
 /// `SNR-ENG-306` over the pixel budget, `SNR-ENG-305` over the work budget, and the input
 /// size limit's code over `budgets.max_bytes`.
 pub fn inspect(bytes: &[u8], budgets: &Budgets) -> Result<RasterInfo, Box<Diagnostic>> {
+    inspect_image(bytes, budgets).map(|(info, _)| info)
+}
+
+/// As [`inspect`], with the decoded image too, for checks that look at its pixels
+/// ([`series_past`]).
+///
+/// # Errors
+///
+/// As [`inspect`].
+pub fn inspect_image(
+    bytes: &[u8],
+    budgets: &Budgets,
+) -> Result<(RasterInfo, Raster), Box<Diagnostic>> {
     let mut work = Work::new(budgets.max_work);
     let container = sniff(bytes, budgets, &mut work)?.container;
     let (format, mime) = match container {
@@ -60,12 +75,13 @@ pub fn inspect(bytes: &[u8], budgets: &Budgets) -> Result<RasterInfo, Box<Diagno
     };
     let raster = decode(bytes, format, budgets, &mut work)?;
     let Axes { plot, .. } = find_axes(&raster, &mut work)?;
-    Ok(RasterInfo {
+    let info = RasterInfo {
         mime,
         width: raster.width(),
         height: raster.height(),
         plot,
-    })
+    };
+    Ok((info, raster))
 }
 
 /// How well one axis's anchors fit.
@@ -165,6 +181,30 @@ pub fn check(
     out
 }
 
+/// Where a point lies on the image through `calibration`: its pixel position, x then y
+/// (a pixel's centre is `i + 0.5`), for the correction view's overlay (C02-T11). `None` when
+/// an axis does not fit, or the scale cannot place the value (a category that is not one of
+/// the anchors' labels, a value a log scale cannot hold).
+#[must_use]
+pub fn pixel_of(calibration: &SpecCalibration, x: &XValue, y: f64) -> Option<[f64; 2]> {
+    let mut checks = Vec::new();
+    let (x_fit, labels) = super::axis(&calibration.axes.x, "x", 0, &mut checks).ok()?;
+    let (y_fit, _) = super::axis(&calibration.axes.y, "y", 1, &mut checks).ok()?;
+    let x_value = match (x, labels.as_deref()) {
+        (XValue::Category(label), Some(labels)) => {
+            let index = labels.iter().position(|l| l == label)?;
+            #[expect(clippy::cast_precision_loss, reason = "label counts are small")]
+            let index = index as f64;
+            index
+        }
+        (XValue::Number(n), None) => *n,
+        #[expect(clippy::cast_precision_loss, reason = "milliseconds fit f64's mantissa")]
+        (XValue::Time(ms), None) => *ms as f64,
+        _ => return None,
+    };
+    Some([x_fit.position_of(x_value)?, y_fit.position_of(y)?])
+}
+
 /// The box the anchors span, widened as the extraction widens it when no plot area is
 /// given: the area to read by default (#516), rather than a detected plot area an area
 /// chart's fill can mislead.
@@ -197,11 +237,80 @@ pub fn anchors_outside(calibration: &SpecCalibration, area: PixelRect) -> Option
             .filter(|a| out(a.at[1], area.min[1], area.max[1]))
             .count();
     (count > 0).then(|| {
+        let which = if count == 1 {
+            "One anchor lies".to_owned()
+        } else {
+            format!("{count} anchors lie")
+        };
         Diagnostic::new(
             &codes::ANCHORS_OUTSIDE_PLOT,
             format!(
-                "{count} anchor(s) lie outside the plot area found from the axis lines, so \
-                 that area is likely wrong. Read the area the anchors span instead."
+                "{which} outside the plot area found from the axis lines, so that area is \
+                 likely wrong. Read the area the anchors span instead."
+            ),
+        )
+    })
+}
+
+/// Whether a pixel is coloured: its channels differ by at least 60. Series are drawn in
+/// colour; axes, grid lines and text are grey, so they never count (#517 review).
+fn coloured(pixel: Option<[u8; 3]>) -> bool {
+    pixel.is_some_and(|[r, g, b]| r.max(g).max(b) - r.min(g).min(b) >= 60)
+}
+
+/// A warning when a series crosses an edge of `area`: a coloured pixel just outside the
+/// edge next to one just inside it, at two places or more. What lies past the box is not
+/// read, so a series cut off there loses its ends (#517 review). A legend beside the plot
+/// is not next to it, so it does not count; a series drawn in grey or black is not seen.
+#[must_use]
+pub fn series_past(raster: &Raster, area: PixelRect) -> Option<Diagnostic> {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clamped to the image first"
+    )]
+    let clamp = |v: f64, len: u32| v.clamp(0.0, f64::from(len)) as u32;
+    let (w, h) = (raster.width(), raster.height());
+    let (x0, x1) = (clamp(area.min[0].floor(), w), clamp(area.max[0].ceil(), w));
+    let (y0, y1) = (clamp(area.min[1].floor(), h), clamp(area.max[1].ceil(), h));
+    // A crossing at (outside, inside) along an edge, inside allowing one pixel either way.
+    let crosses = |outside: (u32, u32), inside: (u32, u32), vertical_edge: bool| {
+        coloured(raster.pixel(outside.0, outside.1))
+            && (0..3).any(|d| {
+                let (x, y) = if vertical_edge {
+                    (inside.0, (inside.1 + d).saturating_sub(1))
+                } else {
+                    ((inside.0 + d).saturating_sub(1), inside.1)
+                };
+                coloured(raster.pixel(x, y))
+            })
+    };
+    let mut edges: Vec<&str> = Vec::new();
+    let mut count = |hits: usize, edge: &'static str| {
+        if hits >= 2 {
+            edges.push(edge);
+        }
+    };
+    if x0 > 0 {
+        count((y0..y1).filter(|&y| crosses((x0 - 1, y), (x0, y), true)).count(), "left");
+    }
+    if x1 < w && x1 > 0 {
+        count((y0..y1).filter(|&y| crosses((x1, y), (x1 - 1, y), true)).count(), "right");
+    }
+    if y0 > 0 {
+        count((x0..x1).filter(|&x| crosses((x, y0 - 1), (x, y0), false)).count(), "top");
+    }
+    if y1 < h && y1 > 0 {
+        count((x0..x1).filter(|&x| crosses((x, y1), (x, y1 - 1), false)).count(), "bottom");
+    }
+    (!edges.is_empty()).then(|| {
+        Diagnostic::new(
+            &codes::SERIES_PAST_AREA,
+            format!(
+                "A series reaches past the area read at its {} edge: anything beyond the \
+                 outermost anchors is not read. Place anchors on the outermost ticks, or read \
+                 the plot area or the whole image.",
+                edges.join(" and ")
             ),
         )
     })
@@ -388,5 +497,65 @@ mod tests {
         let warned = anchors_outside(&both, misread).unwrap();
         assert_eq!(warned.code.as_str(), "SNR-ENG-330");
         assert_eq!(anchors_outside(&both, area), None);
+    }
+
+    /// C02-T11: a point is placed on the image through the calibration, the inverse of
+    /// reading it; a category is placed by its label's index.
+    #[test]
+    fn c02_t11_a_point_is_placed_on_the_image_through_the_calibration() {
+        let numbers = calibration(
+            r#"{"axes": {
+                "x": {"kind": "linear", "anchors": [
+                    {"at": [10.5, 0], "value": 0}, {"at": [110.5, 0], "value": 100}]},
+                "y": {"kind": "linear", "anchors": [
+                    {"at": [0, 110.5], "value": 0}, {"at": [0, 10.5], "value": 100}]}}}"#,
+        );
+        let at = pixel_of(&numbers, &XValue::Number(50.0), 25.0).unwrap();
+        assert!((at[0] - 60.5).abs() < 1e-9 && (at[1] - 85.5).abs() < 1e-9, "{at:?}");
+        let labels = calibration(
+            r#"{"axes": {
+                "x": {"kind": "category", "anchors": [
+                    {"at": [20.5, 0], "value": "Jan"}, {"at": [40.5, 0], "value": "Feb"},
+                    {"at": [60.5, 0], "value": "Mar"}]},
+                "y": {"kind": "linear", "anchors": [
+                    {"at": [0, 110.5], "value": 0}, {"at": [0, 10.5], "value": 100}]}}}"#,
+        );
+        let feb = pixel_of(&labels, &XValue::Category("Feb".to_owned()), 0.0).unwrap();
+        assert!((feb[0] - 40.5).abs() < 1e-9, "{feb:?}");
+        assert_eq!(pixel_of(&labels, &XValue::Category("Dec".to_owned()), 0.0), None);
+    }
+
+    /// The #517 review: a series cut off by the area read is warned about; a legend swatch
+    /// beside the plot, apart from it, is not.
+    #[test]
+    fn c02_t10_a_series_crossing_the_area_read_is_warned_about() {
+        let (w, h) = (100_u32, 60_u32);
+        let mut pixels = vec![[255_u8; 3]; (w * h) as usize];
+        let blue = [70_u8, 130, 180];
+        // A line from x = 10 to x = 90 at y = 30, 3 pixels thick.
+        for y in 29..32 {
+            for x in 10..90 {
+                pixels[(y * w + x) as usize] = blue;
+            }
+        }
+        // A legend swatch at x = 95..98, y = 5..8, apart from everything.
+        for y in 5..8 {
+            for x in 95..98 {
+                pixels[(y * w + x) as usize] = [255, 127, 14];
+            }
+        }
+        let raster = Raster::from_rgb(w, h, pixels).unwrap();
+        let narrow = PixelRect {
+            min: [10.0, 10.0],
+            max: [70.0, 50.0],
+        };
+        let warned = series_past(&raster, narrow).unwrap();
+        assert_eq!(warned.code.as_str(), "SNR-ENG-331");
+        assert!(warned.message.contains("right edge"), "{}", warned.message);
+        let whole = PixelRect {
+            min: [5.0, 10.0],
+            max: [92.0, 50.0],
+        };
+        assert_eq!(series_past(&raster, whole), None, "the legend is not a series");
     }
 }

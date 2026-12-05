@@ -93,17 +93,17 @@ pub use sonarithm_curvasona::audify::{
 };
 pub use sonarithm_plotsona::{
     Budgets, ChartData, ChartType, ClassCounts, CorrectionRecord, CorrectionSet, ExtractOptions,
-    ExtractionReport, SeriesReport,
+    ExtractionReport, Point, Series, SeriesReport, XValue,
 };
 
 /// A raster chart before it is read (C02-T10, ADR-0017 "Raster calibration"): inspect the
 /// image, and check a calibration as it is entered, without extracting.
 pub mod raster {
-    pub use sonarithm_plotsona::raster::PixelRect;
     pub use sonarithm_plotsona::raster::preview::{
         AxisFit, CalibrationCheck, MAX_VALUES, RasterInfo, ReadValue, anchor_area, anchors_outside,
-        check, inspect,
+        check, inspect, inspect_image, iso_from_ms, pixel_of, series_past,
     };
+    pub use sonarithm_plotsona::raster::{PixelRect, Raster};
 }
 pub use spec::{Migration, Spec};
 

@@ -111,6 +111,8 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("chart_calibration_check", "calibration_check"),
     ("chart_calibration_apply", "dataset"),
     ("chart_raster_close", "raster_closed"),
+    ("chart_points", "chart_points"),
+    ("chart_point_edit", "corrections"),
     ("nav_move", "nav"),
     ("nav_where", "announce"),
     ("modality_toggle", "effective"),
@@ -547,6 +549,10 @@ pub enum Request {
         /// A pixel position to read the values at (a pixel's centre is `i + 0.5`).
         #[serde(default)]
         at: Option<[f64; 2]>,
+        /// The fit keys whose per-pixel values the dialog already holds; values come for
+        /// any other fit.
+        #[serde(default)]
+        have: FitKeys,
     },
     /// Reads the chart through `calibration` and opens it as a dataset, recording the
     /// calibration in its correction document; the session ends. Replies [`Reply::Dataset`].
@@ -560,6 +566,32 @@ pub enum Request {
     ChartRasterClose {
         /// The session from `chart_raster_open`.
         id: u64,
+    },
+    /// A page of the points of a dataset read from a chart, after its corrections, with
+    /// each point's stable ID and table row (C02-T11; ADR-0017 "Chart points and edits").
+    /// Replies [`Reply::ChartPoints`].
+    ChartPoints {
+        /// The dataset's ID.
+        dataset: String,
+        /// The first point, counted from 0 in table order.
+        #[serde(default)]
+        offset: u32,
+        /// The most points to send; at most 2 000, and 500 when absent.
+        #[serde(default)]
+        limit: Option<u32>,
+    },
+    /// Corrects one point of a dataset read from a chart: the app core writes the RFC-0005
+    /// edit with its `was` guard from the point's current value and applies it as
+    /// `corrections_apply` does, as one undoable edit (C02-T11). Replies
+    /// [`Reply::Corrections`].
+    ChartPointEdit {
+        /// The dataset's ID.
+        dataset: String,
+        /// The change.
+        edit: PointEdit,
+        /// A name for the edit in the history; one is made from the change when absent.
+        #[serde(default)]
+        label: Option<String>,
     },
     /// Moves the one cursor with a chart explorer verb (B03-T09, ADR-0017 "Navigation";
     /// keyboard-and-navigation §4.2). Replies [`Reply::Nav`], sends a `cursor` event with
@@ -735,6 +767,8 @@ impl Request {
             Self::ChartCalibrationCheck { .. } => "chart_calibration_check",
             Self::ChartCalibrationApply { .. } => "chart_calibration_apply",
             Self::ChartRasterClose { .. } => "chart_raster_close",
+            Self::ChartPoints { .. } => "chart_points",
+            Self::ChartPointEdit { .. } => "chart_point_edit",
             Self::NavMove { .. } => "nav_move",
             Self::NavWhere => "nav_where",
             Self::ModalityToggle { .. } => "modality_toggle",
@@ -870,6 +904,8 @@ pub enum Reply {
         /// The session that ended.
         id: u64,
     },
+    /// A page of a chart dataset's points (C02-T11).
+    ChartPoints(ChartPointsPage),
     /// What a chart explorer verb did (B03-T09).
     Nav(NavResult),
     /// One job.
@@ -1673,6 +1709,94 @@ pub struct RasterAnchor {
     pub value: AnchorText,
 }
 
+/// A page of a chart dataset's points, after its corrections (C02-T11).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ChartPointsPage {
+    /// The dataset's ID.
+    pub dataset: String,
+    /// How many points the dataset has.
+    pub total: u32,
+    /// The first point of this page, in table order.
+    pub offset: u32,
+    /// The points, in table order.
+    pub points: Vec<ChartPointInfo>,
+    /// The chart image, for a chart read from a PNG or JPEG, on the first page only:
+    /// the overlay draws the points on it.
+    pub image: Option<ChartImageInfo>,
+    /// Whether the points can be corrected: the chart file is open. A reopened project
+    /// keeps them read-only until the chart is opened again.
+    pub editable: bool,
+}
+
+/// One point of a chart dataset (C02-T11).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ChartPointInfo {
+    /// The stable ID an edit names it by (RFC-0005 §4): `Series 2#4`, or `+e7` when added.
+    pub id: String,
+    /// Its row in the dataset's table, for the shared cursor.
+    pub row: u32,
+    /// Its series.
+    pub series: String,
+    /// Its x: a number, or a category label or a date (ISO 8601) as text.
+    pub x: AnchorText,
+    /// Its value; `null` where the chart has a gap.
+    pub y: Option<f64>,
+    /// Its provenance class (03 §4): `exact`, `vector`, `cv_estimate`, `user_edited`, ….
+    pub provenance: String,
+    /// Its confidence, when it has one.
+    pub confidence: Option<f32>,
+    /// Whether it lies in its series' lowest-confidence stretch: the stretch announcements
+    /// name ("lowest confidence around …"; C02-T09, OD-07, a relative rule).
+    pub lowest: bool,
+    /// Its pixel position on the chart image through the calibration, for a raster chart.
+    pub at: Option<[f64; 2]>,
+}
+
+/// A raster chart's image for the correction view's overlay (C02-T11).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ChartImageInfo {
+    /// A `data:` URL of the image's bytes, its media type from their signature.
+    pub image: String,
+    /// The width in pixels.
+    pub width_px: u32,
+    /// The height in pixels.
+    pub height_px: u32,
+}
+
+/// One correction of a chart point (C02-T11). The app core writes the RFC-0005 edit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "op", rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum PointEdit {
+    /// Gives a point a new value.
+    Move {
+        /// The point's stable ID.
+        point: String,
+        /// Its new value.
+        y: f64,
+    },
+    /// Adds a point to a series.
+    Add {
+        /// The series.
+        series: String,
+        /// Its x: a number, or a label or date as text.
+        x: AnchorText,
+        /// Its value.
+        y: f64,
+    },
+    /// Removes a point.
+    Delete {
+        /// The point's stable ID.
+        point: String,
+    },
+}
+
 /// An anchor's value: a number, or text the app core reads (a date, a label).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(untagged)]
@@ -1720,6 +1844,19 @@ pub struct AxisValues {
     pub y: Option<AxisTable>,
 }
 
+/// The fit keys whose per-pixel values a calibration dialog holds (C02-T10).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct FitKeys {
+    /// The x axis's fit key, if the dialog holds its values.
+    #[serde(default)]
+    pub x: Option<String>,
+    /// The y axis's fit key.
+    #[serde(default)]
+    pub y: Option<String>,
+}
+
 /// One fitted axis's values at every pixel along it (C02-T10).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1727,8 +1864,8 @@ pub struct AxisValues {
 pub struct AxisTable {
     /// The fit's key: the same while the axis's scale and anchors are the same.
     pub fit: String,
-    /// The values, numbers or dates (ISO 8601) or labels; `null` when this session was
-    /// already sent this fit's values.
+    /// The values, numbers or dates (ISO 8601) or labels; `null` when the dialog said it
+    /// holds this fit (`have`).
     pub values: Option<Vec<AnchorText>>,
 }
 

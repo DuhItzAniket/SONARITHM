@@ -104,6 +104,34 @@ fn moves_deletes_adds_and_retypes_apply_in_order() {
     assert_eq!(history[0].point, "rain#1");
 }
 
+/// C02-T11: after corrections each row knows its point's stable ID, as an edit names it: an
+/// extracted point keeps `<series>#<index before edits>` (in its new series, if retyped), an
+/// added one is the edit's `+<n>`, and a deleted one is gone.
+#[test]
+fn every_point_keeps_its_stable_id_after_corrections() {
+    let (chart, _, _) = run(&inline(&json!([
+        { "op": "delete", "series": "snow", "point": 0, "was": { "x": "Jan", "y": 1.0 } },
+        { "op": "add", "series": "snow", "to": { "x": "Apr", "y": 4.0 } },
+        { "op": "retype", "series": "rain", "point": 2, "was": { "y": 30.0 }, "to": { "series": "hail" } },
+    ])));
+    let ids = |s: usize| -> Vec<String> {
+        (0..chart.series[s].points.len())
+            .map(|i| chart.series[s].point_id(i))
+            .collect()
+    };
+    assert_eq!(ids(0), ["rain#0", "rain#1"]);
+    assert_eq!(ids(1), ["snow#1", "snow#2", "+1"]);
+    assert_eq!(ids(2), ["rain#2"]);
+    // With no correction, the IDs are the extractor's order.
+    let plain = chart_plain();
+    assert!(plain.series[0].ids.is_empty());
+    assert_eq!(plain.series[0].point_id(2), "rain#2");
+}
+
+fn chart_plain() -> ChartData {
+    chart()
+}
+
 /// RFC-0004 §6: a guard that no longer matches, or a point that is gone, stops the edit
 /// and is reported; nothing else changes.
 #[test]

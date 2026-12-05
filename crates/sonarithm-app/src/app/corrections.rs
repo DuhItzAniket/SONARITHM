@@ -31,6 +31,8 @@ pub(super) struct ChartState {
     pub(super) file: CorrectionFile,
     /// The edits that did not apply to the current extraction.
     pub(super) not_applied: Vec<String>,
+    /// The chart's points after its corrections, in table order (C02-T11).
+    pub(super) points: Vec<super::points::PointInfo>,
 }
 
 impl ChartState {
@@ -42,7 +44,13 @@ impl ChartState {
             bytes: Some(Arc::new(bytes)),
             file: CorrectionFile::new(chart),
             not_applied: Vec::new(),
+            points: Vec::new(),
         }
+    }
+
+    /// Keeps the points of the chart as just read (C02-T11).
+    pub(super) fn set_points(&mut self, data: &sonarithm::ChartData) {
+        self.points = super::points::point_list(data);
     }
 
     fn has_content(&self) -> bool {
@@ -139,6 +147,9 @@ impl App {
                 patch,
                 label,
             } => self.edit(|app| app.corrections_apply(&dataset, &patch, label)),
+            request @ (Request::ChartPoints { .. } | Request::ChartPointEdit { .. }) => {
+                self.points_request(request)
+            }
             Request::CorrectionsExport {
                 dataset,
                 path,
@@ -217,6 +228,7 @@ impl App {
         for diagnostic in &chart.report().diagnostics {
             diagnostics.push(diagnostic.clone());
         }
+        let points = super::points::point_list(chart.data());
         let bundle = chart.into_bundle();
         self.tiles
             .retain_generation(table_id, sonarithm_core::Generation(u64::MAX));
@@ -228,6 +240,7 @@ impl App {
             if let Some(chart) = open.chart.as_mut() {
                 chart.file = file;
                 chart.not_applied = not_applied;
+                chart.points = points;
             }
         }
         Ok(())
@@ -535,10 +548,12 @@ struct Plan {
 pub(super) fn from_member(reserved: &BTreeMap<String, Vec<u8>>, id: &str) -> Option<ChartState> {
     let bytes = reserved.get(&member(id))?;
     let (file, _) = correction_file::read(bytes).ok()?;
+    // No chart is read, so there are no points until the chart file is opened again.
     Some(ChartState {
         bytes: None,
         file,
         not_applied: Vec::new(),
+        points: Vec::new(),
     })
 }
 
