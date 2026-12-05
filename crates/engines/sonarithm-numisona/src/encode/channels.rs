@@ -99,15 +99,7 @@ impl Run<'_> {
                 );
                 self.report(&codes::DEFAULT_LOUDNESS, &message, at);
             }
-            Some(channel) if channel.field.is_some() => {
-                let message = format!(
-                    "NUMISONA: track `{}`: loudness carries field `{}`. Loudness distorts pitch judgments and must never be the primary channel for precise values (SDR-23).",
-                    self.request.id,
-                    channel.field.as_deref().unwrap_or_default()
-                );
-                self.diagnostics
-                    .push(Diagnostic::new(&codes::LOUDNESS_CARRIES_DATA, message).at(at));
-            }
+            // Loudness carrying a field is SDR-23's lint (ECHOMETRIC, C05-T07).
             Some(_) => {}
         }
         self.scalar(
@@ -298,16 +290,7 @@ impl Run<'_> {
             assignment.join(", ")
         );
         self.report(&codes::TIMBRE_CATEGORIES, &message, at.clone());
-        if order.len() > palette.len() {
-            let message = format!(
-                "NUMISONA: track `{}`: field `{field}` has {} categories but only {} timbres exist, so timbres repeat. Timbre must not be the only carrier of a category (A11Y-14); split the track or speak the categories.",
-                self.request.id,
-                order.len(),
-                palette.len()
-            );
-            self.diagnostics
-                .push(Diagnostic::new(&codes::TIMBRE_REPEATS, message).at(at));
-        }
+        // More categories than timbres is A11Y-14's lint (ECHOMETRIC, C05-T07).
         Ok(Values::PerRow(
             timeline
                 .rows
@@ -315,45 +298,6 @@ impl Run<'_> {
                 .map(|&row| labels[row].as_ref().and_then(preset_of))
                 .collect(),
         ))
-    }
-
-    /// A11Y-14 and SDR-27: pan must not be the only carrier of a field, and in Analysis mode
-    /// it should not repeat the pitch field.
-    pub(super) fn spatial_checks(&mut self, channels: &Channels) {
-        let Some(pan_field) = channels.pan.as_ref().and_then(|c| c.field.clone()) else {
-            return;
-        };
-        let at = self.channel_at(ChannelName::Pan);
-        let others = [
-            &channels.pitch,
-            &channels.duration,
-            &channels.taps,
-            &channels.loudness,
-            &channels.timbre,
-            &channels.brightness,
-        ];
-        let carried = others
-            .iter()
-            .any(|c| c.as_ref().and_then(|c| c.field.as_deref()) == Some(pan_field.as_str()));
-        if !carried {
-            let message = format!(
-                "NUMISONA: track `{}`: field `{pan_field}` is carried by pan alone, which mono output, NVDA sound split and one-sided hearing lose (A11Y-14). Map it to another channel as well.",
-                self.request.id
-            );
-            self.diagnostics
-                .push(Diagnostic::new(&codes::PAN_SOLE_CARRIER, message).at(at.clone()));
-        }
-        let pitch_field = channels.pitch.as_ref().and_then(|c| c.field.as_deref());
-        if self.request.mode == sonarithm_core::score::Mode::Analysis
-            && pitch_field == Some(pan_field.as_str())
-        {
-            let message = format!(
-                "NUMISONA: track `{}`: field `{pan_field}` drives both pitch and pan. Analysis mode avoids redundant spatial encodings, which hurt the reproduction of simple functions (SDR-27).",
-                self.request.id
-            );
-            self.diagnostics
-                .push(Diagnostic::new(&codes::REDUNDANT_SPATIAL, message).at(at));
-        }
     }
 
     /// Glides have no notes, so tone-only channels and redundant encodings do not apply.

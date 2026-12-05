@@ -23,5 +23,6 @@ pub mod codes;
 pub mod detect;
 pub mod engine;
 pub mod harness;
+pub mod lint;
 
 pub use engine::Echometric;

@@ -170,12 +170,10 @@ impl Sonarithm {
             if parsed.as_ref().is_some_and(sonarithm_curvasona::is_used_by) {
                 engines.push(&curvasona);
             }
-            if parsed
-                .as_ref()
-                .is_some_and(sonarithm_echometric::engine::is_used_by)
-            {
-                engines.push(&echometric);
-            }
+            // Always: ECHOMETRIC's lint pass checks every compile's tracks (C05-T07,
+            // ADR-0032). It records nothing in the Score, and its analyzers still run only
+            // for the detectors a spec names, so a Score is the same with or without it.
+            engines.push(&echometric);
         }
         if let Some(audaxis) = &self.audaxis {
             engines.push(audaxis);

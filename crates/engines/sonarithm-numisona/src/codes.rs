@@ -29,6 +29,25 @@ macro_rules! code {
     };
 }
 
+/// A code no longer emitted (C05-T07: its rule moved to ECHOMETRIC's lint pass, ADR-0032),
+/// kept so the number is never reused and a search for it finds its successor.
+macro_rules! retired {
+    (
+        $(#[$doc:meta])* $name:ident, $code:literal, $severity:ident,
+        $summary:literal, $help:literal, [$($rule:literal),*]
+    ) => {
+        $(#[$doc])*
+        pub const $name: CodeInfo = CodeInfo {
+            code: $code,
+            severity: Severity::$severity,
+            summary: $summary,
+            help: $help,
+            rules: &[$($rule),*],
+            status: CodeStatus::Retired,
+        };
+    };
+}
+
 code!(
     /// The time field came from `role: x`, or time follows row order.
     DEFAULT_TIME, "SNR-ENG-001", Info,
@@ -117,11 +136,12 @@ code!(
     ["SDR-20"]
 );
 
-code!(
+retired!(
     /// The pitch field reverses direction more often than the studied stimuli did.
+    /// Retired by C05-T07: reported as `SNR-LINT-002` by the lint pass.
     VOLATILE_SERIES, "SNR-ENG-012", Info,
     "Volatile series",
-    "Smooth the field with a `smooth` transform, or slow the pace, if the listener needs the trend.",
+    "Retired: see SNR-LINT-002, which the lint pass reports for the same rule.",
     ["SDR-21"]
 );
 
@@ -230,11 +250,12 @@ code!(
     []
 );
 
-code!(
+retired!(
     /// Discrete tones come faster than about 8 per second.
+    /// Retired by C05-T07: reported as `SNR-LINT-001` by the lint pass.
     PACE_ABOVE_LINT, "SNR-ENG-049", Warning,
     "Tones faster than 8 per second",
-    "Slow the pace to 2-4 points per second for overviews, or use a glide.",
+    "Retired: see SNR-LINT-001, which the lint pass reports for the same rule.",
     ["SDR-19", "SDR-20"]
 );
 
@@ -246,35 +267,39 @@ code!(
     ["SDR-20"]
 );
 
-code!(
+retired!(
     /// Loudness carries data.
+    /// Retired by C05-T07: reported as `SNR-LINT-003` by the lint pass.
     LOUDNESS_CARRIES_DATA, "SNR-ENG-051", Warning,
     "Loudness carries data",
-    "Map the field to pitch, duration or taps instead; keep loudness constant.",
+    "Retired: see SNR-LINT-003, which the lint pass reports for the same rule.",
     ["SDR-23"]
 );
 
-code!(
+retired!(
     /// Pan is the only carrier of a field.
+    /// Retired by C05-T07: reported as `SNR-LINT-004` by the lint pass.
     PAN_SOLE_CARRIER, "SNR-ENG-052", Warning,
     "Pan is the only carrier",
-    "Map the field to another channel as well.",
+    "Retired: see SNR-LINT-004, which the lint pass reports for the same rule.",
     ["A11Y-14"]
 );
 
-code!(
+retired!(
     /// Pan repeats the pitch field in Analysis mode.
+    /// Retired by C05-T07: reported as `SNR-LINT-005` by the lint pass.
     REDUNDANT_SPATIAL, "SNR-ENG-053", Warning,
     "Pan repeats the pitch field",
-    "Map pan to another field or to a constant in Analysis mode.",
+    "Retired: see SNR-LINT-005, which the lint pass reports for the same rule.",
     ["SDR-27"]
 );
 
-code!(
+retired!(
     /// More categories than timbres.
+    /// Retired by C05-T07: reported as `SNR-LINT-006` by the lint pass.
     TIMBRE_REPEATS, "SNR-ENG-054", Warning,
     "Timbres repeat",
-    "Split the track by category, or announce the categories.",
+    "Retired: see SNR-LINT-006, which the lint pass reports for the same rule.",
     ["SDR-25", "A11Y-14"]
 );
 

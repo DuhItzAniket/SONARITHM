@@ -136,3 +136,79 @@ pub const CODES: CodeTable = CodeTable {
 };
 
 const _: () = assert!(validate(&CODES).is_ok());
+
+// The perceptual lint's codes (C05-T07, ADR-0032): ECHOMETRIC's own area, `SNR-LINT`.
+
+code!(
+    /// Discrete tones come faster than about 8 per second (was `SNR-ENG-049`).
+    LINT_PACE, "SNR-LINT-001", Warning,
+    "Tones faster than 8 per second",
+    "Slow the pace to 2-4 points per second for overviews, or use a glide.",
+    ["SDR-19", "SDR-20"]
+);
+
+code!(
+    /// The pitch field reverses direction more often than the studied stimuli did (was
+    /// `SNR-ENG-012`).
+    LINT_VOLATILE, "SNR-LINT-002", Info,
+    "Volatile series",
+    "Smooth the field with a `smooth` transform, or slow the pace, if the listener needs the trend.",
+    ["SDR-21"]
+);
+
+code!(
+    /// Loudness carries data (was `SNR-ENG-051`).
+    LINT_LOUDNESS, "SNR-LINT-003", Warning,
+    "Loudness carries data",
+    "Map the field to pitch, duration or taps instead; keep loudness constant.",
+    ["SDR-23"]
+);
+
+code!(
+    /// Pan is the only carrier of a field (was `SNR-ENG-052`).
+    LINT_PAN_ONLY, "SNR-LINT-004", Warning,
+    "Pan is the only carrier",
+    "Map the field to another channel as well.",
+    ["A11Y-14"]
+);
+
+code!(
+    /// Pan repeats the pitch field in Analysis mode (was `SNR-ENG-053`).
+    LINT_PAN_REPEATS_PITCH, "SNR-LINT-005", Warning,
+    "Pan repeats the pitch field",
+    "Map pan to another field or to a constant in Analysis mode.",
+    ["SDR-27"]
+);
+
+code!(
+    /// More categories than timbres (was `SNR-ENG-054`).
+    LINT_TIMBRES_REPEAT, "SNR-LINT-006", Warning,
+    "Timbres repeat",
+    "Split the track by category, or announce the categories.",
+    ["SDR-25", "A11Y-14"]
+);
+
+code!(
+    /// A lint rule is off, or suppressed for the spec or a track (RFC-0004 §4).
+    LINT_RULE_QUIET, "SNR-LINT-007", Info,
+    "A lint rule is off or suppressed",
+    "This is a record of the spec's `lint` settings; remove the level or the suppression to hear the rule again.",
+    []
+);
+
+/// The perceptual lint's codes, in ascending order.
+pub const LINT_CODES: CodeTable = CodeTable {
+    area: Area::Lint,
+    owner: "sonarithm-echometric",
+    codes: &[
+        LINT_PACE,
+        LINT_VOLATILE,
+        LINT_LOUDNESS,
+        LINT_PAN_ONLY,
+        LINT_PAN_REPEATS_PITCH,
+        LINT_TIMBRES_REPEAT,
+        LINT_RULE_QUIET,
+    ],
+};
+
+const _: () = assert!(validate(&LINT_CODES).is_ok());
