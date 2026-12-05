@@ -67,8 +67,9 @@ impl Harness {
         .unwrap();
         let spec: Value = serde_json::from_str(&text).unwrap();
         let calibration = json!({ "x": spec["axes"]["x"], "y": spec["axes"]["y"] });
-        let id = self.ok(&json!({ "command": "chart_raster_open", "args": { "path": image } }))["id"]
-            .clone();
+        let id =
+            self.ok(&json!({ "command": "chart_raster_open", "args": { "path": image } }))["id"]
+                .clone();
         let applied = self.ok(&json!({ "command": "chart_calibration_apply", "args": {
             "id": id, "calibration": calibration } }));
         assert_eq!(applied["id"], "d1", "{applied}");
@@ -97,7 +98,9 @@ impl Harness {
         if let Some(point) = edit.get("point").and_then(Value::as_str).map(str::to_owned) {
             edit["was"] = self.y_of(&point);
         }
-        self.send(&json!({ "command": "chart_point_edit", "args": { "dataset": "d1", "edit": edit } }))
+        self.send(
+            &json!({ "command": "chart_point_edit", "args": { "dataset": "d1", "edit": edit } }),
+        )
     }
 }
 
@@ -117,7 +120,10 @@ fn c02_t11_points_come_in_pages_with_their_ids_rows_and_provenance() {
     assert_eq!(points[0]["row"], 0);
     assert_eq!(points[0]["x"], "Jan");
     assert_eq!(points[0]["provenance"], "exact");
-    assert!(points.iter().all(|p| p.get("confidence").is_some()), "always sent");
+    assert!(
+        points.iter().all(|p| p.get("confidence").is_some()),
+        "always sent"
+    );
     // A vector chart has no image and no pixel positions.
     assert_eq!(first["image"], Value::Null);
     assert_eq!(points[0]["at"], Value::Null);
@@ -223,8 +229,10 @@ fn c02_t11_an_undone_edit_id_is_never_reused_and_stale_rows_change_nothing() {
     assert_eq!(h.y_of("+e2"), json!(2.0));
     // A view still showing `+e1` deletes nothing.
     let err = h
-        .send(&json!({ "command": "chart_point_edit", "args": { "dataset": "d1",
-            "edit": { "op": "delete", "point": "+e1", "was": 1.0 } } }))
+        .send(
+            &json!({ "command": "chart_point_edit", "args": { "dataset": "d1",
+            "edit": { "op": "delete", "point": "+e1", "was": 1.0 } } }),
+        )
         .unwrap_err();
     assert_eq!(err.code, "SNR-APP-097", "{err}");
     assert_eq!(h.y_of("+e2"), json!(2.0), "the new point is untouched");
@@ -233,8 +241,10 @@ fn c02_t11_an_undone_edit_id_is_never_reused_and_stale_rows_change_nothing() {
     h.point_edit(json!({ "op": "move", "point": "north#0", "y": 7.0 }))
         .unwrap();
     let err = h
-        .send(&json!({ "command": "chart_point_edit", "args": { "dataset": "d1",
-            "edit": { "op": "delete", "point": "north#0", "was": stale } } }))
+        .send(
+            &json!({ "command": "chart_point_edit", "args": { "dataset": "d1",
+            "edit": { "op": "delete", "point": "north#0", "was": stale } } }),
+        )
         .unwrap_err();
     assert_eq!(err.code, "SNR-APP-098", "{err}");
     assert_eq!(h.y_of("north#0"), json!(7.0));

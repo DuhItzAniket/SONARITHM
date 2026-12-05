@@ -39,9 +39,9 @@ mod cursor;
 mod functions;
 mod modalities;
 mod nav;
+mod points;
 mod profiles;
 mod projects;
-mod points;
 mod raster;
 mod relink;
 
@@ -603,9 +603,13 @@ impl App {
             Request::DatasetClose { id } => {
                 // A dataset closed straight after the read that opened it, with nothing in
                 // between, leaves the project as unsaved as it was before (#517 review).
-                let restore = self.raster.last_read.take().and_then(|(read, unsaved, at)| {
-                    (read == id && at == self.project.changes).then_some(unsaved)
-                });
+                let restore = self
+                    .raster
+                    .last_read
+                    .take()
+                    .and_then(|(read, unsaved, at)| {
+                        (read == id && at == self.project.changes).then_some(unsaved)
+                    });
                 let reply = self.edit(|app| app.dataset_close(&id))?;
                 if let Some(unsaved) = restore {
                     self.project.unsaved = unsaved;

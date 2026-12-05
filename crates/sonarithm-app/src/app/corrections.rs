@@ -114,7 +114,7 @@ fn with_id(edit: &FileEdit, id: &str, point: Option<PointRef>) -> FileEdit {
 }
 
 impl App {
-    fn chart_open(&self, dataset: &str) -> Result<(u64, &Open, &ChartState), IpcError> {
+    pub(super) fn chart_open(&self, dataset: &str) -> Result<(u64, &Open, &ChartState), IpcError> {
         let (number, open) = self
             .datasets
             .iter()
@@ -252,7 +252,8 @@ impl App {
             }
             // Every view of the points reads them again, whatever changed them: an edit,
             // an undo or redo, or an import (C02-T11).
-            self.sink.emit(crate::ipc::Event::CorrectionsChanged { dataset: id });
+            self.sink
+                .emit(crate::ipc::Event::CorrectionsChanged { dataset: id });
         }
         Ok(())
     }

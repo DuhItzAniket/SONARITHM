@@ -24,7 +24,6 @@ import {
   Switch,
   TextField,
 } from "@sonarithm/ui";
-import type { FocusEvent } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Announcer } from "../announcer/announcer.ts";
@@ -46,6 +45,53 @@ import {
 /** The most points the view loads (the app core sends at most 2 000 per page). */
 const MAX_POINTS = 10_000;
 const PAGE = 2_000;
+
+/** One reading of a chart's points: `image` only when it was asked for. */
+interface Reading {
+  readonly image?: ChartImageInfo | null;
+  readonly editable: boolean;
+  readonly total: number;
+  readonly points: readonly ChartPointInfo[];
+}
+
+/**
+ * Every point, page by page (at most MAX_POINTS). The image comes with the first load only:
+ * it does not change while the chart is open (ADR-0017 "Chart points and edits").
+ */
+async function readPoints(
+  client: Client,
+  dataset: string,
+  withPicture: boolean,
+): Promise<Reading> {
+  const points: ChartPointInfo[] = [];
+  let first: Omit<Reading, "points"> | null = null;
+  let offset = 0;
+  for (;;) {
+    const page = await client.call({
+      command: "chart_points",
+      args: {
+        dataset,
+        offset,
+        limit: PAGE,
+        image: withPicture && offset === 0,
+      },
+    });
+    first ??= {
+      ...(withPicture ? { image: page.image } : {}),
+      editable: page.editable,
+      total: page.total,
+    };
+    points.push(...page.points);
+    offset += page.points.length;
+    if (
+      page.points.length === 0 ||
+      offset >= page.total ||
+      offset >= MAX_POINTS
+    ) {
+      return { ...first, points };
+    }
+  }
+}
 
 const HEADERS: Readonly<Record<Column, string>> = {
   point: "ui-points-column-point",
@@ -125,68 +171,53 @@ export function PointsView({
   const busy = useRef(false);
   // The point to focus once the points are read again (after a delete).
   const refocus = useRef<{ id: string; deleted: string } | null>(null);
+  // Bumped once the new points are shown, so the refocus runs after their render.
+  const [focusRequest, setFocusRequest] = useState(0);
   const container = useRef<HTMLDivElement>(null);
+  // The table's box: its rows' focus moves the cursor, and the cursor scrolls it.
+  const tableBox = useRef<HTMLDivElement>(null);
   const sentRow = useRef<number | null>(null);
   const loadId = useRef(0);
 
   const message = (error: unknown) =>
     error instanceof Error ? error.message : String(error);
 
-  // Every point, page by page (at most MAX_POINTS); a newer load replaces an older one.
-  // The image comes with the first load only: it does not change while the chart is open.
-  const load = useCallback(
-    async (withPicture: boolean): Promise<readonly ChartPointInfo[]> => {
-      const id = ++loadId.current;
-      const all: ChartPointInfo[] = [];
-      let offset = 0;
-      for (;;) {
-        const page = await client.call({
-          command: "chart_points",
-          args: {
-            dataset: dataset.id,
-            offset,
-            limit: PAGE,
-            image: withPicture && offset === 0,
-          },
-        });
-        if (id !== loadId.current) return all;
-        if (offset === 0) {
-          if (withPicture) setImage(page.image);
-          setEditable(page.editable);
-          setTotal(page.total);
-        }
-        all.push(...page.points);
-        offset += page.points.length;
-        if (
-          page.points.length === 0 ||
-          offset >= page.total ||
-          offset >= MAX_POINTS
-        ) {
-          break;
-        }
-      }
-      setPoints(all);
-      return all;
-    },
-    [client, dataset.id],
-  );
+  // Shows a reading, unless a newer one was asked for since.
+  const show = useCallback((reading: Reading, id: number) => {
+    if (id !== loadId.current) return;
+    if (reading.image !== undefined) setImage(reading.image);
+    setEditable(reading.editable);
+    setTotal(reading.total);
+    setPoints(reading.points);
+  }, []);
 
+  // Reads the points again and shows them; a newer load replaces an older one.
+  const load = useCallback(async (): Promise<readonly ChartPointInfo[]> => {
+    const id = ++loadId.current;
+    const reading = await readPoints(client, dataset.id, false);
+    show(reading, id);
+    return reading.points;
+  }, [client, dataset.id, show]);
+
+  // The view is keyed by the dataset (App), so its state starts empty for each one.
   useEffect(() => {
-    setPoints(null);
-    setImage(null);
-    setNotChart(false);
-    setLoadFailed(false);
-    load(true).catch((error: unknown) => {
-      // Only "not a chart" says so; anything else is a failure to load (rule 7: never
-      // claim the data is something it is not).
-      if (error instanceof IpcFailure && error.code === NOT_A_CHART) {
-        setNotChart(true);
-      } else {
-        setLoadFailed(true);
-        setFailure(message(error));
-      }
-    });
-  }, [load, setFailure]);
+    const id = ++loadId.current;
+    readPoints(client, dataset.id, true).then(
+      (reading) => {
+        show(reading, id);
+      },
+      (error: unknown) => {
+        // Only "not a chart" says so; anything else is a failure to load (rule 7: never
+        // claim the data is something it is not).
+        if (error instanceof IpcFailure && error.code === NOT_A_CHART) {
+          setNotChart(true);
+        } else {
+          setLoadFailed(true);
+          setFailure(message(error));
+        }
+      },
+    );
+  }, [client, dataset.id, show, setFailure]);
 
   // Read the points again whenever the corrections change, whoever changed them: an edit
   // here, an undo or redo, an import (`corrections_changed`).
@@ -198,7 +229,7 @@ export function PointsView({
           event.dataset === dataset.id &&
           !busy.current
         ) {
-          load(false).catch(() => undefined);
+          load().catch(() => undefined);
         }
       }),
     [client, dataset.id, load],
@@ -209,8 +240,10 @@ export function PointsView({
     const target = refocus.current;
     if (target === null || points === null) return;
     refocus.current = null;
+    // The grid's rows are numbered from the header (aria-rowindex 1), in the table's order.
+    const at = sortPoints(points, sort).findIndex((p) => p.id === target.id);
     const cell = container.current?.querySelector<HTMLElement>(
-      `[data-key="${CSS.escape(target.id)}"] [role="rowheader"]`,
+      `[role="row"][aria-rowindex="${String(at + 2)}"] [role="rowheader"]`,
     );
     cell?.focus();
     announcer.announce({
@@ -220,7 +253,7 @@ export function PointsView({
       }),
       assertive: false,
     });
-  }, [points, announcer, t]);
+  }, [focusRequest, points, sort, announcer, t]);
 
   const cursorRow =
     cursor !== null && cursor.dataset === dataset.id ? cursor.row : null;
@@ -257,15 +290,73 @@ export function PointsView({
     moveCursor(next.row, "plot");
   }, [nextLowestRequest, points, cursorRow, moveCursor, announcer, t]);
 
-  // The focused row is the cursor: its cue plays, and the screen reader reads the row.
-  const onFocus = (event: FocusEvent<HTMLDivElement>) => {
-    const row = (event.target as Element).closest<HTMLElement>("[data-key]");
-    const id = row?.dataset.key;
-    const point = points?.find((p) => p.id === id);
-    if (point !== undefined && point.row !== sentRow.current) {
-      moveCursor(point.row, "table");
+  // A cursor moved from elsewhere (the plot, "Next point of lowest confidence") scrolls its
+  // row into view, so the virtualized table renders it; scrolling never moves the focus.
+  useEffect(() => {
+    const grid = tableBox.current?.querySelector<HTMLElement>('[role="grid"]');
+    if (
+      grid === null ||
+      grid === undefined ||
+      selected === null ||
+      points === null ||
+      cursor?.origin === "table"
+    ) {
+      return;
     }
-  };
+    // The nearest box that scrolls (the grid's own, a panel, else the page): the table
+    // renders only the rows in view, so the selected row must come into view to exist.
+    let scroller: Element | null = grid;
+    while (scroller !== null) {
+      const overflow = getComputedStyle(scroller).overflowY;
+      if (
+        (overflow === "auto" || overflow === "scroll") &&
+        scroller.scrollHeight > scroller.clientHeight
+      ) {
+        break;
+      }
+      scroller = scroller.parentElement;
+    }
+    const page = document.scrollingElement ?? document.documentElement;
+    const box = scroller ?? page;
+    const view =
+      box === page
+        ? { top: 0, bottom: window.innerHeight }
+        : box.getBoundingClientRect();
+    const at = sortPoints(points, sort).findIndex((p) => p.id === selected.id);
+    // Rows and the header are one compact row each (DataTable).
+    const rowPx = grid.scrollHeight / (points.length + 1);
+    const top = grid.getBoundingClientRect().top + (at + 1) * rowPx;
+    if (top < view.top) {
+      box.scrollTop -= view.top - top;
+    } else if (top + rowPx > view.bottom) {
+      box.scrollTop += top + rowPx - view.bottom;
+    }
+  }, [selected, points, sort, cursor?.seq, cursor?.origin]);
+
+  // The focused row is the cursor: its cue plays, and the screen reader reads the row.
+  // A row taking the focus moves the cursor there (a listener, as the dataset table's).
+  useEffect(() => {
+    const element = tableBox.current;
+    if (element === null) return;
+    const onFocusIn = (event: FocusEvent) => {
+      const row = (event.target as Element).closest<HTMLElement>(
+        '[role="row"]',
+      );
+      // aria-rowindex 1 is the header row; the others follow the table's order.
+      const index = Number(row?.getAttribute("aria-rowindex")) - 2;
+      const point =
+        points === null || !Number.isInteger(index)
+          ? undefined
+          : sortPoints(points, sort)[index];
+      if (point !== undefined && point.row !== sentRow.current) {
+        moveCursor(point.row, "table");
+      }
+    };
+    element.addEventListener("focusin", onFocusIn);
+    return () => {
+      element.removeEventListener("focusin", onFocusIn);
+    };
+  }, [points, sort, moveCursor]);
 
   const pointName = (edit: PointEdit) =>
     edit.op === "add" ? edit.series : edit.point;
@@ -288,7 +379,7 @@ export function PointsView({
         args: { dataset: dataset.id, edit, label },
       })
       .then(async (state: CorrectionsState) => {
-        const after = await load(false);
+        const after = await load();
         setFailure(null);
         // The edit just made is the document's last; it may not have applied.
         const document = JSON.parse(state.text) as {
@@ -377,7 +468,7 @@ export function PointsView({
       {!editable && (
         <p className={styles.status}>{t.format("ui-points-read-only")}</p>
       )}
-      <div onFocus={onFocus}>
+      <div ref={tableBox}>
         <DataTable
           label={t.format("ui-points-label", { name: dataset.name })}
           columns={COLUMNS.map((id) => ({
@@ -389,7 +480,19 @@ export function PointsView({
           }))}
           rows={pointRows(t, sorted)}
           sort={sort}
-          onSortChange={setSort}
+          onSortChange={(next) => {
+            setSort(next);
+            // Said as the dataset table says it (keyboard §5.6).
+            announcer.announce({
+              text: t.format(
+                next.direction === "ascending"
+                  ? "ui-table-sorted-ascending"
+                  : "ui-table-sorted-descending",
+                { field: t.format(HEADERS[next.column as Column]) },
+              ),
+              assertive: false,
+            });
+          }}
           selectedKey={selected?.id ?? null}
         />
       </div>
@@ -454,6 +557,7 @@ export function PointsView({
                           return t.format("ui-points-deleted", { point: id });
                         }
                         refocus.current = { id: neighbour.id, deleted: id };
+                        setFocusRequest((n) => n + 1);
                         return null;
                       },
                     );
@@ -637,7 +741,7 @@ export function PointsView({
                     },
                   })
                   .then(async (reply) => {
-                    await load(false);
+                    await load();
                     setPreview(null);
                     setFailure(null);
                     announcer.announce({

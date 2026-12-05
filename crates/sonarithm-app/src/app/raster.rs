@@ -377,12 +377,11 @@ impl App {
         }
         // A series cut off by the area read loses its ends (#517 review). The whole image
         // cuts nothing off; an area that cannot be made yet (too few anchors) is not checked.
-        if calibration.plot_area.is_some() || calibration.area != ReadArea::Image {
-            if let Ok(area) = read_area(calibration, &spec, pending)
-                && let Some(warning) = sonarithm::raster::series_past(&pending.mask, area)
-            {
-                checked.diagnostics.push(warning);
-            }
+        if (calibration.plot_area.is_some() || calibration.area != ReadArea::Image)
+            && let Ok(area) = read_area(calibration, &spec, pending)
+            && let Some(warning) = sonarithm::raster::series_past(&pending.mask, area)
+        {
+            checked.diagnostics.push(warning);
         }
         let values = axis_tables(&checked, calibration, have);
         Ok(check_reply(&checked, at.is_some(), values))
@@ -479,8 +478,8 @@ mod tests {
     #[test]
     fn c02_t10_a_cancelled_read_leaves_the_project_as_it_was() {
         let dir = crate::testing::TempDir::new("raster-unsaved");
-        let config = crate::AppConfig::new(dir.path().join("config"))
-            .with_audio(crate::AudioOutput::null());
+        let config =
+            crate::AppConfig::new(dir.path().join("config")).with_audio(crate::AudioOutput::null());
         let mut app = App::new(config, Arc::new(crate::NullSink)).unwrap();
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let image = dir.path().join("rain.png");
@@ -497,21 +496,30 @@ mod tests {
         let calibration = serde_json::json!({ "x": spec["axes"]["x"], "y": spec["axes"]["y"] });
         let read = |app: &mut App| -> String {
             let id = app
-                .dispatch_json(&serde_json::json!({ "command": "chart_raster_open",
-                    "args": { "path": image } }).to_string())
+                .dispatch_json(
+                    &serde_json::json!({ "command": "chart_raster_open",
+                    "args": { "path": image } })
+                    .to_string(),
+                )
                 .unwrap()["id"]
                 .clone();
-            app.dispatch_json(&serde_json::json!({ "command": "chart_calibration_apply",
-                "args": { "id": id, "calibration": calibration } }).to_string())
-                .unwrap()["id"]
+            app.dispatch_json(
+                &serde_json::json!({ "command": "chart_calibration_apply",
+                "args": { "id": id, "calibration": calibration } })
+                .to_string(),
+            )
+            .unwrap()["id"]
                 .as_str()
                 .unwrap()
                 .to_owned()
         };
         let close = |app: &mut App, id: &str| {
-            app.dispatch_json(&serde_json::json!({ "command": "dataset_close",
-                "args": { "id": id } }).to_string())
-                .unwrap();
+            app.dispatch_json(
+                &serde_json::json!({ "command": "dataset_close",
+                "args": { "id": id } })
+                .to_string(),
+            )
+            .unwrap();
         };
         assert!(!app.project.unsaved, "a new session starts saved");
         let cancelled = read(&mut app);

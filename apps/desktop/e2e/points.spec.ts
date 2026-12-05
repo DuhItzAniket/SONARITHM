@@ -122,7 +122,10 @@ test("c02_t11_the_correction_file_exports_and_imports_with_a_preview", async ({
 });
 
 /** The mock host's test hooks for the correction view. */
-type PointsMock = { imageSends(): number; undoCorrection(): void };
+interface PointsMock {
+  imageSends(): number;
+  undoCorrection(): void;
+}
 const imageSends = (page: Page) =>
   page.evaluate(() =>
     (Reflect.get(window, "__SONARITHM_MOCK__") as PointsMock).imageSends(),
@@ -140,6 +143,7 @@ test("c02_t11_after_a_delete_the_next_row_has_the_focus_and_a_second_press_does_
   await table.getByRole("rowheader", { name: "Series 1#2" }).focus();
   const remove = page.getByRole("button", { name: "Delete point" });
   await remove.focus();
+  const imagesBefore = await imageSends(page);
   // Two presses at once: the second, while the first is under way, does nothing.
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
@@ -153,8 +157,8 @@ test("c02_t11_after_a_delete_the_next_row_has_the_focus_and_a_second_press_does_
   expect(
     (await commands(page)).filter((c) => c === "chart_point_edit"),
   ).toHaveLength(1);
-  // The image came with the first load only.
-  expect(await imageSends(page)).toBe(1);
+  // The image came with the first load only: reading the points again leaves it out.
+  expect(await imageSends(page)).toBe(imagesBefore);
 
   // The last row's delete gives the focus to the one before it.
   await table.getByRole("rowheader", { name: "Series 1#5" }).focus();

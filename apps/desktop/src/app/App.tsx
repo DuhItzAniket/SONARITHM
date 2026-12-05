@@ -377,6 +377,8 @@ export function App({
             {isChart && client !== null && dataset !== null && (
               <TabPanel id="points">
                 <PointsView
+                  // A new dataset is a new view: nothing of the last one's points remains.
+                  key={dataset.id}
                   client={client}
                   dataset={dataset}
                   announcer={announcer}

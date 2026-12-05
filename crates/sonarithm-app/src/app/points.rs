@@ -44,7 +44,10 @@ pub(super) struct PointInfo {
 fn x_order(x: &XValue) -> Option<f64> {
     match x {
         XValue::Number(n) => Some(*n),
-        #[expect(clippy::cast_precision_loss, reason = "milliseconds fit f64's mantissa")]
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "milliseconds fit f64's mantissa"
+        )]
         XValue::Time(ms) => Some(*ms as f64),
         XValue::Category(_) => None,
     }
@@ -71,7 +74,7 @@ pub(super) fn point_list(data: &sonarithm::ChartData) -> Vec<PointInfo> {
                 .get(index)
                 .copied()
                 .or(series.provenance.confidence)
-                .map(|c| c.get());
+                .map(sonarithm_core::Confidence::get);
             if series.user_edited.binary_search(&index).is_ok() {
                 class = ProvenanceClass::UserEdited;
                 confidence = None;
@@ -128,6 +131,45 @@ fn class_name(class: ProvenanceClass) -> String {
         .ok()
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default()
+}
+
+/// Refuses an edit made on a value the point no longer has (`SNR-APP-098`): the view that
+/// showed `was` is stale.
+fn check_was(info: &PointInfo, was: Option<f64>) -> Result<(), IpcError> {
+    let same = match (info.y, was) {
+        (Some(now), Some(was)) => now.to_bits() == was.to_bits(),
+        (None, None) => true,
+        _ => false,
+    };
+    if same {
+        Ok(())
+    } else {
+        Err(IpcError::new(
+            &codes::POINT_CHANGED,
+            format!(
+                "Point `{}` has changed since it was shown; ask for its points again.",
+                info.id
+            ),
+        ))
+    }
+}
+
+/// An RFC-0005 edit's `was` guard and `before` history from the point's current value.
+fn edit_guard(info: &PointInfo) -> (serde_json::Value, serde_json::Value) {
+    let mut was = serde_json::Map::new();
+    if let Some(y) = info.y {
+        was.insert("y".to_owned(), serde_json::json!(y));
+    } else {
+        was.insert(
+            "x".to_owned(),
+            serde_json::to_value(x_text(&info.x)).unwrap_or_default(),
+        );
+    }
+    let mut before = serde_json::json!({ "class": class_name(info.class) });
+    if let Some(c) = info.confidence {
+        before["confidence"] = serde_json::json!(c);
+    }
+    (serde_json::Value::Object(was), before)
 }
 
 fn unknown_point(point: &str) -> IpcError {
@@ -244,7 +286,7 @@ impl App {
         // The image goes with the first page, when asked for; it is encoded once for the
         // dataset and kept, since the chart's bytes never change while it is open.
         let image = (offset == 0 && with_image)
-            .then(|| chart.bytes.as_ref())
+            .then_some(chart.bytes.as_ref())
             .flatten()
             .and_then(|bytes| chart.image.get_or_init(|| encode_image(bytes)).clone());
         Ok(Reply::ChartPoints(ChartPointsPage {
@@ -292,47 +334,12 @@ impl App {
                 .find(|p| p.id == point)
                 .ok_or_else(|| unknown_point(point))
         };
-        // The value the user saw must still be the point's (the view may be stale).
-        let check = |info: &PointInfo, was: Option<f64>| {
-            let same = match (info.y, was) {
-                (Some(now), Some(was)) => now.to_bits() == was.to_bits(),
-                (None, None) => true,
-                _ => false,
-            };
-            if same {
-                Ok(())
-            } else {
-                Err(IpcError::new(
-                    &codes::POINT_CHANGED,
-                    format!(
-                        "Point `{}` has changed since it was shown; ask for its points again.",
-                        info.id
-                    ),
-                ))
-            }
-        };
-        let guard = |info: &PointInfo| {
-            let mut was = serde_json::Map::new();
-            if let Some(y) = info.y {
-                was.insert("y".to_owned(), serde_json::json!(y));
-            } else {
-                was.insert(
-                    "x".to_owned(),
-                    serde_json::to_value(x_text(&info.x)).unwrap_or_default(),
-                );
-            }
-            let mut before = serde_json::json!({ "class": class_name(info.class) });
-            if let Some(c) = info.confidence {
-                before["confidence"] = serde_json::json!(c);
-            }
-            (serde_json::Value::Object(was), before)
-        };
         let (value, name) = match edit {
             PointEdit::Move { point, was, y } => {
                 let info = find(point)?;
-                check(info, *was)?;
+                check_was(info, *was)?;
                 let (series, index) = point_ref(info).ok_or_else(|| unknown_point(point))?;
-                let (was, before) = guard(info);
+                let (was, before) = edit_guard(info);
                 (
                     serde_json::json!({ "op": "move", "id": id, "series": series, "point": index,
                         "was": was, "to": { "y": y }, "before": before }),
@@ -341,9 +348,9 @@ impl App {
             }
             PointEdit::Delete { point, was } => {
                 let info = find(point)?;
-                check(info, *was)?;
+                check_was(info, *was)?;
                 let (series, index) = point_ref(info).ok_or_else(|| unknown_point(point))?;
-                let (was, before) = guard(info);
+                let (was, before) = edit_guard(info);
                 (
                     serde_json::json!({ "op": "delete", "id": id, "series": series, "point": index,
                         "was": was, "before": before }),
@@ -431,8 +438,10 @@ mod tests {
     #[test]
     fn c02_t11_the_stretch_agrees_with_the_spoken_one_on_an_unsorted_scatter() {
         // x out of order; the dip in confidence is at x = 8, 9, 10, spread over the rows.
-        let xs = [5.0, 19.0, 9.0, 0.0, 14.0, 8.0, 2.0, 17.0, 10.0, 12.0, 1.0, 3.0, 15.0, 4.0,
-            6.0, 7.0, 11.0, 13.0, 16.0, 18.0];
+        let xs = [
+            5.0, 19.0, 9.0, 0.0, 14.0, 8.0, 2.0, 17.0, 10.0, 12.0, 1.0, 3.0, 15.0, 4.0, 6.0, 7.0,
+            11.0, 13.0, 16.0, 18.0,
+        ];
         let confidence = |x: f64| if (8.0..=10.0).contains(&x) { 0.3 } else { 0.9 };
         let mut series = sonarithm::Series::exact(
             "markers",
@@ -473,9 +482,12 @@ mod tests {
             "tracks": [{ "id": "y", "mark": "tone", "channels": { "pitch": { "field": "y" } } }]
         });
         let spec = sonarithm::Spec::from_json_str(spec.to_string()).unwrap();
-        let description = sonarithm::Sonarithm::new().compile(&spec).unwrap().describe();
+        let description = sonarithm::Sonarithm::new()
+            .compile(&spec)
+            .unwrap()
+            .describe();
         // The spoken stretch's middle is x = 9, which is table row 2.
-        let row = xs.iter().position(|&x| x == 9.0).unwrap();
+        let row = xs.iter().position(|&x| (x - 9.0).abs() < 1e-9).unwrap();
         assert!(
             description
                 .l2
@@ -512,8 +524,8 @@ mod tests {
         use std::sync::atomic::Ordering;
 
         let dir = crate::testing::TempDir::new("points-image-once");
-        let config = crate::AppConfig::new(dir.path().join("config"))
-            .with_audio(crate::AudioOutput::null());
+        let config =
+            crate::AppConfig::new(dir.path().join("config")).with_audio(crate::AudioOutput::null());
         let mut app = App::new(config, Arc::new(crate::NullSink)).unwrap();
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let image = dir.path().join("rain.png");
@@ -528,10 +540,12 @@ mod tests {
         .unwrap();
         let spec: serde_json::Value = serde_json::from_str(&text).unwrap();
         let calibration = serde_json::json!({ "x": spec["axes"]["x"], "y": spec["axes"]["y"] });
-        let mut send = |request: serde_json::Value| app.dispatch_json(&request.to_string()).unwrap();
-        let id = send(serde_json::json!({ "command": "chart_raster_open", "args": { "path": image } }))
-            ["id"]
-            .clone();
+        let mut send =
+            |request: serde_json::Value| app.dispatch_json(&request.to_string()).unwrap();
+        let id =
+            send(serde_json::json!({ "command": "chart_raster_open", "args": { "path": image } }))
+                ["id"]
+                .clone();
         send(serde_json::json!({ "command": "chart_calibration_apply",
             "args": { "id": id, "calibration": calibration } }));
         let before = ENCODES.load(Ordering::Relaxed);

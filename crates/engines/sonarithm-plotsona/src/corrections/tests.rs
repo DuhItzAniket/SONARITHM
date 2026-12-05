@@ -124,7 +124,7 @@ fn every_point_keeps_its_stable_id_after_corrections() {
     assert_eq!(ids(2), ["rain#2"]);
     // With no correction, the IDs are the extractor's order.
     let plain = chart_plain();
-    assert!(plain.series[0].ids.is_empty());
+    assert_eq!(plain.series[0].ids, Vec::<String>::new());
     assert_eq!(plain.series[0].point_id(2), "rain#2");
 }
 

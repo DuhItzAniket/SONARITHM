@@ -81,6 +81,8 @@ export const REPLY_KINDS = {
   chart_calibration_check: "calibration_check",
   chart_calibration_apply: "dataset",
   chart_raster_close: "raster_closed",
+  chart_points: "chart_points",
+  chart_point_edit: "corrections",
   nav_move: "nav",
   nav_where: "announce",
   modality_toggle: "effective",
@@ -101,6 +103,7 @@ export const EVENT_CHANNELS = {
   announcement: "announcements",
   live_notice: "app",
   cursor: "cursor",
+  corrections_changed: "app",
 } as const;
 
 /** The commands whose reply is a binary view (ADR-0017 §6). */
@@ -488,7 +491,12 @@ calibration: RasterCalibration,
 /**
  * A pixel position to read the values at (a pixel's centre is `i + 0.5`).
  */
-at: [number, number] | null, } } | { "command": "chart_calibration_apply", "args": { 
+at: [number, number] | null, 
+/**
+ * The fit keys whose per-pixel values the dialog already holds; values come for
+ * any other fit.
+ */
+have: FitKeys, } } | { "command": "chart_calibration_apply", "args": { 
 /**
  * The session from `chart_raster_open`.
  */
@@ -500,7 +508,36 @@ calibration: RasterCalibration, } } | { "command": "chart_raster_close", "args":
 /**
  * The session from `chart_raster_open`.
  */
-id: number, } } | { "command": "nav_move", "args": { 
+id: number, } } | { "command": "chart_points", "args": { 
+/**
+ * The dataset's ID.
+ */
+dataset: string, 
+/**
+ * The first point, counted from 0 in table order.
+ */
+offset: number, 
+/**
+ * The most points to send; at most 2 000, and 500 when absent.
+ */
+limit: number | null, 
+/**
+ * Whether to send the image with the first page; true when absent. The view asks
+ * for it once per dataset.
+ */
+image: boolean, } } | { "command": "chart_point_edit", "args": { 
+/**
+ * The dataset's ID.
+ */
+dataset: string, 
+/**
+ * The change.
+ */
+edit: PointEdit, 
+/**
+ * A name for the edit in the history; one is made from the change when absent.
+ */
+label: string | null, } } | { "command": "nav_move", "args": { 
 /**
  * The verb.
  */
@@ -697,7 +734,7 @@ values: AxisValues, } | { "reply": "raster_closed",
 /**
  * The session that ended.
  */
-id: number, } | { "reply": "nav" } & NavResult | { "reply": "job" } & JobInfo | { "reply": "jobs", 
+id: number, } | { "reply": "chart_points" } & ChartPointsPage | { "reply": "nav" } & NavResult | { "reply": "job" } & JobInfo | { "reply": "jobs", 
 /**
  * The jobs, oldest first.
  */
@@ -820,7 +857,11 @@ error: IpcError, } | { "event": "announcement" } & AnnouncementInfo | { "event":
 /**
  * What happened.
  */
-error: IpcError, } | { "event": "cursor" } & CursorState;
+error: IpcError, } | { "event": "cursor" } & CursorState | { "event": "corrections_changed", 
+/**
+ * The dataset's ID.
+ */
+dataset: string, };
 
 /**
  * The event channels of ADR-0017 §4.
@@ -1975,15 +2016,156 @@ export type AxisTable = {
  */
 fit: string, 
 /**
- * The values, numbers or dates (ISO 8601) or labels; `null` when this session was
- * already sent this fit's values.
+ * The values, numbers or dates (ISO 8601) or labels; `null` when the dialog said it
+ * holds this fit (`have`).
  */
 values: Array<AnchorText> | null, };
+
+/**
+ * The fit keys whose per-pixel values a calibration dialog holds (C02-T10).
+ */
+export type FitKeys = { 
+/**
+ * The x axis's fit key, if the dialog holds its values.
+ */
+x: string | null, 
+/**
+ * The y axis's fit key.
+ */
+y: string | null, };
 
 /**
  * The area of a chart image that is read (C02-T10, #516).
  */
 export type ReadArea = "anchors" | "detected" | "image";
+
+/**
+ * A page of a chart dataset's points, after its corrections (C02-T11).
+ */
+export type ChartPointsPage = { 
+/**
+ * The dataset's ID.
+ */
+dataset: string, 
+/**
+ * How many points the dataset has.
+ */
+total: number, 
+/**
+ * The first point of this page, in table order.
+ */
+offset: number, 
+/**
+ * The points, in table order.
+ */
+points: Array<ChartPointInfo>, 
+/**
+ * The chart image, for a chart read from a PNG or JPEG, on the first page only:
+ * the overlay draws the points on it.
+ */
+image: ChartImageInfo | null, 
+/**
+ * Whether the points can be corrected: the chart file is open. A reopened project
+ * keeps them read-only until the chart is opened again.
+ */
+editable: boolean, };
+
+/**
+ * One point of a chart dataset (C02-T11).
+ */
+export type ChartPointInfo = { 
+/**
+ * The stable ID an edit names it by (RFC-0005 §4): `Series 2#4`, or `+e7` when added.
+ */
+id: string, 
+/**
+ * Its row in the dataset's table, for the shared cursor.
+ */
+row: number, 
+/**
+ * Its series.
+ */
+series: string, 
+/**
+ * Its x: a number, or a category label or a date (ISO 8601) as text.
+ */
+x: AnchorText, 
+/**
+ * Its value; `null` where the chart has a gap.
+ */
+y: number | null, 
+/**
+ * Its provenance class (03 §4): `exact`, `vector`, `cv_estimate`, `user_edited`, ….
+ */
+provenance: string, 
+/**
+ * Its confidence, when it has one.
+ */
+confidence: number | null, 
+/**
+ * Whether it lies in its series' lowest-confidence stretch: the stretch announcements
+ * name ("lowest confidence around …"; C02-T09, OD-07, a relative rule).
+ */
+lowest: boolean, 
+/**
+ * Its pixel position on the chart image through the calibration, for a raster chart.
+ */
+at: [number, number] | null, };
+
+/**
+ * A raster chart's image for the correction view's overlay (C02-T11).
+ */
+export type ChartImageInfo = { 
+/**
+ * A `data:` URL of the image's bytes, its media type from their signature.
+ */
+image: string, 
+/**
+ * The width in pixels.
+ */
+widthPx: number, 
+/**
+ * The height in pixels.
+ */
+heightPx: number, };
+
+/**
+ * One correction of a chart point (C02-T11). The app core writes the RFC-0005 edit.
+ */
+export type PointEdit = { "op": "move", 
+/**
+ * The point's stable ID.
+ */
+point: string, 
+/**
+ * The value the user saw; the edit is refused (`SNR-APP-098`) when the point's
+ * value is no longer that. `null` for a gap.
+ */
+was: number | null, 
+/**
+ * Its new value.
+ */
+y: number, } | { "op": "add", 
+/**
+ * The series.
+ */
+series: string, 
+/**
+ * Its x: a number, or a label or date as text.
+ */
+x: AnchorText, 
+/**
+ * Its value.
+ */
+y: number, } | { "op": "delete", 
+/**
+ * The point's stable ID.
+ */
+point: string, 
+/**
+ * The value the user saw, as for `move`.
+ */
+was: number | null, };
 
 /**
  * A recent project.

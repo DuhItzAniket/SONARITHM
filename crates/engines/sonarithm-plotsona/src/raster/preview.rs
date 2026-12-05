@@ -220,7 +220,10 @@ impl PixelMap {
                 index
             }
             (XValue::Number(n), None) => *n,
-            #[expect(clippy::cast_precision_loss, reason = "milliseconds fit f64's mantissa")]
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "milliseconds fit f64's mantissa"
+            )]
             (XValue::Time(ms), None) => *ms as f64,
             _ => return None,
         };
@@ -365,16 +368,36 @@ pub fn series_past(mask: &ColourMask, area: PixelRect) -> Option<Diagnostic> {
         }
     };
     if x0 > 0 {
-        count((y0..y1).filter(|&y| crosses((x0 - 1, y), (x0, y), true)).count(), "left");
+        count(
+            (y0..y1)
+                .filter(|&y| crosses((x0 - 1, y), (x0, y), true))
+                .count(),
+            "left",
+        );
     }
     if x1 < w && x1 > 0 {
-        count((y0..y1).filter(|&y| crosses((x1, y), (x1 - 1, y), true)).count(), "right");
+        count(
+            (y0..y1)
+                .filter(|&y| crosses((x1, y), (x1 - 1, y), true))
+                .count(),
+            "right",
+        );
     }
     if y0 > 0 {
-        count((x0..x1).filter(|&x| crosses((x, y0 - 1), (x, y0), false)).count(), "top");
+        count(
+            (x0..x1)
+                .filter(|&x| crosses((x, y0 - 1), (x, y0), false))
+                .count(),
+            "top",
+        );
     }
     if y1 < h && y1 > 0 {
-        count((x0..x1).filter(|&x| crosses((x, y1), (x, y1 - 1), false)).count(), "bottom");
+        count(
+            (x0..x1)
+                .filter(|&x| crosses((x, y1), (x, y1 - 1), false))
+                .count(),
+            "bottom",
+        );
     }
     (!edges.is_empty()).then(|| {
         Diagnostic::new(
@@ -584,7 +607,10 @@ mod tests {
                     {"at": [0, 110.5], "value": 0}, {"at": [0, 10.5], "value": 100}]}}}"#,
         );
         let at = pixel_of(&numbers, &XValue::Number(50.0), 25.0).unwrap();
-        assert!((at[0] - 60.5).abs() < 1e-9 && (at[1] - 85.5).abs() < 1e-9, "{at:?}");
+        assert!(
+            (at[0] - 60.5).abs() < 1e-9 && (at[1] - 85.5).abs() < 1e-9,
+            "{at:?}"
+        );
         let labels = calibration(
             r#"{"axes": {
                 "x": {"kind": "category", "anchors": [
@@ -595,7 +621,10 @@ mod tests {
         );
         let feb = pixel_of(&labels, &XValue::Category("Feb".to_owned()), 0.0).unwrap();
         assert!((feb[0] - 40.5).abs() < 1e-9, "{feb:?}");
-        assert_eq!(pixel_of(&labels, &XValue::Category("Dec".to_owned()), 0.0), None);
+        assert_eq!(
+            pixel_of(&labels, &XValue::Category("Dec".to_owned()), 0.0),
+            None
+        );
     }
 
     /// The #517 review: a series cut off by the area read is warned about; a legend swatch
@@ -629,6 +658,10 @@ mod tests {
             min: [5.0, 10.0],
             max: [92.0, 50.0],
         };
-        assert_eq!(series_past(&raster, whole), None, "the legend is not a series");
+        assert_eq!(
+            series_past(&raster, whole),
+            None,
+            "the legend is not a series"
+        );
     }
 }

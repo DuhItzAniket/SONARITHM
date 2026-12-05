@@ -717,7 +717,7 @@ function applied() {
 const handlers: MockHandlers = {
   chart_points: (request) => {
     const { offset, limit } = request.args;
-    const withImage = offset === 0 && request.args.image !== false;
+    const withImage = offset === 0 && request.args.image;
     if (withImage) mockImageSends += 1;
     const points = mockPoints
       .slice(offset, offset + (limit ?? 500))
@@ -787,7 +787,7 @@ const handlers: MockHandlers = {
         });
       }
       // The value the view showed must still be the point's value (SNR-APP-098).
-      if (edit.was !== undefined && edit.was !== found.y) {
+      if (edit.was !== found.y) {
         throw new IpcFailure({
           code: "SNR-APP-098",
           message: `Point \`${edit.point}\` has changed since it was shown; ask for its points again.`,

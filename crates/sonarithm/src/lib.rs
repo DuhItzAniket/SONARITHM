@@ -100,8 +100,9 @@ pub use sonarithm_plotsona::{
 /// image, and check a calibration as it is entered, without extracting.
 pub mod raster {
     pub use sonarithm_plotsona::raster::preview::{
-        AxisFit, CalibrationCheck, MAX_VALUES, RasterInfo, ReadValue, anchor_area, anchors_outside,
-        ColourMask, PixelMap, check, inspect, inspect_image, iso_from_ms, pixel_of, series_past,
+        AxisFit, CalibrationCheck, ColourMask, MAX_VALUES, PixelMap, RasterInfo, ReadValue,
+        anchor_area, anchors_outside, check, inspect, inspect_image, iso_from_ms, pixel_of,
+        series_past,
     };
     pub use sonarithm_plotsona::raster::{PixelRect, Raster};
 }

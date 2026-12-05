@@ -59,6 +59,8 @@ Owner: `sonarithm-app`.
 | `SNR-APP-094` | error | That would silence every output | Speech, sonification and braille cannot all be off: nothing would tell you what the app is doing. Turn another one on first, or reset the toggles to your profile's defaults. Nothing was changed. | — |
 | `SNR-APP-095` | error | There is nothing to relink | Only a linked dataset that the project could not verify, which shows as unavailable, can be checked and relinked. Nothing was changed. | — |
 | `SNR-APP-096` | error | That chart image is no longer open for calibration | Open the image again with Open chart image. A session ends when its chart is applied or cancelled, and the oldest of four ends when a fifth image opens. Nothing was changed. | — |
+| `SNR-APP-097` | error | That chart point is not in the dataset | The point may have been deleted or the chart read again since the list was shown. Ask for the points again and choose one from the new list. Nothing was changed. | — |
+| `SNR-APP-098` | error | That chart point has changed since it was shown | Another edit, an undo or an import changed it. Ask for the points again, check the point, then correct it. Nothing was changed. | — |
 
 ## SNR-COMP
 
@@ -227,6 +229,7 @@ Owner: `sonarithm-plotsona`. Numbers SNR-ENG-300 to SNR-ENG-399.
 | `SNR-ENG-328` | error | A raster chart needs an axis calibration | Add `data.source.calibration` with two anchors on each axis: the pixel position of a tick and its value. SONARITHM does not read tick labels from images yet. | — |
 | `SNR-ENG-329` | warning | The series found differ from the legend | Series are told apart by colour. Two series in similar colours may have merged, or a marked line split; check the extracted series against the chart (10 §3.1). | — |
 | `SNR-ENG-330` | warning | Anchors lie outside the detected plot area | The plot area found from the axis lines may be wrong, as on an area chart's fill. Read the area the anchors span, or the whole image, instead of the detected one. | — |
+| `SNR-ENG-331` | warning | A series reaches past the area read | Anything beyond the outermost anchors is not read. Place anchors on the outermost ticks, or read the plot area or the whole image instead. | — |
 | `SNR-ENG-340` | warning | Only the first of several charts was read | A chart source reads one chart. Save the chart you want in a file of its own. | — |
 | `SNR-ENG-341` | error | A chart series has no stored values | Office charts keep a cache of the values they show. Open the file in the program that made it and save it again to rebuild the cache. | — |
 | `SNR-ENG-342` | warning | An external data link was not followed | PLOTSONA never opens files or addresses a document points to (12 §6). The values cached in the chart are used. | — |

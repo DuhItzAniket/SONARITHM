@@ -57,14 +57,16 @@ const POINTS = [
 
 test("c02_t11 rows say each point's provenance as speech does, and gaps as no value", () => {
   const rows = pointRows(t, POINTS);
-  assert.equal(rows[1]?.id, "rain#1");
+  const [, second, third, fourth] = rows;
+  assert.ok(second && third && fourth);
+  assert.equal(second.id, "rain#1");
   assert.equal(
-    rows[1]?.cells.provenance,
+    second.cells.provenance,
     "estimated from a chart image, confidence 0.30",
   );
-  assert.equal(rows[3]?.cells.provenance, "edited");
-  assert.equal(rows[2]?.cells.y, "no value");
-  assert.equal(rows[1]?.cells.lowest, "yes");
+  assert.equal(fourth.cells.provenance, "edited");
+  assert.equal(third.cells.y, "no value");
+  assert.equal(second.cells.lowest, "yes");
 });
 
 test("c02_t11 sorting by provenance puts the least certain points first", () => {
