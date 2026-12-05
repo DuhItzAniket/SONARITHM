@@ -98,6 +98,16 @@ function sampleArgs(style: string): MessageArgs {
     keys: "20",
     rule: "reserved",
     other: "21",
+    // The spec editor (B05-T03).
+    errors: { number: 2 },
+    warnings: { number: 1 },
+    notes: { number: 4 },
+    severity: "23",
+    line: { number: 4 },
+    column: { number: 12 },
+    // `label` is shared with the function messages above.
+    cause: "24",
+    duration: "25",
   };
 }
 

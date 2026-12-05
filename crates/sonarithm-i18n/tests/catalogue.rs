@@ -123,6 +123,16 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("keys", "20")
         .text("rule", "reserved")
         .text("other", "21")
+        // The spec editor (B05-T03).
+        .number("errors", 2.0)
+        .number("warnings", 1.0)
+        .number("notes", 4.0)
+        .text("severity", "23")
+        .number("line", 4.0)
+        .number("column", 12.0)
+        // `label` is shared with the function messages above.
+        .text("cause", "24")
+        .text("duration", "25")
 }
 
 #[test]
