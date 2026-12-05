@@ -5,7 +5,7 @@
 //! period in rows. The normalised autocorrelation of the series, with its least-squares line
 //! removed, is computed for every lag up to half its length. Removing only the mean left a
 //! trend's slow decay in the autocorrelation, whose noise peaks passed the threshold: a
-//! noisy ramp reported a period in about half of all seeds (#520 review, F-260). the period is the lag of the first local peak that
+//! noisy ramp reported a period in about half of all seeds (#520 review, F-260). The period is the lag of the first local peak that
 //! reaches [`MIN_CORRELATION`] and is the highest such peak within a tolerance, so a period's
 //! multiples (which correlate as well) are not reported instead of it (ADR-0031).
 

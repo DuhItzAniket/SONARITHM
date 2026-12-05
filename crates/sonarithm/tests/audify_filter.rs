@@ -103,7 +103,7 @@ fn an_unfiltered_audify_track_plays_every_row() {
 #[test]
 fn an_audify_filter_that_cannot_be_applied_is_refused() {
     let Err(err) = Sonarithm::new().compile(&spec(Some("t <"))) else {
-        panic!("a filter on a missing field must be refused");
+        panic!("a filter that cannot be applied must be refused");
     };
     let diagnostics = err.diagnostics();
     let codes: Vec<&str> = diagnostics.iter().map(|d| d.code.as_str()).collect();

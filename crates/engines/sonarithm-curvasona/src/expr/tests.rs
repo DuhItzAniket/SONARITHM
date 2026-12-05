@@ -567,14 +567,19 @@ fn a_canonical_form_always_reads_back_under_the_same_limits() {
                 let again = Expr::parse(expr.canonical(), &variables, &limits).unwrap();
                 assert_eq!(again.canonical(), expr.canonical());
             }
-            Err(err) => assert_eq!(
-                err,
-                ExprError::TooLarge {
-                    limit: Limit::Chars,
-                    max: limits.max_chars
-                },
-                "{text}"
-            ),
+            Err(err) => {
+                assert_eq!(
+                    err,
+                    ExprError::TooLarge {
+                        limit: Limit::WrittenOut,
+                        max: limits.max_chars
+                    },
+                    "{text}"
+                );
+                // The message says the written-out form is too long, not the text.
+                let message = err.to_diagnostic().message;
+                assert!(message.starts_with("Written out in full"), "{message}");
+            }
         }
     }
     // 300 characters of `e-e-…` print as about 2900: refused, though the text fits.

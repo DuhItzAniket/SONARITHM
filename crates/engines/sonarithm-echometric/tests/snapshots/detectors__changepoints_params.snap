@@ -6,4 +6,5 @@ expression: "shown(changepoints::params())"
     "method=Text(\"pelt-l2\")",
     "minSegment=Number(5.0)",
     "penalty=Number(2.0)",
+    "trend=Text(\"penalised-choice\")",
 ]
