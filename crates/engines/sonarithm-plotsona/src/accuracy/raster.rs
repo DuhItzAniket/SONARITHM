@@ -127,7 +127,16 @@ fn pair_series(truth: &[Entry], found: &[Entry], top: f64) -> Vec<Entry> {
         .collect()
 }
 
-fn score(stem: &str, variant: &str, clean: bool, bytes: &[u8], truth: &Value) -> Score {
+/// One render's scores. With `anchors_first`, the area read is the anchors' box, as the
+/// app's calibration dialog reads it, instead of the plot area the axis lines bound (#518).
+fn score(
+    stem: &str,
+    variant: &str,
+    clean: bool,
+    bytes: &[u8],
+    truth: &Value,
+    anchors_first: bool,
+) -> Score {
     let mut out = Score {
         name: stem.to_owned(),
         variant: variant.to_owned(),
@@ -148,9 +157,18 @@ fn score(stem: &str, variant: &str, clean: bool, bytes: &[u8], truth: &Value) ->
     let Some(hand) = crate::svg::hand_calibration(&drawing, scale) else {
         return out;
     };
-    let Ok(calibration) = serde_json::from_value(hand) else {
+    let Ok(mut calibration) = serde_json::from_value::<sonarithm_spec::v02::Calibration>(hand)
+    else {
         return out;
     };
+    if anchors_first
+        && calibration.plot_area.is_none()
+        && let Ok(axes) = crate::raster::RasterCalibration::from_spec(&calibration)
+    {
+        let area = crate::raster::extract::anchor_box(&calibration, &axes);
+        calibration.plot_area =
+            serde_json::from_value(serde_json::json!({ "min": area.min, "max": area.max })).ok();
+    }
     let options = ExtractOptions::new().with_calibration(calibration);
     let Ok(read) = extract(bytes, stem, &options) else {
         return out;
@@ -179,7 +197,7 @@ fn score(stem: &str, variant: &str, clean: bool, bytes: &[u8], truth: &Value) ->
     out
 }
 
-fn scores() -> Vec<Score> {
+fn scores(anchors_first: bool) -> Vec<Score> {
     let dir = folder("raster");
     let mut truths: Vec<PathBuf> = std::fs::read_dir(&dir)
         .map(|entries| entries.filter_map(|e| e.ok().map(|e| e.path())).collect())
@@ -214,6 +232,7 @@ fn scores() -> Vec<Score> {
             true,
             &png,
             &truth,
+            anchors_first,
         );
         clean.held = held;
         out.push(clean);
@@ -222,7 +241,14 @@ fn scores() -> Vec<Score> {
         }
         for quality in QUALITIES {
             if let Some(bytes) = jpeg(&png, quality) {
-                let mut lossy = score(&stem, &format!("JPEG q{quality}"), false, &bytes, &truth);
+                let mut lossy = score(
+                    &stem,
+                    &format!("JPEG q{quality}"),
+                    false,
+                    &bytes,
+                    &truth,
+                    anchors_first,
+                );
                 lossy.held = held;
                 out.push(lossy);
             }
@@ -272,7 +298,7 @@ fn report(scores: &[Score]) -> String {
 /// median error of at most 2 % and an RMS-F1 of at least 0.95; JPEG renders are reported.
 #[test]
 fn the_raster_corpus_meets_the_c02_accuracy_bar() {
-    let scores = scores();
+    let scores = scores(false);
     let text = report(&scores);
     if let Ok(path) = std::env::var("SONARITHM_ACCURACY_REPORT") {
         let path = PathBuf::from(path);
@@ -315,4 +341,21 @@ fn render_names_give_their_svg_and_scale() {
         Some(("plotly-line", 1.0))
     );
     assert_eq!(parse_name("no-scale"), None);
+}
+
+/// #518: the spec path's fallback order, measured. The same corpus read with the area the
+/// axis lines bound first (today's spec path) and with the anchors' box first (the app's
+/// default since #517). Run by hand; it writes both reports to `SONARITHM_518_REPORT`'s
+/// folder (or prints them) and asserts nothing.
+#[test]
+#[ignore = "a measurement for #518, run by hand"]
+fn measure_518_spec_path_area_order() {
+    let detected = report(&scores(false));
+    let anchors = report(&scores(true));
+    if let Ok(dir) = std::env::var("SONARITHM_518_REPORT") {
+        let dir = PathBuf::from(dir);
+        let _ = std::fs::write(dir.join("518-detected-first.md"), &detected);
+        let _ = std::fs::write(dir.join("518-anchors-first.md"), &anchors);
+    }
+    println!("{detected}\n\n{anchors}");
 }
