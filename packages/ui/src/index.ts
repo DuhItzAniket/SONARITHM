@@ -93,6 +93,12 @@ export {
 } from "./components/ProgressBar.tsx";
 export { Slider, type SliderProps } from "./components/Slider.tsx";
 export {
+  PointOverlay,
+  type OverlayPoint,
+  type PointKind,
+  type PointOverlayProps,
+} from "./components/PointOverlay.tsx";
+export {
   Radio,
   RadioGroup,
   type RadioGroupProps,

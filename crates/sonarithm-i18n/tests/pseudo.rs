@@ -27,6 +27,12 @@ fn sample_args(style: UnitStyle) -> Args {
         .number("count", 3.0)
         .number("index", 2.0)
         .number("total", 5.0)
+        // The correction view (C02-T11).
+        .number("shown", 4.0)
+        .number("applies", 3.0)
+        .number("conflicts", 1.0)
+        .number("duplicates", 0.0)
+        .text("point", "29")
         .text("unit", "furlongs")
         // Data arguments have no letters, so the pseudo-locale test sees only catalogue
         // text; selectors fall back to their default variant.

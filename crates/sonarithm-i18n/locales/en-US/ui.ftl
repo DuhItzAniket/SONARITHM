@@ -39,6 +39,7 @@ ui-modality-braille = Braille
 ui-tab-plot = Plot
 ui-tab-table = Table
 ui-tab-spec = Spec
+ui-tab-points = Points
 # Confirmation dialog; buttons are verbs, never Yes and No (design-language §12 rule 5).
 ui-discard-title = Discard unsaved changes?
 ui-discard-body = { $name } has unsaved changes. They are lost if you discard them.
@@ -384,6 +385,8 @@ keyboard-no-binding = No shortcut
 ## stands for. $name is the image's file name, shown as it is.
 
 command-chart-open-image = Open chart image…
+command-view-points = Points
+command-points-next-lowest = Next point of lowest confidence
 ui-chart-image-open-title = Open chart image
 ui-chart-image-path = Chart image file
 ui-chart-image-path-hint = The full path of a PNG or JPEG chart image.
@@ -679,4 +682,68 @@ ui-export-duration =
                 [one] { $minutes } minutes { $seconds } second
                *[other] { $minutes } minutes { $seconds } seconds
             }
+    }
+
+## The correction view (C02-T11; keyboard-and-navigation §5.12)
+
+ui-points-label = Points of { $name }
+ui-points-loading = Loading points…
+ui-points-none = This chart has no points.
+ui-points-not-chart = This dataset was not read from a chart, so it has no points to correct.
+ui-points-read-only = These points are read-only: open the chart file again to correct them.
+ui-points-column-point = Point
+ui-points-column-series = Series
+ui-points-column-x = x
+ui-points-column-y = Value
+ui-points-column-lowest = Lowest confidence
+ui-points-shown = { $shown } of { $total } points shown
+# The overlay's text alternative; $name is the chart, $count the points marked on it.
+ui-points-overlay = { $name }, with { $count } points marked
+# A point's mark on the overlay: its ID and its value.
+ui-points-mark = { $point }: { $value }
+ui-points-selected = Selected point
+ui-points-none-selected = Select a point in the table.
+ui-points-new-value = New value
+ui-points-correct = Correct value
+ui-points-delete = Delete point
+ui-points-add-heading = Add a point
+ui-points-add-series = Series
+ui-points-add-x = x
+ui-points-add-x-hint = A number, a category label or a date, as the chart's x axis shows it.
+ui-points-add-y = Value
+ui-points-add = Add point
+# Said after a correction, from the new reading; $point is the ID, $value its value.
+ui-points-edited = { $point }: { $value }, edited
+ui-points-deleted = { $point } deleted.
+ui-points-added = Point added to { $series }.
+# Said when the edit just made did not apply (SNR-ENG-386).
+ui-points-not-applied = The correction to { $point } was not applied: the point no longer has the value it was made on.
+ui-points-no-lowest = No point has a lowest-confidence stretch.
+ui-points-file-heading = Correction file
+ui-points-export-path = Export to
+ui-points-export-path-hint = The full path of a .json file, in a folder that exists.
+ui-points-export-notes = Include notes
+ui-points-export-image = Include the image (PNG only)
+ui-points-export = Export
+ui-points-exported = Corrections exported to { $name }.
+ui-points-import-path = Import from
+ui-points-import-path-hint = The full path of a correction file.
+ui-points-preview = Preview
+ui-points-import = Import
+# What an import would do; each count may be 0.
+ui-points-preview-summary =
+    { $applies ->
+        [one] One edit applies
+       *[other] { $applies } edits apply
+    }; { $conflicts ->
+        [one] one conflicts with an edit here
+       *[other] { $conflicts } conflict with edits here
+    }; { $duplicates ->
+        [one] one is here already
+       *[other] { $duplicates } are here already
+    }.
+ui-points-imported =
+    { $applies ->
+        [one] One edit imported.
+       *[other] { $applies } edits imported.
     }

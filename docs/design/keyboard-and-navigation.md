@@ -310,6 +310,26 @@ The Spec tab uses CodeMirror 6 with its standard editing keys.
    - **Escape** cancels at either step and returns the focus to where the dialog was opened from.
    - **Marks** on the image tell axes apart by shape and label (squares and "x1", circles and "y1") as well as colour.
 
+### 5.12 Correction view (C02-T11)
+
+The **Points** tab of the Workspace, after Plot, Table and Spec, is there for a dataset read from a chart (ADR-0017 "Chart points and edits"). It adds no global key; every key is a React Aria control's own. Two palette commands, with no default key:
+
+- **"Points"** (`view.points`) selects the tab.
+- **"Next point of lowest confidence"** (`points.nextLowestConfidence`) selects the tab and moves the cursor to the next point, after the cursor, in a series' lowest-confidence stretch: the stretch announcements name (C02-T09, OD-07). The point is said as a move on the plot is.
+
+The Tab order is:
+
+1. **The overlay** (raster charts only): the image with a mark per point. A hollow circle is an estimate, a square an edited point, a filled circle any other, and the cursor's point is ringed. The image is not focusable: its text alternative names the chart and the points marked, and a click chooses the nearest point (A11Y-26).
+2. **The points table:** a React Aria `Table` (APG grid), with the keys of §5.6.
+   - **Columns:** point (`Series 1#3`, the row header), series, x, value, provenance in the words speech uses, and lowest confidence.
+   - **Sorting:** Enter on a header sorts; by provenance, the least certain points come first.
+   - **The cursor:** the focused row is the shared cursor. Focusing it plays the point's cue, and the screen reader reads the row.
+3. **The selected point** (the cursor's): "New value", then **Correct value**, which says the point from the new reading ("Series 1#3: 50, edited"); and **Delete point**, which says "Series 1#3 deleted."
+4. **Add a point:** series (a select), x (a number, label or date, read in Rust), value, then **Add point**.
+5. **The correction file:** "Export to" (a full path), Include notes, Include the image (PNG only), **Export**; then "Import from", **Preview**, which says what the import would do, then **Import** or **Cancel**.
+
+A correction that does not apply, and any failure, is said once, as an alert. A reopened project shows its points read-only: the forms are not there until the chart file is opened again.
+
 ## 6. Where am I
 
 W speaks a full orientation report regardless of the verbosity setting (A11Y-07). It reports position, level and neighbours:

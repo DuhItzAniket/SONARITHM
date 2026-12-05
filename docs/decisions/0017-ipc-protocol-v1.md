@@ -314,6 +314,33 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 * **Opening:** "Open chart image…" (`chart.openImage`, palette, no default key) asks for the file, then calibrates it.
 * **The file:** the app has no file chooser yet (the window's capability grants no dialog or file-system plugin), so the file is typed as a full path. The app core checks it and never echoes the folder.
 
+#### Chart points and edits
+
+> Amended 2026-12-06, C02-T11: `chart_points` and `chart_point_edit`, the `chart_points` reply and `SNR-APP-097` added, approved by the coordinator under the owner's delegation, additive. `PROTOCOL_VERSION` stays 1 (§5).
+
+**Why.** A correction names a point by its stable ID (RFC-0005 §4: `<series>#<index>` as extracted, `+e<n>` for an added point). After corrections, a table row no longer gives that ID, and no point carries its place on a chart image. So the correction view asks the app core for the points, and the app core writes each edit.
+
+**Commands.**
+
+* `chart_points { dataset, offset?, limit? }` replies `chart_points { dataset, total, offset, points, image, editable }`.
+  * **The points:** in table order, after corrections. Each is `{ id, row, series, x, y, provenance, confidence, lowest, at }`:
+    * `id`, its stable ID;
+    * `row`, its table row, for the shared cursor;
+    * `x`, a number, or a label or ISO date as text;
+    * `provenance` and `confidence`, always sent (rule 7);
+    * `lowest`, whether it lies in its series' lowest-confidence stretch: the stretch announcements name, from `sonarithm_core::lowest_confidence_stretch` over the series' estimates, as AUDAXIS computes it (C02-T09; OD-07, a relative rule with no absolute cut-off);
+    * `at`, its pixel on the image through the calibration, for a raster chart.
+  * **Pages:** `limit` is 500 when absent and at most 2 000; `total` says how many points there are.
+  * **`image`:** the raster chart's image, on the first page (`offset` 0) only, under the `raster_chart` rules (at most 20 MiB, the media type from the bytes' signature); `null` for a chart read from any other format.
+  * **`editable`:** false for a reopened project, whose corrections are read-only until the chart file is opened again; it then has no points.
+* `chart_point_edit { dataset, edit, label? }` replies `corrections`, as `corrections_apply` does.
+  * **`edit`:** `{ op: "move", point, y }`, `{ op: "add", series, x, y }` or `{ op: "delete", point }`.
+  * **The one write path:** the app core writes the RFC-0005 edit, its next `e<n>`, its `was` guard and `before` taken from the point as last read, and applies it through `corrections_apply`: one undoable edit, re-read at once. An edit that does not apply is in `notApplied` (`SNR-ENG-386`).
+  * **Errors:** a point the dataset does not have is `SNR-APP-097`; a read-only document is `SNR-APP-085`.
+* **Export and import** are `corrections_export` and `corrections_import`, as before; their paths are typed and checked like every typed path, and errors name the file alone (rule 9).
+
+**Not here.** An overlay for vector charts (SVG, PDF, Office) would draw the file itself in the webview; that needs its own review (CSP, scripts in SVG) and is a plan follow-up of C02-T11. Retyping a point (`retype`) and edits of several points at once are not commands yet.
+
 #### Meter frames
 
 > Amended 2026-10-30, B01-T04, approved by the coordinator under delegation.
