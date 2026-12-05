@@ -81,7 +81,7 @@ export function mockExport(emit: (event: Event) => void): MockExport {
           "__SONARITHM_MOCK_EXISTING__",
         );
         if (
-          request.args.options.overwrite === false &&
+          !request.args.options.overwrite &&
           Array.isArray(existing) &&
           existing.includes(fileName(path))
         ) {
