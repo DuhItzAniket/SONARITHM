@@ -147,6 +147,8 @@ pub(crate) enum Action {
     Pause,
     Stop,
     Seek(f64),
+    /// A seek relative to the true current position (B06-T06 review).
+    SeekBy(f64),
     Speed(f64),
     Loop(Option<LoopSpan>),
     StopAll,
@@ -661,6 +663,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                 }
             }
             Action::Seek(seconds) => self.seek(seconds)?,
+            Action::SeekBy(delta) => self.seek_by(delta)?,
             Action::Speed(speed) => {
                 if !(SPEED_RANGE.0..=SPEED_RANGE.1).contains(&speed) {
                     return Err(IpcError::new(
@@ -766,13 +769,42 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                 format!("{seconds} is not a position in seconds."),
             ));
         }
-        let target = seconds.min(self.duration());
+        let target = self.clamp_seek(seconds);
         self.seek_engine(target);
         self.model.position_s = target;
         if self.model.status == PlaybackStatus::Stopped && target > 0.0 {
             self.model.status = PlaybackStatus::Paused;
         }
         Ok(())
+    }
+
+    /// Moves the playhead by `delta` seconds from where it is now: the engine's position
+    /// while playing, not the last anchor the UI saw, which can be 2 s old (B06-T06
+    /// review). Clamped as [`Self::seek`] clamps.
+    fn seek_by(&mut self, delta: f64) -> Result<(), IpcError> {
+        self.require_score()?;
+        if !delta.is_finite() {
+            return Err(IpcError::new(
+                &codes::TRANSPORT_VALUE,
+                format!("{delta} is not a number of seconds."),
+            ));
+        }
+        self.refresh();
+        let (start, _) = self.seek_range();
+        self.seek((self.model.position_s + delta).max(start))
+    }
+
+    /// Where a seek may go: the whole Score, or while live the band behind the newest data
+    /// (`TransportState.liveBand`), so a seek stays where it is sent.
+    fn seek_range(&self) -> (f64, f64) {
+        self.live_band()
+            .map_or((0.0, self.duration()), |band| (band.start_s, band.end_s))
+    }
+
+    /// `seconds` inside [`Self::seek_range`].
+    fn clamp_seek(&self, seconds: f64) -> f64 {
+        let (start, end) = self.seek_range();
+        seconds.min(end).max(start)
     }
 
     fn seek_engine(&mut self, seconds: f64) {
@@ -1275,6 +1307,33 @@ mod tests {
         // 200 ms and due by 250 ms.
         assert!(!delivered(&control.sequencer.poll(now + 200, false, None)));
         assert!(delivered(&control.sequencer.poll(now + 250, false, None)));
+    }
+
+    /// B06-T06 review: Back and Forward move from the app core's own position, not the
+    /// last state the UI saw, and stop at the Score's ends.
+    #[test]
+    fn b06_t06_relative_seeks_start_from_the_true_position() {
+        let mut control = null_control();
+        let at = |state: TransportState| state.position_s;
+        assert!((at(control.act(Action::Seek(1.0)).unwrap()) - 1.0).abs() < 1e-9);
+        assert!((at(control.act(Action::SeekBy(-0.25)).unwrap()) - 0.75).abs() < 1e-9);
+        assert!((at(control.act(Action::SeekBy(0.5)).unwrap()) - 1.25).abs() < 1e-9);
+        assert_eq!(at(control.act(Action::SeekBy(10.0)).unwrap()), 2.0);
+        assert_eq!(at(control.act(Action::SeekBy(-10.0)).unwrap()), 0.0);
+        assert!(control.act(Action::SeekBy(f64::NAN)).is_err());
+    }
+
+    /// B06-T06 review: while live, absolute and relative seeks land inside the band the
+    /// state reports, so the position said is where the playhead is.
+    #[test]
+    fn b06_t06_live_seeks_stay_in_the_reported_band() {
+        let mut control = null_control();
+        control.model.live = Some(1);
+        let band = control.state().live_band.unwrap();
+        let state = control.act(Action::Seek(1.9)).unwrap();
+        assert_eq!(state.position_s, band.end_s);
+        let state = control.act(Action::SeekBy(-10.0)).unwrap();
+        assert_eq!(state.position_s, band.start_s);
     }
 
     /// Keyboard §9.2 item 3: during playback the cursor follows the playhead silently, so a
