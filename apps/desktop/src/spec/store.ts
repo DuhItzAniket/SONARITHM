@@ -250,13 +250,17 @@ export class SpecStore {
   }
 
   private setText(text: string | null, checked?: Checked): void {
-    const changed = text !== this.state.text || this.state.effective === null;
+    // Only a new text is a change: the revision counts changes of the spec, and the editor
+    // reads a new revision as a change made outside it (#505 review).
+    const changed = text !== this.state.text;
     this.update({
       text,
       revision: changed ? this.state.revision + 1 : this.state.revision,
       ...(checked === undefined ? {} : { checked, checking: false }),
     });
-    if (changed) void this.loadEffective();
+    // The effective spec follows the text; one still missing (its fetch failed) is asked
+    // for again, without counting a change.
+    if (changed || this.state.effective === null) void this.loadEffective();
   }
 
   /** Asks for the effective spec of the current text; an older answer never wins. */

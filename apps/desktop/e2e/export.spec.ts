@@ -31,12 +31,17 @@ async function openAndChoose(page: Page) {
   await page.keyboard.press("Enter");
 }
 
-async function start(page: Page, options: { save?: string; mode?: string }) {
+async function start(
+  page: Page,
+  options: { save?: string; mode?: string; existing?: string[] },
+) {
   await page.addInitScript((o) => {
     if (o.save !== undefined)
       Reflect.set(window, "__SONARITHM_MOCK_SAVE__", o.save);
     if (o.mode !== undefined)
       Reflect.set(window, "__SONARITHM_MOCK_EXPORT__", o.mode);
+    if (o.existing !== undefined)
+      Reflect.set(window, "__SONARITHM_MOCK_EXISTING__", o.existing);
   }, options);
   await page.goto("/e2e.html");
   await expect(
@@ -67,11 +72,13 @@ test("t_11_export_audio_with_its_cue_sidecar_by_keyboard", async ({
   await exporting.focus();
   await page.keyboard.press("Enter");
   await expect(polite(page)).toHaveText("Exporting temps.wav.");
-  // Progress is a bar with its value as text, not spoken step by step (A11Y-17).
+  // Progress is a bar with its value as text, not spoken step by step (A11Y-17). The focus
+  // moved to it from Export, so it is never lost.
   const bar = dialog(page).getByRole("progressbar", {
-    name: "Exporting temps.wav",
+    name: "Export of temps.wav",
   });
   await expect(bar).toBeVisible();
+  await expect(bar).toBeFocused();
   await expect(
     bar.locator("xpath=ancestor-or-self::*[@aria-live]"),
   ).toHaveCount(0);
@@ -123,9 +130,105 @@ test("cancel_stops_a_running_export_and_says_so", async ({ page }) => {
   await cancel.focus();
   await page.keyboard.press("Enter");
   await expect(polite(page)).toHaveText("Export cancelled.");
+  // Cancel export moved the focus to the progress bar before it was disabled.
   await expect(
-    dialog(page).getByRole("button", { name: "Export again" }),
-  ).toBeVisible();
+    dialog(page).getByRole("progressbar", { name: "Export of temps.wav" }),
+  ).toBeFocused();
+  await expect(cancel).toBeDisabled();
+  // Export runs again with the same file.
+  await expect(exporting).toBeEnabled();
+});
+
+test("a_held_enter_on_export_does_not_cancel_it", async ({ page }) => {
+  await start(page, { save: SAVED, mode: "hold" });
+  await openAndChoose(page);
+  const exporting = dialog(page).getByRole("button", {
+    name: "Export",
+    exact: true,
+  });
+  await exporting.focus();
+  // A held key repeats: the repeats reach the progress bar, which does nothing with them.
+  await page.keyboard.press("Enter");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Enter");
+  await expect(polite(page)).toHaveText("Exporting temps.wav.");
+  await expect(
+    dialog(page).getByRole("progressbar", { name: "Export of temps.wav" }),
+  ).toBeFocused();
+  await expect(
+    dialog(page).getByRole("button", { name: "Cancel export" }),
+  ).toBeEnabled();
+  await page.waitForTimeout(300);
+  await expect(polite(page)).toHaveText("Exporting temps.wav.");
+});
+
+/** A name typed without its extension: the save dialog asked about "temps", not "temps.wav". */
+const TYPED = String.raw`C:\Users\Someone\Music\temps`;
+
+test("an_added_extension_never_replaces_a_file_unasked_cancel_keeps_it", async ({
+  page,
+}) => {
+  await start(page, { save: TYPED, existing: ["temps.wav"] });
+  await openAndChoose(page);
+  await expect(dialog(page).getByText("File: temps.wav")).toBeVisible();
+  const exporting = dialog(page).getByRole("button", {
+    name: "Export",
+    exact: true,
+  });
+  await exporting.focus();
+  await page.keyboard.press("Enter");
+  const alert = page.getByRole("alertdialog", {
+    name: "temps.wav already exists. Replace it?",
+  });
+  await expect(alert).toBeVisible();
+  // Cancel is the default: Enter keeps the file.
+  await expect(alert.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(alert).toBeHidden();
+  await expect(polite(page)).toHaveText("");
+  await expect(assertive(page)).toHaveText("");
+  await expect(exporting).toBeEnabled();
+  // The focus is back where it was before the question, in the export dialog.
+  await expect(
+    dialog(page).getByRole("progressbar", { name: "Export of temps.wav" }),
+  ).toBeFocused();
+});
+
+test("an_added_extension_replaces_the_file_once_confirmed", async ({
+  page,
+}) => {
+  await start(page, { save: TYPED, existing: ["temps.wav"] });
+  await openAndChoose(page);
+  const exporting = dialog(page).getByRole("button", {
+    name: "Export",
+    exact: true,
+  });
+  await exporting.focus();
+  await page.keyboard.press("Enter");
+  const alert = page.getByRole("alertdialog", {
+    name: "temps.wav already exists. Replace it?",
+  });
+  await expect(alert).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(alert.getByRole("button", { name: "Replace" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(alert).toBeHidden();
+  await expect(polite(page)).toHaveText(/^Exported temps\.wav:/);
+});
+
+test("a_name_chosen_with_its_extension_is_replaced_as_the_save_dialog_asked", async ({
+  page,
+}) => {
+  // The OS dialog asked about temps.wav itself, so there is no second question.
+  await start(page, { save: SAVED, existing: ["temps.wav"] });
+  await openAndChoose(page);
+  const exporting = dialog(page).getByRole("button", {
+    name: "Export",
+    exact: true,
+  });
+  await exporting.focus();
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toHaveText(/^Exported temps\.wav:/);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
 
 test("a_failed_export_is_said_at_once_with_its_cause", async ({ page }) => {

@@ -25,6 +25,8 @@ const ALLOWED = [
 interface Capability {
   readonly identifier: string;
   readonly windows?: readonly string[];
+  /** Remote origins the capability would apply to; the host serves only its own UI. */
+  readonly remote?: unknown;
   readonly permissions: readonly (string | { readonly identifier: string })[];
 }
 
@@ -59,5 +61,13 @@ test("adr_0033 no file system, shell, network, opener or other dialog permission
 test("the capabilities apply to the main window only", () => {
   for (const capability of capabilities()) {
     assert.deepEqual(capability.windows, ["main"], capability.identifier);
+  }
+});
+
+test("no capability reaches a remote URL", () => {
+  // A `remote` block would hand these permissions to pages from another origin, which the
+  // host never loads (it refuses navigation away from the bundled UI, 09 §4).
+  for (const capability of capabilities()) {
+    assert.equal(capability.remote, undefined, capability.identifier);
   }
 });

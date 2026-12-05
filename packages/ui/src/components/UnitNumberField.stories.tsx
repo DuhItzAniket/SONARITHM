@@ -112,3 +112,89 @@ export const Invalid: StoryObj<typeof meta> = {
     await expect(input).toHaveAttribute("aria-valuetext", spoken(20000));
   },
 };
+
+const plain = (value: number) => String(value);
+const plainLabel = t.format("ui-inspector-pace");
+
+/** A field without a unit, for the step and whole-number stories. */
+function Plain({
+  start,
+  step,
+  integer = false,
+}: {
+  readonly start: number;
+  readonly step: number;
+  readonly integer?: boolean;
+}) {
+  const [value, setValue] = useState(start);
+  const [adjusted, setAdjusted] = useState<number | null>(null);
+  return (
+    <>
+      <UnitNumberField
+        label={plainLabel}
+        value={value}
+        unit={null}
+        formatValue={plain}
+        speakValue={plain}
+        onChange={setValue}
+        onAdjusted={setAdjusted}
+        minValue={0}
+        minExclusive
+        maxValue={100}
+        integer={integer}
+        step={step}
+        invalidMessage={invalid}
+      />
+      <output data-testid="adjusted">
+        {adjusted === null ? "" : String(adjusted)}
+      </output>
+    </>
+  );
+}
+
+const count = (canvasElement: HTMLElement) =>
+  within(canvasElement).getByRole("spinbutton", { name: plainLabel });
+
+/**
+ * Steps land on the step's decimals (0.3, not 0.30000000000000004), and an exclusive minimum
+ * of 0 makes the lowest value one step above it (#505 review).
+ */
+export const DecimalSteps: StoryObj<typeof meta> = {
+  render: () => <Plain start={0.2} step={0.1} />,
+  play: async ({ canvasElement }) => {
+    const input = count(canvasElement);
+    await expect(input).toHaveAttribute("aria-valuemin", "0.1");
+    await userEvent.click(input);
+    await userEvent.keyboard("{ArrowUp}");
+    await expect(input).toHaveAttribute("aria-valuenow", "0.3");
+    await expect(input).toHaveValue("0.3");
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+    // 0 is not allowed: the lowest value is 0.1.
+    await expect(input).toHaveAttribute("aria-valuenow", "0.1");
+  },
+};
+
+/**
+ * A whole-number setting rounds what is typed, and a typed value outside the range is
+ * brought into it; either way the field reports the value it kept, for the feature to say.
+ */
+export const WholeNumbers: StoryObj<typeof meta> = {
+  render: () => <Plain start={4} step={1} integer />,
+  play: async ({ canvasElement }) => {
+    const input = count(canvasElement);
+    const adjusted = within(canvasElement).getByTestId("adjusted");
+    await userEvent.tripleClick(input);
+    await userEvent.keyboard("2.6{Enter}");
+    await expect(input).toHaveAttribute("aria-valuenow", "3");
+    await expect(adjusted).toHaveTextContent("3");
+    await userEvent.tripleClick(input);
+    await userEvent.keyboard("0{Enter}");
+    await waitFor(() => expect(input).toHaveAttribute("aria-valuenow", "1"));
+    await expect(adjusted).toHaveTextContent("1");
+    // A value already allowed is kept as typed, and nothing is reported.
+    await userEvent.tripleClick(input);
+    await userEvent.keyboard("7{Enter}");
+    await expect(input).toHaveAttribute("aria-valuenow", "7");
+    await expect(adjusted).toHaveTextContent("1");
+  },
+};

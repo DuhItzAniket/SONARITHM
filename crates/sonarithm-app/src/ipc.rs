@@ -1820,6 +1820,11 @@ pub struct ExportRequest {
     /// Keep the rendered level instead of normalizing loudness.
     #[serde(default)]
     pub preserve_level: bool,
+    /// Replace the audio file if it exists (default yes: the OS save dialog has asked). The UI
+    /// sends `false` when it added the extension itself, because then the dialog asked about
+    /// another name; an existing file is then refused with `SNR-APP-023` (ADR-0033).
+    #[serde(default = "yes")]
+    pub overwrite: bool,
 }
 
 impl ExportRequest {
@@ -1831,6 +1836,7 @@ impl ExportRequest {
             sample_rate: None,
             cues: true,
             preserve_level: false,
+            overwrite: true,
         }
     }
 }

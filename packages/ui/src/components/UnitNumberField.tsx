@@ -41,6 +41,15 @@ export interface UnitNumberFieldProps {
   readonly onChange: (value: number) => void;
   readonly minValue?: number;
   readonly maxValue?: number;
+  /** Whether `minValue` itself is not allowed: the lowest value is then `minValue + step`. */
+  readonly minExclusive?: boolean;
+  /** Whether only whole numbers are allowed: typed values are rounded. */
+  readonly integer?: boolean;
+  /**
+   * Called when a typed value was outside the range or not whole, with the value the field
+   * committed instead, so the feature can say it (the change itself is not silent).
+   */
+  readonly onAdjusted?: (value: number) => void;
   /** The arrow keys' step. */
   readonly step?: number;
   /** PageUp and PageDown's step; ten steps by default. */
@@ -54,6 +63,19 @@ export interface UnitNumberFieldProps {
 
 function clamp(value: number, min?: number, max?: number): number {
   return Math.min(max ?? Infinity, Math.max(min ?? -Infinity, value));
+}
+
+/** The digits after the decimal point in `value` as written ("0.1" → 1). */
+function decimals(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const [, fraction = ""] = String(value).split(".");
+  const exponent = /e-(\d+)$/.exec(String(value));
+  return exponent === null ? fraction.length : Number(exponent[1]);
+}
+
+/** `value` rounded to `places` decimals, so steps of 0.1 give 0.3, not 0.30000000000000004. */
+function roundTo(value: number, places: number): number {
+  return Number(value.toFixed(Math.min(places, 15)));
 }
 
 /**
@@ -84,6 +106,9 @@ export function UnitNumberField(props: UnitNumberFieldProps) {
     onChange,
     minValue,
     maxValue,
+    minExclusive = false,
+    integer = false,
+    onAdjusted,
     step = 1,
     largeStep = step * 10,
     invalidMessage,
@@ -97,11 +122,28 @@ export function UnitNumberField(props: UnitNumberFieldProps) {
   const [unreadable, setUnreadable] = useState(false);
   const hasValue = !Number.isNaN(value);
 
-  const commitNumber = (next: number) => {
+  // The lowest allowed value: an exclusive minimum is one step above it.
+  const lowest =
+    minValue === undefined
+      ? undefined
+      : minExclusive
+        ? roundTo(minValue + step, decimals(minValue) + decimals(step))
+        : minValue;
+  /** Commits `next`, within the range and whole if it must be; `typed` says it was typed. */
+  const commitNumber = (next: number, typed = false) => {
     setTyping(null);
     setUnreadable(false);
-    const clamped = clamp(next, minValue, maxValue);
-    if (clamped !== value) onChange(clamped);
+    let allowed = clamp(next, lowest, maxValue);
+    if (integer) allowed = clamp(Math.round(allowed), lowest, maxValue);
+    if (typed && allowed !== next) onAdjusted?.(allowed);
+    if (allowed !== value) onChange(allowed);
+  };
+  /** One step from the current value, rounded to the step's decimals. */
+  const stepBy = (delta: number) => {
+    const start = from();
+    commitNumber(
+      roundTo(start + delta, Math.max(decimals(start), decimals(delta))),
+    );
   };
   /** Commits what was typed; text that is not a number in the unit is kept and marked. */
   const commit = () => {
@@ -115,11 +157,11 @@ export function UnitNumberField(props: UnitNumberFieldProps) {
       setUnreadable(true);
       return;
     }
-    commitNumber(next);
+    commitNumber(next, true);
   };
   const from = (): number => {
     const typed = typing === null ? null : parseQuantity(typing, unit, locale);
-    return typed ?? (hasValue ? value : (minValue ?? 0));
+    return typed ?? (hasValue ? value : (lowest ?? 0));
   };
 
   const isInvalid = unreadable || errorMessage !== undefined;
@@ -135,20 +177,20 @@ export function UnitNumberField(props: UnitNumberFieldProps) {
   const { spinButtonProps } = useSpinButton({
     ...(hasValue ? { value } : {}),
     textValue: hasValue ? speakValue(value) : "",
-    ...(minValue === undefined ? {} : { minValue }),
+    ...(lowest === undefined ? {} : { minValue: lowest }),
     ...(maxValue === undefined ? {} : { maxValue }),
     isDisabled,
     onIncrement: () => {
-      commitNumber(from() + step);
+      stepBy(step);
     },
     onDecrement: () => {
-      commitNumber(from() - step);
+      stepBy(-step);
     },
     onIncrementPage: () => {
-      commitNumber(from() + largeStep);
+      stepBy(largeStep);
     },
     onDecrementPage: () => {
-      commitNumber(from() - largeStep);
+      stepBy(-largeStep);
     },
   });
   const { focusProps, isFocused, isFocusVisible } = useFocusRing({

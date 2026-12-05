@@ -384,6 +384,8 @@ ui-inspector-range-limits = { $from } to { $to }.
 ui-inspector-range-at-least = At least { $from }.
 ui-inspector-range-at-most = At most { $to }.
 ui-inspector-not-a-number = Not a number in { $unit }. Type a number, with or without its unit.
+# A typed value outside the setting's limits, or not whole, was kept as this nearest value.
+ui-inspector-adjusted = Set to { $value }, the nearest allowed value.
 # A value that came from a default; $detail lists the design rules, such as SDR-08.
 ui-inspector-default = Default ({ $detail }).
 ui-inspector-default-plain = Default.
@@ -459,11 +461,18 @@ ui-export-cues = Write the cue sidecar (WebVTT)
 ui-export-cues-note = A text track of the speech and insight cues, with their times, for players and for reading.
 ui-export-level = Keep the rendered level
 ui-export-level-note = Off: the file is normalized to the loudness target. On: it keeps the level as rendered.
+# After an export, Export runs again with the same file.
 ui-export-start = Export
 ui-export-cancel = Cancel export
-ui-export-again = Export again
 ui-close = Close
-ui-export-progress = Exporting { $name }
+# The progress bar's name; it shows once a file is chosen.
+ui-export-progress = Export of { $name }
+ui-export-not-started = Not started
+# The alert dialog when the file exists and the save dialog did not ask about it (the
+# extension was added after it): Cancel is the default.
+ui-export-exists = { $name } already exists. Replace it?
+ui-export-keep = Cancel
+ui-export-replace = Replace
 ui-export-started = Exporting { $name }.
 # $duration is the length in words, $rate the sample rate with its unit, $loudness the
 # integrated loudness with its unit or the word for silence.

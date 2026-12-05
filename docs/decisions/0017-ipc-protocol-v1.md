@@ -200,6 +200,13 @@ No event is added. A `cursor` event follows only under the rules above (Cursor).
 * `channels` gives each channel's limits from the validator's own table (`sonarithm_spec::validate::channel_limits`): `{ channel, units, plain, min, max, minExclusive, integer }`, in the base unit (Hz, s, dB or plain), so the inspector states a range ("20 to 20000 Hz") without copying it.
 * `concepts` is NUMISONA's concept table, by name: `{ id, polarity, autoPolarity, flagged, rules }`, where `polarity` is the table's direction (`positive`, `negative`, `avoid`, `unknown`) and `autoPolarity` what `polarity: "auto"` gives (`positive` or `negative`).
 
+#### Export overwrite
+
+> Amended 2026-12-06, B05-T05: `ExportRequest.overwrite` and `SNR-APP-023` added, approved by the coordinator, additive (ADR-0033 amendment). `PROTOCOL_VERSION` stays 1 (§5).
+
+* `export_render { options: { path, sampleRate?, cues, preserveLevel, overwrite } }`: `overwrite` defaults to `true`, so a request without it behaves as before.
+* With `overwrite: false` and a file already at the path, the request fails with `SNR-APP-023` and the message "<name> already exists.", with the file's name only (§7). No job is created. The desktop UI sends `false` only when it added the file's extension after the save dialog (ADR-0033).
+
 #### Braille
 
 > Amended 2026-11-01, B03-T10: `braille_route`, the `braille` origin, `CursorState.braille` and the `braille` settings added, approved by the coordinator, additive.

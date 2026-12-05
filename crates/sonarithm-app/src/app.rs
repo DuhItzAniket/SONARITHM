@@ -783,6 +783,14 @@ impl App {
             )
         })?;
         let path = export_path(&request.path)?;
+        // The UI added the extension, so the save dialog asked about another name: never
+        // replace a file the user was not asked about. Its name only (ADR-0017 §7).
+        if !request.overwrite && path.exists() {
+            return Err(IpcError::new(
+                &codes::EXPORT_EXISTS,
+                format!("{} already exists.", file_name(&path)),
+            ));
+        }
         let mut options = RenderOptions::new();
         if let Some(rate) = request.sample_rate {
             options = options.with_sample_rate(rate);

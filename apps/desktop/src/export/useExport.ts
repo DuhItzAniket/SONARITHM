@@ -46,10 +46,20 @@ export async function chooseFile(
     filters: [{ name: format.toUpperCase(), extensions: [format] }],
   });
   if (chosen === null) return null;
-  const path = chosen.toLowerCase().endsWith(`.${format}`)
-    ? chosen
-    : `${chosen}.${format}`;
-  return { path, name: fileName(path) };
+  // A name typed without the extension gets it here; the save dialog then asked about the
+  // name without it, so the app core must not replace a file of the full name unasked.
+  const appended = !chosen.toLowerCase().endsWith(`.${format}`);
+  const path = appended ? `${chosen}.${format}` : chosen;
+  return { path, name: fileName(path), appended };
+}
+
+/**
+ * The name the save dialog suggests for a dataset: its name without a file extension
+ * (`rain.csv` → `rain`), so the export is `rain.wav`, not `rain.csv.wav`.
+ */
+export function suggestedStem(dataset: string): string {
+  const stem = dataset.replace(/\.[A-Za-z0-9]{1,5}$/, "");
+  return stem === "" ? dataset : stem;
 }
 
 /** What the export dialog reads and does. */
@@ -58,12 +68,14 @@ export interface ExportView {
   /** Opens the save dialog. */
   readonly choose: (title: string, suggested: string) => void;
   readonly setOptions: (options: Partial<ExportOptions>) => void;
-  /** Starts the export (`export_render`). */
+  /** Starts the export (`export_render`); after a finished one, the same file again. */
   readonly start: () => void;
+  /** Replaces the existing file the app core refused to replace unasked. */
+  readonly replace: () => void;
+  /** Keeps the existing file: back to the form. */
+  readonly keep: () => void;
   /** Asks the app core to cancel the job (`job_cancel`). */
   readonly cancel: () => void;
-  /** Back to the form, keeping the file and options. */
-  readonly again: () => void;
 }
 
 /**
@@ -116,39 +128,69 @@ export function useExport(client: Client | null): ExportView {
     );
   }, []);
 
+  /** Sends `export_render` for the machine's file; it is in `starting`. */
+  const render = useCallback(
+    (overwrite: boolean) => {
+      const running = actor.current;
+      if (running === null || client === null) return;
+      const { file, options } = running.getSnapshot().context;
+      if (file === null) return;
+      client
+        .call({
+          command: "export_render",
+          args: {
+            options: {
+              path: file.path,
+              ...(options.sampleRate === null
+                ? {}
+                : { sampleRate: options.sampleRate }),
+              cues: options.cues,
+              preserveLevel: options.preserveLevel,
+              overwrite,
+            },
+          },
+        })
+        .then(
+          (job) => {
+            running.send({ type: "started", job: job.id });
+            // A job that ended before its events reached us still settles the machine.
+            if (job.state !== "queued" && job.state !== "running") {
+              running.send({ type: "done", job });
+            }
+          },
+          (error: unknown) => {
+            running.send({ type: "refused", error: ipcError(error) });
+          },
+        );
+    },
+    [client],
+  );
+
   const start = useCallback(() => {
     const running = actor.current;
-    if (running === null || client === null) return;
-    const { file, options } = running.getSnapshot().context;
+    if (running === null) return;
+    const snapshot = running.getSnapshot();
+    const { file } = snapshot.context;
     if (file === null) return;
+    // After a finished, failed or cancelled export, Export runs again with the same file.
+    if (
+      snapshot.matches("finished") ||
+      snapshot.matches("failed") ||
+      snapshot.matches("cancelled")
+    ) {
+      running.send({ type: "again" });
+    }
+    if (!running.getSnapshot().matches("ready")) return;
     running.send({ type: "export" });
-    client
-      .call({
-        command: "export_render",
-        args: {
-          options: {
-            path: file.path,
-            ...(options.sampleRate === null
-              ? {}
-              : { sampleRate: options.sampleRate }),
-            cues: options.cues,
-            preserveLevel: options.preserveLevel,
-          },
-        },
-      })
-      .then(
-        (job) => {
-          running.send({ type: "started", job: job.id });
-          // A job that ended before its events reached us still settles the machine.
-          if (job.state !== "queued" && job.state !== "running") {
-            running.send({ type: "done", job });
-          }
-        },
-        (error: unknown) => {
-          running.send({ type: "refused", error: ipcError(error) });
-        },
-      );
-  }, [client]);
+    render(!file.appended);
+  }, [render]);
+
+  const replace = useCallback(() => {
+    const running = actor.current;
+    if (!running?.getSnapshot().matches("confirming")) return;
+    running.send({ type: "replace" });
+    render(true);
+  }, [render]);
 
   const cancel = useCallback(() => {
     const running = actor.current;
@@ -167,9 +209,10 @@ export function useExport(client: Client | null): ExportView {
       actor.current?.send({ type: "options", options });
     }, []),
     start,
-    cancel,
-    again: useCallback(() => {
-      actor.current?.send({ type: "again" });
+    replace,
+    keep: useCallback(() => {
+      actor.current?.send({ type: "keep" });
     }, []),
+    cancel,
   };
 }

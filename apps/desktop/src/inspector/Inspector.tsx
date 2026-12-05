@@ -103,6 +103,35 @@ function defaultNote(
     : t.format("ui-inspector-default", { detail: rules.join(", ") });
 }
 
+/**
+ * The control of the setting a Reset button belongs to: the nearest one before the button
+ * in its row (its checked choice in a group of choices). Reset moves the focus there first,
+ * because the button goes away once the setting is back to its default (#505 review).
+ */
+function settingControl(button: Element): HTMLElement | null {
+  const usable = (element: Element): element is HTMLElement =>
+    element instanceof HTMLElement &&
+    element.tabIndex >= 0 &&
+    !element.matches(":disabled") &&
+    element.closest('[aria-hidden="true"]') === null;
+  const controls =
+    'input, button, select, textarea, [role="spinbutton"], [tabindex]';
+  for (
+    let node = button.previousElementSibling;
+    node !== null;
+    node = node.previousElementSibling
+  ) {
+    const checked = [
+      ...node.querySelectorAll('[aria-checked="true"], [aria-pressed="true"]'),
+    ].find(usable);
+    if (checked !== undefined) return checked;
+    if (node.matches(controls) && usable(node)) return node;
+    const first = [...node.querySelectorAll(controls)].find(usable);
+    if (first !== undefined) return first;
+  }
+  return null;
+}
+
 function joined(...parts: readonly (string | undefined)[]): string | undefined {
   const text = parts
     .filter((p): p is string => p !== undefined && p !== "")
@@ -182,7 +211,12 @@ export function Inspector({
         say(t.format("ui-inspector-reset-done", { name }));
       },
       (error: unknown) => {
-        say(t.format("ui-inspector-refused", { cause: String(error) }), true);
+        say(
+          t.format("ui-inspector-refused", {
+            cause: error instanceof IpcFailure ? error.message : String(error),
+          }),
+          true,
+        );
       },
     );
   };
@@ -197,7 +231,8 @@ export function Inspector({
   const resetButton = (setting: Setting<unknown> | null, name: string) =>
     setting !== null && setting.defaultRules === null && editable ? (
       <Button
-        onPress={() => {
+        onPress={(event) => {
+          settingControl(event.target)?.focus();
           reset(setting, name);
         }}
       >
@@ -264,6 +299,7 @@ export function Inspector({
                   write={write}
                   resetButton={resetButton}
                   problem={problem}
+                  say={say}
                 />
               ))}
             </>
@@ -440,6 +476,7 @@ function ChannelControls({
   write,
   resetButton,
   problem,
+  say,
 }: {
   readonly channel: ChannelModel;
   readonly model: InspectorModel;
@@ -457,6 +494,8 @@ function ChannelControls({
     name: string,
   ) => ReactNode;
   readonly problem: (path: string) => string | undefined;
+  /** Says a short note politely (the announcer). */
+  readonly say: (text: string) => void;
 }) {
   const t = useLocalizer();
   const name = t.format(`ui-channel-${channel.name}`);
@@ -492,6 +531,7 @@ function ChannelControls({
       )}
       {channel.range !== null && (
         <RangeControls
+          say={say}
           name={name}
           range={channel.range}
           limits={limits}
@@ -631,7 +671,9 @@ function RangeControls({
   onChange,
   problem,
   resetButton,
+  say,
 }: {
+  readonly say: (text: string) => void;
   readonly name: string;
   readonly range: Setting<RangeValue>;
   readonly limits: ChannelLimitsInfo | undefined;
@@ -670,7 +712,22 @@ function RangeControls({
     speakValue: speak,
     isDisabled: !editable,
     invalidMessage: invalid,
-    step: unit === "hz" ? 10 : unit === null ? 0.1 : 1,
+    // Whole numbers step by one; an exclusive minimum is one step above it (the validator's
+    // `integer` and `minExclusive`, 03 §2).
+    step:
+      limits?.integer === true
+        ? 1
+        : unit === "hz"
+          ? 10
+          : unit === null
+            ? 0.1
+            : 1,
+    integer: limits?.integer === true && base,
+    minExclusive: limits?.minExclusive === true && base,
+    // A typed value that was outside the limits or not whole is said as it was kept.
+    onAdjusted: (value: number) => {
+      say(t.format("ui-inspector-adjusted", { value: speak(value) }));
+    },
     ...optional("description", description),
     ...(min === undefined ? {} : { minValue: min }),
     ...(max === undefined ? {} : { maxValue: max }),

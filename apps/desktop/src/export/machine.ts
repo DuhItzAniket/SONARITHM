@@ -22,7 +22,15 @@ export interface ExportOptions {
 export interface ChosenFile {
   readonly path: string;
   readonly name: string;
+  /**
+   * Whether the UI added the extension: the save dialog then asked about another name, so
+   * the app core is told not to replace an existing file (ADR-0033).
+   */
+  readonly appended: boolean;
 }
+
+/** The app core's code for an export file that exists and was not to be replaced. */
+export const EXPORT_EXISTS = "SNR-APP-023";
 
 export interface ExportContext {
   readonly options: ExportOptions;
@@ -50,7 +58,11 @@ export type ExportEvent =
     }
   | { readonly type: "done"; readonly job: JobInfo }
   | { readonly type: "cancel" }
-  | { readonly type: "again" };
+  | { readonly type: "again" }
+  /** The user confirmed replacing the existing file. */
+  | { readonly type: "replace" }
+  /** The user kept the existing file. */
+  | { readonly type: "keep" };
 
 export const DEFAULT_OPTIONS: ExportOptions = {
   format: "wav",
@@ -77,7 +89,9 @@ const own = ({
  *
  * `idle` (no file) → `choosing` (the save dialog) → `ready` → `starting` → `running` →
  * `finished` | `failed` | `cancelling` → `cancelled`. A dismissed save dialog goes back to
- * where it was, with nothing lost.
+ * where it was, with nothing lost. When the app core refuses to replace an existing file
+ * (`SNR-APP-023`), `starting` → `confirming`, which asks: `replace` starts again, allowed to
+ * replace it, and `keep` goes back to `ready`.
  */
 export const exportMachine = setup({
   types: {
@@ -159,10 +173,22 @@ export const exportMachine = setup({
           target: "running",
           actions: assign({ job: ({ event }) => event.job }),
         },
-        refused: {
-          target: "failed",
-          actions: assign({ error: ({ event }) => event.error }),
-        },
+        refused: [
+          {
+            guard: ({ event }) => event.error.code === EXPORT_EXISTS,
+            target: "confirming",
+          },
+          {
+            target: "failed",
+            actions: assign({ error: ({ event }) => event.error }),
+          },
+        ],
+      },
+    },
+    confirming: {
+      on: {
+        replace: "starting",
+        keep: "ready",
       },
     },
     running: {

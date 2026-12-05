@@ -10,7 +10,9 @@ import { IpcFailure } from "@sonarithm/ipc";
  * channel. A test controls it before the page loads:
  * - `__SONARITHM_MOCK_SAVE__`: the path the save dialog returns, or unset for a cancel;
  * - `__SONARITHM_MOCK_EXPORT__`: `"hold"` keeps the job running until cancelled, `"fail"`
- *   ends it with an error.
+ *   ends it with an error;
+ * - `__SONARITHM_MOCK_EXISTING__`: file names that exist, which an export with
+ *   `overwrite: false` may not replace (`SNR-APP-023`, as the app core).
  */
 export interface MockExport {
   readonly handlers: MockHandlers;
@@ -70,6 +72,22 @@ export function mockExport(emit: (event: Event) => void): MockExport {
           throw new IpcFailure({
             code: "SNR-APP-021",
             message: `Cannot export to ${fileName(path)}: the file must end in .wav or .flac.`,
+            hint: null,
+            pointer: null,
+          });
+        }
+        const existing: unknown = Reflect.get(
+          window,
+          "__SONARITHM_MOCK_EXISTING__",
+        );
+        if (
+          request.args.options.overwrite === false &&
+          Array.isArray(existing) &&
+          existing.includes(fileName(path))
+        ) {
+          throw new IpcFailure({
+            code: "SNR-APP-023",
+            message: `${fileName(path)} already exists.`,
             hint: null,
             pointer: null,
           });

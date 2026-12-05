@@ -52,7 +52,10 @@ function job(id: number, state: JobInfo["state"]): JobInfo {
 /** Every event the dialog and the app core can send, with a foreign job's events too. */
 const EVENTS: readonly ExportEvent[] = [
   { type: "choose" },
-  { type: "chosen", file: { path: "C:/x/temps.wav", name: "temps.wav" } },
+  {
+    type: "chosen",
+    file: { path: "C:/x/temps.wav", name: "temps.wav", appended: true },
+  },
   { type: "dismissed" },
   { type: "options", options: { format: "flac" } },
   { type: "options", options: { cues: false } },
@@ -73,8 +76,19 @@ const EVENTS: readonly ExportEvent[] = [
   { type: "done", job: job(OWN, "failed") },
   { type: "done", job: job(OWN, "cancelled") },
   { type: "done", job: job(OTHER, "finished") },
+  {
+    type: "refused",
+    error: {
+      code: "SNR-APP-023",
+      message: "temps.wav already exists.",
+      hint: null,
+      pointer: null,
+    },
+  },
   { type: "cancel" },
   { type: "again" },
+  { type: "replace" },
+  { type: "keep" },
 ];
 
 const state = (s: Snapshot): string => s.value;
@@ -133,6 +147,17 @@ test("b05_t05 the export machine keeps its invariants on every path (model-based
     if (to === "starting") assert.ok(after.context.file !== null);
     // A failure always keeps a reason to say.
     if (to === "failed") assert.ok(after.context.error !== null);
+    // It asks about replacing a file only when the app core refused to replace it, and the
+    // answer either starts again or goes back to the form, with the file kept.
+    if (to === "confirming" && from !== "confirming") {
+      assert.equal(from, "starting");
+      assert.ok(event.type === "refused" && event.error.code === "SNR-APP-023");
+    }
+    if (from === "confirming" && to !== "confirming") {
+      assert.ok(event.type === "replace" || event.type === "keep");
+      assert.equal(to, event.type === "replace" ? "starting" : "ready");
+      assert.equal(after.context.file, before.context.file);
+    }
     // Running always has its job.
     if (to === "running" || to === "cancelling")
       assert.ok(after.context.job !== null);
@@ -163,6 +188,7 @@ test("b05_t05 the export machine keeps its invariants on every path (model-based
     "finished",
     "failed",
     "cancelled",
+    "confirming",
   ]) {
     assert.ok(reached.has(name), `never reached ${name}`);
   }
@@ -172,7 +198,10 @@ test("b05_t05 cancel reaches cancelled, or finished when the job beat it", () =>
   let s = start();
   for (const event of [
     { type: "choose" },
-    { type: "chosen", file: { path: "C:/x/a.wav", name: "a.wav" } },
+    {
+      type: "chosen",
+      file: { path: "C:/x/a.wav", name: "a.wav", appended: false },
+    },
     { type: "export" },
     { type: "started", job: OWN },
     { type: "cancel" },
@@ -207,4 +236,12 @@ test("b05_t05 a dismissed save dialog leaves everything as it was", () => {
   assert.equal(state(s), "idle");
   assert.equal(s.context.file, null);
   assert.equal(s.context.error, null);
+});
+
+test("the suggested file name drops the dataset's extension", async () => {
+  const { suggestedStem } = await import("../src/export/useExport.ts");
+  assert.equal(suggestedStem("rain.csv"), "rain");
+  assert.equal(suggestedStem("sales.2024.xlsx"), "sales.2024");
+  assert.equal(suggestedStem("temperatures"), "temperatures");
+  assert.equal(suggestedStem(".csv"), ".csv");
 });

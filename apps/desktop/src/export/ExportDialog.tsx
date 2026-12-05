@@ -18,7 +18,7 @@ import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
 import styles from "./export.module.css";
 import { resultSpeech } from "./speech.ts";
-import { useExport } from "./useExport.ts";
+import { suggestedStem, useExport } from "./useExport.ts";
 
 /** The sample rates offered besides the spec's, in hertz. */
 const RATES = [44_100, 48_000, 96_000] as const;
@@ -35,6 +35,13 @@ const FROM_SPEC = "spec";
  * and says the result once with its length, sample rate and loudness (T-11). A failure is
  * said assertively, with its cause. Closing the dialog leaves a running export to finish;
  * its result is still said.
+ *
+ * Focus is never lost (#505 review): the progress bar shows once a file is chosen, and
+ * Export and Cancel export move the focus to it before they act, so neither is disabled
+ * while focused and a held Enter cannot cancel what it started. After an export, Export
+ * runs again with the same file. If the app core refuses to replace an existing file the
+ * save dialog did not ask about (a typed name without its extension, ADR-0033), an alert
+ * dialog asks, with Cancel as the default.
  */
 export function ExportDialog({
   client,
@@ -52,6 +59,11 @@ export function ExportDialog({
 }) {
   const t = useLocalizer();
   const view = useExport(client);
+  const progress = useRef<HTMLDivElement>(null);
+  /** Moves the focus to the progress bar before the focused button goes away or is disabled. */
+  const focusProgress = () => {
+    progress.current?.focus();
+  };
   const snapshot = view.snapshot;
   const state = snapshot === null ? "idle" : snapshot.value;
   const context = snapshot?.context;
@@ -119,7 +131,10 @@ export function ExportDialog({
             <Button
               isDisabled={busy}
               onPress={() => {
-                view.choose(t.format("ui-export-title"), suggestedName);
+                view.choose(
+                  t.format("ui-export-title"),
+                  suggestedStem(suggestedName),
+                );
               }}
             >
               {t.format("ui-export-choose")}
@@ -176,14 +191,20 @@ export function ExportDialog({
           >
             {t.format("ui-export-level")}
           </Switch>
-          {(busy || done) && file !== null && (
+          {file !== null && (
             <ProgressBar
+              ref={progress}
+              focusable
               label={t.format("ui-export-progress", { name: file.name })}
-              value={percent}
-              valueText={t.format("unit-percent", {
-                style: "symbol",
-                value: { number: percent },
-              })}
+              value={busy || done ? percent : 0}
+              valueText={
+                busy || done
+                  ? t.format("unit-percent", {
+                      style: "symbol",
+                      value: { number: percent },
+                    })
+                  : t.format("ui-export-not-started")
+              }
             />
           )}
           {state === "finished" && context?.result != null && (
@@ -202,21 +223,48 @@ export function ExportDialog({
             <p className={styles.result}>{t.format("ui-export-cancelled")}</p>
           )}
           <DialogActions>
-            {busy ? (
-              <Button isDisabled={state !== "running"} onPress={view.cancel}>
-                {t.format("ui-export-cancel")}
-              </Button>
-            ) : done ? (
-              <Button onPress={view.again}>
-                {t.format("ui-export-again")}
-              </Button>
-            ) : (
-              <Button isDisabled={file === null} onPress={view.start}>
-                {t.format("ui-export-start")}
-              </Button>
-            )}
+            <Button
+              isDisabled={state !== "running"}
+              onPress={() => {
+                focusProgress();
+                view.cancel();
+              }}
+            >
+              {t.format("ui-export-cancel")}
+            </Button>
+            <Button
+              isDisabled={file === null || busy || state === "confirming"}
+              onPress={() => {
+                focusProgress();
+                view.start();
+              }}
+            >
+              {t.format("ui-export-start")}
+            </Button>
             <Button onPress={close}>{t.format("ui-close")}</Button>
           </DialogActions>
+          <ModalDialog
+            role="alertdialog"
+            title={t.format("ui-export-exists", { name: file?.name ?? "" })}
+            isOpen={state === "confirming"}
+            onOpenChange={(open) => {
+              if (!open) view.keep();
+            }}
+          >
+            {() => (
+              <DialogActions>
+                {/* The least destructive action takes the focus (APG Alert Dialog): Cancel
+                    is the default, so Enter keeps the file. */}
+                {/* eslint-disable-next-line jsx-a11y/no-autofocus -- see above */}
+                <Button autoFocus onPress={view.keep}>
+                  {t.format("ui-export-keep")}
+                </Button>
+                <Button onPress={view.replace}>
+                  {t.format("ui-export-replace")}
+                </Button>
+              </DialogActions>
+            )}
+          </ModalDialog>
         </div>
       )}
     </ModalDialog>

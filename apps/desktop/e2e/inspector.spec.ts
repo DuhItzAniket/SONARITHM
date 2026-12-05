@@ -129,6 +129,28 @@ test("t_08_flip_polarity_and_change_the_pitch_range_by_keyboard", async ({
   // Primary+Z in the field itself is the field's own undo, not the spec's.
   expect((await pitch(page))?.range).toEqual({ hz: [400, 1200] });
 
+  // A typed value below the channel's limit is kept as the lowest allowed one, and said.
+  const low = inspector(page).getByRole("spinbutton", {
+    name: "Pitch range low",
+  });
+  await low.focus();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Shift+Home");
+  await page.keyboard.type("5 Hz");
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toHaveText(
+    "Set to 20 hertz, the nearest allowed value.",
+  );
+  await expect(low).toHaveAttribute("aria-valuenow", "20");
+  await expect
+    .poll(async () => (await pitch(page))?.range)
+    .toEqual({ hz: [20, 1200] });
+  // Undone from outside the field (in it, Primary+Z is the field's own undo).
+  await negative.focus();
+  await page.keyboard.press(`${mod}+z`);
+  await expect(polite(page)).toHaveText("Undid spec change: Set Pitch range");
+  expect((await pitch(page))?.range).toEqual({ hz: [400, 1200] });
+
   // Undo, outside a text field, restores the default and names the edit.
   await negative.focus();
   await page.keyboard.press(`${mod}+z`);
@@ -146,6 +168,9 @@ test("t_08_flip_polarity_and_change_the_pitch_range_by_keyboard", async ({
   await page.keyboard.press("Enter");
   await expect(polite(page)).toHaveText("Reset to default: Pitch polarity.");
   await expect(automatic).toBeChecked();
+  // The button is gone with the edit; the focus went first to the setting's own control.
+  await expect(reset).toHaveCount(0);
+  await expect(negative).toBeFocused();
   expect((await pitch(page))?.polarity).toBeUndefined();
   await automatic.focus();
   await page.keyboard.press(`${mod}+z`);

@@ -33,6 +33,16 @@ Chosen option: **A**, scoped to the save dialog.
 * The UI shows and announces only the file's name. Nothing writes the path to a log.
 * **Rule:** any further dialog permission (open, message, ask, confirm), or any other plugin, needs an amendment of this ADR or a new one, approved before the code.
 
+### Amendment 2026-12-06: an added extension never replaces a file unasked
+
+> Approved by the coordinator after the maint-decisions review of B05-T05: additive, recorded here and in ADR-0017 ("Export overwrite").
+
+When the user types a name without the format's extension (`take1`), the UI adds it (`take1.wav`). The OS dialog's overwrite prompt then asked about `take1`, not `take1.wav`, so an existing `take1.wav` would be replaced silently.
+
+* `export_render`'s options gain `overwrite` (default `true`, so a caller that leaves it out keeps today's behaviour: the dialog has asked). The UI sends `false` whenever it added the extension itself.
+* With `overwrite: false`, the app core refuses an existing file with `SNR-APP-023`, "take1.wav already exists.": the file's name only (ADR-0017 §7). Nothing is written and no job starts.
+* The UI asks in a React Aria alert dialog, "take1.wav already exists. Replace it?", with Cancel focused as the default. Replace sends the export again with `overwrite: true`; Cancel (or Escape) goes back to the form with the focus where it was. This uses the UI's own dialog, not the plugin's `ask` or `confirm`, so the capability stays `dialog:allow-save` alone.
+
 ### Consequences
 
 * Good, because users get the platform's own dialog, with its keyboard and screen-reader support, recent folders and overwrite prompt.
@@ -44,7 +54,7 @@ Chosen option: **A**, scoped to the save dialog.
 
 * `cargo deny check` and the npm licence check pass with the plugin.
 * The capability test (`apps/desktop/test/capabilities.test.ts`) reads every capability file and checks that together they grant exactly the IPC commands and `dialog:allow-save`, with no file system, shell, network, opener or other dialog permission. An amendment adds its permission to that test's list.
-* The export E2E covers a chosen file, a cancelled dialog and a path `export_render` refuses.
+* The export E2E covers a chosen file, a cancelled dialog and a path `export_render` refuses; since the amendment, also a name with an added extension whose file exists (Cancel keeps it, Replace replaces it) and a name chosen with its extension, which the OS dialog asked about. An app-core test checks that `overwrite: false` refuses an existing file and leaves it untouched.
 
 ## Pros and cons of the options
 
