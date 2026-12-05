@@ -98,7 +98,8 @@ fn a_spec_compiles_with_the_default_engines() {
             "numisona",
             "plotsona",
             "curvasona",
-            "echometric"
+            "echometric",
+            "axonote"
         ]
     );
 }
@@ -487,4 +488,22 @@ fn a_stream_spec_compiles_against_the_window_it_is_given() {
         panic!("a stream spec needs a window")
     };
     assert!(!diagnostics.is_empty());
+}
+
+/// SDR-10 through the facade: AXONOTE joins a Presentation compile with `music.quantize`
+/// and reports the resolution lost (C04-T02); the same spec without `music` has no AXONOTE.
+#[test]
+fn sdr_10_presentation_quantizes_through_the_facade() {
+    let quantized = TEMPS.replacen(
+        r#""specVersion": "0.1","#,
+        r#""specVersion": "0.2", "mode": "presentation", "music": { "quantize": { "scale": "C major" } },"#,
+        1,
+    );
+    let compiled = Sonarithm::new()
+        .compile(&Spec::from_json_str(&quantized).unwrap())
+        .unwrap();
+    assert!(compiled.summary().engines.contains_key("axonote"));
+    assert!(codes(compiled.diagnostics()).contains(&"SNR-ENG-501".to_owned()));
+    let plain = Sonarithm::new().compile(&temps()).unwrap();
+    assert!(!plain.summary().engines.contains_key("axonote"));
 }

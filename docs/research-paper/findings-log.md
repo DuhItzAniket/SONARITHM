@@ -1593,4 +1593,24 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `fix/deny-calamine-pin-project` (5cca638f, rebased on 634ae95f); a structural diff of the two lockfiles (per-package dependency sets); the crates.io index's `rust_version` fields (2026-12-06)
 - **Evidence level / confidence:** EV-C / Strong for what changed; Moderate for the cause (inferred from the before and after, not from cargo's source)
 - **Affects:** ADR-0034; supply-chain-and-licensing (lockfile policy)
+
+### F-280 · A shaper cannot see the spec, so AXONOTE is built for each spec and joins only compiles that use `music.quantize`
+
+- **Date:** 2026-12-06 · **Phase:** C04-T02 · **Type:** engineering (architecture) · **Status:** resolved in code; no contract change
+- **Statement:** `Shaper::shape(score, cx)` (ADR-0014) receives the Score and the compile context, but not the spec. The Quantize shaper needs the spec's scale and tuning. AXONOTE therefore holds them itself: `Axonote::for_spec(&json)` builds the engine for one spec, and the facade registers it only when `music.quantize` is present (`sonarithm_axonote::is_used_by`), as it does CURVASONA and ECHOMETRIC (F-197). If it were registered for every compile, the compiler would run and record a Quantize stage in every Presentation Score, which would change the hashes of Scores it does not touch (05 §4, #434).
+- **Reading:** the Score IR, the spec and the core traits stay unchanged. A future shaper that needs spec input faces the same choice: build per spec, or add a defaulted trait method that takes the whole spec, as `ContextProvider::context_tracks` already does (B03-T05). The second option is an ADR-0014 amendment.
+- **Also decided:** quantization moves only `Data` tracks' note and glide pitches, within the track's resolved range (05 §4.2 invariant 3). Context tracks keep their pitches, so the dynamic reference tone still marks the data's true extreme (SDR-17). This is a design choice, not evidence, and C04-T09's listening check (HP-21) can revisit it.
+- **Evidence:** `crates/engines/sonarithm-axonote/tests/quantize.rs` (`a_spec_without_music_registers_nothing`, `sdr_10_quantization_never_runs_in_analysis_mode`); `crates/sonarithm/tests/facade.rs` (`sdr_10_presentation_quantizes_through_the_facade`)
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 07 AXONOTE; 05 §2; ADR-0014 (no change)
+- **Papers:** none
+
+### F-281 · `just` tuning stays reserved: C04-T02 shipped no cited 5-limit ratio table
+
+- **Date:** 2026-12-06 · **Phase:** C04-T02 · **Type:** research gap · **Status:** open (RFC-0004 Q13)
+- **Statement:** RFC-0004 Q13 accepts `just` only with a cited ratio table. Several 5-limit tables are in use, and they differ in the tritone and the minor seventh. C04-T02 was done offline and verified no source, so it ships `12-TET` and custom cents only. The spec crate keeps refusing `just` with `SNR-SPEC-044`, and AXONOTE refuses it the same way (`ScaleError::InvalidTuning`). A user who wants just intonation can write its twelve cents as a custom tuning.
+- **Reading:** adding `just` later is a minor spec version with a cited table (TODO(verify)), not a change to the snapping code.
+- **Evidence:** `scales::tests::rfc_0004_refusals_match_the_spec_codes`
+- **Evidence level / confidence:** n/a (gap)
+- **Affects:** RFC-0004 §7 and Q13; C04-T09's tuning picker
 - **Papers:** none

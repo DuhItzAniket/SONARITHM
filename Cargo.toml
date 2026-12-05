@@ -25,6 +25,7 @@ members = [
     "crates/engines/sonarithm-sonotrace",
     "crates/engines/sonarithm-plotsona",
     "crates/engines/sonarithm-curvasona",
+    "crates/engines/sonarithm-axonote",
     "apps/cli",
     "apps/desktop/src-tauri",
     "bindings/python",
@@ -80,6 +81,7 @@ sonarithm-echometric = { path = "crates/engines/sonarithm-echometric", version =
 sonarithm-sonotrace = { path = "crates/engines/sonarithm-sonotrace", version = "0.1.0-alpha" }
 sonarithm-plotsona = { path = "crates/engines/sonarithm-plotsona", version = "0.1.0-alpha" }
 sonarithm-curvasona = { path = "crates/engines/sonarithm-curvasona", version = "0.1.0-alpha" }
+sonarithm-axonote = { path = "crates/engines/sonarithm-axonote", version = "0.1.0-alpha" }
 
 # Third-party crates. Each addition needs a justification in its PR and must pass
 # `cargo deny check` (docs/engineering/supply-chain-and-licensing.md).
