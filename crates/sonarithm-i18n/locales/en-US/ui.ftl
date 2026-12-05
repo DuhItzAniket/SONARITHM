@@ -389,6 +389,8 @@ ui-stream-consent =
         [mqtt] an MQTT subscription at
        *[tail] the file
     } { $target }. It only receives data: nothing is sent from this computer. You can pause, hide or stop it in the Streams tab.
+# A file on another computer (\\host\share\…): reading it contacts that host.
+ui-stream-consent-network = SONARITHM will read the file { $target } from another computer, { $host }, over the network, and Windows may sign in to { $host } as you to do so. Only choose Connect if you trust { $host }. You can pause, hide or stop it in the Streams tab.
 ui-stream-consent-topic = Topic: { $topic }.
 ui-stream-connect-action = Connect
 ui-streams-empty = No live stream is open. Connect one with "Connect to a live stream…" in the command palette.
@@ -408,3 +410,12 @@ ui-stream-status =
 ui-stream-pause = Pause
 ui-stream-hide = Hide notices
 ui-stream-stop = Stop
+# Said when a stream control fails; $detail is the app core's message.
+ui-stream-control-failed =
+    Could not { $action ->
+        [pause] pause
+        [resume] resume
+        [hide] hide the notices of
+        [show] show the notices of
+       *[stop] stop
+    } { $target }. { $detail }

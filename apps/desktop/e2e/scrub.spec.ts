@@ -60,6 +60,30 @@ test("a11y_26_back_and_forward_step_five_seconds_and_say_where", async ({
   ).toHaveText(["At 5 seconds"]);
 });
 
+test("b06_t06_forward_moves_from_where_the_playhead_really_is", async ({
+  page,
+}) => {
+  // Playback moved the playhead to 20 s since the last state the UI saw (0 s).
+  await page.evaluate(() => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        setPosition(positionS: number): void;
+      }
+    ).setPosition(20);
+  });
+  const forward = toolbar(page).getByRole("button", {
+    name: "Forward 5 seconds",
+  });
+  await expect(forward).toBeEnabled();
+  await forward.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => position(page)).toBe(25);
+  // The position said is the reply's, not 5 s from the stale state.
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText("At 25 seconds");
+});
+
 test("a11y_26_go_to_a_typed_time_inside_the_score", async ({ page }) => {
   // Enabled once the loaded Score's clock anchor has reached the toolbar.
   const goTo = toolbar(page).getByRole("button", { name: "Go to time…" });

@@ -100,6 +100,9 @@ function sampleArgs(style: string): MessageArgs {
     notices: "active",
     received: { number: 1234 },
     invalid: { number: 2 },
+    // A network file's host is data; a failed control names its action (B06-T06 review).
+    host: "30",
+    action: "pause",
   };
 }
 

@@ -32,7 +32,9 @@ const FIELD: Readonly<Record<Transport, "url" | "port" | "path">> = {
  * address, then the consent prompt, which shows what the app core will open
  * (`stream_offer` describes it without opening anything). Only the listener's Connect
  * sends `stream_connect` with the offer's token, so one approval opens one connection;
- * Cancel at either step opens nothing.
+ * Cancel at either step opens nothing. A second press of Connect while the first is
+ * answered is ignored. A file on another computer (`StreamOfferInfo.host`) gets its own
+ * prompt, which says that host will be contacted (B06-T06 review).
  */
 export function StreamConnectDialog({
   client,
@@ -63,6 +65,8 @@ export function StreamConnectDialog({
     };
   }, [offer]);
   const [error, setError] = useState<string | null>(null);
+  // Set while `stream_connect` is answered, so a double press sends the token once.
+  const connecting = useRef(false);
   const field = FIELD[transport];
   const reset = () => {
     setOffer(null);
@@ -161,10 +165,15 @@ export function StreamConnectDialog({
         ) : (
           <>
             <p>
-              {t.format("ui-stream-consent", {
-                transport: offer.transport,
-                target: offer.target,
-              })}
+              {offer.host === null
+                ? t.format("ui-stream-consent", {
+                    transport: offer.transport,
+                    target: offer.target,
+                  })
+                : t.format("ui-stream-consent-network", {
+                    target: offer.target,
+                    host: offer.host,
+                  })}
             </p>
             {offer.topic !== null && (
               <p>
@@ -178,13 +187,16 @@ export function StreamConnectDialog({
               </Button>
               <Button
                 onPress={() => {
+                  if (client === null || connecting.current) return;
+                  connecting.current = true;
                   client
-                    ?.call({
+                    .call({
                       command: "stream_connect",
                       args: { token: offer.token },
                     })
                     .then(
                       (reply) => {
+                        setError(null);
                         onConnected(reply.streams);
                         close();
                       },
@@ -196,7 +208,10 @@ export function StreamConnectDialog({
                             : String(failure),
                         );
                       },
-                    );
+                    )
+                    .finally(() => {
+                      connecting.current = false;
+                    });
                 }}
               >
                 {t.format("ui-stream-connect-action")}

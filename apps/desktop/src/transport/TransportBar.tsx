@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { Button, ToggleButton, Toolbar } from "@sonarithm/ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { Announcer } from "../announcer/announcer.ts";
 import { useCommand } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import type { TransportIntent } from "./machine.ts";
-import { clampSeek, seekRange, stepTarget } from "./seek.ts";
+import { SEEK_STEP_S, seekRange } from "./seek.ts";
 import { TimeDialog } from "./TimeDialog.tsx";
 import type { TransportView } from "./useTransport.ts";
 
@@ -38,8 +38,10 @@ export function loopIntent(
  *
  * Scrubbing without a drag (B06-T06; A11Y-26): Back and Forward move 5 seconds, and
  * "Go to time…" takes a typed time, within the Score, or within the band behind the
- * newest data while live. Each seek says the new position once, politely; repeated seeks
- * keep one history entry (keyboard §9.1).
+ * newest data while live. Back and Forward are relative seeks, so the app core moves
+ * from where the playhead really is, and it clamps every seek to the Score or the band.
+ * Each seek says the position its reply reports, once and politely; repeated seeks keep
+ * one history entry (keyboard §9.1; B06-T06 review).
  */
 export function TransportBar({
   transport,
@@ -50,25 +52,29 @@ export function TransportBar({
   readonly announcer?: Announcer;
 }) {
   const t = useLocalizer();
-  const { status, state, intend } = transport;
+  const { status, state, intend, seeked } = transport;
   const loaded = state?.loaded === true;
   const looping = state?.loopRange !== null && state?.loopRange !== undefined;
   const [timeOpen, setTimeOpen] = useState(false);
   const seek = (seconds: number) => {
-    if (state === null || !loaded) return;
-    const target = clampSeek(state, seconds);
-    intend({ kind: "seek", seconds: target });
+    if (loaded) intend({ kind: "seek", seconds });
+  };
+  const step = (direction: -1 | 1) => {
+    if (loaded) intend({ kind: "seekBy", deltaS: direction * SEEK_STEP_S });
+  };
+  // The position is said from the reply, never guessed from a state that may be 2 s old.
+  const said = useRef(seeked?.seq ?? 0);
+  useEffect(() => {
+    if (seeked === null || seeked.seq === said.current) return;
+    said.current = seeked.seq;
     announcer?.announce({
       text: t.format("ui-transport-at", {
-        seconds: { number: target, maximumFractionDigits: 1 },
+        seconds: { number: seeked.positionS, maximumFractionDigits: 1 },
       }),
       assertive: false,
       live: "transport-position",
     });
-  };
-  const step = (direction: -1 | 1) => {
-    if (state !== null) seek(stepTarget(state, direction));
-  };
+  }, [seeked, announcer, t]);
   useCommand("transport.back", () => {
     step(-1);
   });

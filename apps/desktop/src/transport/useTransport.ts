@@ -16,6 +16,7 @@ type TransportCommand =
   | "transport_pause"
   | "transport_stop"
   | "transport_seek"
+  | "transport_seek_by"
   | "transport_set_speed"
   | "transport_set_loop";
 
@@ -27,6 +28,8 @@ export interface TransportView {
   readonly state: TransportState | null;
   /** Sends an intent; the status changes only when the app core reports it. */
   readonly intend: (intent: TransportIntent) => void;
+  /** Where the last seek went, from its reply; `seq` counts seeks. */
+  readonly seeked: { readonly seq: number; readonly positionS: number } | null;
 }
 
 /**
@@ -78,5 +81,6 @@ export function useTransport(client: Client | null): TransportView {
     status: value?.status ?? "unknown",
     state: snapshot?.context.authority ?? null,
     intend,
+    seeked: snapshot?.context.seeked ?? null,
   };
 }

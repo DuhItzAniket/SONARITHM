@@ -9,10 +9,9 @@ import { test } from "node:test";
 import type { TransportState } from "@sonarithm/ipc";
 
 import {
-  clampSeek,
+  decimalSeparator,
   parseTime,
   seekRange,
-  stepTarget,
 } from "../src/transport/seek.ts";
 
 const state = (
@@ -45,19 +44,28 @@ test("a11y_26_typed_times_read_as_seconds_or_minutes_and_seconds", () => {
   }
 });
 
-test("a11y_26_steps_stay_inside_the_score", () => {
-  assert.equal(stepTarget(state(12, 60), 1), 17);
-  assert.equal(stepTarget(state(12, 60), -1), 7);
-  assert.equal(stepTarget(state(3, 60), -1), 0);
-  assert.equal(stepTarget(state(58, 60), 1), 60);
+test("b06_t06_the_locale_decimal_separator_is_accepted", () => {
+  assert.equal(decimalSeparator("de-DE"), ",");
+  assert.equal(decimalSeparator("en-US"), ".");
+  assert.equal(parseTime("12,5", ","), 12.5);
+  assert.equal(parseTime("1:15,5", ","), 75.5);
+  assert.equal(parseTime("12.5", ","), 12.5, "the point still works");
+  assert.equal(parseTime("1,5"), null, "not in a point locale");
 });
 
 test("b06_t06_live_seeks_stay_in_the_band_the_app_core_reports", () => {
   // TransportState.liveBand: the band behind the newest data the playhead is kept in.
   const band = { startS: 96, endS: 99.5 };
   assert.deepEqual(seekRange(state(98, 100, band)), { min: 96, max: 99.5 });
-  assert.equal(clampSeek(state(98, 100, band), 10), 96);
-  assert.equal(stepTarget(state(98, 100, band), 1), 99.5);
   // Not live: the whole Score.
   assert.deepEqual(seekRange(state(98, 100)), { min: 0, max: 100 });
+});
+
+test("b06_t06_the_range_shown_is_rounded_inwards_so_it_is_accepted", () => {
+  const band = { startS: 96.03, endS: 99.47 };
+  assert.deepEqual(seekRange(state(98, 100, band)), { min: 96.1, max: 99.4 });
+  assert.deepEqual(seekRange(state(0, 0.3)), { min: 0, max: 0.3 });
+  // Narrower than a tenth: the exact ends.
+  const narrow = { startS: 1.01, endS: 1.04 };
+  assert.deepEqual(seekRange(state(1, 2, narrow)), { min: 1.01, max: 1.04 });
 });
