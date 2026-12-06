@@ -1136,6 +1136,7 @@ dependencies = [
  "arrow-array",
  "arrow-schema",
  "exmex",
+ "libm",
  "serde_json",
  "sonarithm-core",
  "sonarithm-data",
