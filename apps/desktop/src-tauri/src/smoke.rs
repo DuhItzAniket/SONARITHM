@@ -11,8 +11,10 @@
 //!
 //! The PB-10 memory soak (B05-T07) is a longer smoke run: `--rows <n>` sizes the fixture
 //! (1 000 000 for PB-10) and `--hold <seconds>` keeps the dataset open and explored that long
-//! before the report. Throughout the run the host samples the resident memory of itself and
-//! of its web view's processes (`memory.rs`), and the report carries the peaks. Reported, not
+//! before the report; `--skip-dense` leaves out the PB-08 dense-layer check, to compare what
+//! its million-point scene holds. Throughout the run the host samples the memory of itself and
+//! of its web view's processes (`memory.rs`), and the report carries the peaks, the private
+//! total PB-10 is judged on and the processes at its peak. Reported, not
 //! enforced, like PB-07 to PB-09: the benchmarks log records the HW-01 runs.
 
 use std::fmt::Write as _;
@@ -22,7 +24,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, State};
 
-use crate::memory::MemoryPeaks;
+use crate::memory::{MemoryPeaks, Peaks};
 use crate::platform::Accelerators;
 
 /// Rows in the fixture by default: an LTTB view of 45 000 of them is about 1 MB (3 columns ×
@@ -54,6 +56,8 @@ pub(crate) struct Smoke {
     rows: usize,
     /// How long the UI keeps the dataset open before reporting (`--hold`), in seconds.
     hold_seconds: u64,
+    /// Whether to leave out the PB-08 dense-layer check (`--skip-dense`).
+    skip_dense: bool,
     /// Resident memory peaks, sampled from the start (PB-10).
     memory: Arc<MemoryPeaks>,
 }
@@ -94,6 +98,7 @@ impl Smoke {
         let hold_seconds = number_after(&args, "--hold")?
             .unwrap_or(0)
             .min(MAX_HOLD_SECONDS);
+        let skip_dense = args.iter().any(|arg| arg == "--skip-dense");
         let dir = std::env::temp_dir().join(format!("sonarithm-smoke-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("config"))?;
         std::fs::write(dir.join("smoke.csv"), fixture(rows))?;
@@ -115,6 +120,7 @@ impl Smoke {
             started_at_ms,
             rows,
             hold_seconds,
+            skip_dense,
             memory,
         }))
     }
@@ -135,6 +141,7 @@ impl Smoke {
             "dataset": self.dir.join("smoke.csv"),
             "rows": self.rows,
             "holdSeconds": self.hold_seconds,
+            "skipDense": self.skip_dense,
             "startedAtMs": self.started_at_ms,
         });
         format!("window.__SONARITHM_SMOKE__ = {config};")
@@ -190,7 +197,7 @@ pub(crate) fn smoke_report(
     // One last sample, so a short run still has one.
     smoke.memory.sample();
     let mut report = build_report(&results, accelerators);
-    report["memory"] = memory_report(smoke.memory.get().into(), smoke.rows, smoke.hold_seconds);
+    report["memory"] = memory_report(&smoke.memory.get(), smoke.rows, smoke.hold_seconds);
     let ok = report["ok"] == true;
     let text = serde_json::to_string_pretty(&report).map_err(|err| err.to_string())?;
     std::fs::write(&smoke.report, text).map_err(|err| err.to_string())?;
@@ -221,36 +228,43 @@ fn build_report(ui: &serde_json::Value, accelerators: Option<Accelerators>) -> s
     })
 }
 
-/// What the memory sampler saw.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct MemoryFacts {
-    host: u64,
-    total: u64,
-    samples: u32,
-}
+/// How many processes the report lists at the peak, largest first.
+const BREAKDOWN: usize = 8;
 
-impl From<crate::memory::Peaks> for MemoryFacts {
-    fn from(peaks: crate::memory::Peaks) -> Self {
-        Self {
-            host: peaks.host,
-            total: peaks.total,
-            samples: peaks.samples,
-        }
-    }
-}
-
-/// The report's memory section (PB-10): the peaks, the run's size, and whether the total is
-/// within the budget. PB-10 counts the whole application, the web view's processes included
-/// (12 §8, decided 2026-12-06); the host's own peak is reported beside it.
-fn memory_report(facts: MemoryFacts, rows: usize, hold_seconds: u64) -> serde_json::Value {
+/// The report's memory section (PB-10). PB-10 counts the whole application, the web view's
+/// processes included, and is judged on its private memory: private bytes on Windows, PSS on
+/// Linux, the resident size on macOS where `ps` gives nothing private (12 §8, decided
+/// 2026-12-06). The working-set totals, which count shared pages once per process, stay in
+/// the report beside it (F-231).
+fn memory_report(peaks: &Peaks, rows: usize, hold_seconds: u64) -> serde_json::Value {
+    let judged = peaks.judged_peak();
+    let breakdown: Vec<serde_json::Value> = peaks
+        .breakdown
+        .iter()
+        .take(BREAKDOWN)
+        .map(|process| {
+            serde_json::json!({
+                "name": process.name,
+                "residentBytes": process.resident,
+                "privateBytes": process.private,
+                "privateResidentBytes": process.private_resident,
+            })
+        })
+        .collect();
     serde_json::json!({
         "rows": rows,
         "holdSeconds": hold_seconds,
-        "samples": facts.samples,
-        "hostPeakBytes": facts.host,
-        "totalPeakBytes": facts.total,
+        "samples": peaks.samples,
+        "hostPeakBytes": peaks.host_resident,
+        "totalPeakBytes": peaks.total_resident,
+        "hostPrivatePeakBytes": peaks.host_private,
+        "totalPrivatePeakBytes": peaks.total_private,
+        "totalPrivateResidentPeakBytes": peaks.total_private_resident,
+        "judgedOn": if peaks.total_private.is_some() { "private" } else { "resident" },
+        "judgedPeakBytes": judged,
         "budgetBytes": PB10_BUDGET_BYTES,
-        "withinBudget": facts.samples > 0 && facts.total <= PB10_BUDGET_BYTES,
+        "withinBudget": peaks.samples > 0 && judged <= PB10_BUDGET_BYTES,
+        "breakdownAtPeak": breakdown,
     })
 }
 
@@ -276,24 +290,41 @@ mod tests {
         assert!(number_after(&args(&["app", "--rows"]), "--rows").is_err());
     }
 
+    fn sample(host: (u64, u64), child: (u64, u64)) -> crate::memory::Tree {
+        let process = |pid, parent, (resident, private): (u64, u64)| crate::memory::ProcessMemory {
+            pid,
+            parent,
+            name: format!("p{pid}"),
+            resident,
+            private: Some(private),
+            private_resident: Some(private),
+        };
+        crate::memory::tree(&[process(10, 1, host), process(11, 10, child)], 10).unwrap()
+    }
+
     #[test]
-    fn pb_10_the_report_judges_the_whole_app_against_the_budget() {
-        let under = MemoryFacts {
-            host: 200_000_000,
-            total: 450_000_000,
-            samples: 30,
-        };
-        let report = memory_report(under, 1_000_000, 60);
+    fn pb_10_the_report_judges_the_whole_app_on_private_memory_and_keeps_the_working_sets() {
+        let mut peaks = Peaks::default();
+        // Working sets of 750 MB, private memory of 450 MB: within the budget.
+        peaks.add(&sample(
+            (100_000_000, 80_000_000),
+            (650_000_000, 370_000_000),
+        ));
+        let report = memory_report(&peaks, 1_000_000, 60);
+        assert_eq!(report["judgedOn"], "private");
+        assert_eq!(report["judgedPeakBytes"], 450_000_000);
+        assert_eq!(report["totalPeakBytes"], 750_000_000);
         assert_eq!(report["withinBudget"], true);
-        assert_eq!(report["rows"], 1_000_000);
-        let over = MemoryFacts {
-            total: 600_000_000,
-            ..under
-        };
-        assert_eq!(memory_report(over, 1_000_000, 60)["withinBudget"], false);
+        assert_eq!(report["breakdownAtPeak"][0]["name"], "p11");
+        // Private memory over the budget fails, whatever the working sets.
+        peaks.add(&sample(
+            (100_000_000, 90_000_000),
+            (500_000_000, 450_000_000),
+        ));
+        assert_eq!(memory_report(&peaks, 1_000_000, 60)["withinBudget"], false);
         // No sample is no evidence.
         assert_eq!(
-            memory_report(MemoryFacts::default(), 1_000_000, 60)["withinBudget"],
+            memory_report(&Peaks::default(), 1_000_000, 60)["withinBudget"],
             false
         );
     }

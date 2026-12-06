@@ -17,6 +17,11 @@ export interface SmokeConfig {
    * B05-T07), in seconds; 0 for the CI smoke test.
    */
   readonly holdSeconds: number;
+  /**
+   * Leave out the PB-08 dense-layer check (`--skip-dense`), to compare the memory its
+   * million-point scene holds (F-231).
+   */
+  readonly skipDense: boolean;
   /** When the host started, in milliseconds since the Unix epoch (PB-07). */
   readonly startedAtMs: number | null;
 }
@@ -34,15 +39,14 @@ export function smokeConfig(scope: object): SmokeConfig | null {
   if (typeof value !== "object" || value === null) {
     return null;
   }
-  const { dataset, rows, holdSeconds, startedAtMs } = value as Record<
-    string,
-    unknown
-  >;
+  const { dataset, rows, holdSeconds, skipDense, startedAtMs } =
+    value as Record<string, unknown>;
   return typeof dataset === "string" && typeof rows === "number"
     ? {
         dataset,
         rows,
         holdSeconds: typeof holdSeconds === "number" ? holdSeconds : 0,
+        skipDense: skipDense === true,
         startedAtMs: typeof startedAtMs === "number" ? startedAtMs : null,
       }
     : null;
@@ -210,7 +214,9 @@ export async function runSmoke(
   // PB-08 (B04-T08): the dense layer and the playhead in this webview: WebView2 on
   // Windows, WKWebView on macOS, WebKitGTK on Linux. Reported, not enforced: shared CI
   // runners draw WebGL in software or not at all (Xvfb). Only a broken renderer fails it.
+  // `--skip-dense` leaves it out, to compare the memory its scene holds (F-231).
   await check("pb-08-dense-layer", async () => {
+    if (config.skipDense) return "skipped (--skip-dense)";
     pb08 = await measurePb08();
     return `${pb08.backend}: p95 ${pb08.scriptP95Ms.toFixed(1)} ms per redraw of ${String(pb08.points)} points over ${String(pb08.frames)} frames (budget ${String(PB08_BUDGET_MS)} ms); playhead ${pb08.playheadFps.toFixed(0)} fps`;
   });
@@ -220,7 +226,18 @@ export async function runSmoke(
   if (config.holdSeconds > 0) {
     await check("pb-10-hold", async () => {
       const views = await holdAndExplore(transport, config);
-      return `${String(config.rows)} rows open for ${String(config.holdSeconds)} s, ${String(views)} views read`;
+      // The web view's own JavaScript heap at the end, where the engine reports it
+      // (Chromium's non-standard `performance.memory`; WebKit has none), for F-231.
+      const heap: unknown = Reflect.get(performance, "memory");
+      const used: unknown =
+        typeof heap === "object" && heap !== null
+          ? Reflect.get(heap, "usedJSHeapSize")
+          : undefined;
+      const heapText =
+        typeof used === "number"
+          ? `, JS heap ${(used / 1_000_000).toFixed(1)} MB`
+          : "";
+      return `${String(config.rows)} rows open for ${String(config.holdSeconds)} s, ${String(views)} views read${heapText}`;
     });
   }
 
