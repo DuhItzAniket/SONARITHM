@@ -298,7 +298,11 @@ fn c02_t11_a_corrections_export_never_replaces_a_file_unasked() {
     assert_ne!(std::fs::read_to_string(&file).unwrap(), "keep me");
     std::fs::write(&file, "keep me").unwrap();
     h.ok(&export(None));
-    assert_ne!(std::fs::read_to_string(&file).unwrap(), "keep me", "the default replaces");
+    assert_ne!(
+        std::fs::read_to_string(&file).unwrap(),
+        "keep me",
+        "the default replaces"
+    );
     // A new file is written either way.
     let fresh = h.dir.path().join("fresh.json");
     h.ok(&json!({ "command": "corrections_export", "args": {
