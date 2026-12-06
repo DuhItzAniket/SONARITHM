@@ -18,10 +18,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use sonarithm::query::{self, Statistic};
 use sonarithm_audaxis::announce::{Composer, Query};
 use sonarithm_audaxis::nav::{Cursor, Edge, Invalid, Landmark, Outcome, Verb, XTarget};
 use sonarithm_core::nav::{NavKind, NavNodeId, NavTree};
-use sonarithm::query::{self, Statistic};
 use sonarithm_core::{Score, TrackId};
 
 use super::App;

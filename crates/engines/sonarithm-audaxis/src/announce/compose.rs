@@ -805,16 +805,12 @@ impl<'l> Composer<'l> {
                         .collect::<Result<Vec<_>, _>>()?;
                     self.message(
                         "announce-query-mode-ties",
-                        &base
-                            .text("value", value)
-                            .text("ties", ties.join(", ")),
+                        &base.text("value", value).text("ties", ties.join(", ")),
                     )?
                 } else {
                     self.message(
                         &format!("announce-query-{key}"),
-                        &base
-                            .text("points", points.as_str())
-                            .text("value", value),
+                        &base.text("points", points.as_str()).text("value", value),
                     )?
                 }
             } else {

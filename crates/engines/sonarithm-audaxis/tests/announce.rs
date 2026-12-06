@@ -821,7 +821,10 @@ fn keyboard_7_statistics_are_worded_with_their_reasons() {
     let mut mean = StatAnswer::value(Statistic::Mean, 15.25, Vec::new());
     mean.count = 20;
     let said = say(mean.clone());
-    assert!(said.starts_with("Mean of Temperature, 20 points: 15"), "{said}");
+    assert!(
+        said.starts_with("Mean of Temperature, 20 points: 15"),
+        "{said}"
+    );
     assert!(said.contains("degrees"), "the series' unit: {said}");
     mean.estimated = 3;
     assert!(say(mean).contains("3 of them estimated"));

@@ -301,7 +301,10 @@ fn keyboard_7_a_query_is_announced_and_moves_nothing() {
         (json!({ "query": "median" }), "Median of "),
         // `temp` is quantitative, so its mode is not meaningful (keyboard §7).
         (json!({ "query": "mode" }), "Mode of "),
-        (json!({ "query": "standardDeviation" }), "Standard deviation of "),
+        (
+            json!({ "query": "standardDeviation" }),
+            "Standard deviation of ",
+        ),
         (json!({ "query": "sum" }), "Sum of "),
         (json!({ "query": "count" }), "Count of "),
     ] {
