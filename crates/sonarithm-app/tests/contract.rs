@@ -75,6 +75,9 @@ fn raster_requests(dir: &TempDir) -> Vec<Value> {
     ]
 }
 
+/// One request per command, in an order the dataset IDs depend on (`d1`, `d2`, `d3`), so
+/// the list stays one function however long it grows.
+#[allow(clippy::too_many_lines, reason = "a list of requests, in order")]
 fn requests(dir: &TempDir) -> Vec<Value> {
     let csv = dir.path().join("t.csv");
     std::fs::write(&csv, CSV).unwrap();
