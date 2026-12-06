@@ -276,3 +276,56 @@ test("keyboard_7_q_asks_about_the_series_and_moves_nothing", async ({
     ]);
   expect(await navVerbs(page)).toEqual([]);
 });
+
+test("keyboard_7_statistics_ask_nav_query_with_their_tags", async ({
+  page,
+}) => {
+  const queries = async () =>
+    (await host(page)).evaluate((mock) => mock.navQueries());
+  const menu = page.getByRole("menu", { name: "Ask" });
+  const statistics = menu.getByRole("group", { name: "Statistics" });
+  await explorer(page).focus();
+  await page.keyboard.press("q");
+  // The table's statistics form their own named group, after Values (keyboard §7).
+  await expect(statistics.getByRole("menuitem")).toHaveText([
+    "Mean",
+    "Median",
+    "Mode",
+    "Standard deviation",
+    "Sum",
+    "Count",
+  ]);
+  // Mode stays enabled: the answer says when it has none.
+  await expect(
+    statistics.getByRole("menuitem", { name: "Mode" }),
+  ).toBeEnabled();
+  expect(await seriousViolations(page)).toEqual([]);
+  // Type-ahead takes several letters: five items start with M, "med" is Median.
+  await page.keyboard.type("med");
+  await expect(
+    statistics.getByRole("menuitem", { name: "Median" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  // Each statistic sends its tag, and none moves the cursor.
+  const tags = [
+    ["Mean", "mean"],
+    ["Median", "median"],
+    ["Mode", "mode"],
+    ["Standard deviation", "standardDeviation"],
+    ["Sum", "sum"],
+    ["Count", "count"],
+  ] as const;
+  for (const [name] of tags) {
+    await expect
+      .poll(() => explorer(page).evaluate((e) => e === document.activeElement))
+      .toBe(true);
+    await page.keyboard.press("q");
+    await statistics.getByRole("menuitem", { name }).focus();
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeHidden();
+  }
+  await expect
+    .poll(queries)
+    .toEqual(tags.map(([, query]) => JSON.stringify({ query })));
+  expect(await navVerbs(page)).toEqual([]);
+});

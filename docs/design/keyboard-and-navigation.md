@@ -363,6 +363,8 @@ Q opens a query menu (a React Aria `Menu`; type-ahead works). Answers are announ
 | Range | "Range of Temperature: 3.1 to 28.7 °C, span 25.6 °C." and the x range |
 | Value at x | Opens the go-to field; answers "On 3 Mar: 9.4 °C" and offers to move there |
 
+**As built (B03-T09, C05-T06).** The menu has Summary first, then two named groups, which screen readers announce as groups: "Values" (Minimum, Maximum, Range, Value at x…), answered on the plot as the explorer keys move, and "Statistics" (Mean, Median, Mode, Standard deviation, Sum, Count), computed from the table. Each statistic sends `nav_query` with its tag (`mean` … `standardDeviation` … `count`). Mode stays enabled for continuous data, and its answer says why it has no value. Type-ahead takes several letters: "med" reaches Median.
+
 Statistics are computed by ECHOMETRIC from the data, never phrased by a language model; L3 trend phrasing appears only from verified facts ([engine catalogue](../product/engines.md); A11Y-02). Natural-language Q&A is a Stage D option (D04).
 
 ## 8. Announcement composition
