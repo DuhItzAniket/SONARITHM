@@ -6,7 +6,7 @@
 //! A fake instrument, defined here, plays a deterministic sine per slot and logs every call
 //! with the device frame it arrived at, so the tests check the plan's resolution order,
 //! sample-accurate note on and off, block-size invariance, the slot limit, seek and Stop,
-//! and stems without a SoundFont (OD-22).
+//! and stems without a `SoundFont` (OD-22).
 
 #![allow(
     clippy::unwrap_used,

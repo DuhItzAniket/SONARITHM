@@ -84,12 +84,8 @@ fn sub_chunks<'a>(body: &'a [u8], list: &str) -> Result<Vec<Chunk<'a>>, ScanErro
 }
 
 /// The `LIST` chunk of type `kind` at `at`, with its sub-chunks and the offset after it.
-fn list_at<'a>(
-    bytes: &'a [u8],
-    at: usize,
-    kind: &[u8; 4],
-) -> Result<(Vec<Chunk<'a>>, usize), ScanError> {
-    let name = String::from_utf8_lossy(kind).into_owned();
+fn list_at(bytes: &[u8], at: usize, kind: [u8; 4]) -> Result<(Vec<Chunk<'_>>, usize), ScanError> {
+    let name = String::from_utf8_lossy(&kind).into_owned();
     let Some((chunk, next)) = chunk_at(bytes, at) else {
         return Err(malformed(format!(
             "the `{name}` list is missing or runs past the end of the file"
@@ -122,11 +118,11 @@ pub(crate) fn scan(bytes: &[u8], budgets: &Budgets) -> Result<(), ScanError> {
             "the file does not start with a RIFF `sfbk` header".to_owned(),
         ));
     }
-    let (info, next) = list_at(bytes, 12, b"INFO")?;
+    let (info, next) = list_at(bytes, 12, *b"INFO")?;
     check_info(&info)?;
-    let (sdta, next) = list_at(bytes, next, b"sdta")?;
+    let (sdta, next) = list_at(bytes, next, *b"sdta")?;
     check_sdta(&sdta)?;
-    let (pdta, _) = list_at(bytes, next, b"pdta")?;
+    let (pdta, _) = list_at(bytes, next, *b"pdta")?;
     check_pdta(&pdta, budgets)
 }
 

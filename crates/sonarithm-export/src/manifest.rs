@@ -43,7 +43,7 @@ pub fn mode_name(mode: Mode) -> &'static str {
 /// as a Score does its IR version (RFC-0007 §4): a manifest without stems stays at
 /// version 3, so its bytes and hash do not change.
 ///
-/// Version 5 adds `instruments`, the user-supplied instrument files (SoundFonts) a render
+/// Version 5 adds `instruments`, the user-supplied instrument files (`SoundFonts`) a render
 /// played, each with its relative path and SHA-256 (C04-T04, RFC-0004 §9). A manifest
 /// without them keeps the version its other fields need.
 pub const MANIFEST_VERSION: u32 = 5;
@@ -84,7 +84,7 @@ pub struct RenderManifest {
     /// version 4); left out otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stems: Vec<StemInfo>,
-    /// The instrument files (SoundFonts) the render played, by name, when any (C04-T04,
+    /// The instrument files (`SoundFonts`) the render played, by name, when any (C04-T04,
     /// manifest version 5); left out otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instruments: Vec<InstrumentFile>,
@@ -257,7 +257,7 @@ pub struct OutputInfo {
     pub limited_frames: u64,
 }
 
-/// An instrument file a render played (C04-T04): a SoundFont from the spec's
+/// An instrument file a render played (C04-T04): a `SoundFont` from the spec's
 /// `instruments`. Its bytes enter the determinism tuple through their hash (ADR-0013).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

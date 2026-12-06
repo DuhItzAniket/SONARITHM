@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Voice providers (05 §3, ADR-0014 amendment 2026-12-07, C04-T04): engines that play the
-//! instruments a spec defines in `instruments` (RFC-0004), such as AXONOTE's SoundFont
+//! instruments a spec defines in `instruments` (RFC-0004), such as AXONOTE's `SoundFont`
 //! voices. Traits only, with no dependency: the render engine drives an
 //! [`InstrumentVoices`] without knowing the engine, and an engine implements one without
 //! depending on the renderer (02 §3).

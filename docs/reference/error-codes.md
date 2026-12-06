@@ -75,6 +75,7 @@ Owner: `sonarithm-compiler`.
 | `SNR-COMP-014` | error | Conflicting encoder registration | Register one encoder per engine and mark, and let only one engine claim each mark's default. | — |
 | `SNR-COMP-015` | error | Two engines register the same shaper stage | Each shaper stage (quantize, loudness, spatial, lint) belongs to one engine. | — |
 | `SNR-COMP-016` | error | Two engines register the same template | A template ID belongs to one engine; rename one of them. | — |
+| `SNR-COMP-017` | error | Two engines play the same instrument kind | An `instruments` kind belongs to one engine; register only one of them. | — |
 | `SNR-COMP-020` | error | The compiled Score breaks an invariant | This is a bug in an engine; please report it with the spec that triggered it. | — |
 | `SNR-COMP-021` | error | Compile budget exceeded | Use less data, a slower pace or a shorter duration, or raise the budget. | — |
 | `SNR-COMP-022` | warning | Transforms are not applied | Compile with the data layer's `DataBundle`, which applies transforms (03 §6); otherwise the data is used as loaded. | — |
@@ -87,8 +88,10 @@ Owner: `sonarithm-compiler`.
 | `SNR-COMP-032` | error | Template slot has no field | Name a field for the slot in `template.bind`, or use data with a compatible field. | — |
 | `SNR-COMP-033` | info | Template binding used | Name slots in `template.bind` to choose other fields. | — |
 | `SNR-COMP-034` | info | Sections taken from a template | A section written in the spec replaces the template's section of the same name; the spec's `transform` runs before the template's. | — |
+| `SNR-COMP-035` | info | A defined instrument hides a built-in preset | Tracks that name this instrument play the definition in `instruments`, not the built-in preset of the same name. Rename the definition to keep both. | — |
 | `SNR-COMP-036` | warning | RETIRED: A chart correction was not applied | An edit applies only to the point it was made on, checked by its `was` value; re-make the edit on the current extraction. | — |
 | `SNR-COMP-037` | info | An experimental sound design is on | The spec's `experimental` block turns on a sound design that evidence does not yet back. Remove the switch, or set it to false, to hear the default. | — |
+| `SNR-COMP-038` | warning | No engine plays this instrument kind | This build has no engine for the instrument's kind, so tracks that name it play the mallet preset (SDR-29). Use a build with AXONOTE, or name a built-in preset. | — |
 
 ## SNR-DATA
 
@@ -283,6 +286,11 @@ Owner: `sonarithm-axonote`. Numbers SNR-ENG-500 to SNR-ENG-599.
 | `SNR-ENG-501` | info | Pitch quantized to a scale | Quantizing moves each pitch to the nearest scale degree, so values closer than a scale step can sound the same. The message gives the largest and mean shift in cents; use Analysis mode to hear the data unquantized (SDR-10). | SDR-10 |
 | `SNR-ENG-502` | warning | No scale degree in the track's pitch range | A pitch moves only to a degree inside its track's range, so the pitch stays where the data put it. Widen the track's pitch range, or choose a scale with smaller steps. | SDR-10 |
 | `SNR-ENG-503` | error | The scale or tuning cannot be read | Write the scale as a tonic and a mode, such as "D minor pentatonic", or as `{ "tonic": "D", "cents": [0, 150, ...] }`; the tuning is "12-TET" or twelve cents. Validating the spec points at the exact problem. | — |
+| `SNR-ENG-520` | error | Too many notes at once for a SoundFont instrument | A SoundFont instrument plays at most 15 notes at once on one track, so every pitch stays continuous (SDR-10). Shorten the notes, slow the pace, split the data over more tracks, or use a built-in preset for this track. | SDR-10 |
+| `SNR-ENG-521` | error | The SoundFont file cannot be read | The file is not a SoundFont 2 (SF2) file, or it is damaged or truncated. Compressed SoundFont 3 (SF3) files are not supported. Check the instrument's `path`, or export the SoundFont again as SF2. | — |
+| `SNR-ENG-522` | error | The SoundFont file is too large | The file is larger, or has more presets, instruments, zones or samples, than SONARITHM loads. The message names the limit. Use a smaller SoundFont, or one with only the presets you need. | — |
+| `SNR-ENG-523` | warning | Glides on a SoundFont track play the mallet preset | SoundFont voices play the track's notes; its glides play the mallet preset until SoundFont glides arrive. Use notes instead of glides on this track to hear the SoundFont throughout. | SDR-29 |
+| `SNR-ENG-524` | error | The SoundFont has no preset at this bank and program | Set the instrument's `bank` and `program` to a preset the file has; the message lists the first few. Both default to 0. | — |
 
 Owner: `sonarithm-echometric`. Numbers SNR-ENG-600 to SNR-ENG-699.
 

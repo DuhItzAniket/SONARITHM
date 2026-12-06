@@ -55,14 +55,14 @@ pub fn sine_sf2(sample_rate: u32, frequency_hz: f64, periods: u32) -> Vec<u8> {
     smpl.resize(smpl.len() + 2 * TAIL as usize, 0);
 
     let info = list(
-        b"INFO",
+        *b"INFO",
         &[
-            chunk(b"ifil", &u16s(&[2, 1])),
-            chunk(b"isng", b"EMU8000\0"),
-            chunk(b"INAM", b"SONARITHM sine fixture\0\0"),
+            chunk(*b"ifil", &u16s(&[2, 1])),
+            chunk(*b"isng", b"EMU8000\0"),
+            chunk(*b"INAM", b"SONARITHM sine fixture\0\0"),
         ],
     );
-    let sdta = list(b"sdta", &[chunk(b"smpl", &smpl)]);
+    let sdta = list(*b"sdta", &[chunk(*b"smpl", &smpl)]);
 
     let mut phdr = preset_header("sine", 0, 0);
     phdr.extend(preset_header("EOP", 0, 1));
@@ -85,17 +85,17 @@ pub fn sine_sf2(sample_rate: u32, frequency_hz: f64, periods: u32) -> Vec<u8> {
     let mut shdr = sample_header("sine", length, rate, root, correction, 1);
     shdr.extend(sample_header("EOS", 0, 0, 0, 0, 0));
     let pdta = list(
-        b"pdta",
+        *b"pdta",
         &[
-            chunk(b"phdr", &phdr),
-            chunk(b"pbag", &pbag),
-            chunk(b"pmod", &pmod),
-            chunk(b"pgen", &pgen),
-            chunk(b"inst", &inst),
-            chunk(b"ibag", &ibag),
-            chunk(b"imod", &imod),
-            chunk(b"igen", &igen),
-            chunk(b"shdr", &shdr),
+            chunk(*b"phdr", &phdr),
+            chunk(*b"pbag", &pbag),
+            chunk(*b"pmod", &pmod),
+            chunk(*b"pgen", &pgen),
+            chunk(*b"inst", &inst),
+            chunk(*b"ibag", &ibag),
+            chunk(*b"imod", &imod),
+            chunk(*b"igen", &igen),
+            chunk(*b"shdr", &shdr),
         ],
     );
 
@@ -103,13 +103,13 @@ pub fn sine_sf2(sample_rate: u32, frequency_hz: f64, periods: u32) -> Vec<u8> {
     body.extend(info);
     body.extend(sdta);
     body.extend(pdta);
-    chunk(b"RIFF", &body)
+    chunk(*b"RIFF", &body)
 }
 
 /// A RIFF chunk: id, little-endian size, body, and a pad byte after an odd body.
-fn chunk(id: &[u8; 4], body: &[u8]) -> Vec<u8> {
+fn chunk(id: [u8; 4], body: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(body.len() + 9);
-    out.extend_from_slice(id);
+    out.extend_from_slice(&id);
     out.extend_from_slice(&u32::try_from(body.len()).unwrap_or(u32::MAX).to_le_bytes());
     out.extend_from_slice(body);
     if !body.len().is_multiple_of(2) {
@@ -119,12 +119,12 @@ fn chunk(id: &[u8; 4], body: &[u8]) -> Vec<u8> {
 }
 
 /// A `LIST` chunk of `kind` holding `parts`.
-fn list(kind: &[u8; 4], parts: &[Vec<u8>]) -> Vec<u8> {
+fn list(kind: [u8; 4], parts: &[Vec<u8>]) -> Vec<u8> {
     let mut body = kind.to_vec();
     for part in parts {
         body.extend_from_slice(part);
     }
-    chunk(b"LIST", &body)
+    chunk(*b"LIST", &body)
 }
 
 /// `name` in a 20-byte, zero-padded field (cut to 19 bytes).

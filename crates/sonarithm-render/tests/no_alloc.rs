@@ -245,6 +245,10 @@ fn rt_audification_never_allocates_on_the_audio_thread() {
 /// Stop, Pause, a plan swap and skipped notes allocate nothing on it. The instrument here
 /// is a fixed-slot sine, so any allocation counted is the graph's.
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one scripted session covers every transport command"
+)]
 fn rt_external_instruments_never_allocate_on_the_audio_thread() {
     use std::collections::BTreeMap;
 
@@ -301,6 +305,10 @@ fn rt_external_instruments_never_allocate_on_the_audio_thread() {
     struct Fake;
 
     impl PreparedInstrument for Fake {
+        #[expect(
+            clippy::unnecessary_literal_bound,
+            reason = "the trait returns a name borrowed from the instrument"
+        )]
         fn name(&self) -> &str {
             "fake"
         }

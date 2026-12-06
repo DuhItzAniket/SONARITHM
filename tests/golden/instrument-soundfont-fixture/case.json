@@ -10,8 +10,23 @@
     "lufsDelta": 0.1,
     "centroidRelative": 0.01
   },
-  "reference": null,
-  "reason": "Case added in C04-T04; the first reference is written with `cargo xtask golden --update` on a builder slot.",
+  "reference": {
+    "platform": "windows-x86_64",
+    "sha256": "sha256:b3794fe32d4bc47bed42944424c3d75142bf2144d589ae744521822bcb95d61f",
+    "frames": 240000,
+    "integratedLufs": -40.0,
+    "truePeakDbtp": -31.537,
+    "peakDbfs": -31.545,
+    "rmsDbfs": -41.779,
+    "centroidHz": [
+      266.2,
+      501.8,
+      579.7,
+      343.2,
+      333.5
+    ]
+  },
+  "reason": "First reference (C04-T04): SoundFont playback of a generated sine",
   "sineSoundfont": {
     "name": "fixture",
     "frequencyHz": 440.0,

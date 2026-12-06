@@ -104,15 +104,22 @@ fn sdr_29_default_instrument_unchanged_with_instruments() {
     );
 }
 
-/// The library presets render without the unknown-instrument warning; a `SoundFont` name
-/// plays the mallet with it until C04-T04 (OD-22: nothing is bundled).
+/// The library presets plan without the unknown-instrument warning. A `SoundFont` named
+/// in `instruments` must be read before rendering (C04-T04): here its file does not
+/// exist, so rendering refuses with its name, and a plan made without the prepared table
+/// plays the mallet with `SNR-RENDER-001` (OD-22: nothing is bundled).
 #[test]
-fn library_presets_render_and_a_soundfont_name_warns_until_c04_t04() {
+fn library_presets_plan_and_an_unread_soundfont_is_refused_by_name() {
     let snr = Sonarithm::new();
     let compiled = snr.compile(&Spec::from_json_str(SPEC).unwrap()).unwrap();
-    let options = sonarithm::RenderOptions::default();
-    let (bytes, _) = snr.render_wav(&compiled, &options).unwrap();
-    assert!(bytes.len() > 44, "a WAV with samples");
+    let Err(error) = sonarithm::prepare_instruments(&compiled) else {
+        panic!("sounds/piano.sf2 does not exist");
+    };
+    assert!(error.to_string().contains("`piano`"), "{error}");
+    assert!(
+        snr.render_wav(&compiled, &sonarithm::RenderOptions::default())
+            .is_err()
+    );
     let plan = sonarithm_render::RenderPlan::build(
         compiled.score(),
         &sonarithm_render::PlanConfig::new(sonarithm_core::SampleRate::HZ_48000),
