@@ -468,6 +468,12 @@ impl App {
             )
         })?;
         value["data"]["source"] = serde_json::json!({ "kind": "dataset", "id": dataset });
+        // A function's critical points are its insights and earcons (C03-T08c, A11Y-28): the
+        // facade's own function-spec block, so the explorer's N and Shift+N reach them. Other
+        // datasets' quick specs are unchanged.
+        if open.function.is_some() {
+            value["analysis"] = sonarithm::function_analysis();
+        }
         let text = serde_json::to_string_pretty(&value).unwrap_or_default();
         let reply = self.spec_set(text)?;
         self.changed();

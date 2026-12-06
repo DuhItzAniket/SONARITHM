@@ -277,6 +277,19 @@ fn sdr_38_marks_follow_the_profile_in_quick_specs() {
     }
 }
 
+/// C03-T08c: Quick spec over data that is not a function is exactly what it was before
+/// functions gained their critical-point analysis (the snapshot was taken with the old
+/// `spec_quick`), so only function datasets changed.
+#[test]
+fn c03_t08c_quick_spec_on_data_is_unchanged() {
+    let mut h = Harness::new("quick-unchanged");
+    let csv = h.csv();
+    h.ok(&json!({ "command": "dataset_open", "args": { "path": csv } }));
+    let quick = h.ok(&json!({ "command": "spec_quick",
+        "args": { "dataset": "d1", "x": "day", "y": "temp" } }));
+    insta::assert_snapshot!(quick["text"].as_str().unwrap());
+}
+
 #[test]
 fn sdr_38_polarity_by_concept_comes_from_the_profile() {
     let mut h = Harness::new("concept");

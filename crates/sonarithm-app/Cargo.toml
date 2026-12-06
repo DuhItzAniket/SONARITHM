@@ -36,6 +36,8 @@ zip = { workspace = true, features = ["deflate-flate2-zlib-rs"] }
 [dev-dependencies]
 # Counts allocations in the project-memory test only (RFC-0002 §6, condition B).
 allocation-counter.workspace = true
+# Snapshots of specs the app core writes, such as Quick spec's (C03-T08c).
+insta.workspace = true
 proptest.workspace = true
 # The cue sidecar of a narrated Score in the speech tests (B03-T07).
 sonarithm-export.workspace = true

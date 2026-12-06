@@ -77,8 +77,8 @@ pub use chart::{Chart, read_chart_bytes, summary_diagnostic, summary_sentence};
 pub use compiled::{Compiled, Description, DiagnosticCounts, Summary, TrackSummary};
 pub use error::Error;
 pub use function::{
-    CriticalPoint, ExpressionCheck, FUNCTION_DURATION_S, Function, check_expression, function_spec,
-    read_function, read_function_with_ids,
+    CriticalPoint, ExpressionCheck, FUNCTION_DURATION_S, Function, check_expression,
+    function_analysis, function_spec, read_function, read_function_with_ids,
 };
 pub use quick::{QUICK_DATASET, Quick};
 pub use render::{
