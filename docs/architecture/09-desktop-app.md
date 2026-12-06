@@ -197,6 +197,11 @@ The UI calls an `IpcTransport` interface (`invoke`, `subscribe`, `binary`). The 
 - **The `export` machine** (`apps/desktop/src/export/machine.ts`) mirrors the job: `idle` → `choosing` → `ready` → `starting` → `running` → `finished` | `failed` | `cancelling` → `cancelled`, and `starting` → `confirming` → `starting` (Replace) or `ready` (Cancel) for a file that exists. It moves past `starting` only on the app core's reply and the `jobs` channel's events for its own job, and sends nothing itself. A model-based test walks every event sequence up to six long with XState's pure `transition` and checks its invariants.
 - **What is said.** The start once ("Exporting temps.wav."); never each progress step: the progress bar shows its percentage as text and is read on demand (A11Y-17); the result once, with length, sample rate and loudness ("Exported temps.wav: 1 minute 31 seconds, 48 kilohertz, -16.1 LUFS. Cues in temps.cues.vtt."; T-11); a failure at once (assertive) with its cause; a cancel ("Export cancelled."). Closing the dialog leaves a running export to finish, and its result is still said.
 
+**As built (C03-T08c): functions, part 3.**
+
+- **Insights.** Quick spec over a function dataset adds the facade's own analysis block (`sonarithm::function_analysis()`, which `function_spec` also uses), so the function's critical points are navigation-tree insights and play as earcons. The explorer's N and Shift+N step through them, and the critical-point list marks the one under Rust's one cursor. Quick spec over other data is unchanged.
+- **Applying k.** The audification calculator's Apply writes the readout's k to an audification track of the session spec that reads this dataset: `/tracks/<i>/audify/k`, as one undoable `spec_apply` through the spec store (B05-T03), so the editor and undo agree. With several such tracks, a Track select comes first. When it cannot apply (no such track, or a k that will not compile), the reason is visible text beside the disabled button. Success is said once, politely; a refusal is said assertively.
+
 ## 4. Security model
 
 | Control | Setting |

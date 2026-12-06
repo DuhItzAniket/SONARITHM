@@ -107,6 +107,8 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("keys", "20")
         .text("rule", "reserved")
         .text("other", "21")
+        // Applying k to a track (C03-T08c): the track id is data.
+        .text("track", "31")
         // The spec editor (B05-T03).
         .number("errors", 2.0)
         .number("warnings", 1.0)

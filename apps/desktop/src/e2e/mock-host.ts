@@ -11,6 +11,7 @@ import type {
   Event,
   FunctionInfo,
   MockHandlers,
+  NavOutcome,
   Request,
   Settings,
   StreamInfo,
@@ -498,6 +499,65 @@ function streamAct(
     next === null
       ? streams.filter((s) => s.id !== id)
       : streams.map((s) => (s.id === id ? next : s));
+}
+
+/**
+ * N and Shift+N on an open function (C03-T08c, T-18), as the app core answers them once
+ * Quick spec asks for its critical points: the next or previous critical point with a row,
+ * said as the point's text, the cursor on it at the insight level. Off the ends it stays
+ * and plays E-BOUNDARY; without a function it is invalid ("no insights").
+ */
+function insightMove(direction: 1 | -1) {
+  // The explored function: the cursor's, else the one opened last (the Score's data).
+  const datasetId =
+    cursor.dataset !== null && functions.has(cursor.dataset)
+      ? cursor.dataset
+      : ([...functions.keys()].at(-1) ?? null);
+  const points = (functions.get(datasetId ?? "")?.criticalPoints ?? [])
+    .flatMap((point) =>
+      point.row === null ? [] : [{ row: point.row, text: point.text }],
+    )
+    .sort((a, b) => a.row - b.row);
+  const at = cursor.row ?? -1;
+  const target =
+    direction === 1
+      ? points.find((point) => point.row > at)
+      : points.findLast((point) => point.row < at);
+  const outcome: NavOutcome =
+    points.length === 0
+      ? "invalid"
+      : target === undefined
+        ? "boundary"
+        : "moved";
+  if (target !== undefined) say(target.text);
+  const moved =
+    target === undefined ? cursor : moveCursor(target.row, "nav", datasetId);
+  return {
+    reply: "nav" as const,
+    cursor:
+      target === undefined
+        ? moved
+        : {
+            ...moved,
+            path: [
+              ...moved.path,
+              { level: "insight" as const, label: target.text },
+            ],
+          },
+    outcome,
+    edge: outcome === "boundary" ? (direction === 1 ? "last" : "first") : null,
+    reason: outcome === "invalid" ? "noInsights" : null,
+    included: null,
+    earcon:
+      outcome === "boundary"
+        ? "E-BOUNDARY"
+        : outcome === "invalid"
+          ? "E-INVALID"
+          : null,
+    highlight: null,
+    cue: outcome === "moved" && !transport.muted,
+    announced: true,
+  };
 }
 
 /** The spec commands (B05-T03). */
@@ -1025,7 +1085,11 @@ const handlers: MockHandlers = {
   },
   stream_list: () => streamsReply(),
   nav_move: (request) => {
-    const step = navMove(request.args.verb.verb);
+    const verb = request.args.verb.verb;
+    if (verb === "nextInsight" || verb === "previousInsight") {
+      return insightMove(verb === "nextInsight" ? 1 : -1);
+    }
+    const step = navMove(verb);
     return {
       reply: "nav" as const,
       cursor: moveCursor(step.row, "nav"),

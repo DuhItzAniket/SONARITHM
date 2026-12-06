@@ -156,6 +156,36 @@ fn a_function_opens_as_a_dataset_the_cursor_and_the_cues_use() {
     );
 }
 
+/// C03-T08c (A11Y-23, A11Y-28): Quick spec over a function asks for its critical points, as
+/// the facade's own function spec does, so the explorer's N reaches them and the cues have
+/// their earcons. Before this, a function opened in the app had no insights at all.
+#[test]
+fn a11y_28_quick_spec_on_a_function_has_its_critical_points() {
+    let mut h = Harness::new("function-quick");
+    h.ok(&cubic());
+    let quick = h.ok(&json!({ "command": "spec_quick",
+        "args": { "dataset": "d1", "x": "x", "y": "y" } }));
+    let text: Value = serde_json::from_str(quick["text"].as_str().unwrap()).unwrap();
+    assert_eq!(text["analysis"], sonarithm::function_analysis());
+    let report = h.ok(&json!({ "command": "compile" }));
+    assert_eq!(report["ok"], true, "{report}");
+    let cues = report["score"]["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "curvasona.cues")
+        .unwrap_or_else(|| panic!("no earcons: {report}"));
+    assert_eq!(cues["events"], 5, "three zeros, two extrema");
+    let moved = h.ok(&json!({ "command": "nav_move",
+        "args": { "verb": { "verb": "nextInsight" } } }));
+    assert_eq!(moved["outcome"], "moved", "{moved}");
+    // N lands on the first critical point in x order, the zero at x = -√3, with the
+    // landmark earcon; the cursor goes to the insight's point (A11Y-10).
+    assert_eq!(moved["earcon"], "E-LANDMARK", "{moved}");
+    let x = moved["cursor"]["x"].as_f64().unwrap();
+    assert!((x + 3f64.sqrt()).abs() < 1e-9, "N lands on a zero: {moved}");
+}
+
 #[test]
 fn a_function_that_cannot_be_sampled_is_an_error_with_its_code() {
     let mut h = Harness::new("function-bad");
