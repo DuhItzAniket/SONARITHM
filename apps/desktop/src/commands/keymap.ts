@@ -112,6 +112,21 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     keys: [],
   },
   {
+    // C02-T11, keyboard §5.12: the Points tab; unbound by default.
+    id: "view.points",
+    name: "command-view-points",
+    scope: "global",
+    keys: [],
+  },
+  {
+    // C02-T11, keyboard §5.12: the next point in a series' lowest-confidence stretch, the
+    // stretch announcements name (C02-T09, OD-07); unbound by default.
+    id: "points.nextLowestConfidence",
+    name: "command-points-next-lowest",
+    scope: "global",
+    keys: [],
+  },
+  {
     id: "app.preferences",
     name: "command-app-preferences",
     scope: "global",

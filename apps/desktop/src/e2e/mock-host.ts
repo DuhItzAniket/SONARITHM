@@ -213,15 +213,88 @@ function mockDataset(): DatasetSummary | null {
     unit,
     concept: null,
   });
+  // `{ rows, chart: true }`: the dataset was read from a chart, so it has points to correct
+  // (C02-T11) and carries the extraction summary.
+  const chart =
+    typeof wanted === "object" &&
+    wanted !== null &&
+    Reflect.get(wanted, "chart") === true;
   return {
     id: "mock-1",
     name: "Readings",
     rows,
     fields: [field("time", "s"), field("temperature", "°C")],
-    diagnostics: [],
+    diagnostics: chart
+      ? [
+          {
+            severity: "info",
+            code: "SNR-ENG-385",
+            rules: [],
+            message:
+              "6 points: 0 exact, 0 calibrated, 6 estimated, median confidence 0.58",
+            pointer: null,
+          },
+        ]
+      : [],
   };
 }
 const dataset = mockDataset();
+
+/**
+ * The correction view's points (C02-T11): six estimated points of one series on the mock
+ * chart image, with a dip in confidence (rows 2 to 4, the lowest-confidence stretch).
+ * Edits change them as the app core would: a moved point is edited with no confidence, a
+ * deleted one goes, an added one is `+e<n>`.
+ */
+interface MockPoint {
+  id: string;
+  series: string;
+  x: string;
+  y: number | null;
+  provenance: string;
+  confidence: number | null;
+  lowest: boolean;
+}
+const mockPoints: MockPoint[] = [0.9, 0.85, 0.3, 0.25, 0.35, 0.8].map(
+  (confidence, i) => ({
+    id: `Series 1#${String(i)}`,
+    series: "Series 1",
+    x: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"][i] ?? "",
+    y: [10, 30, 60, 45, 80, 70][i] ?? 0,
+    provenance: "cv_estimate",
+    confidence,
+    lowest: i >= 2 && i <= 4,
+  }),
+);
+const mockEdits: { id: string }[] = [];
+// Edit IDs are never reused in a session, as the app core numbers them (ADR-0017).
+let mockNextEdit = 1;
+// How many times a page carried the image: the view asks for it on the first load only.
+let mockImageSends = 0;
+// How to take back each edit, newest last, for an undo from elsewhere (the history).
+const mockUndo: (() => void)[] = [];
+
+function correctionsReply() {
+  return { reply: "corrections" as const, ...correctionsState() };
+}
+
+function correctionsState() {
+  return {
+    dataset: dataset?.id ?? "d1",
+    text: JSON.stringify({ format: "sonarithm-corrections", edits: mockEdits }),
+    edits: mockEdits.length,
+    notApplied: [],
+    editable: true,
+    undoToken: mockEdits.length,
+    summary: dataset ?? {
+      id: "d1",
+      name: "rain.png",
+      rows: mockPoints.length,
+      fields: [],
+      diagnostics: [],
+    },
+  };
+}
 
 /** A table page of the mock dataset, encoded as the app core does (ADR-0017 §6). */
 function tablePage(args: {
@@ -616,7 +689,132 @@ function audifyReadout(wanted: number | null) {
   };
 }
 
+/** The dataset a calibrated chart image opens as (C02-T10). */
+function applied() {
+  return {
+    reply: "dataset" as const,
+    ...(dataset ?? {
+      id: "d1",
+      name: "rain.png",
+      rows: 0,
+      fields: [],
+      diagnostics: [],
+    }),
+    name: "rain.png",
+    diagnostics: [
+      {
+        severity: "info",
+        code: "SNR-ENG-385",
+        rules: [],
+        message:
+          "36 points: 0 exact, 0 calibrated, 36 estimated, median confidence 0.82",
+        pointer: null,
+      },
+    ],
+  };
+}
+
 const handlers: MockHandlers = {
+  chart_points: (request) => {
+    const { offset, limit } = request.args;
+    const withImage = offset === 0 && request.args.image;
+    if (withImage) mockImageSends += 1;
+    const points = mockPoints
+      .slice(offset, offset + (limit ?? 500))
+      .map((p, i) => ({
+        ...p,
+        row: offset + i,
+        // On the mock image: x from 20 to 180, y from 100 (0) up to 10 (100).
+        at:
+          p.y === null
+            ? null
+            : ([20.5 + (offset + i) * 32, 100.5 - p.y * 0.9] as [
+                number,
+                number,
+              ]),
+      }));
+    return {
+      reply: "chart_points" as const,
+      dataset: request.args.dataset,
+      total: mockPoints.length,
+      offset,
+      points,
+      image: withImage
+        ? { image: CHART_IMAGE, widthPx: 200, heightPx: 120 }
+        : null,
+      editable: true,
+    };
+  },
+  corrections_export: () => correctionsReply(),
+  corrections_import: (request) => {
+    return {
+      reply: "corrections_import" as const,
+      dataset: request.args.dataset,
+      applies: ["e1", "e2"],
+      conflicts: ["e3"],
+      duplicates: [],
+      calibrationDiffers: false,
+      applied: request.args.confirm,
+      state: request.args.confirm ? correctionsState() : null,
+    };
+  },
+  chart_point_edit: (request) => {
+    const { edit } = request.args;
+    const id = `e${String(mockNextEdit)}`;
+    if (edit.op === "add") {
+      mockUndo.push(() => {
+        const at = mockPoints.findIndex((p) => p.id === `+${id}`);
+        if (at >= 0) mockPoints.splice(at, 1);
+      });
+      mockPoints.push({
+        id: `+${id}`,
+        series: edit.series,
+        x: String(edit.x),
+        y: edit.y,
+        provenance: "user_edited",
+        confidence: null,
+        lowest: false,
+      });
+    } else {
+      const at = mockPoints.findIndex((p) => p.id === edit.point);
+      const found = mockPoints[at];
+      if (found === undefined) {
+        throw new IpcFailure({
+          code: "SNR-APP-097",
+          message: `The dataset has no point \`${edit.point}\`; ask for its points again.`,
+          hint: null,
+          pointer: null,
+        });
+      }
+      // The value the view showed must still be the point's value (SNR-APP-098).
+      if (edit.was !== found.y) {
+        throw new IpcFailure({
+          code: "SNR-APP-098",
+          message: `Point \`${edit.point}\` has changed since it was shown; ask for its points again.`,
+          hint: null,
+          pointer: null,
+        });
+      }
+      const before = { ...found };
+      mockUndo.push(() => {
+        const now = mockPoints.findIndex((p) => p.id === before.id);
+        if (now >= 0) mockPoints[now] = before;
+        else mockPoints.splice(at, 0, before);
+      });
+      if (edit.op === "move") {
+        found.y = edit.y;
+        found.provenance = "user_edited";
+        found.confidence = null;
+        found.lowest = false;
+      } else {
+        mockPoints.splice(at, 1);
+      }
+    }
+    mockEdits.push({ id });
+    mockNextEdit += 1;
+    emit({ event: "corrections_changed", dataset: request.args.dataset });
+    return correctionsReply();
+  },
   chart_raster_open: (request) => {
     const name = request.args.path.split(/[\\/]/).pop() ?? "chart.png";
     return {
@@ -687,27 +885,14 @@ const handlers: MockHandlers = {
       values: { x: table(along(0, 200)), y: table(along(1, 120)) },
     };
   },
-  chart_calibration_apply: () => ({
-    reply: "dataset" as const,
-    ...(dataset ?? {
-      id: "d1",
-      name: "rain.png",
-      rows: 0,
-      fields: [],
-      diagnostics: [],
-    }),
-    name: "rain.png",
-    diagnostics: [
-      {
-        severity: "info",
-        code: "SNR-ENG-385",
-        rules: [],
-        message:
-          "36 points: 0 exact, 0 calibrated, 36 estimated, median confidence 0.82",
-        pointer: null,
-      },
-    ],
-  }),
+  // `window.__SONARITHM_MOCK_SLOW_READ__ = <ms>` delays the read, so a test can cancel it.
+  chart_calibration_apply: async () => {
+    const slow: unknown = Reflect.get(window, "__SONARITHM_MOCK_SLOW_READ__");
+    if (typeof slow === "number") {
+      await new Promise((resolve) => setTimeout(resolve, slow));
+    }
+    return applied();
+  },
   chart_raster_close: (request) => ({
     reply: "raster_closed" as const,
     id: request.args.id,
@@ -893,6 +1078,16 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     });
   },
   emit,
+  /** Undoes the newest correction as the history would, and says so (`corrections_changed`). */
+  undoCorrection() {
+    mockUndo.pop()?.();
+    mockEdits.pop();
+    emit({ event: "corrections_changed", dataset: dataset?.id ?? "d1" });
+  },
+  /** How many `chart_points` pages carried the image. */
+  imageSends(): number {
+    return mockImageSends;
+  },
   /** Moves the cursor as another view would, such as the plot (B04-T06). */
   moveCursor,
   /** The cursor as the mock host holds it. */

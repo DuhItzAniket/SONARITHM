@@ -75,6 +75,9 @@ fn raster_requests(dir: &TempDir) -> Vec<Value> {
     ]
 }
 
+/// One request per command, in an order the dataset IDs depend on (`d1`, `d2`, `d3`), so
+/// the list stays one function however long it grows.
+#[allow(clippy::too_many_lines, reason = "a list of requests, in order")]
 fn requests(dir: &TempDir) -> Vec<Value> {
     let csv = dir.path().join("t.csv");
     std::fs::write(&csv, CSV).unwrap();
@@ -171,6 +174,8 @@ fn requests(dir: &TempDir) -> Vec<Value> {
             "op": "move", "id": "e1", "series": "north", "point": 0, "was": { "y": 99.2 }, "to": { "y": 100 }, "before": { "class": "exact" } } }] } }),
         json!({ "command": "corrections_export", "args": { "dataset": "d2", "path": corrections } }),
         json!({ "command": "corrections_import", "args": { "dataset": "d2", "path": corrections } }),
+        json!({ "command": "chart_points", "args": { "dataset": "d2", "limit": 3 } }),
+        json!({ "command": "chart_point_edit", "args": { "dataset": "d2", "edit": { "op": "add", "series": "south", "x": "Dec", "y": 1.0 } } }),
         json!({ "command": "function_check", "args": { "expr": "x^2 - 1" } }),
         json!({ "command": "function_open", "args": { "expr": "sin(x)", "domain": [0, 10] } }),
         json!({ "command": "function_info", "args": { "dataset": "d3" } }),

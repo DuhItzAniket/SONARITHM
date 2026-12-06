@@ -528,6 +528,29 @@ pub const RASTER_SESSION: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// A chart point named by an edit is not in the dataset (C02-T11).
+pub const UNKNOWN_POINT: CodeInfo = CodeInfo {
+    code: "SNR-APP-097",
+    severity: Severity::Error,
+    summary: "That chart point is not in the dataset",
+    help: "The point may have been deleted or the chart read again since the list was \
+           shown. Ask for the points again and choose one from the new list. Nothing was \
+           changed.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// A chart point's value is no longer the one an edit was made on (C02-T11).
+pub const POINT_CHANGED: CodeInfo = CodeInfo {
+    code: "SNR-APP-098",
+    severity: Severity::Error,
+    summary: "That chart point has changed since it was shown",
+    help: "Another edit, an undo or an import changed it. Ask for the points again, check \
+           the point, then correct it. Nothing was changed.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every `SNR-APP` code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::App,
@@ -581,6 +604,8 @@ pub const CODES: CodeTable = CodeTable {
         MODALITY_LOCKOUT,
         NOTHING_TO_RELINK,
         RASTER_SESSION,
+        UNKNOWN_POINT,
+        POINT_CHANGED,
     ],
 };
 

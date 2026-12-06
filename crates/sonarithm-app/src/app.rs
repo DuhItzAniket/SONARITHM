@@ -39,6 +39,7 @@ mod cursor;
 mod functions;
 mod modalities;
 mod nav;
+mod points;
 mod profiles;
 mod projects;
 mod raster;
@@ -291,19 +292,7 @@ impl App {
             Request::DevicesList => self.devices(),
             Request::DeviceSelect { id } => self.device_select(id),
             Request::AnnounceRepeat => self.announce_repeat(),
-            Request::StreamOffer {
-                transport,
-                url,
-                port,
-                topic,
-                path,
-            } => self.stream_offer(
-                &transport,
-                url.as_deref(),
-                port.as_deref(),
-                topic.as_deref(),
-                path.as_deref(),
-            ),
+            request @ Request::StreamOffer { .. } => self.stream_offer_request(request),
             Request::StreamConnect { token } => self.stream_connect(token),
             Request::StreamPause { id } => self.stream_act(id, StreamAction::Pause),
             Request::StreamResume { id } => self.stream_act(id, StreamAction::Resume),
@@ -326,7 +315,9 @@ impl App {
             request @ (Request::CorrectionsGet { .. }
             | Request::CorrectionsApply { .. }
             | Request::CorrectionsExport { .. }
-            | Request::CorrectionsImport { .. }) => self.corrections_request(request),
+            | Request::CorrectionsImport { .. }
+            | Request::ChartPoints { .. }
+            | Request::ChartPointEdit { .. }) => self.corrections_request(request),
             Request::ProjectNew => Ok(self.project_new()),
             Request::ProjectOpen { path } => self.project_open(Path::new(&path)),
             Request::ProjectOpenRecent { index } => self.project_open_recent(index),
@@ -357,6 +348,27 @@ impl App {
             Request::BrailleRoute { cell } => self.braille_route(cell),
             Request::NavQuery { query } => self.nav_query(&query),
         }
+    }
+
+    /// `stream_offer`'s arguments from its request (kept out of [`App::run`] for its length).
+    fn stream_offer_request(&mut self, request: Request) -> Result<Reply, IpcError> {
+        let Request::StreamOffer {
+            transport,
+            url,
+            port,
+            topic,
+            path,
+        } = request
+        else {
+            return Err(IpcError::new(&codes::BAD_REQUEST, "Not a stream offer."));
+        };
+        self.stream_offer(
+            &transport,
+            url.as_deref(),
+            port.as_deref(),
+            topic.as_deref(),
+            path.as_deref(),
+        )
     }
 
     /// Runs an editing command and, when it succeeds, marks the session changed (and
@@ -597,7 +609,22 @@ impl App {
     fn datasets_request(&mut self, request: Request) -> Result<Reply, IpcError> {
         match request {
             Request::DatasetOpen { path } => self.edit(|app| app.dataset_open(Path::new(&path))),
-            Request::DatasetClose { id } => self.edit(|app| app.dataset_close(&id)),
+            Request::DatasetClose { id } => {
+                // A dataset closed straight after the read that opened it, with nothing in
+                // between, leaves the project as unsaved as it was before (#517 review).
+                let restore = self
+                    .raster
+                    .last_read
+                    .take()
+                    .and_then(|(read, unsaved, at)| {
+                        (read == id && at == self.project.changes).then_some(unsaved)
+                    });
+                let reply = self.edit(|app| app.dataset_close(&id))?;
+                if let Some(unsaved) = restore {
+                    self.project.unsaved = unsaved;
+                }
+                Ok(reply)
+            }
             Request::DatasetList => Ok(self.datasets()),
             Request::DatasetRelinkCheck { id } => self.dataset_relink_check(&id),
             Request::DatasetRelink { id } => self.dataset_relink(&id),
@@ -1242,7 +1269,8 @@ fn open_chart(
             }
             let extractor = chart.report().extractor.clone();
             let version = chart.bundle().source().extractor_version.clone();
-            let state = corrections::ChartState::new(bytes, name, &extractor, &version);
+            let mut state = corrections::ChartState::new(bytes, name, &extractor, &version);
+            state.set_points(chart.data());
             Ok(Some((chart.into_bundle(), diagnostics, state)))
         }
         Err(err) if chart_only => Err(err.diagnostics().iter().next().map_or_else(

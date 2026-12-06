@@ -107,6 +107,10 @@ pub struct Series {
     /// The indices of points a person corrected (C02-T06): `user_edited`, with no
     /// confidence, whatever the series' class (03 §4). Ascending.
     pub user_edited: Vec<usize>,
+    /// Each point's stable ID (RFC-0005 §4) once corrections have applied: `<series>#<n>`
+    /// for an extracted point (its index before any edit), `+e<n>` for an added one. Empty
+    /// when no correction applied, which means [`Series::point_id`]'s default (C02-T11).
+    pub ids: Vec<String>,
 }
 
 impl Series {
@@ -121,7 +125,18 @@ impl Series {
             residual: None,
             confidences: Vec::new(),
             user_edited: Vec::new(),
+            ids: Vec::new(),
         }
+    }
+
+    /// The stable ID an edit names point `index` by: from [`Series::ids`] after
+    /// corrections, else `<series>#<index>`.
+    #[must_use]
+    pub fn point_id(&self, index: usize) -> String {
+        self.ids
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| format!("{}#{index}", self.name))
     }
 }
 

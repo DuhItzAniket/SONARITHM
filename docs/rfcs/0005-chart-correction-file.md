@@ -101,7 +101,7 @@ Unknown keys in a version the reader knows are `SNR-SPEC-091` (strict reading, a
 **A raster chart's area (note, C02-T10, #516).** The file has no `area` key, and none is added: the format is unchanged.
 - **Writing:** the app writes the box it read as the calibration's `plotArea`.
 - **Reading in the app:** a `calibration` without a `plotArea` (a file from an older build, or one written by hand) is read through the anchors' area, as the calibration dialog's default `area` is (ADR-0017 "Raster calibration"). It is never read through a plot area detected from the axis lines.
-- **Compiling a spec:** PLOTSONA's chart source still detects the plot area first when `plotArea` is absent (RFC-0004 §5). Moving the spec path to the same rule is an open question.
+- **Compiling a spec:** a spec, and so the CLI, reads a chart source without `plotArea` through the plot area the axis lines bound first, then the anchors' area (RFC-0004 §5). The two paths differ on purpose and are documented, not aligned: on the DS-007 raster corpus both orders give the same scores and move no test record (F-244). #518 is closed by documentation; revisit it if a corpus with anchors on inner ticks shows a difference.
 
 ### 3. `chart`: binding by content
 

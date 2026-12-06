@@ -26,6 +26,13 @@ function sampleArgs(style: string): MessageArgs {
     count: { number: 3 },
     index: { number: 2 },
     total: { number: 5 },
+    // The correction view (C02-T11).
+    shown: { number: 4 },
+    applies: { number: 3 },
+    conflicts: { number: 1 },
+    duplicates: { number: 0 },
+    point: "29",
+    next: "30",
     unit: "furlongs",
     // Data arguments have no letters, so the test sees only catalogue text.
     text: "12.5",

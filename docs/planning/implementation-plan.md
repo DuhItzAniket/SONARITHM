@@ -523,6 +523,8 @@ These rows make AGENTS.md rules 7, 8 and 9 concrete for Stage C. The licence che
 | C02-T10 | **Accessible calibration and point-entry dialog.** A dialog to set axis anchors by keyboard (a crosshair moved by arrow keys with announced pixel and value, or typed coordinates) and to enter tick values; the scale kind; sanity-check results announced | Keyboard E2E of a full calibration; every field has a name, value and unit; axe passes; the owner's NVDA and Narrator check (HP-22) | A11Y-05, A11Y-26, A11Y-29; FR-007 | M | C02-T06, B02-T05 | Gate U, HP-22 | 10 §3.1, §5, keyboard-and-navigation §14 |
 | C02-T11 | **Correction view: point table, overlay, hear and edit.** A table of extracted points with confidence and provenance, an overlay on the image, a linked cursor, hear a point, edit, add and delete by keyboard; export and import of the correction file | Keyboard E2E: find a low-confidence point, hear it, correct it, and hear it announced as user-edited (task T-17); the overlay and table stay in sync; axe passes; HP-22 | A11Y-03, A11Y-05, A11Y-10, A11Y-24, A11Y-26, A11Y-29; FR-007 | L | C02-T06, C02-T10, B04-T05, B04-T06 | Gate U, HP-22 | 10 §5, keyboard-and-navigation §5.6, §6 |
 
+> **C02-T11 follow-up (2026-12-06):** the overlay is drawn for raster charts only. Vector charts (SVG, PDF, Office) have the points table and the Plot tab's highlight; drawing the vector file itself in the webview needs its own review (CSP, scripts inside SVG) before it is planned as a task.
+
 ### C03 · CURVASONA: functions and audification
 
 | Task | Description | Acceptance criteria | Rules and budgets | Size | Deps | Blocked on | Read |

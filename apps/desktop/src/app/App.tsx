@@ -36,6 +36,8 @@ import { ExportDialog } from "../export/ExportDialog.tsx";
 import { EditorBridge, SpecContext } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { SpecStore } from "../spec/store.ts";
+import { PointsView } from "../points/PointsView.tsx";
+import { SUMMARY_CODE } from "../points/model.ts";
 import { useTransport } from "../transport/useTransport.ts";
 import styles from "./App.module.css";
 import { ChunkBoundary } from "./ChunkBoundary.tsx";
@@ -241,6 +243,22 @@ export function App({
   useCommand("chart.openImage", () => {
     setChartImageOpen(true);
   });
+  // The correction view (C02-T11): a Points tab for a dataset read from a chart, which
+  // carries the extraction summary (10 §5).
+  const isChart =
+    dataset?.diagnostics.some((d) => d.code === SUMMARY_CODE) ?? false;
+  useCommand("view.points", () => {
+    if (isChart) setWorkspaceTab("points");
+  });
+  // "Next point of lowest confidence": the Points tab, then its next stretch point.
+  const [nextLowest, setNextLowest] = useState(0);
+  useCommand("points.nextLowestConfidence", () => {
+    if (!isChart) return;
+    flushSync(() => {
+      setWorkspaceTab("points");
+    });
+    setNextLowest((n) => n + 1);
+  });
 
   useEffect(() => {
     let live = true;
@@ -287,6 +305,7 @@ export function App({
               <Tab id="plot">{t.format("ui-tab-plot")}</Tab>
               <Tab id="table">{t.format("ui-tab-table")}</Tab>
               <Tab id="spec">{t.format("ui-tab-spec")}</Tab>
+              {isChart && <Tab id="points">{t.format("ui-tab-points")}</Tab>}
             </TabList>
             <TabPanel id="plot">
               {client !== null && dataset !== null ? (
@@ -355,6 +374,19 @@ export function App({
                 startText
               )}
             </TabPanel>
+            {isChart && client !== null && dataset !== null && (
+              <TabPanel id="points">
+                <PointsView
+                  // A new dataset is a new view: nothing of the last one's points remains.
+                  key={dataset.id}
+                  client={client}
+                  dataset={dataset}
+                  announcer={announcer}
+                  cursor={cursor}
+                  nextLowestRequest={nextLowest}
+                />
+              </TabPanel>
+            )}
           </Tabs>
         }
         inspector={
