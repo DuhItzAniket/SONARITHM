@@ -106,6 +106,7 @@ export const EVENT_CHANNELS = {
   live_notice: "app",
   cursor: "cursor",
   corrections_changed: "app",
+  files_dropped: "app",
 } as const;
 
 /** The commands whose reply is a binary view (ADR-0017 §6). */
@@ -879,7 +880,11 @@ error: IpcError, } | { "event": "cursor" } & CursorState | { "event": "correctio
 /**
  * The dataset's ID.
  */
-dataset: string, };
+dataset: string, } | { "event": "files_dropped", 
+/**
+ * The dropped files' paths, in the order the OS gave them.
+ */
+paths: Array<string>, };
 
 /**
  * The event channels of ADR-0017 §4.
@@ -909,7 +914,14 @@ fields: Array<FieldSummary>,
 /**
  * What the reader inferred or changed, as diagnostics.
  */
-diagnostics: Array<DiagnosticInfo>, };
+diagnostics: Array<DiagnosticInfo>, 
+/**
+ * For a chart, in the reply that opens it: the spec that plays it through its
+ * chart-type template, reading this dataset by its ID (as Quick spec does), never a
+ * path (rule 9). The UI applies it with `spec_set`, one undoable step (C01-T13).
+ * `null` for data, for a chart type with no template, and in every other reply.
+ */
+chartSpec: string | null, };
 
 /**
  * One field of a dataset, with its inferred semantics (03 §3).

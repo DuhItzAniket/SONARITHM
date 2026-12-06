@@ -25,8 +25,8 @@ use super::corrections::ChartState;
 use super::{App, Open, file_name, summarize};
 use crate::codes;
 use crate::ipc::{
-    AnchorText, AxisFitInfo, AxisTable, AxisValues, DatasetSummary, DiagnosticInfo, FitKeys, IpcError,
-    PlotAreaInfo, RasterCalibration, ReadArea, Reply, Request, ValueAt,
+    AnchorText, AxisFitInfo, AxisTable, AxisValues, DatasetSummary, DiagnosticInfo, FitKeys,
+    IpcError, PlotAreaInfo, RasterCalibration, ReadArea, Reply, Request, ValueAt,
 };
 
 /// The most calibration sessions open at once; a fifth drops the oldest.

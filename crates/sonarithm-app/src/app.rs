@@ -737,9 +737,14 @@ impl App {
     /// announcement, so it is spoken once and kept in the announcement history (A11Y-24;
     /// C01-T13). The UI does not say it again.
     pub(crate) fn announce_extraction(&self, summary: &DatasetSummary) {
-        if let Some(found) = summary.diagnostics.iter().find(|d| is_extraction_summary(d)) {
+        if let Some(found) = summary
+            .diagnostics
+            .iter()
+            .find(|d| is_extraction_summary(d))
+        {
             let text = found.message.clone();
-            self.transport.announce(Announcement::status(text.clone(), text));
+            self.transport
+                .announce(Announcement::status(text.clone(), text));
         }
     }
 
@@ -1284,6 +1289,15 @@ const DATA_EXTENSIONS: [&str; 8] = [
 /// cells being the chart's data.
 const CHART_EXTENSIONS: [&str; 6] = ["pptx", "docx", "svg", "pdf", "html", "htm"];
 
+/// A chart opened as a dataset: its table, the extraction's diagnostics (with the summary),
+/// its correction state, and its template spec ([`chart_template`]; C01-T13).
+type OpenedChart = (
+    DataBundle,
+    sonarithm_core::Diagnostics,
+    corrections::ChartState,
+    Option<String>,
+);
+
 /// The chart in `path` as a dataset, with the extraction's diagnostics and its summary
 /// sentence (`SNR-ENG-385`, 10 §5), or `None` for a data file. A file with a chart
 /// extension that holds no chart is an error; a `.json` file that holds none is data.
@@ -1292,15 +1306,7 @@ fn open_chart(
     name: &str,
     bundle: BundleId,
     table: TableId,
-) -> Result<
-    Option<(
-        DataBundle,
-        sonarithm_core::Diagnostics,
-        corrections::ChartState,
-        Option<String>,
-    )>,
-    IpcError,
-> {
+) -> Result<Option<OpenedChart>, IpcError> {
     let extension = path
         .extension()
         .and_then(|ext| ext.to_str())

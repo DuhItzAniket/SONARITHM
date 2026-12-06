@@ -58,6 +58,7 @@ const DATASET: DatasetSummary = {
     },
   ],
   diagnostics: [],
+  chartSpec: null,
 };
 
 void test("b04_t05 windows are aligned and the last one holds the last row", () => {

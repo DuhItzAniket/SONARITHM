@@ -46,8 +46,8 @@ export interface FilterNames {
 export function openOptions(title: string, names: FilterNames) {
   return {
     title,
-    multiple: false,
-    directory: false,
+    multiple: false as const,
+    directory: false as const,
     filters: [
       {
         name: names.data,
@@ -56,7 +56,7 @@ export function openOptions(title: string, names: FilterNames) {
       { name: names.chart, extensions: [...CHART_EXTENSIONS] },
       { name: names.project, extensions: [PROJECT_EXTENSION] },
     ],
-  } as const;
+  };
 }
 
 /** A path's file name, the only part the UI shows or says (rule 9). */

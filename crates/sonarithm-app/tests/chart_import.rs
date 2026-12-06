@@ -78,9 +78,10 @@ impl Harness {
 /// Whether `text` holds an absolute path: a drive letter (`C:\` or `C:/`), a UNC or root
 /// path inside a string, or the test's own folder.
 fn has_absolute_path(text: &str, dir: &Path) -> bool {
-    let drive = text.as_bytes().windows(3).any(|w| {
-        w[0].is_ascii_alphabetic() && w[1] == b':' && (w[2] == b'\\' || w[2] == b'/')
-    });
+    let drive = text
+        .as_bytes()
+        .windows(3)
+        .any(|w| w[0].is_ascii_alphabetic() && w[1] == b':' && (w[2] == b'\\' || w[2] == b'/'));
     drive
         || text.contains("\"/")
         || text.contains("\"\\\\")
@@ -165,5 +166,8 @@ fn c01_t13_the_path_check_finds_drive_letters_and_roots() {
     assert!(has_absolute_path("\"C:\\data\\rain.json\"", dir));
     assert!(has_absolute_path("\"d:/rain.json\"", dir));
     assert!(has_absolute_path("\"/home/rain.json\"", dir));
-    assert!(!has_absolute_path("{ \"id\": \"d1\", \"time\": \"12:30\" }", dir));
+    assert!(!has_absolute_path(
+        "{ \"id\": \"d1\", \"time\": \"12:30\" }",
+        dir
+    ));
 }
