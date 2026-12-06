@@ -13,9 +13,12 @@
 //! - `0 ≤ start < end ≤ len − 1`: the reader interpolates `data[i]` and `data[i + 1]` for
 //!   every `i < end`;
 //! - for a looping region (rustysynth loops only when `start_loop < end_loop`): `0 ≤
-//!   start_loop`, `end_loop ≤ len` and `start < end_loop`, so the first wrap lands inside
-//!   the loop; and a loop longer than the largest step the reader can take per sample plus
-//!   one, so one wrap per sample always suffices.
+//!   start_loop < end_loop ≤ end` (so the loop lies inside the sample) and `start <
+//!   end_loop`, so the first wrap lands inside the loop; and a loop longer than the largest
+//!   step the reader can take per sample plus one, so one wrap per sample always suffices.
+//!
+//! Keys need no clamping for safety: rustysynth starts only the regions whose key range
+//! contains the key played, and the bound uses each region's own range.
 //!
 //! The largest step is the region's pitch ratio at its highest pitch: the top of its key
 //! range, plus [`BEND_RANGE_SEMITONES`], plus the depths of its vibrato LFO, modulation LFO
@@ -74,7 +77,7 @@ pub(crate) fn check(font: &SoundFont, bank: i32, program: i32) -> Result<(), Str
                 if !looping {
                     continue;
                 }
-                if !(0 <= start_loop && end_loop <= len && start < end_loop) {
+                if !(0 <= start_loop && end_loop <= end && start < end_loop) {
                     return Err(format!(
                         "{} loops over samples {start_loop} to {end_loop}, outside its sample data",
                         place()
