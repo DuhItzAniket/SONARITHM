@@ -25,7 +25,7 @@ use super::corrections::ChartState;
 use super::{App, Open, file_name, summarize};
 use crate::codes;
 use crate::ipc::{
-    AnchorText, AxisFitInfo, AxisTable, AxisValues, DiagnosticInfo, FitKeys, IpcError,
+    AnchorText, AxisFitInfo, AxisTable, AxisValues, DatasetSummary, DiagnosticInfo, FitKeys, IpcError,
     PlotAreaInfo, RasterCalibration, ReadArea, Reply, Request, ValueAt,
 };
 
@@ -440,6 +440,7 @@ impl App {
         let mut state = ChartState::new(bytes, &pending.name, &extractor, &version);
         state.set_points(chart.data());
         state.file.calibration = Some(calibration);
+        let template = super::chart_template(&chart, &format!("d{number}"));
         let bundle = chart.into_bundle();
         self.next_dataset += 1;
         let summary = summarize(&format!("d{number}"), &pending.name, &bundle, &diagnostics);
@@ -457,7 +458,11 @@ impl App {
                 file: None,
             },
         );
-        Ok(Reply::Dataset(summary))
+        self.announce_extraction(&summary);
+        Ok(Reply::Dataset(DatasetSummary {
+            chart_spec: template,
+            ..summary
+        }))
     }
 
     fn raster_close(&mut self, id: u64) -> Result<Reply, IpcError> {

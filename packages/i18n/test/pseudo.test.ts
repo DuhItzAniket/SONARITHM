@@ -29,6 +29,7 @@ function sampleArgs(style: string): MessageArgs {
     // The correction view (C02-T11).
     shown: { number: 4 },
     applies: { number: 3 },
+    rows: { number: 12 },
     conflicts: { number: 1 },
     duplicates: { number: 0 },
     point: "29",

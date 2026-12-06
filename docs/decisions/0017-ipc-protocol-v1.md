@@ -361,6 +361,21 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 
 **Not here.** An overlay for vector charts (SVG, PDF, Office) would draw the file itself in the webview; that needs its own review (CSP, scripts in SVG) and is a plan follow-up of C02-T11. Retyping a point (`retype`) and edits of several points at once are not commands yet.
 
+#### Opening files
+
+> Amended 2026-12-06, C01-T13: the `dataset` reply's `chartSpec` and the `files_dropped` event added, approved by the coordinator under the owner's delegation, additive. `PROTOCOL_VERSION` stays 1 (§5).
+
+**Why.** The desktop app opens a data or chart file with `dataset_open`, from "Open…" (the OS open dialog, ADR-0033's amendment) or by dropping the file on the window. A chart should open in the explorer with its chart-type template, and only the app core has that template.
+
+* **`chartSpec`** on the `dataset` reply: for a chart, in the reply that opens it (`dataset_open`, `chart_calibration_apply`), the spec that plays it through its chart-type template; `null` for data, for a chart type with no template, and in every other reply (`dataset_list`, `function_open`).
+  * **No paths (rule 9):** its data source is the dataset by its ID, `{ "kind": "dataset", "id": "d2" }`, as Quick spec writes it, so no path reaches a saved project, a manifest or a log. A test checks the text has no drive letter or root path.
+  * **Applied by the UI,** not by the app core: the UI sends it with `spec_set` (one undoable step) and compiles, so replacing the spec is the user's visible step.
+* **The summary is said by the app core:** opening a chart (`dataset_open`, `chart_calibration_apply`) sends its extraction summary (`SNR-ENG-385`'s message) as a status announcement, so it is spoken once and kept in the announcement history (A11Y-24). The UI no longer says it itself. No new event: the `announcements` channel already carries it.
+* **The `files_dropped` event** (`app` channel) `{ paths }`: files dropped on the window, in the order the OS gave them. The host forwards Tauri's native drop on the existing subscription, so the webview needs no event permission.
+  * **What the UI does with it:** it opens the first path with `dataset_open`, and says "Only one file opens at a time" when there were more.
+  * **Names only:** the UI may hold the paths, but shows and says file names alone.
+* **Projects** opened through "Open…" are refused in the UI for now ("Open projects from Project → Open"). The project UI (B05) takes `project_open` there, with its unsaved-changes question.
+
 #### Meter frames
 
 > Amended 2026-10-30, B01-T04, approved by the coordinator under delegation.

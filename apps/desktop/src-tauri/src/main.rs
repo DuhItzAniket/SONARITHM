@@ -15,6 +15,7 @@
 
 mod channels;
 mod commands;
+mod drop;
 mod gpu;
 mod navigation;
 mod platform;
@@ -25,8 +26,8 @@ use std::sync::Arc;
 
 use sonarithm_app::ipc::{Reply, Request};
 use sonarithm_app::settings::GpuPreference;
-use sonarithm_app::{App, AppConfig, AudioOutput};
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use sonarithm_app::{App, AppConfig, AudioOutput, EventSink};
+use tauri::{DragDropEvent, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 use crate::channels::Router;
 use crate::commands::Core;
@@ -125,13 +126,26 @@ fn main() -> ExitCode {
         Ok(app) => app,
         Err(err) => return fail(&format!("could not start: {err}")),
     };
-    app.run(|handle, event| {
-        if let RunEvent::Exit = event {
+    app.run(|handle, event| match event {
+        RunEvent::Exit => {
             // An orderly exit discards the autosaves; a crash keeps them (RFC-0002 §8).
             if let Some(core) = handle.try_state::<Core>() {
                 core.shutdown();
             }
         }
+        // A file dropped on the window goes to the UI on the `app` channel (C01-T13).
+        RunEvent::WindowEvent {
+            event: WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }),
+            ..
+        } => {
+            if let (Some(router), Some(dropped)) = (
+                handle.try_state::<Arc<Router>>(),
+                drop::files_dropped(&paths),
+            ) {
+                router.emit(dropped);
+            }
+        }
+        _ => {}
     });
     ExitCode::SUCCESS
 }

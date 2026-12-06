@@ -698,8 +698,10 @@ impl App {
         let file = crate::project::LinkedFile::of(&path).ok();
         let chart = open_chart(&path, &name, BundleId(number), TableId(ids))?;
         let mut chart_state = None;
-        let (bundle, diagnostics) = if let Some((bundle, diagnostics, state)) = chart {
+        let mut template = None;
+        let (bundle, diagnostics) = if let Some((bundle, diagnostics, state, spec)) = chart {
             chart_state = Some(state);
+            template = spec;
             (bundle, diagnostics)
         } else {
             let options = ReadOptions::new().with_ids(BundleId(number), TableId(ids));
@@ -722,7 +724,23 @@ impl App {
                 file,
             },
         );
-        Ok(Reply::Dataset(summary))
+        // A chart's summary is said and kept in the history; data says nothing here.
+        self.announce_extraction(&summary);
+        // The template goes with this reply only; the session's summary keeps none.
+        Ok(Reply::Dataset(DatasetSummary {
+            chart_spec: template,
+            ..summary
+        }))
+    }
+
+    /// Says a chart's extraction summary (`SNR-ENG-385`, 10 §5 rule 1) as a status
+    /// announcement, so it is spoken once and kept in the announcement history (A11Y-24;
+    /// C01-T13). The UI does not say it again.
+    pub(crate) fn announce_extraction(&self, summary: &DatasetSummary) {
+        if let Some(found) = summary.diagnostics.iter().find(|d| is_extraction_summary(d)) {
+            let text = found.message.clone();
+            self.transport.announce(Announcement::status(text.clone(), text));
+        }
     }
 
     fn dataset_close(&mut self, id: &str) -> Result<Reply, IpcError> {
@@ -1279,6 +1297,7 @@ fn open_chart(
         DataBundle,
         sonarithm_core::Diagnostics,
         corrections::ChartState,
+        Option<String>,
     )>,
     IpcError,
 > {
@@ -1309,7 +1328,8 @@ fn open_chart(
             let version = chart.bundle().source().extractor_version.clone();
             let mut state = corrections::ChartState::new(bytes, name, &extractor, &version);
             state.set_points(chart.data());
-            Ok(Some((chart.into_bundle(), diagnostics, state)))
+            let template = chart_template(&chart, &format!("d{}", bundle.0));
+            Ok(Some((chart.into_bundle(), diagnostics, state, template)))
         }
         Err(err) if chart_only => Err(err.diagnostics().iter().next().map_or_else(
             || IpcError::new(&codes::FILE_REFUSED, format!("`{name}` holds no chart.")),
@@ -1404,7 +1424,23 @@ fn summarize(
         rows: table.map_or(0, sonarithm_data::Table::num_rows),
         fields,
         diagnostics: diagnostics.iter().map(DiagnosticInfo::from).collect(),
+        chart_spec: None,
     }
+}
+
+/// Whether a diagnostic is a chart's extraction summary (`SNR-ENG-385`).
+fn is_extraction_summary(diagnostic: &DiagnosticInfo) -> bool {
+    diagnostic.code == "SNR-ENG-385"
+}
+
+/// The spec that plays `chart` through its chart-type template, reading dataset `id` as
+/// Quick spec does (`{ "kind": "dataset", "id": … }`), so no path, absolute or not, is in
+/// it (rule 9; C01-T13). `None` for a chart type with no template.
+pub(crate) fn chart_template(chart: &sonarithm::Chart, id: &str) -> Option<String> {
+    let spec = chart.spec()?;
+    let mut value: serde_json::Value = serde_json::from_str(spec.text()).ok()?;
+    value.get_mut("data")?["source"] = serde_json::json!({ "kind": "dataset", "id": id });
+    serde_json::to_string_pretty(&value).ok()
 }
 
 fn report<'a>(

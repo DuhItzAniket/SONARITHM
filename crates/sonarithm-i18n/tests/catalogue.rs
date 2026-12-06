@@ -56,6 +56,7 @@ fn sample_args(style: UnitStyle) -> Args {
         // The correction view (C02-T11).
         .number("shown", 4.0)
         .number("applies", 3.0)
+        .number("rows", 12.0)
         .number("conflicts", 1.0)
         .number("duplicates", 0.0)
         .text("point", "29")

@@ -140,6 +140,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("live_notice", "app"),
     ("cursor", "cursor"),
     ("corrections_changed", "app"),
+    ("files_dropped", "app"),
 ];
 
 /// A command from the UI (09 §2.1).
@@ -1162,6 +1163,13 @@ pub enum Event {
         /// The dataset's ID.
         dataset: String,
     },
+    /// Files were dropped on the window (C01-T13). The host sends it on the existing
+    /// subscription, so the UI needs no event permission; the UI opens the first with
+    /// `dataset_open` and shows and says file names only, never these paths.
+    FilesDropped {
+        /// The dropped files' paths, in the order the OS gave them.
+        paths: Vec<String>,
+    },
 }
 
 impl Event {
@@ -1176,7 +1184,8 @@ impl Event {
             | Self::AudioFailed { .. }
             | Self::SettingsNotice { .. }
             | Self::LiveNotice { .. }
-            | Self::CorrectionsChanged { .. } => Channel::App,
+            | Self::CorrectionsChanged { .. }
+            | Self::FilesDropped { .. } => Channel::App,
             Self::Announcement(_) => Channel::Announcements,
             Self::Cursor(_) => Channel::Cursor,
         }
@@ -1689,6 +1698,12 @@ pub struct DatasetSummary {
     pub fields: Vec<FieldSummary>,
     /// What the reader inferred or changed, as diagnostics.
     pub diagnostics: Vec<DiagnosticInfo>,
+    /// For a chart, in the reply that opens it: the spec that plays it through its
+    /// chart-type template, reading this dataset by its ID (as Quick spec does), never a
+    /// path (rule 9). The UI applies it with `spec_set`, one undoable step (C01-T13).
+    /// `null` for data, for a chart type with no template, and in every other reply.
+    #[serde(default)]
+    pub chart_spec: Option<String>,
 }
 
 /// A raster calibration as the dialog enters it (C02-T10): the spec's
@@ -2564,6 +2579,9 @@ mod tests {
             Event::Cursor(CursorState::default()),
             Event::CorrectionsChanged {
                 dataset: "d1".to_owned(),
+            },
+            Event::FilesDropped {
+                paths: vec!["rain.json".to_owned()],
             },
         ];
         assert_eq!(events.len(), EVENTS.len());

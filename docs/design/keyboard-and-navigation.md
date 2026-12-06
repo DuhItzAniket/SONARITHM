@@ -339,6 +339,25 @@ While a correction is under way, a press of any of its buttons does nothing: no 
 
 A correction that does not apply, and any failure, is said once, as an alert. Points that could not be loaded say so, not that the dataset is not a chart. A reopened project shows its points read-only: the forms are not there until the chart file is opened again.
 
+### 5.13 Opening a data or chart file (C01-T13)
+
+`file.open` (Ctrl+O, Cmd+O; "Open a data or chart file…" in the palette) opens a modal dialog (APG Dialog). Focus starts in its **File** field.
+
+1. **File:** the full path of a data file (CSV, TSV, JSON, NDJSON, Parquet, Arrow, XLSX, ODS) or a chart file (SVG, PDF, HTML, PPTX, DOCX, or chart JSON). Enter opens it.
+2. **Choose…** opens the system's own open dialog for one file, filtered to data, chart and project files (ADR-0033's amendment). A chosen file opens at once; a cancelled dialog changes nothing.
+3. **Cancel** and **Open.** Escape closes the dialog.
+
+A press while a file is opening does nothing; no button is disabled under the focus. A failure is said once, as an alert in the dialog, naming the file alone: a file that cannot be read, a project ("Open projects from Project → Open"), or a chart image ("Open chart images with "Open chart image…"").
+
+A file **dropped on the window** opens the same way, without the dialog. When several are dropped, the first opens and "Only one file opens at a time: rain.svg is opening." is said.
+
+What follows an open:
+
+- **A chart:** its extraction summary ("36 points: 0 exact, 36 calibrated, 0 estimated, median confidence 0.99") is said once by the app core and kept in the announcement history (A11Y-24). The chart's chart-type spec is applied as one undoable step, so the explorer (§5.4) opens on the chart, and the Plot tab is selected. The focus stays where it was; "Go to the chart explorer" reaches it.
+- **A data file:** "temps.csv opened: 3 rows." The spec is not changed.
+
+The table (§5.6) shows each value's provenance in its own column.
+
 ## 6. Where am I
 
 W speaks a full orientation report regardless of the verbosity setting (A11Y-07). It reports position, level and neighbours:

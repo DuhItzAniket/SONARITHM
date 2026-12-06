@@ -342,7 +342,7 @@ ui-audify-apply-blocked = This speed-up will not compile, so it cannot be applie
 
 command-app-palette = Show the command palette
 command-file-new = New project
-command-file-open = Open a project or data file
+command-file-open = Open a data or chart file…
 command-file-save = Save the project
 command-file-save-as = Save the project as
 command-file-export = Export audio
@@ -857,3 +857,26 @@ ui-stream-control-failed =
         [show] show the notices of
        *[stop] stop
     } { $target }. { $detail }
+
+## Opening a data or chart file (C01-T13; keyboard-and-navigation §5.13). Only file names
+## are shown or said, never paths.
+
+ui-open-title = Open a data or chart file
+ui-open-path = File
+ui-open-path-hint = The full path of a data file (CSV, TSV, JSON, Parquet, Arrow, XLSX, ODS) or a chart file (SVG, PDF, HTML, PPTX, DOCX, or chart JSON).
+ui-open-choose = Choose…
+ui-open-open = Open
+ui-open-filter-data = Data files
+ui-open-filter-chart = Chart files
+ui-open-filter-project = SONARITHM projects
+ui-open-project-refused = Open projects from Project → Open.
+ui-open-image-refused = Open chart images with "Open chart image…": they need a calibration first.
+# $name is the file that opened from a drop of several files.
+ui-open-one-at-a-time = Only one file opens at a time: { $name } is opening.
+# A data file opened; a chart says its extraction summary instead.
+ui-open-opened =
+    { $rows ->
+        [one] { $name } opened: one row.
+       *[other] { $name } opened: { $rows } rows.
+    }
+ui-open-template-failed = { $name } opened, but its chart spec could not be applied. The Spec tab shows why.
