@@ -12,6 +12,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# SoundFont playback (C04-T04): the SF2 loader and synthesizer behind the `soundfont`
+# instrument kind. Parses from bytes; the host reads the file (ADR-0012).
+rustysynth.workspace = true
 serde_json.workspace = true
 sonarithm-core.workspace = true
 # The scale vocabulary (mode table, tonic names, cents checks) is RFC-0004 §7's, defined
@@ -19,6 +22,8 @@ sonarithm-core.workspace = true
 sonarithm-spec.workspace = true
 
 [dev-dependencies]
+# The SoundFont voices' real-time check (C04-T04, coding-standards §11.5).
+allocation-counter.workspace = true
 insta = { workspace = true, features = ["json"] }
 proptest.workspace = true
 # Tests compile specs through NUMISONA's marks and the spec crate's generators. Dev-

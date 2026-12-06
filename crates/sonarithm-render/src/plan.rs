@@ -17,7 +17,12 @@ mod tests;
 
 pub use build::{MAX_TRACK_POLYPHONY, PlanError, Planned, earcon_duration};
 
-use sonarithm_core::{Frames, Hz, SampleRate, TrackId, TrackRole};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::Arc;
+
+use sonarithm_core::engine::PreparedInstrument;
+use sonarithm_core::{Frames, Hz, Pan, SampleRate, TrackId, TrackRole};
 use sonarithm_dsp::PanGains;
 
 /// The mix buses of the render graph (06 §3). Speech tracks have no bus: speech is never
@@ -150,8 +155,105 @@ impl Instrument {
     }
 }
 
-/// Settings fixed for the life of a plan.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The instruments a spec defines in `instruments` (RFC-0004), prepared by their engines'
+/// voice providers (C04-T04), by the name tracks use. The host reads each file and has its
+/// provider prepare it, off the audio thread, before planning.
+///
+/// Two tables are equal when they have the same names and each name shares the same
+/// prepared instrument ([`Arc::ptr_eq`]): a prepared instrument has no value equality.
+#[derive(Clone, Default)]
+pub struct ExternalInstruments(BTreeMap<String, Arc<dyn PreparedInstrument>>);
+
+impl ExternalInstruments {
+    /// The table `instruments`, keyed by the name tracks use.
+    #[must_use]
+    pub fn new(instruments: BTreeMap<String, Arc<dyn PreparedInstrument>>) -> Self {
+        Self(instruments)
+    }
+
+    /// The instrument named `name`, if the table has it.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&Arc<dyn PreparedInstrument>> {
+        self.0.get(name)
+    }
+
+    /// Whether the table is empty (the default: built-in presets only).
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The names in the table, in order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+}
+
+impl From<BTreeMap<String, Arc<dyn PreparedInstrument>>> for ExternalInstruments {
+    fn from(instruments: BTreeMap<String, Arc<dyn PreparedInstrument>>) -> Self {
+        Self::new(instruments)
+    }
+}
+
+impl PartialEq for ExternalInstruments {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len()
+            && self
+                .0
+                .iter()
+                .zip(&other.0)
+                .all(|((a, x), (b, y))| a == b && Arc::ptr_eq(x, y))
+    }
+}
+
+impl fmt::Debug for ExternalInstruments {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_set().entries(self.names()).finish()
+    }
+}
+
+/// A track's external instrument (C04-T04): the prepared instrument its notes play and the
+/// name it was defined under. Equal when the names are equal and the instrument is the same
+/// shared one ([`Arc::ptr_eq`]).
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct ExternalTrack {
+    /// The name in the spec's `instruments`, as the track names it.
+    pub name: String,
+    /// The prepared instrument. The graph asks it for the track's voices once, off the
+    /// audio thread.
+    pub instrument: Arc<dyn PreparedInstrument>,
+}
+
+impl ExternalTrack {
+    /// The instrument `instrument`, defined as `name`.
+    #[must_use]
+    pub fn new(name: impl Into<String>, instrument: Arc<dyn PreparedInstrument>) -> Self {
+        Self {
+            name: name.into(),
+            instrument,
+        }
+    }
+}
+
+impl PartialEq for ExternalTrack {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && Arc::ptr_eq(&self.instrument, &other.instrument)
+    }
+}
+
+impl fmt::Debug for ExternalTrack {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExternalTrack")
+            .field("name", &self.name)
+            .field("polyphony", &self.instrument.polyphony())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Settings fixed for the life of a plan. Not `Copy` since C04-T04: it carries the table of
+/// prepared external instruments, shared by `Arc`, so cloning it is cheap.
+#[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PlanConfig {
     /// The device or export sample rate.
@@ -161,6 +263,10 @@ pub struct PlanConfig {
     /// [`REFERENCE_PHON`](sonarithm_dsp::loudness::REFERENCE_PHON). Skipped when the
     /// Score's header shows that a loudness shaper already ran.
     pub loudness_compensation: Option<f64>,
+    /// The spec's prepared instruments (C04-T04). A track whose instrument names one plays
+    /// it ([`TrackPlan::external`]); the table hides a built-in preset of the same name.
+    /// Empty by default.
+    pub instruments: ExternalInstruments,
 }
 
 impl PlanConfig {
@@ -170,6 +276,20 @@ impl PlanConfig {
         Self {
             sample_rate,
             loudness_compensation: Some(sonarithm_dsp::loudness::REFERENCE_PHON),
+            instruments: ExternalInstruments::default(),
+        }
+    }
+
+    /// The same configuration with the prepared instruments `instruments`, by the name
+    /// tracks use (C04-T04).
+    #[must_use]
+    pub fn with_instruments(
+        self,
+        instruments: BTreeMap<String, Arc<dyn PreparedInstrument>>,
+    ) -> Self {
+        Self {
+            instruments: ExternalInstruments::new(instruments),
+            ..self
         }
     }
 
@@ -208,6 +328,12 @@ pub struct Tone {
     pub instrument: Instrument,
     /// The onset and offset ramp in frames (SDR-22).
     pub ramp: u32,
+    /// The stereo position `pan` was computed from, track pan included, in [−1, 1]: for an
+    /// external instrument, which pans its own voices (C04-T04).
+    pub position: Pan,
+    /// Whether the track's external instrument plays the tone ([`TrackPlan::external`])
+    /// instead of `instrument`, which is then only the fallback preset (C04-T04).
+    pub external: bool,
 }
 
 /// A glide: its breakpoints are `TrackPlan::breakpoints[first..first + count]`.
@@ -297,7 +423,8 @@ pub struct TrackPlan {
     pub bus: Bus,
     /// Linear track gain.
     pub gain: f32,
-    /// The track's default instrument.
+    /// The track's default instrument. For a track with an [`external`](Self::external)
+    /// instrument, the mallet: what its glides play (see [`TrackPlan::external`]).
     pub instrument: Instrument,
     /// The most voices sounding at once at any supported speed, counting each voice's
     /// two-ramp minimum (#443), at most [`MAX_TRACK_POLYPHONY`].
@@ -317,6 +444,12 @@ pub struct TrackPlan {
     /// Audified series at the plan's rate, referenced by [`EventKind::Audify`]. Shared and
     /// immutable, so the audio thread only reads them (05 §5).
     pub buffers: Vec<std::sync::Arc<[f32]>>,
+    /// The external instrument the track names (C04-T04), or `None` for a built-in preset.
+    /// Its notes ([`Tone::external`]) play through the instrument's own voices, at most
+    /// its polyphony at once. Its glides, and notes whose `timbre.preset` names a preset,
+    /// still play built-in presets: glides play the mallet (AXONOTE's compile check warns
+    /// about them; the plan reports nothing).
+    pub external: Option<ExternalTrack>,
 }
 
 /// A Score prepared for rendering at one sample rate.

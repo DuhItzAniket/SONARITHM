@@ -199,7 +199,7 @@ impl Sonarithm {
             Error::Spec(one)
         })?;
         match compiler.compile(spec.text(), cancel) {
-            Ok(output) => Ok(Compiled::new(output, spec.name())),
+            Ok(output) => Ok(Compiled::new(output, spec.name(), spec.base_dir())),
             Err(Failure::Invalid(diagnostics)) => Err(Error::Spec(diagnostics)),
             Err(Failure::Cancelled) => Err(Error::Cancelled),
             Err(_) => Err(Error::Spec(sonarithm_core::Diagnostics::new())),

@@ -1,15 +1,18 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! AXONOTE as a compile engine: the `Quantize` shaper for the spec's `music.quantize`.
+//! AXONOTE as a compile engine: the `Quantize` shaper for the spec's `music.quantize`, and
+//! the voice provider for the spec's `soundfont` instruments (C04-T04).
 //!
 //! A shaper receives the Score but not the spec (ADR-0014), so the engine is built for one
 //! spec with [`Axonote::for_spec`], holding its scale, and the host registers it only for
-//! the compiles whose spec uses `music.quantize` ([`is_used_by`]), as it does CURVASONA and
-//! ECHOMETRIC. Registered for every spec, it would record a Quantize stage in every
-//! Presentation Score's header and change hashes of Scores it does not touch (05 §4,
-//! #434). The engine is generic over the compiler's data type, because quantizing reads
-//! only the Score.
+//! the compiles whose spec uses `music.quantize` or defines `instruments` ([`is_used_by`]),
+//! as it does CURVASONA and ECHOMETRIC. Registered for every spec, it would record a
+//! Quantize stage in every Presentation Score's header and change hashes of Scores it does
+//! not touch (05 §4, #434). The `SoundFont` provider is registered whenever the engine is:
+//! it never changes the Score, and the compiler records AXONOTE in the header only when an
+//! `instruments` entry uses it. The engine is generic over the compiler's data type,
+//! because neither capability reads the data.
 
 use std::sync::Arc;
 
@@ -20,27 +23,33 @@ use sonarithm_core::score::{EngineVersion, ShaperStage};
 
 use crate::quantize::Quantize;
 use crate::scales::Scale;
+use crate::soundfont::{self, SoundFontProvider};
 
 /// The engine ID.
 pub const ENGINE: EngineId = EngineId::from_static("axonote");
 
-/// Whether `spec` (as JSON) has a `music.quantize` section. The facade adds AXONOTE only
-/// to such compiles. Mode is not checked here: validation refuses `music` outside
-/// Presentation (`SNR-SPEC-040`), the compiler skips the Quantize stage there, and the
-/// shaper's own guard refuses it (SDR-10).
+/// Whether `spec` (as JSON) has a `music.quantize` section or a non-empty `instruments`
+/// object (C04-T04). The facade adds AXONOTE only to such compiles. Mode is not checked
+/// here: validation refuses `music` outside Presentation (`SNR-SPEC-040`), the compiler
+/// skips the Quantize stage there, and the shaper's own guard refuses it (SDR-10).
 #[must_use]
 pub fn is_used_by(spec: &Value) -> bool {
     spec.pointer("/music/quantize").is_some()
+        || spec
+            .get("instruments")
+            .and_then(Value::as_object)
+            .is_some_and(|instruments| !instruments.is_empty())
 }
 
-/// AXONOTE, built for one spec. [`Axonote::new`] registers nothing.
+/// AXONOTE, built for one spec. Every engine registers the [`SoundFontProvider`] for the
+/// `soundfont` instrument kind; [`Axonote::new`] registers no Quantize shaper.
 #[derive(Clone, Debug, Default)]
 pub struct Axonote {
     quantize: Option<Arc<Quantize>>,
 }
 
 impl Axonote {
-    /// An engine that registers no capability.
+    /// An engine with no Quantize shaper: only the `SoundFont` voice provider.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -91,7 +100,7 @@ impl Axonote {
             "AXONOTE",
             EngineVersion(env!("CARGO_PKG_VERSION").to_owned()),
         );
-        manifest.spec_keys = vec!["music".to_owned()];
+        manifest.spec_keys = vec!["music".to_owned(), "instruments".to_owned()];
         manifest
     }
 }
@@ -105,6 +114,7 @@ impl<D> Engine<D> for Axonote {
         if let Some(quantize) = &self.quantize {
             registrar.shaper(ShaperStage::Quantize, Arc::clone(quantize) as _)?;
         }
+        registrar.voice_provider(soundfont::KIND, Arc::new(SoundFontProvider::new()))?;
         Ok(())
     }
 }

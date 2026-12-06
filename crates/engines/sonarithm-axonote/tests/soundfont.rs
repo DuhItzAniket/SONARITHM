@@ -1,0 +1,451 @@
+// SPDX-FileCopyrightText: 2026 SONARITHM contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! `SoundFont` playback (C04-T04): the provider's compile checks, loading untrusted bytes,
+//! and the voices playing the tiny sine `SoundFont` that `sf2::sine_sf2` writes (none is
+//! bundled, OD-22). Pitch stays continuous through per-note pitch bend (SDR-10); the voices
+//! never allocate on the audio thread (coding-standards §11.5); and any render block size
+//! gives the same samples.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_precision_loss,
+    clippy::float_cmp,
+    reason = "integration test; clippy treats its helpers as non-test code"
+)]
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use sonarithm_axonote::codes;
+use sonarithm_axonote::sf2::sine_sf2;
+use sonarithm_axonote::soundfont::{Budgets, POLYPHONY};
+use sonarithm_axonote::{Axonote, SoundFontProvider};
+use sonarithm_compiler::{Compiled, Compiler, Failure, Platform};
+use sonarithm_core::engine::{
+    Budget, CancelToken, CompileContext, CompileError, InstrumentInfo, InstrumentVoices,
+    PreparedInstrument, VoiceProvider,
+};
+use sonarithm_core::ids::{EngineId, TrackId};
+use sonarithm_core::math;
+use sonarithm_core::score::{
+    Breakpoint, Glide, InstrumentRef, Note, ScoreEvent, ScoreTrack, TrackRole,
+};
+use sonarithm_core::{Cents, Seconds};
+use sonarithm_data::DataBundle;
+use sonarithm_numisona::Numisona;
+
+const RATE: u32 = 48_000;
+
+/// 11 periods of 440 Hz are exactly 1200 frames at 48 kHz, so the fixture is in tune.
+fn font() -> Vec<u8> {
+    sine_sf2(RATE, 440.0, 11)
+}
+
+fn info() -> InstrumentInfo {
+    InstrumentInfo::new("piano", "soundfont", "fonts/piano.sf2")
+}
+
+fn prepared() -> Arc<dyn PreparedInstrument> {
+    SoundFontProvider::new()
+        .prepare(&info(), &font())
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn voices() -> Box<dyn InstrumentVoices> {
+    prepared().voices(RATE)
+}
+
+/// Renders `frames` frames in pieces of `chunk`, returning the left channel.
+fn render(voices: &mut dyn InstrumentVoices, frames: usize, chunk: usize) -> Vec<f32> {
+    let mut left = vec![0.0; frames];
+    let mut right = vec![0.0; frames];
+    let mut done = 0;
+    while done < frames {
+        let n = chunk.min(frames - done);
+        voices.render(&mut left[done..done + n], &mut right[done..done + n]);
+        done += n;
+    }
+    left
+}
+
+fn peak(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0, |m, s| m.max(s.abs()))
+}
+
+/// The frequency of `samples` from its rising zero crossings, interpolated linearly.
+fn frequency(samples: &[f32]) -> f64 {
+    let mut first = None;
+    let mut last = 0.0;
+    let mut periods = 0_u32;
+    for (i, pair) in samples.windows(2).enumerate() {
+        let (a, b) = (f64::from(pair[0]), f64::from(pair[1]));
+        if a < 0.0 && b >= 0.0 {
+            let t = i as f64 + a / (a - b);
+            if first.is_none() {
+                first = Some(t);
+            } else {
+                periods += 1;
+            }
+            last = t;
+        }
+    }
+    f64::from(periods) * f64::from(RATE) / (last - first.unwrap())
+}
+
+/// The frequency a note at `frequency` hertz sounds at, measured over 0.5 s after 0.05 s.
+fn sounding(frequency_hz: f64) -> f64 {
+    let mut voices = voices();
+    voices.note_on(0, frequency_hz, 1.0, 0.0);
+    let samples = render(voices.as_mut(), 26_400, 256);
+    assert!(peak(&samples) > 0.01, "the note is silent");
+    frequency(&samples[2_400..])
+}
+
+#[test]
+fn sdr_10_a4_sounds_at_440_hz() {
+    let measured = sounding(440.0);
+    assert!((measured - 440.0).abs() < 1.0, "{measured} Hz");
+}
+
+#[test]
+fn sdr_10_a_fractional_pitch_bends_instead_of_rounding_to_a_key() {
+    let target = 440.0 * math::exp2(37.0 / 1200.0);
+    let measured = sounding(target);
+    assert!(
+        (measured - target).abs() < 1.0,
+        "{measured} Hz, wanted {target}"
+    );
+}
+
+#[test]
+fn sdr_10_set_frequency_moves_the_note_within_and_beyond_the_bend_range() {
+    for target in [
+        440.0 * math::exp2(150.0 / 1200.0),
+        440.0 * math::exp2(7.0 / 12.0),
+    ] {
+        let mut voices = voices();
+        voices.note_on(3, 440.0, 1.0, 0.0);
+        render(voices.as_mut(), 4_800, 256);
+        voices.set_frequency(3, target);
+        let samples = render(voices.as_mut(), 26_400, 256);
+        let measured = frequency(&samples[2_400..]);
+        assert!(
+            (measured - target).abs() < 1.0,
+            "{measured} Hz, wanted {target}"
+        );
+    }
+}
+
+#[test]
+fn note_off_releases_to_near_silence() {
+    let mut voices = voices();
+    voices.note_on(0, 440.0, 1.0, 0.0);
+    render(voices.as_mut(), 4_800, 256);
+    voices.note_off(0);
+    let tail = render(voices.as_mut(), 14_400, 256);
+    assert!(peak(&tail[4_800..]) < 1e-4, "peak {}", peak(&tail[4_800..]));
+}
+
+#[test]
+fn reset_silences_at_once() {
+    let mut voices = voices();
+    for slot in 0..POLYPHONY {
+        voices.note_on(slot, 220.0 + 20.0 * slot as f64, 0.5, 0.0);
+    }
+    render(voices.as_mut(), 4_810, 256);
+    voices.reset();
+    assert!(
+        render(voices.as_mut(), 1_024, 100)
+            .iter()
+            .all(|s| *s == 0.0)
+    );
+    // The voices play again after a reset, with the same preset.
+    voices.note_on(0, 440.0, 1.0, 0.0);
+    assert!(peak(&render(voices.as_mut(), 4_800, 256)) > 0.01);
+}
+
+#[test]
+fn render_adds_into_its_buffers() {
+    let mut voices = voices();
+    voices.note_on(0, 440.0, 1.0, 0.0);
+    let mut left = vec![1.0; 512];
+    let mut right = vec![1.0; 512];
+    voices.render(&mut left, &mut right);
+    assert!(left.iter().any(|s| *s != 1.0));
+    let mut fresh = self::voices();
+    fresh.note_on(0, 440.0, 1.0, 0.0);
+    let alone = render(fresh.as_mut(), 512, 512);
+    for (sum, part) in left.iter().zip(&alone) {
+        assert_eq!(*sum, 1.0 + part);
+    }
+}
+
+/// A scripted session, rendered between events in pieces of `chunk` frames.
+fn session(chunk: usize) -> Vec<f32> {
+    let mut voices = voices();
+    let mut out = Vec::new();
+    voices.note_on(0, 440.0, 0.8, -0.5);
+    out.extend(render(voices.as_mut(), 1_000, chunk));
+    voices.note_on(1, 523.25, 0.5, 0.5);
+    out.extend(render(voices.as_mut(), 2_345, chunk));
+    voices.set_frequency(0, 452.0);
+    out.extend(render(voices.as_mut(), 777, chunk));
+    voices.note_off(1);
+    out.extend(render(voices.as_mut(), 3_000, chunk));
+    voices.reset();
+    voices.note_on(4, 330.0, 1.0, 0.0);
+    out.extend(render(voices.as_mut(), 2_049, chunk));
+    out
+}
+
+#[test]
+fn any_render_block_size_gives_identical_output() {
+    let reference = session(1024);
+    assert!(peak(&reference) > 0.01);
+    for chunk in [1, 64, 256] {
+        assert!(session(chunk) == reference, "block size {chunk} differs");
+    }
+}
+
+/// Fails if `f` allocated or freed memory on this thread.
+fn assert_no_allocation(step: &str, f: impl FnOnce()) {
+    let info = allocation_counter::measure(f);
+    assert!(
+        info.count_total == 0 && info.count_current == 0,
+        "{step}: {info:?}"
+    );
+}
+
+#[test]
+fn the_voices_never_allocate_after_construction() {
+    let mut voices = voices();
+    let mut left = vec![0.0; 1_500];
+    let mut right = vec![0.0; 1_500];
+    // Warm up every path once, as a graph would before playing.
+    voices.note_on(0, 440.0, 1.0, 0.0);
+    voices.render(&mut left, &mut right);
+    voices.reset();
+
+    assert_no_allocation("note_on on every slot", || {
+        for slot in 0..POLYPHONY {
+            voices.note_on(slot, 200.0 + 30.0 * slot as f64, 0.5, 0.0);
+        }
+    });
+    assert_no_allocation("render", || {
+        for _ in 0..50 {
+            voices.render(&mut left, &mut right);
+        }
+    });
+    assert_no_allocation("set_frequency, bend and retrigger", || {
+        for slot in 0..POLYPHONY {
+            voices.set_frequency(slot, 210.0 + 30.0 * slot as f64);
+            voices.set_frequency(slot, 800.0 + 30.0 * slot as f64);
+        }
+        voices.render(&mut left, &mut right);
+    });
+    assert_no_allocation("note_off and the release", || {
+        for slot in 0..POLYPHONY {
+            voices.note_off(slot);
+        }
+        voices.render(&mut left, &mut right);
+    });
+    assert_no_allocation("out-of-range slots and frequencies", || {
+        voices.note_on(POLYPHONY, 440.0, 1.0, 0.0);
+        voices.note_on(0, f64::NAN, f32::NAN, f32::NAN);
+        voices.set_frequency(99, 440.0);
+        voices.note_off(99);
+        voices.render(&mut left[..7], &mut right[..7]);
+    });
+    assert_no_allocation("reset", || {
+        voices.note_on(2, 440.0, 1.0, 0.0);
+        voices.reset();
+        voices.render(&mut left, &mut right);
+    });
+}
+
+fn track(notes: usize, glide: bool) -> ScoreTrack {
+    let mut track = ScoreTrack::new(
+        TrackId::new("v"),
+        TrackRole::Data,
+        EngineId::new("numisona"),
+        InstrumentRef("piano".to_owned()),
+    );
+    for i in 0..notes {
+        let t = 0.01 * i as f64;
+        track.events.push(ScoreEvent::Note(Note::new(
+            Seconds(t),
+            Seconds(1.0),
+            Cents(0.0),
+        )));
+    }
+    if glide {
+        track.events.push(ScoreEvent::Glide(Glide::new(
+            Seconds(2.0),
+            Seconds(3.0),
+            vec![
+                Breakpoint::new(Seconds(2.0), Cents(0.0)),
+                Breakpoint::new(Seconds(3.0), Cents(700.0)),
+            ],
+        )));
+    }
+    track
+}
+
+fn context() -> CompileContext {
+    CompileContext::new(0, Budget::default(), CancelToken::new())
+}
+
+#[test]
+fn sdr_10_sixteen_overlapping_notes_are_a_compile_error() {
+    let provider = SoundFontProvider::new();
+    let mut cx = context();
+    assert!(
+        provider
+            .check_track(&info(), &track(POLYPHONY, false), 0, &mut cx)
+            .is_ok()
+    );
+    match provider.check_track(&info(), &track(POLYPHONY + 1, false), 0, &mut cx) {
+        Err(CompileError::Diagnostic(diagnostic)) => {
+            assert_eq!(diagnostic.code.as_str(), codes::SOUNDFONT_POLYPHONY.code);
+            assert!(diagnostic.message.contains("16"), "{}", diagnostic.message);
+        }
+        other => panic!("expected SNR-ENG-520, got {other:?}"),
+    }
+}
+
+#[test]
+fn sdr_29_glides_on_a_soundfont_track_warn() {
+    let provider = SoundFontProvider::new();
+    let mut cx = context();
+    provider
+        .check_track(&info(), &track(2, true), 0, &mut cx)
+        .unwrap();
+    let found: Vec<_> = cx
+        .diagnostics()
+        .iter()
+        .map(|d| d.code.as_str().to_owned())
+        .collect();
+    assert_eq!(found, [codes::SOUNDFONT_GLIDES.code]);
+}
+
+#[test]
+fn malformed_bytes_are_refused_without_panicking() {
+    let provider = SoundFontProvider::new();
+    let good = font();
+    let mut inputs: Vec<Vec<u8>> = vec![
+        Vec::new(),
+        b"RIFF".to_vec(),
+        vec![0xFF; 4096],
+        good[..good.len() / 2].to_vec(),
+        good[..good.len() - 1].to_vec(),
+    ];
+    // Every bag index set out of range.
+    let mut bad_index = good.clone();
+    let at = bad_index.windows(4).position(|w| w == b"pbag").unwrap() + 8;
+    bad_index[at..at + 2].copy_from_slice(&u16::MAX.to_le_bytes());
+    inputs.push(bad_index);
+    for (i, bytes) in inputs.iter().enumerate() {
+        match provider.prepare(&info(), bytes) {
+            Err(error) => assert_eq!(error.code, codes::SOUNDFONT_UNREADABLE.code, "input {i}"),
+            Ok(_) => panic!("input {i} was accepted"),
+        }
+    }
+}
+
+#[test]
+fn a_file_over_budget_is_refused() {
+    let mut budgets = Budgets::DEFAULT;
+    budgets.max_file_bytes = 1_000;
+    let error = SoundFontProvider::with_budgets(budgets)
+        .prepare(&info(), &font())
+        .unwrap_err();
+    assert_eq!(error.code, codes::SOUNDFONT_BUDGET.code);
+}
+
+#[test]
+fn a_missing_bank_and_program_is_refused() {
+    let error = SoundFontProvider::new()
+        .prepare(&info().with_patch(1, 0), &font())
+        .unwrap_err();
+    assert_eq!(error.code, codes::SOUNDFONT_NO_PRESET.code);
+    assert!(error.message.contains("0:0"), "{}", error.message);
+}
+
+#[test]
+fn prepared_instruments_report_their_name_and_polyphony() {
+    let instrument = prepared();
+    assert_eq!(instrument.name(), "piano");
+    assert_eq!(instrument.polyphony(), POLYPHONY);
+}
+
+#[test]
+fn sdr_29_the_mallet_is_a_builtin_preset() {
+    let provider = SoundFontProvider::new();
+    assert!(provider.is_builtin("mallet"));
+    assert!(!provider.is_builtin("piano"));
+}
+
+/// A v0.2 spec whose one tone track plays the instrument `name`, defined as a `SoundFont`.
+fn spec(name: &str) -> Value {
+    let rows: Vec<Value> = [3.0, 3.4, 4.1, 4.6]
+        .iter()
+        .zip(0_u32..)
+        .map(|(v, t)| json!({ "t": t, "v": v }))
+        .collect();
+    json!({
+        "specVersion": "0.2",
+        "data": { "source": { "kind": "inline", "values": rows } },
+        "substrate": { "time": { "field": "t" } },
+        "tracks": [
+            {
+                "id": "v",
+                "mark": "tone",
+                "instrument": name,
+                "channels": { "pitch": { "field": "v" } }
+            }
+        ],
+        "instruments": { name: { "kind": "soundfont", "path": "fonts/piano.sf2" } }
+    })
+}
+
+fn compile(spec: &Value) -> Result<Compiled, Failure> {
+    assert!(sonarithm_axonote::is_used_by(spec));
+    let platform = Platform::new();
+    let numisona = Numisona::new();
+    let axonote = Axonote::for_spec(spec);
+    let compiler: Compiler<DataBundle> = Compiler::new(&[&platform, &numisona, &axonote]).unwrap();
+    compiler.compile(&spec.to_string(), &CancelToken::new())
+}
+
+#[test]
+fn a_soundfont_instrument_compiles_and_records_axonote() {
+    let compiled = compile(&spec("piano")).unwrap_or_else(|f| panic!("{f:?}"));
+    assert_eq!(compiled.instruments.len(), 1);
+    let instrument = &compiled.instruments[0];
+    assert_eq!(instrument.name, "piano");
+    assert_eq!(instrument.kind, "soundfont");
+    assert_eq!(instrument.path, "fonts/piano.sf2");
+    assert_eq!((instrument.bank, instrument.program), (0, 0));
+    assert!(
+        compiled
+            .score
+            .header
+            .engines
+            .keys()
+            .any(|id| id.as_str() == "axonote")
+    );
+}
+
+#[test]
+fn a_soundfont_named_like_a_preset_hides_it() {
+    let compiled = compile(&spec("mallet")).unwrap_or_else(|f| panic!("{f:?}"));
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.code.as_str() == "SNR-COMP-035")
+    );
+}

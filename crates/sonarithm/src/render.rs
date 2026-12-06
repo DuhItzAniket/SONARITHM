@@ -124,6 +124,8 @@ pub struct Rendered {
 /// The settings a render uses: the options over the spec's `output` section.
 struct Settings {
     options: ExportOptions,
+    /// The instrument files the plan plays, for the manifest (C04-T04).
+    instruments: Vec<sonarithm_export::InstrumentFile>,
 }
 
 fn settings(
@@ -156,12 +158,16 @@ fn settings(
             .unwrap_or(sonarithm_spec::defaults::DEFAULT_TRUE_PEAK_DBTP),
     });
     let mut export = ExportOptions::new(format);
-    export.plan = PlanConfig::new(rate);
+    let instruments = crate::instruments::prepare_instruments(compiled)?;
+    export.plan = PlanConfig::new(rate).with_instruments(instruments.table);
     export.block_size = block;
     export.normalization = normalization;
     export.cues = options.cues;
     export.stems = options.stems;
-    Ok(Settings { options: export })
+    Ok(Settings {
+        options: export,
+        instruments: instruments.files,
+    })
 }
 
 /// The format a path asks for, or `explicit` when it agrees with the extension.
@@ -207,12 +213,16 @@ fn data_source(compiled: &Compiled) -> Option<DataSource> {
     Some(DataSource::new(kind, name))
 }
 
-fn manifest_inputs(compiled: &Compiled) -> ManifestInputs {
+fn manifest_inputs(
+    compiled: &Compiled,
+    instruments: &[sonarithm_export::InstrumentFile],
+) -> ManifestInputs {
     let mut inputs = ManifestInputs::default();
     inputs.spec = serde_json::from_str(compiled.canonical_spec()).ok();
     inputs.data_source = data_source(compiled);
     inputs.provenance = compiled.provenance().clone();
     inputs.experimental = compiled.experiments().to_vec();
+    inputs.instruments = instruments.to_vec();
     inputs
 }
 
@@ -254,7 +264,7 @@ impl Sonarithm {
         let exported = sonarithm_export::export(
             compiled.score(),
             &settings.options,
-            &manifest_inputs(compiled),
+            &manifest_inputs(compiled, &settings.instruments),
             &directory,
             &stem,
         )

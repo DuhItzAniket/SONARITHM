@@ -42,22 +42,29 @@ pub fn mode_name(mode: Mode) -> &'static str {
 /// manifest records the lowest version that can read it ([`RenderManifest::required_version`]),
 /// as a Score does its IR version (RFC-0007 §4): a manifest without stems stays at
 /// version 3, so its bytes and hash do not change.
-pub const MANIFEST_VERSION: u32 = 4;
+///
+/// Version 5 adds `instruments`, the user-supplied instrument files (SoundFonts) a render
+/// played, each with its relative path and SHA-256 (C04-T04, RFC-0004 §9). A manifest
+/// without them keeps the version its other fields need.
+pub const MANIFEST_VERSION: u32 = 5;
+
+/// The version of a manifest that lists stems but no instrument files.
+pub const MANIFEST_VERSION_STEMS: u32 = 4;
 
 /// The version of a manifest that uses no addition after version 3.
 pub const MANIFEST_VERSION_BASE: u32 = 3;
 
 /// Where the generated schema is committed, relative to the workspace root. The version 1
-/// to 3 schemas stay as written.
-pub const MANIFEST_SCHEMA_PATH: &str = "schemas/sonarithm-render-manifest-4.schema.json";
+/// to 4 schemas stay as written.
+pub const MANIFEST_SCHEMA_PATH: &str = "schemas/sonarithm-render-manifest-5.schema.json";
 
 /// A render manifest.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[non_exhaustive]
 pub struct RenderManifest {
-    /// The lowest manifest format version that can read this manifest: 4 with stems, else
-    /// 3 (`MANIFEST_VERSION` is 4; 1 to 3 still read).
+    /// The lowest manifest format version that can read this manifest: 5 with instrument
+    /// files, 4 with stems, else 3 (`MANIFEST_VERSION` is 5; 1 to 4 still read).
     pub manifest_version: u32,
     /// The software that rendered.
     pub sonarithm: Software,
@@ -77,6 +84,10 @@ pub struct RenderManifest {
     /// version 4); left out otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stems: Vec<StemInfo>,
+    /// The instrument files (SoundFonts) the render played, by name, when any (C04-T04,
+    /// manifest version 5); left out otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instruments: Vec<InstrumentFile>,
     /// Where it ran.
     pub platform: Platform,
 }
@@ -246,6 +257,38 @@ pub struct OutputInfo {
     pub limited_frames: u64,
 }
 
+/// An instrument file a render played (C04-T04): a SoundFont from the spec's
+/// `instruments`. Its bytes enter the determinism tuple through their hash (ADR-0013).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[non_exhaustive]
+pub struct InstrumentFile {
+    /// The name tracks use (the key in `instruments`).
+    pub name: String,
+    /// The file, relative to the spec; never absolute (ADR-0012).
+    pub file: String,
+    /// SHA-256 of the file's bytes.
+    #[schemars(regex(pattern = r"^sha256:[0-9a-f]{64}$"))]
+    pub sha256: String,
+}
+
+impl InstrumentFile {
+    /// The file `path` of instrument `name`, whose bytes have the SHA-256 `sha256`
+    /// (`sha256:` and 64 hex digits). A relative path is kept as written, with `/`
+    /// separators; anything that looks absolute (a leading `/` or `\`, a drive) keeps only
+    /// its last component, so no user directory reaches the manifest (ADR-0012).
+    #[must_use]
+    pub fn new(name: impl Into<String>, path: &str, sha256: impl Into<String>) -> Self {
+        let relative = path.replace('\\', "/");
+        let absolute = relative.starts_with('/') || relative.contains(':');
+        Self {
+            name: name.into(),
+            file: if absolute { file_name(path) } else { relative },
+            sha256: sha256.into(),
+        }
+    }
+}
+
 /// The WebVTT cue sidecar.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -298,13 +341,16 @@ pub fn file_name(name: &str) -> String {
 
 impl RenderManifest {
     /// The lowest manifest version that can read this manifest: [`MANIFEST_VERSION`] when
-    /// it lists stems, else [`MANIFEST_VERSION_BASE`].
+    /// it lists instrument files, [`MANIFEST_VERSION_STEMS`] when it lists stems, else
+    /// [`MANIFEST_VERSION_BASE`].
     #[must_use]
     pub fn required_version(&self) -> u32 {
-        if self.stems.is_empty() {
-            MANIFEST_VERSION_BASE
-        } else {
+        if !self.instruments.is_empty() {
             MANIFEST_VERSION
+        } else if !self.stems.is_empty() {
+            MANIFEST_VERSION_STEMS
+        } else {
+            MANIFEST_VERSION_BASE
         }
     }
 

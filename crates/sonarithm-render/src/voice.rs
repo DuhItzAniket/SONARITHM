@@ -876,6 +876,8 @@ mod tests {
             brightness: 0.5,
             instrument: Instrument::Sine,
             ramp: 240,
+            position: Pan::CENTRE,
+            external: false,
         };
         let event = PlannedEvent {
             start: 0,
@@ -895,6 +897,7 @@ mod tests {
             events: vec![event],
             breakpoints: Vec::new(),
             buffers: Vec::new(),
+            external: None,
         };
         (track, event)
     }

@@ -24,8 +24,8 @@ use sonarithm_render::{Bus, OfflineRender, PlanConfig, PlanError, RenderPlan};
 use crate::audio::{AudioFormat, AudioReport, ExportError, write_audio_observed};
 use crate::cues::{cues, webvtt};
 use crate::manifest::{
-    CueInfo, DataInfo, DataSource, OutputInfo, Platform, RenderManifest, RenderSettings, ScoreInfo,
-    Software, SpecInfo, StemInfo, file_name, mode_name, sha256_text,
+    CueInfo, DataInfo, DataSource, InstrumentFile, OutputInfo, Platform, RenderManifest,
+    RenderSettings, ScoreInfo, Software, SpecInfo, StemInfo, file_name, mode_name, sha256_text,
 };
 
 /// How the export level is set.
@@ -107,6 +107,9 @@ pub struct ManifestInputs {
     pub provenance: BTreeMap<String, f64>,
     /// The experimental switches that were on (RFC-0006), sorted.
     pub experimental: Vec<String>,
+    /// The instrument files the plan plays (C04-T04), with their hashes, in name order. The
+    /// caller read them and gave them to the plan (`PlanConfig`); the manifest lists them.
+    pub instruments: Vec<InstrumentFile>,
 }
 
 /// Why an export failed.
@@ -345,6 +348,7 @@ fn manifest(
         },
         cues: written.cues,
         stems: written.stems,
+        instruments: inputs.instruments.clone(),
         platform: Platform::current(),
     };
     manifest.manifest_version = manifest.required_version();

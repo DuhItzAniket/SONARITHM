@@ -4,8 +4,8 @@
 //! AXONOTE's diagnostic codes, in its block of the shared `SNR-ENG` area:
 //! `SNR-ENG-500` to `SNR-ENG-599` (coding-standards §4.2).
 //!
-//! 500–519 quantization; 520–539 instruments; 540–559 MIDI; 560–579 OSC; 580–599
-//! reserved. A released code is never reused.
+//! 500–519 quantization; 520–539 instruments (520–524 `SoundFont` playback, C04-T04);
+//! 540–559 MIDI; 560–579 OSC; 580–599 reserved. A released code is never reused.
 
 use sonarithm_core::codes::{Area, CodeInfo, CodeStatus, CodeTable, validate};
 use sonarithm_core::diagnostic::Severity;
@@ -61,6 +61,71 @@ pub const UNREADABLE_SCALE: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// A `SoundFont` track has more notes sounding at once than the `SoundFont` voices can play
+/// (C04-T04). Each sounding note takes a MIDI channel of its own, so its pitch stays
+/// continuous through pitch bend (SDR-10); 15 channels are free (channel 10 is percussion).
+/// A note is never dropped or stolen silently, so the compile fails instead.
+pub const SOUNDFONT_POLYPHONY: CodeInfo = CodeInfo {
+    code: "SNR-ENG-520",
+    severity: Severity::Error,
+    summary: "Too many notes at once for a SoundFont instrument",
+    help: "A SoundFont instrument plays at most 15 notes at once on one track, so every pitch \
+           stays continuous (SDR-10). Shorten the notes, slow the pace, split the data over \
+           more tracks, or use a built-in preset for this track.",
+    rules: &["SDR-10"],
+    status: CodeStatus::Active,
+};
+
+/// The bytes of a `SoundFont` file could not be read as SF2 (C04-T04). The file is untrusted
+/// input (12 §6), so anything malformed is refused, never played in part.
+pub const SOUNDFONT_UNREADABLE: CodeInfo = CodeInfo {
+    code: "SNR-ENG-521",
+    severity: Severity::Error,
+    summary: "The SoundFont file cannot be read",
+    help: "The file is not a SoundFont 2 (SF2) file, or it is damaged or truncated. \
+           Compressed SoundFont 3 (SF3) files are not supported. Check the instrument's \
+           `path`, or export the SoundFont again as SF2.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// A `SoundFont` file exceeds one of AXONOTE's loading budgets (C04-T04, 12 §6).
+pub const SOUNDFONT_BUDGET: CodeInfo = CodeInfo {
+    code: "SNR-ENG-522",
+    severity: Severity::Error,
+    summary: "The SoundFont file is too large",
+    help: "The file is larger, or has more presets, instruments, zones or samples, than \
+           SONARITHM loads. The message names the limit. Use a smaller SoundFont, or one \
+           with only the presets you need.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// A `SoundFont` track has glides, which `SoundFont` voices do not play yet (C04-T04).
+pub const SOUNDFONT_GLIDES: CodeInfo = CodeInfo {
+    code: "SNR-ENG-523",
+    severity: Severity::Warning,
+    summary: "Glides on a SoundFont track play the mallet preset",
+    help: "SoundFont voices play the track's notes; its glides play the mallet preset until \
+           SoundFont glides arrive. Use notes instead of glides on this track to hear the \
+           SoundFont throughout.",
+    rules: &["SDR-29"],
+    status: CodeStatus::Active,
+};
+
+/// The `SoundFont` file has no preset at the instrument's bank and program (C04-T04).
+/// Synthesizers commonly fall back to another preset; AXONOTE refuses instead, so the
+/// instrument never sounds different from what the spec names.
+pub const SOUNDFONT_NO_PRESET: CodeInfo = CodeInfo {
+    code: "SNR-ENG-524",
+    severity: Severity::Error,
+    summary: "The SoundFont has no preset at this bank and program",
+    help: "Set the instrument's `bank` and `program` to a preset the file has; the message \
+           lists the first few. Both default to 0.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every code AXONOTE emits.
 pub const CODES: CodeTable = CodeTable {
     area: Area::Eng,
@@ -70,6 +135,11 @@ pub const CODES: CodeTable = CodeTable {
         RESOLUTION_LOSS,
         NO_DEGREE_IN_RANGE,
         UNREADABLE_SCALE,
+        SOUNDFONT_POLYPHONY,
+        SOUNDFONT_UNREADABLE,
+        SOUNDFONT_BUDGET,
+        SOUNDFONT_GLIDES,
+        SOUNDFONT_NO_PRESET,
     ],
 };
 

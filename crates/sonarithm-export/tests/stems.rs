@@ -301,3 +301,61 @@ fn a_stored_version_3_manifest_still_reads() {
     assert_eq!(read.required_version(), MANIFEST_VERSION_BASE);
     assert_eq!(read.to_json().unwrap(), text);
 }
+
+const SHA: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// C04-T04: an export that played instrument files lists them (manifest version 5) with
+/// relative paths and hashes; it validates against the version 5 schema.
+#[test]
+fn version_5_lists_instrument_files_without_absolute_paths() {
+    let dir = scratch("v5");
+    let options = ExportOptions::new(AudioFormat::Wav(WavEncoding::Pcm24)).with_stems();
+    let mut inputs = ManifestInputs::default();
+    inputs.instruments = vec![
+        sonarithm_export::InstrumentFile::new("piano", r"sounds\piano.sf2", SHA),
+        sonarithm_export::InstrumentFile::new("organ", r"C:\Users\someone\organ.sf2", SHA),
+    ];
+    let manifest = export(&score(0.0), &options, &inputs, &dir, "x")
+        .unwrap()
+        .manifest;
+    assert_eq!(manifest.manifest_version, 5);
+    let files: Vec<&str> = manifest
+        .instruments
+        .iter()
+        .map(|i| i.file.as_str())
+        .collect();
+    assert_eq!(files, ["sounds/piano.sf2", "organ.sf2"]);
+    let text = std::fs::read_to_string(dir.join("x.render.json")).unwrap();
+    assert!(!text.contains("someone") && !text.contains("Users"));
+    let instance: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let schema: serde_json::Value = serde_json::from_str(&json_schema()).unwrap();
+    let mut schemas = boon::Schemas::new();
+    let mut compiler = boon::Compiler::new();
+    compiler.add_resource("urn:v5", schema).unwrap();
+    let index = compiler.compile("urn:v5", &mut schemas).unwrap();
+    assert!(schemas.validate(&instance, index).is_ok());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The lowest readable version: instruments need 5, stems alone 4, neither 3.
+#[test]
+fn the_manifest_version_is_the_lowest_that_reads_it() {
+    let dir = scratch("versions");
+    let plain = ExportOptions::new(AudioFormat::Wav(WavEncoding::Pcm24));
+    let mut inputs = ManifestInputs::default();
+    let version = |options: &ExportOptions, inputs: &ManifestInputs, name: &str| {
+        export(&score(0.0), options, inputs, &dir, name)
+            .unwrap()
+            .manifest
+            .manifest_version
+    };
+    assert_eq!(version(&plain, &inputs, "a"), 3);
+    assert_eq!(version(&plain.clone().with_stems(), &inputs, "b"), 4);
+    inputs.instruments = vec![sonarithm_export::InstrumentFile::new(
+        "piano",
+        "piano.sf2",
+        SHA,
+    )];
+    assert_eq!(version(&plain, &inputs, "c"), 5);
+    let _ = std::fs::remove_dir_all(dir);
+}

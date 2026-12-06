@@ -1630,3 +1630,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong by analysis; the tests confirm it once built
 - **Affects:** 06 §7; ADR-0013 (amendment 2026-12-06); `sonarithm-dsp`, `sonarithm-render`, `sonarithm-export`
 - **Papers:** none
+
+### F-283 · rustysynth allocates nothing on the real-time path, but computes with the `std` float functions
+
+- **Date:** 2026-12-07 · **Phase:** C04-T04 (spike) · **Type:** engineering (real-time safety, determinism) · **Status:** resolved by design (ADR-0013 and ADR-0014 amendments, 2026-12-07)
+- **Statement:**
+  - **Allocations.** rustysynth 1.3.8, release build, measured with `allocation-counter`, made 0 allocations in each of: `note_on` on 15 channels, pitch bend, the RPN-0 bend range, 200 render blocks while notes sounded, `note_off` with its release, 64 `note_on`s past its polyphony, and `note_off_all`. A control allocation inside the measured closure was counted, so the counter was live.
+  - **Source read.** It allocates only in its constructors: channels, the voice pool, and its block, reverb and chorus buffers.
+  - **Platform dependence.** It computes with `std` `powf`, `exp`, `sin`, `cos` and `log10` (11 call sites), whose last bits may differ between platforms.
+  - **Internal block.** It renders in internal blocks of 64 frames.
+- **Reading:** it can be the real-time SoundFont voice without a pre-render buffer. SoundFont audio is deterministic on one platform but only within the golden tolerance across platforms, so ADR-0013 now says so and the Score and manifest never depend on the synth. Note onsets fall on its 64-frame grid, which is fixed from the start of the stream, so the output does not depend on the render block size.
+- **Evidence:** the spike in the shared session notes (`c04-rustysynth-spike/src/main.rs`, a self-written looped-sine SF2); the rustysynth 1.3.8 source (`synthesizer.rs`, `voice.rs`, `voice_collection.rs`)
+- **Evidence level / confidence:** EV-C / Strong on Windows x86_64; other platforms TODO(verify) with the C04-T04 allocation test in CI
+- **Affects:** C04-T04; ADR-0013; ADR-0014; 06 §12
+- **Papers:** none

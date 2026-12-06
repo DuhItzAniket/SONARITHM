@@ -1,0 +1,20 @@
+{
+  "description": "SoundFont playback (C04-T04, FR-071): a phrase and a three-note chord through a looped-sine SoundFont written in code (no file is committed; OD-22). Includes a note 37 cents above A4 (continuous pitch, SDR-10) and a 20 ms note. Audio from SoundFont voices is platform-dependent in its low bits (ADR-0013 amendment 2026-12-07): other platforms compare within the tolerances.",
+  "source": {
+    "kind": "score"
+  },
+  "sampleRate": 48000,
+  "blockSize": 256,
+  "tolerances": {
+    "nullResidualDbfs": -90.0,
+    "lufsDelta": 0.1,
+    "centroidRelative": 0.01
+  },
+  "reference": null,
+  "reason": "Case added in C04-T04; the first reference is written with `cargo xtask golden --update` on a builder slot.",
+  "sineSoundfont": {
+    "name": "fixture",
+    "frequencyHz": 440.0,
+    "periods": 11
+  }
+}
