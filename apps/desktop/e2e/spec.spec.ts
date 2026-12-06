@@ -242,10 +242,13 @@ test("a_change_outside_the_editor_shows_in_it_and_keeps_unapplied_edits", async 
   await page.keyboard.type(" ");
   await page.getByRole("tab", { name: "Spec" }).focus();
   await page.keyboard.press(mod === "Meta" ? "Meta+Shift+z" : "Control+y");
+  // In the Spec tab; the announcement history logs it too since #502.
   await expect(
-    page.getByText(
-      "The spec changed outside the editor. Your unapplied edits are kept.",
-    ),
+    page
+      .getByRole("tabpanel", { name: "Spec" })
+      .getByText(
+        "The spec changed outside the editor. Your unapplied edits are kept.",
+      ),
   ).toBeVisible();
   const edited = await editor(page).textContent();
   const load = page.getByRole("button", { name: "Load the current spec" });
