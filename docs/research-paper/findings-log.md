@@ -1565,10 +1565,10 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-290 · A function opened in the desktop app had no critical-point insights, because Quick spec never asked for them
 
-- **Date:** 2026-12-06 · **Phase:** C03 (C03-T08c) · **Type:** engineering (integration gap) · **Status:** resolved (code written; the Rust half awaits its local gate run)
+- **Date:** 2026-12-06 · **Phase:** C03 (C03-T08c) · **Type:** engineering (integration gap) · **Status:** resolved
 - **Statement:** CURVASONA finds a function's zeros, extrema and asymptotes only when the spec asks for them (`analysis.detect: ["critical-points"]`). The facade's own function spec asks for them. But in the desktop app, `function_open` sets no spec, and Quick spec built its spec from the facade's generic `quick()`, which adds no analysis. So a function opened in the app had no insights: N and Shift+N in the chart explorer found nothing, and the function's cues had no earcons. The critical-point list still showed the points, from `function_open`'s reply, which hid the gap. Every unit and E2E test passed, because each covered one side.
 - **The fix:** `sonarithm::function_analysis()` is the one analysis block. `function_spec` and the app core's `spec_quick` (for a function dataset only) both use it, so they cannot drift. Quick spec over other data is unchanged, shown by a snapshot taken with the old code.
 - **Evidence:** a read of `origin/main` (`app/functions.rs`, `app/profiles.rs::spec_quick`, `compiler/pipeline.rs::detector_id`, `sonarithm/src/function.rs::function_spec`); `crates/sonarithm-app/tests/functions.rs::a11y_28_quick_spec_on_a_function_has_its_critical_points`; `tests/profiles.rs::c03_t08c_quick_spec_on_data_is_unchanged`.
-- **Evidence level / confidence:** EV-C / Strong (read from the code; the tests are written, not yet run)
+- **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
 - **Papers:** none

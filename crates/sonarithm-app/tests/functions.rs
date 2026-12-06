@@ -179,12 +179,11 @@ fn a11y_28_quick_spec_on_a_function_has_its_critical_points() {
     let moved = h.ok(&json!({ "command": "nav_move",
         "args": { "verb": { "verb": "nextInsight" } } }));
     assert_eq!(moved["outcome"], "moved", "{moved}");
-    let path = moved["cursor"]["path"].as_array().unwrap();
-    assert_eq!(
-        path.last().unwrap()["level"],
-        "insight",
-        "N lands on a critical point: {moved}"
-    );
+    // N lands on the first critical point in x order, the zero at x = -√3, with the
+    // landmark earcon; the cursor goes to the insight's point (A11Y-10).
+    assert_eq!(moved["earcon"], "E-LANDMARK", "{moved}");
+    let x = moved["cursor"]["x"].as_f64().unwrap();
+    assert!((x + 3f64.sqrt()).abs() < 1e-9, "N lands on a zero: {moved}");
 }
 
 #[test]
