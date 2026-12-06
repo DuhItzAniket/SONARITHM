@@ -240,8 +240,8 @@ impl From<crate::memory::Peaks> for MemoryFacts {
 }
 
 /// The report's memory section (PB-10): the peaks, the run's size, and whether the total is
-/// within the budget. The total counts the web view's processes; whether PB-10 means the host
-/// alone or the whole app is not stated in 12 §8, so both are reported (TODO(verify)).
+/// within the budget. PB-10 counts the whole application, the web view's processes included
+/// (12 §8, decided 2026-12-06); the host's own peak is reported beside it.
 fn memory_report(facts: MemoryFacts, rows: usize, hold_seconds: u64) -> serde_json::Value {
     serde_json::json!({
         "rows": rows,

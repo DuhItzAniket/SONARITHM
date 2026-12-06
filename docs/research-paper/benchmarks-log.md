@@ -134,4 +134,5 @@ The A01 research hook records CI times as a baseline.
 | 2026-10-25 | PB-03 rerun after the voice-loop work (#185): met on HW-01e. | AI agent (Claude Code), for review |
 | 2026-10-25 | B06 row: the 1-hour stream soak on the null device (PB-11 memory and throughput; F-144). | Lane R session (AI agent), for review |
 | 2026-10-30 | Chart extraction accuracy section: the C01 row (F-167) and the C02 raster rows (F-183). | PLOTSONA session (AI agent), for review |
+| 2026-12-06 | PB-10 interpretation: the budget (≤ 500 MB resident with a 1M-row dataset open, unchanged) counts the whole application, the host and every web-view child process, at its peak; the host alone is reported beside it. Decided by the coordinator under delegation; measured by the desktop smoke run's memory soak (B05-T07). No PB-10 measurement yet. | B05 UI session (AI agent), for review |
 | 2026-11-26 | Compiler and data: the RFC-0008 row (fingerprint scheme 1 against scheme 2, and the PB-04 compile bench before and after). | PLOTSONA session (AI agent), for review |
