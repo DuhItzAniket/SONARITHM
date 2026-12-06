@@ -359,3 +359,13 @@ fn the_manifest_version_is_the_lowest_that_reads_it() {
     assert_eq!(version(&plain, &inputs, "c"), 5);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// ADR-0012 (maintenance review): a relative path that climbs out of the spec's folder can
+/// name a user's directories, so it keeps only its file name, as an absolute path does.
+#[test]
+fn an_instrument_path_with_dot_dot_keeps_only_its_file_name() {
+    let file = sonarithm_export::InstrumentFile::new("gm", "../../Users/someone/Music/gm.sf2", SHA);
+    assert_eq!(file.file, "gm.sf2");
+    let kept = sonarithm_export::InstrumentFile::new("gm", "sounds/gm.sf2", SHA);
+    assert_eq!(kept.file, "sounds/gm.sf2");
+}

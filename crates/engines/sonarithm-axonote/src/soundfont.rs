@@ -291,8 +291,12 @@ impl VoiceProvider for SoundFontProvider {
             ));
         }
         // F-284: every region the preset plays must keep the oscillator inside the data.
-        if let Err(reason) = regions::check(&font, bank, program) {
-            return Err(unreadable(&reason));
+        // rustysynth's getters add offsets in i32, which a crafted header can overflow (a
+        // panic in debug builds), so the check runs under the same `catch_unwind`.
+        match catch_unwind(AssertUnwindSafe(|| regions::check(&font, bank, program))) {
+            Ok(Ok(())) => {}
+            Ok(Err(reason)) => return Err(unreadable(&reason)),
+            Err(_) => return Err(unreadable("a zone's sample offsets overflow")),
         }
         Ok(Arc::new(PreparedSoundFont {
             name: info.name.clone(),

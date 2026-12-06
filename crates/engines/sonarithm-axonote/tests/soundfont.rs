@@ -499,3 +499,22 @@ fn voices_below_the_lowest_output_rate_are_silent() {
     let samples = render(voices.as_mut(), 2_048, 256);
     assert!(samples.iter().all(|s| *s == 0.0));
 }
+
+/// Maintenance review of F-284: rustysynth reads a sample's rate as i32, so a stored rate
+/// of 2^31 or more is negative, which would walk a looping reader below the data on the
+/// audio thread. A region whose sample has no positive rate is refused.
+#[test]
+fn f_284_a_negative_sample_rate_is_refused() {
+    let mut bytes = font();
+    let at = bytes
+        .windows(4)
+        .position(|w| w == b"shdr")
+        .expect("the fixture has a sample header chunk")
+        + 8;
+    bytes[at + 36..at + 40].copy_from_slice(&u32::MAX.to_le_bytes());
+    let Err(error) = SoundFontProvider::new().prepare(&info(), &bytes) else {
+        panic!("a negative sample rate must be refused");
+    };
+    assert_eq!(error.code, "SNR-ENG-521");
+    assert!(error.message.contains("sample rate"), "{}", error.message);
+}

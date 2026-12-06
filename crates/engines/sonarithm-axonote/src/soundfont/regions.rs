@@ -36,6 +36,11 @@ use super::voices::BEND_RANGE_SEMITONES;
 /// CD rate and below every rate the app and exports use (48 kHz by default).
 pub const MIN_OUTPUT_RATE: u32 = 22_050;
 
+/// The largest per-sample step accepted, in samples: far below where the reader's 40-bit
+/// integer position (a 64-bit fixed-point number with 24 fraction bits) could overflow in
+/// a long render, and above any real instrument's (a 192 kHz sample at the top key).
+const MAX_STEP: f64 = 1_048_576.0;
+
 /// Why a region cannot be played safely, for `SNR-ENG-521`.
 pub(crate) fn check(font: &SoundFont, bank: i32, program: i32) -> Result<(), String> {
     let len = i64::try_from(font.get_wave_data().len()).unwrap_or(i64::MAX);
@@ -58,6 +63,24 @@ pub(crate) fn check(font: &SoundFont, bank: i32, program: i32) -> Result<(), Str
                     ));
                 };
                 let place = || format!("zone {index} of instrument `{}`", instrument.get_name());
+                // rustysynth reads the rate as i32: a stored rate of 2^31 or more is negative,
+                // and a negative step would walk the reader below the data (maint review).
+                if header.get_sample_rate() <= 0 {
+                    return Err(format!(
+                        "{}'s sample has no valid sample rate ({})",
+                        place(),
+                        header.get_sample_rate()
+                    ));
+                }
+                // Even without a loop the step must stay far from the fixed-point limit, or
+                // the reader's position would overflow.
+                let step = largest_step(preset_region, region, header.get_sample_rate());
+                if !(step.is_finite() && step <= MAX_STEP) {
+                    return Err(format!(
+                        "{}'s highest pitch steps {step:.0} samples at a time, more than the reader handles",
+                        place()
+                    ));
+                }
                 let (start, end) = (
                     i64::from(region.get_sample_start()),
                     i64::from(region.get_sample_end()),
@@ -83,13 +106,12 @@ pub(crate) fn check(font: &SoundFont, bank: i32, program: i32) -> Result<(), Str
                         place()
                     ));
                 }
-                let step = largest_step(preset_region, region, header.get_sample_rate());
                 #[expect(
                     clippy::cast_precision_loss,
                     reason = "a loop length below 2^53 frames is exact in f64"
                 )]
                 let loop_length = (end_loop - start_loop) as f64;
-                if !(step.is_finite() && loop_length >= step + 1.0) {
+                if loop_length < step + 1.0 {
                     return Err(format!(
                         "{}'s loop is {loop_length} samples long, shorter than the {step:.0}-sample step its highest pitch takes",
                         place()
@@ -145,6 +167,6 @@ fn largest_step(
     let reach = BEND_RANGE_SEMITONES + depth;
     // The pitch change is linear in the pitch, so its maximum is at one end of the range.
     let change = (scale * (top + reach - root)).max(scale * (bottom - reach - root)) + tune;
-    let ratio = f64::from(sample_rate.max(0)) / f64::from(MIN_OUTPUT_RATE);
+    let ratio = f64::from(sample_rate) / f64::from(MIN_OUTPUT_RATE);
     ratio * math::exp2(change / 12.0)
 }

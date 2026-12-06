@@ -30,9 +30,11 @@
 //! calls takes effect at the same internal block boundary however the calls are cut.
 //! A note with every slot busy is skipped and counted in [`GraphStats::skipped`]; the
 //! compiler already limits a track to the instrument's polyphony, so this is a safety net.
-//! A seek, a loop wrap, Stop and "stop all audio" silence the voices at once
-//! ([`InstrumentVoices::reset`]) and Pause releases them; notes that began before the new
-//! position are not resumed, unlike built-in voices. A plan swap starts with fresh voices.
+//! A seek, a loop wrap, Pause, Stop and "stop all audio" release the voices
+//! ([`InstrumentVoices::note_off`]), so their tails ring out as the instrument's envelopes
+//! shape them and nothing clicks (SDR-22); the graph never calls
+//! [`InstrumentVoices::reset`]. Notes that began before a new position are not resumed,
+//! unlike built-in voices. A plan swap starts with fresh voices.
 
 use sonarithm_core::engine::InstrumentVoices;
 use sonarithm_core::{Db, Frames, Hz, Pan, SampleRate, Seconds};

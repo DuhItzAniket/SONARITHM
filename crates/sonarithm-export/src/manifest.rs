@@ -275,12 +275,17 @@ pub struct InstrumentFile {
 impl InstrumentFile {
     /// The file `path` of instrument `name`, whose bytes have the SHA-256 `sha256`
     /// (`sha256:` and 64 hex digits). A relative path is kept as written, with `/`
-    /// separators; anything that looks absolute (a leading `/` or `\`, a drive) keeps only
-    /// its last component, so no user directory reaches the manifest (ADR-0012).
+    /// separators; anything that looks absolute (a leading `/` or `\`, a drive) or climbs
+    /// out of the spec's folder (a `..` segment) keeps only its last component, so no user
+    /// directory reaches the manifest (ADR-0012).
     #[must_use]
     pub fn new(name: impl Into<String>, path: &str, sha256: impl Into<String>) -> Self {
         let relative = path.replace('\\', "/");
-        let absolute = relative.starts_with('/') || relative.contains(':');
+        // A `..` segment can climb into a user's folders (`../../Users/<name>/…`), so it is
+        // treated like an absolute path.
+        let absolute = relative.starts_with('/')
+            || relative.contains(':')
+            || relative.split('/').any(|segment| segment == "..");
         Self {
             name: name.into(),
             file: if absolute { file_name(path) } else { relative },
