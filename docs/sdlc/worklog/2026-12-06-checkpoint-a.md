@@ -34,7 +34,7 @@
 ## Observations (not failures)
 
 1. **The null-backend soak counted xruns.** 23 xruns in 60 s (22,494 callbacks), with 0 late callbacks and 0 allocating callbacks, so `--strict` passed. It was a debug build, with the other lane's build running on the same CPU. PB budgets are measured on a release build of a real device, so this is not a PB result; worth one quiet-machine release run to confirm the null backend's xrun count is 0 there.
-2. **One lazy chunk failed to load in WebKit, and the test still passed.** During `e2e/spec.spec.ts` (after `the_diagnostics_tab_lists_only_the_text_in_the_editor`), Vite logged `TypeError: Importing a module script failed`, and React reported that `ChunkBoundary` caught it. The run counted 103 passed, 0 flaky. This looks like the WebKit dev-server chunk race F-228 describes; if it recurs, a test should assert that the chunk boundary never shows its failure text in a passing run.
+2. **One lazy chunk failed to load in WebKit, and the test still passed.** During `e2e/spec.spec.ts` (after `the_diagnostics_tab_lists_only_the_text_in_the_editor`), Vite logged `TypeError: Importing a module script failed`, and React reported that `ChunkBoundary` caught it. The run counted 103 passed, 0 flaky. No finding records this chunk-loading race yet (F-228 is the related WebKit tab-panel focus finding, not this one); if it recurs, a test should assert that the chunk boundary never shows its failure text in a passing run.
 
 ## What GitHub still has to provide
 
