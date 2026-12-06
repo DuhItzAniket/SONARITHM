@@ -1573,12 +1573,13 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-244 · On the DS-007 raster corpus, reading the anchors' box before the detected plot area changes no score and moves no test record
 
-- **Date:** 2026-12-06 · **Phase:** C02 (maintenance, #518) · **Type:** engineering (accuracy) · **Status:** recorded
+- **Date:** 2026-12-06 · **Phase:** C02 (maintenance, #518) · **Type:** engineering (accuracy) · **Status:** resolved (closed by documentation)
 - **Statement:** the spec path's area fallback order (#518): with no `plot_area`, the raster extractor reads the area the axis lines bound, else the box the anchors span. The app reads the anchors' box first since #517. The two orders were measured on the same corpus and give the same result:
   - **Accuracy:** the C02-T08 harness, run both ways (`measure_518_spec_path_area_order`, the anchors' box written into the calibration as its `plot_area`), gives two identical reports, line for line. That covers all 36 PNGs and every JPEG variant, held and reported.
   - **Records:** `plot_area` in `raster/extract.rs` was swapped by hand (the detected area skipped), and the whole workspace test suite run. All 1458 tests passed: no golden Score, snapshot or replication record moved.
   - **Why:** the corpus's hand calibrations put anchors on the outermost ticks, and the anchors' box is widened by half a category or 2 % of the span, so on these charts it covers the same marks as the axis lines' area.
   - **What it does not show:** a chart whose ticks stop well inside its axes, or anchors placed on inner ticks, would read differently. The corpus has none, so the order is a design choice here, not one the measurement settles.
+- **Decision (coordinator, 2026-12-06):** the spec path is aligned only if a measurement favours it, and this one is neutral. So specs and the CLI keep the detected area first, the desktop app keeps the anchors' area, and both behaviours are documented: RFC-0005 "Reading in the app", [10 §C02-T03](../architecture/10-ingestion-and-extraction.md) and the CLI README. #518 is closed by documentation; revisit it if a corpus with anchors on inner ticks shows a difference.
 - **Evidence:** `crates/engines/sonarithm-plotsona/src/accuracy/raster.rs` (`scores(anchors_first)`, the ignored measurement test); the hand swap of `plot_area` in `raster/extract.rs`, reverted after the run; 2026-12-06 on Windows, at feat/c02-t11-v2 on local/integration 4359795c.
 - **Evidence level / confidence:** EV-C / Moderate (the whole corpus both ways, but the corpus has no chart where the two areas differ)
 - **Affects:** #518, C02-T08, C02-T10

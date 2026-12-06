@@ -55,5 +55,5 @@
 ## Next steps
 
 - [ ] Coordinator: review `feat/c02-t11-v2` for the integration step.
-- [ ] Decide #518's order on design grounds, since the corpus has no chart where the two areas differ (owner or coordinator).
+- [x] #518 decided (coordinator): neutral measurement, so the spec path keeps the detected area first; both behaviours documented in RFC-0005, doc 10 and the CLI README. Closed by documentation; revisit if a corpus with anchors on inner ticks shows a difference.
 - [ ] The `dialog:allow-open` follow-up after B05-T05 (PLOTSONA).
