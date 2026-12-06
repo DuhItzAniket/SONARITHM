@@ -312,8 +312,10 @@ export function App({
       const drop = dropped(event.paths);
       if (drop === null) return;
       const name = fileName(drop.path);
+      // Assertive: the other files were left out, and the chart's summary (polite) that
+      // follows must not replace this before it is heard.
       if (drop.more) {
-        say(t.format("ui-open-one-at-a-time", { name }), false);
+        say(t.format("ui-open-one-at-a-time", { name }), true);
       }
       if (isProject(drop.path)) {
         say(t.format("ui-open-project-refused"), true);

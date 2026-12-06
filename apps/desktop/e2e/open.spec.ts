@@ -51,6 +51,30 @@ interface DropMock {
   drop(paths: string[]): void;
 }
 
+/** Every text a live region shows from now on, in order (it holds the latest). */
+async function record(
+  page: Page,
+  live: "polite" | "assertive",
+): Promise<() => Promise<string[]>> {
+  await page.evaluate((which) => {
+    const said: string[] = [];
+    Reflect.set(window, `__said_${which}`, said);
+    const region = document.querySelector(
+      `[data-announcer] [aria-live="${which}"]`,
+    );
+    if (region === null) return;
+    new MutationObserver(() => {
+      const text = region.textContent;
+      if (text !== "" && said.at(-1) !== text) said.push(text);
+    }).observe(region, { childList: true, characterData: true, subtree: true });
+  }, live);
+  return () =>
+    page.evaluate(
+      (which) => [...(Reflect.get(window, `__said_${which}`) as string[])],
+      live,
+    );
+}
+
 test.beforeEach(async ({ page }) => {
   await page.goto("/e2e.html");
   // No dataset is open yet: the explorer appears with the first one.
@@ -84,10 +108,14 @@ test("c01_t13_a_chart_opens_says_its_summary_and_reaches_table_and_explorer", as
   await expect.poll(() => commands(page)).toContain("spec_set");
   await expect.poll(() => commands(page)).toContain("compile");
   // The explorer is on the chart, and the table shows each value's provenance.
-  await run(page, "Go to the chart explorer");
-  await expect(
-    page.getByRole("application", { name: "Chart explorer, rain.svg" }),
-  ).toBeFocused();
+  // The explorer re-renders when the template's compile lands; go there until it stays.
+  const explorer = page.getByRole("application", {
+    name: "Chart explorer, rain.svg",
+  });
+  await expect(async () => {
+    await run(page, "Go to the chart explorer");
+    await expect(explorer).toBeFocused({ timeout: 1_000 });
+  }).toPass();
   await page.getByRole("tab", { name: "Table", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(
@@ -139,15 +167,17 @@ test("c01_t13_a_project_a_chart_image_and_a_missing_file_are_refused_by_name", a
 test("c01_t13_a_drop_of_two_files_opens_the_first_and_says_only_one_opens", async ({
   page,
 }) => {
+  const said = await record(page, "assertive");
   await page.evaluate(() => {
     (Reflect.get(window, "__SONARITHM_MOCK__") as DropMock).drop([
       "C:/Users/someone/rain-chart.json",
       "C:/Users/someone/temps.csv",
     ]);
   });
-  await expect(polite(page)).toContainText(
-    "Only one file opens at a time: rain-chart.json is opening.",
-  );
+  // Said assertively, so the chart's summary (polite) cannot replace it unheard.
+  await expect
+    .poll(said)
+    .toContain("Only one file opens at a time: rain-chart.json is opening.");
   await page.getByRole("tab", { name: "Announcements" }).focus();
   await page.keyboard.press("Enter");
   const log = page.getByRole("log", { name: "Announcements" });

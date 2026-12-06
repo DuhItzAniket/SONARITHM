@@ -459,6 +459,13 @@ function Calibrate({
             void client
               .call({ command: "dataset_close", args: { id: dataset.id } })
               .catch(() => undefined);
+            // The app core may already have said the summary: say that it was undone.
+            announcer.announce({
+              text: t.format("ui-calibrate-read-cancelled", {
+                name: image.name,
+              }),
+              assertive: false,
+            });
             return;
           }
           setFailure(null);

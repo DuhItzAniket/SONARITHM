@@ -349,12 +349,13 @@ A correction that does not apply, and any failure, is said once, as an alert. Po
 
 A press while a file is opening does nothing; no button is disabled under the focus. A failure is said once, as an alert in the dialog, naming the file alone: a file that cannot be read, a project ("Open projects from Project → Open"), or a chart image ("Open chart images with "Open chart image…"").
 
-A file **dropped on the window** opens the same way, without the dialog. When several are dropped, the first opens and "Only one file opens at a time: rain.svg is opening." is said.
+A file **dropped on the window** opens the same way, without the dialog. When several are dropped, the first opens and "Only one file opens at a time: rain.svg is opening." is said assertively, so the chart's summary that follows cannot replace it before it is heard.
 
 What follows an open:
 
 - **A chart:** its extraction summary ("36 points: 0 exact, 36 calibrated, 0 estimated, median confidence 0.99") is said once by the app core and kept in the announcement history (A11Y-24). The chart's chart-type spec is applied as one undoable step, so the explorer (§5.4) opens on the chart, and the Plot tab is selected. The focus stays where it was; "Go to the chart explorer" reaches it.
 - **A data file:** "temps.csv opened: 3 rows." The spec is not changed.
+- **A chart image read after Cancel** (§5.11): the app core may already have said its summary; the dataset is closed again and "Read cancelled: rain.png was not opened." is said last.
 
 The table (§5.6) shows each value's provenance in its own column.
 

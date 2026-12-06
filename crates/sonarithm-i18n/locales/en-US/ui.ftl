@@ -480,6 +480,8 @@ ui-calibrate-area-hint = Place anchors on the outermost ticks: anything beyond t
 ui-calibrate-area-none-hint = Place anchors on the outermost ticks: anything beyond them is not read. No plot area was found from the axis lines.
 # A check or read whose image session has ended (SNR-APP-096).
 ui-calibrate-session-ended = The image is no longer open. Cancel, then open the image again.
+# A read that finished after Cancel: its dataset is closed again (C01-T13).
+ui-calibrate-read-cancelled = Read cancelled: { $name } was not opened.
 
 ## The spec editor (B05-T03; keyboard-and-navigation §5.9, §5.10). Diagnostics are said with
 ## their severity, place, code and message; $detail is the code and the app core's message.

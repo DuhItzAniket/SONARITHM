@@ -23,9 +23,11 @@ test("adr_0033 the open dialog asks for one file, never a folder or several", ()
     options.filters.map((f) => f.name),
     ["Data", "Charts", "Projects"],
   );
-  assert.ok(options.filters[0]?.extensions ?? [].includes("csv"));
-  assert.ok(options.filters[1]?.extensions ?? [].includes("svg"));
-  assert.deepEqual(options.filters[2]?.extensions, ["sonarithm"]);
+  const [data, charts, projects] = options.filters;
+  assert.ok(data && charts && projects);
+  assert.ok(data.extensions.includes("csv"));
+  assert.ok(charts.extensions.includes("svg"));
+  assert.deepEqual(projects.extensions, ["sonarithm"]);
 });
 
 test("c01_t13 only a file name is shown, from either kind of path", () => {
