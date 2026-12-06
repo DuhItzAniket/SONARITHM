@@ -15,8 +15,8 @@ use sonarithm::{Sonarithm, Spec};
 use sonarithm_axonote::instruments::{DEFAULT, PRESETS};
 use sonarithm_render::Instrument;
 
-/// A v0.2 spec with a SoundFont entry in `instruments` and tracks naming built-in
-/// presets, the SoundFont and nothing.
+/// A v0.2 spec with a `SoundFont` entry in `instruments` and tracks naming built-in
+/// presets, the `SoundFont` and nothing.
 const SPEC: &str = r#"{
     "specVersion": "0.2",
     "mode": "presentation",
@@ -47,7 +47,7 @@ fn sdr_29_the_catalogue_and_the_renderer_agree() {
 }
 
 /// RFC-0004 (`instruments`): the key round-trips. The canonical form with defaults reads
-/// back to the same canonical form and hash, and the SoundFont entry gains its default
+/// back to the same canonical form and hash, and the `SoundFont` entry gains its default
 /// bank and program.
 #[test]
 fn the_instruments_key_round_trips() {
@@ -104,7 +104,7 @@ fn sdr_29_default_instrument_unchanged_with_instruments() {
     );
 }
 
-/// The library presets render without the unknown-instrument warning; a SoundFont name
+/// The library presets render without the unknown-instrument warning; a `SoundFont` name
 /// plays the mallet with it until C04-T04 (OD-22: nothing is bundled).
 #[test]
 fn library_presets_render_and_a_soundfont_name_warns_until_c04_t04() {

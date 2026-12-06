@@ -75,7 +75,7 @@ impl Bus {
 
 /// A built-in instrument preset (sound-design §3.1, FR-071). AXONOTE's catalogue
 /// (`sonarithm_axonote::instruments`, C04-T03) names the presets of the instrument library
-/// and their evidence; SoundFont instruments come with C04-T04.
+/// and their evidence; `SoundFont` instruments come with C04-T04.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Instrument {

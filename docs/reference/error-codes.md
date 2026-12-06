@@ -306,7 +306,7 @@ Owner: `sonarithm-render`.
 
 | Code | Severity | Meaning | How to fix | Rules |
 |---|---|---|---|---|
-| `SNR-RENDER-001` | warning | Unknown instrument preset | Use one of the presets mallet, sine, square, triangle or saw. Until then the mallet preset, the default timbre, plays instead. | SDR-29 |
+| `SNR-RENDER-001` | warning | Unknown instrument preset | Use one of the presets mallet, sine, square, triangle, saw, clarinet-like or soft-pad. Until then the mallet preset, the default timbre, plays instead. SoundFont instruments defined in `instruments` play from C04-T04; until then they play the mallet preset too. | SDR-29 |
 
 ## SNR-SPEC
 

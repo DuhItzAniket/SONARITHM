@@ -9,9 +9,9 @@
 //! engines never depend on the renderer (02 §3); this catalogue is the engine-side list
 //! that the UI (C04-T09) and the docs read. A facade test keeps the two in step.
 //!
-//! The mallet stays the default (SDR-29). No SoundFont or sample set is bundled: which, if
+//! The mallet stays the default (SDR-29). No `SoundFont` or sample set is bundled: which, if
 //! any, is the owner's licensing decision (OD-22). Instruments defined in the spec's
-//! `instruments` section (SoundFonts) play from C04-T04.
+//! `instruments` section (`SoundFonts`) play from C04-T04.
 
 /// How well a preset's design is backed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

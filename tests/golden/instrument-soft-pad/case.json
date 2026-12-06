@@ -10,6 +10,21 @@
     "lufsDelta": 0.1,
     "centroidRelative": 0.01
   },
-  "reference": null,
-  "reason": "Case added in C04-T03; the first reference is written with `cargo xtask golden --update` on a builder slot."
+  "reference": {
+    "platform": "windows-x86_64",
+    "sha256": "sha256:27833517ea7dfca81b4ac1d7d38e0666191e57df7769337313d4e51115f598df",
+    "frames": 240000,
+    "integratedLufs": -26.572,
+    "truePeakDbtp": -16.686,
+    "peakDbfs": -16.694,
+    "rmsDbfs": -28.46,
+    "centroidHz": [
+      243.8,
+      623.7,
+      1019.0,
+      480.3,
+      374.9
+    ]
+  },
+  "reason": "First reference (C04-T03): the instrument library preset"
 }
