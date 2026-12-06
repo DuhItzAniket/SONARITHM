@@ -449,3 +449,53 @@ fn a_soundfont_named_like_a_preset_hides_it() {
             .any(|d| d.code.as_str() == "SNR-COMP-035")
     );
 }
+
+/// The fixture with its sample header's loop points set to `start_loop` and `end_loop`.
+fn with_loop(start_loop: u32, end_loop: u32) -> Vec<u8> {
+    let mut bytes = font();
+    let at = bytes
+        .windows(4)
+        .position(|w| w == b"shdr")
+        .expect("the fixture has a sample header chunk")
+        + 8;
+    bytes[at + 28..at + 32].copy_from_slice(&start_loop.to_le_bytes());
+    bytes[at + 32..at + 36].copy_from_slice(&end_loop.to_le_bytes());
+    bytes
+}
+
+/// F-284 (found by the seeded `sf2_prepare` fuzz run): a loop that reaches past the sample
+/// data would make rustysynth read out of bounds on the audio thread, so prepare refuses
+/// it with `SNR-ENG-521`.
+#[test]
+fn f_284_a_loop_past_the_sample_data_is_refused() {
+    let Err(error) = SoundFontProvider::new().prepare(&info(), &with_loop(0, 1_000_000)) else {
+        panic!("a loop past the data must be refused");
+    };
+    assert_eq!(error.code, "SNR-ENG-521");
+}
+
+/// F-284: a loop shorter than the step its highest pitch takes per sample would make the
+/// reader step past the loop's end in one sample, so prepare refuses it.
+#[test]
+fn f_284_a_loop_shorter_than_the_largest_step_is_refused() {
+    let Err(error) = SoundFontProvider::new().prepare(&info(), &with_loop(100, 102)) else {
+        panic!("a two-sample loop must be refused");
+    };
+    assert_eq!(error.code, "SNR-ENG-521");
+    assert!(error.message.contains("step"), "{}", error.message);
+}
+
+/// The fixture's 1200-sample loop is long enough at every key, so it still prepares.
+#[test]
+fn f_284_the_fixture_s_loop_is_safe() {
+    assert!(SoundFontProvider::new().prepare(&info(), &font()).is_ok());
+}
+
+/// Below the lowest output rate the step bound assumes, the voices are silent.
+#[test]
+fn voices_below_the_lowest_output_rate_are_silent() {
+    let mut voices = prepared().voices(sonarithm_axonote::soundfont::MIN_OUTPUT_RATE - 1);
+    voices.note_on(0, 440.0, 1.0, 0.0);
+    let samples = render(voices.as_mut(), 2_048, 256);
+    assert!(samples.iter().all(|s| *s == 0.0));
+}

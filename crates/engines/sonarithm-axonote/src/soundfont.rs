@@ -24,8 +24,11 @@
 //! bits: golden cases compare it with the audio tolerance, never byte for byte
 //! (ADR-0013 §2). No `SoundFont` is bundled (OD-22); tests write one with [`crate::sf2`].
 
+mod regions;
 mod scan;
 mod voices;
+
+pub use regions::MIN_OUTPUT_RATE;
 
 use std::fmt;
 use std::io::Cursor;
@@ -286,6 +289,10 @@ impl VoiceProvider for SoundFontProvider {
                     }
                 ),
             ));
+        }
+        // F-284: every region the preset plays must keep the oscillator inside the data.
+        if let Err(reason) = regions::check(&font, bank, program) {
+            return Err(unreadable(&reason));
         }
         Ok(Arc::new(PreparedSoundFont {
             name: info.name.clone(),

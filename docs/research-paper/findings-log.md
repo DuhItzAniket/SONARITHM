@@ -1644,3 +1644,22 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong on Windows x86_64; other platforms TODO(verify) with the C04-T04 allocation test in CI
 - **Affects:** C04-T04; ADR-0013; ADR-0014; 06 §12
 - **Papers:** none
+
+### F-284 · A crafted SoundFont makes rustysynth read out of bounds while playing, so every region is checked before use
+
+- **Date:** 2026-12-07 · **Phase:** C04-T04 · **Type:** engineering (robustness, real-time safety, fuzzing) · **Status:** fixed in code; seeded fuzz re-run pending (unbuilt at the time of writing)
+- **Statement:**
+  - **Before the seed.** An unseeded 2-minute run of `sf2_prepare` (3.65 M runs) found nothing, because random bytes rarely pass the RIFF structure check.
+  - **After the seed.** With a valid SF2 seed, it panicked within about 13 s in rustysynth 1.3.8 `oscillator.rs:155`, an out-of-bounds index in the looping reader, while the target played the file.
+  - **The cause.** rustysynth checks none of a region's sample and loop points (after generator offsets) against the sample data. Its looping reader steps back by one loop length at most per sample. So a loop past the data, a start beyond the loop's end, or a loop shorter than the per-sample step at a high pitch reads past the data. The panic is in `render`, so it would happen on the audio thread.
+  - **No artifact.** libFuzzer wrote no crash artifact on Windows, because the panic aborted first. The corpus that reproduces it is kept in the shared session notes.
+- **The fix:** `prepare` now walks every region the chosen preset can play (`soundfont/regions.rs`) and refuses the file with `SNR-ENG-521` unless all of these hold:
+  - `0 ≤ start < end < len`;
+  - for a looping region: `0 ≤ start_loop`, `end_loop ≤ len` and `start < end_loop`;
+  - the loop is longer than the largest per-sample step plus one.
+
+  The largest step comes from the top of the region's key range, plus the ±2-semitone bend and its pitch-modulation depths, through its tunings and root key. It assumes the lowest output rate SoundFont voices play at, 22.05 kHz. Below that rate the voices are silent.
+- **Evidence:** `tests/soundfont.rs` (`f_284_*`); the seeded fuzz run and its corpus
+- **Evidence level / confidence:** EV-C / Strong for the cause (the code read matches the panic site); the fix TODO(verify) with a seeded fuzz run
+- **Affects:** C04-T04; 12 §6; the `sf2_prepare` fuzz target
+- **Papers:** none

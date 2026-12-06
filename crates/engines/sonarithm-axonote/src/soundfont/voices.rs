@@ -82,8 +82,8 @@ const RPN_COARSE: i32 = 0x65;
 /// One track's `SoundFont` player ([`InstrumentVoices`]). Made by the prepared
 /// instrument's `voices`, off the audio thread; every method after that is real-time safe.
 pub struct SoundFontVoices {
-    /// `None` when rustysynth refused the sample rate (outside 16–192 kHz): the voices
-    /// are then silent.
+    /// `None` below [`MIN_OUTPUT_RATE`](super::MIN_OUTPUT_RATE) or when rustysynth refused
+    /// the sample rate (outside 16–192 kHz): the voices are then silent.
     synth: Option<Synthesizer>,
     bank: i32,
     program: i32,
@@ -106,13 +106,18 @@ impl SoundFontVoices {
     /// Voices playing `bank` and `program` of `font` at `sample_rate`, reverb and chorus
     /// off (dry and deterministic). Allocates: call it off the audio thread.
     pub(crate) fn new(font: &Arc<SoundFont>, sample_rate: u32, bank: u16, program: u16) -> Self {
-        let synth = i32::try_from(sample_rate).ok().and_then(|rate| {
-            let mut settings = SynthesizerSettings::new(rate);
-            settings.block_size = SYNTH_BLOCK;
-            settings.maximum_polyphony = SYNTH_VOICES;
-            settings.enable_reverb_and_chorus = false;
-            Synthesizer::new(font, &settings).ok()
-        });
+        // Below the region check's lowest rate its step bound does not hold: silent.
+        let playable = sample_rate >= super::MIN_OUTPUT_RATE;
+        let synth = i32::try_from(sample_rate)
+            .ok()
+            .filter(|_| playable)
+            .and_then(|rate| {
+                let mut settings = SynthesizerSettings::new(rate);
+                settings.block_size = SYNTH_BLOCK;
+                settings.maximum_polyphony = SYNTH_VOICES;
+                settings.enable_reverb_and_chorus = false;
+                Synthesizer::new(font, &settings).ok()
+            });
         let mut voices = Self {
             synth,
             bank: i32::from(bank),
