@@ -690,9 +690,9 @@ function Calibrate({
       )}
       <DialogActions>
         <Button onPress={onCancel}>{t.format("ui-cancel")}</Button>
-        <Button onPress={read} isDisabled={reading}>
-          {t.format("ui-calibrate-apply")}
-        </Button>
+        {/* Not disabled while reading: that would drop the focus out of the dialog, and
+            Escape with it; `read` ignores a press while a read is under way. */}
+        <Button onPress={read}>{t.format("ui-calibrate-apply")}</Button>
       </DialogActions>
     </div>
   );
