@@ -39,6 +39,7 @@ mod cue;
 mod cursor;
 mod functions;
 mod modalities;
+mod mode;
 mod nav;
 mod points;
 mod profiles;
@@ -372,7 +373,10 @@ impl App {
         &mut self,
         run: impl FnOnce(&mut Self) -> Result<Reply, IpcError>,
     ) -> Result<Reply, IpcError> {
+        let mode_before = self.current_mode();
         let reply = run(self)?;
+        // Any edit that changes the spec's mode says the new one, with E-MODE (SDR-36).
+        self.announce_mode_change(mode_before, self.current_mode());
         // An undo with nothing to undo, or a spec set to the text it already had, changes
         // nothing: no unsaved mark and no autosave.
         let changed = !matches!(&reply, Reply::History(state) if state.token.is_none())

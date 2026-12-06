@@ -408,7 +408,7 @@ Example dataset: Weather 2026, series Temperature (°C), Humidity (%), Pressure 
 | Stream event (Monitoring) | "CPU load above 90 %, 14:02:11." | "Stream CPU load crossed the upper threshold of 90 % at 14:02:11; now 93 %. 3 threshold events in the last minute." |
 | Pause during playback | "Paused. 26.3 °C, 2 Aug." | "Paused at 2 August 2026: 26.3 °C. Point 214 of 365." (A11Y-09) |
 | Invalid action | Earcon, then "No other series." | Earcon, then "Not available: this dataset has one series." |
-| Mode change | "Presentation mode." | "Presentation mode. Pitch is quantized to a scale; values are approximate." (SDR-10) |
+| Mode change | "Presentation mode." | "Presentation mode. Pitch is quantized to a scale; values are approximate." when the spec sets `music.quantize` (SDR-10), otherwise "Presentation mode. Musical settings may change how values sound."; "Analysis mode. Pitch is continuous, for reading exact values."; "Monitoring mode. For background awareness of live data." (B05-T06; the log always keeps the verbose form) |
 | Query answer | "Mean 15.2 °C." | "Mean of Temperature, 365 points: 15.2 °C." |
 
 The estimate wording is always the Provenance part, never a prefix on the value, so a listener can move it but not lose it (§8.1, A11Y-12); an earlier draft of the point example began with "About". A series or segment of estimates says so too (C02-T09): terse "estimated" or "partly estimated", verbose the count, the source and the median confidence, and for a series the stretch where confidence is lowest relative to the series (no absolute cut-off, OD-07).
@@ -457,7 +457,7 @@ Earcons mark structure and events; they are designed to be distinct from data to
 | `E-INVALID` | Command not available here | Soft "drip": two short pitched blips falling a minor third, about 40 ms each, below data level (Chart Reader's invalid-action earcon is the precedent) | "Not available: <reason>" | On |
 | `E-LANDMARK` | Arrived at, or crossed, an insight, landmark or annotation | Bell-like inharmonic ping, about 120 ms, decaying | "Insight: <name>" | On |
 | `E-THRESHOLD` | Crossed a user threshold or a y gridline | Wood-block "tock", about 30 ms, mid register | "Crossed <value> <unit>" | On for user thresholds; off for gridlines |
-| `E-MODE` | Mode or modality change | Two-note dyad, about 60 ms per note: rising for on or enter, falling for off or exit | "<Modality> on/off", "<Mode> mode" | On |
+| `E-MODE` | Mode or modality change | Two-note dyad, about 60 ms per note: rising for on or enter, falling for off or exit | "Speech on", "Sonification off" and so on; "Analysis mode.", "Presentation mode.", "Monitoring mode." (§8.2 has the verbose forms) | On |
 | `E-STREAM` | Stream event: anomaly, threshold, connect, disconnect | Soft chime whose brightness scales with event class; never urgent | "<Stream>: <event>" | On in Monitoring |
 | `E-ALARM` | User-configured true alarm only | Repeating pulsed pattern designed for urgency following Edworthy et al. 1991 (SDR-35) | "Alarm: <condition>" | Off; exists only when the user configures an alarm |
 | `E-LEVEL` | Moved into a child level or out to the parent | Very short up or down glide, about 50 ms | None (the level is in the announcement) | Off (optional) |

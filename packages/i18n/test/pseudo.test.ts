@@ -98,6 +98,8 @@ function sampleArgs(style: string): MessageArgs {
     // The chart explorer's toggles (B03-T09).
     modality: "speech",
     on: "yes",
+    // Mode changes (B05-T06).
+    quantized: "yes",
     verbosity: "verbose",
     // The query answers (B03-T09).
     span: "19",

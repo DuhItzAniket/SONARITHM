@@ -123,6 +123,8 @@ fn sample_args(style: UnitStyle) -> Args {
         // The chart explorer toggles (B03-T09).
         .text("modality", "speech")
         .text("on", "yes")
+        // Mode changes (B05-T06).
+        .text("quantized", "yes")
         .text("verbosity", "verbose")
         // The query answers (B03-T09).
         .text("span", "19")

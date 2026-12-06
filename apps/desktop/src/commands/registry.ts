@@ -43,7 +43,10 @@ function typedByTextField(chord: Chord, active: ActiveScopes): boolean {
   }
   const primaryOnly = !mods.has("Alt") && mods.has("Ctrl") !== mods.has("Meta");
   return (
-    primaryOnly && EDITING_LETTERS.has(key) && !active.scopes.includes("editor")
+    primaryOnly &&
+    EDITING_LETTERS.has(key) &&
+    !active.scopes.includes("editor") &&
+    active.control !== true
   );
 }
 

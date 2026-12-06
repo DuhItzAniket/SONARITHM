@@ -201,3 +201,23 @@ test("kb_01_only_registered_commands_are_available_and_run", () => {
   assert.deepEqual(ran, ["a.global"]);
   assert.throws(() => reg.register("no.such", { run: () => undefined }));
 });
+
+test("a radio or checkbox keeps its keys, but Primary+Z is the app's (B05-T06)", () => {
+  const reg = new CommandRegistry(
+    [
+      { id: "b.letter", name: "x", scope: "global", keys: ["K"] },
+      { id: "edit.undo", name: "x", scope: "global", keys: ["Ctrl+Z"] },
+    ],
+    "windows",
+  );
+  reg.register("b.letter", { run: () => undefined });
+  reg.register("edit.undo", { run: () => undefined });
+  const radio = { scopes: ["global"] as const, typing: true, control: true };
+  // Unmodified keys stay with the control (Space, arrows, letters).
+  assert.equal(reg.resolve("K", radio), null);
+  // There is no typing to undo in a radio: Primary+Z undoes the spec.
+  assert.equal(reg.resolve("Ctrl+Z", radio)?.id, "edit.undo");
+  // A text field keeps both.
+  const field = { scopes: ["global"] as const, typing: true };
+  assert.equal(reg.resolve("Ctrl+Z", field), null);
+});
