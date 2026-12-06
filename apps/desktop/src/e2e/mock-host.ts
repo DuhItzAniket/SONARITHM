@@ -927,7 +927,20 @@ const handlers: MockHandlers = {
       editable: true,
     };
   },
-  corrections_export: () => correctionsReply(),
+  // A name with "existing" in it is a file that exists: without `overwrite` it is refused
+  // as the app core refuses it (SNR-APP-023, the name only).
+  corrections_export: (request) => {
+    const name = request.args.path.split(/[\\/]/).pop() ?? "";
+    if (!request.args.overwrite && name.includes("existing")) {
+      throw new IpcFailure({
+        code: "SNR-APP-023",
+        message: `${name} already exists.`,
+        hint: null,
+        pointer: null,
+      });
+    }
+    return correctionsReply();
+  },
   corrections_import: (request) => {
     return {
       reply: "corrections_import" as const,

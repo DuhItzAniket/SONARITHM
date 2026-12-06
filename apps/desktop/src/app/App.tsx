@@ -340,8 +340,15 @@ export function App({
   // carries the extraction summary (10 §5).
   const isChart =
     dataset?.diagnostics.some((d) => d.code === SUMMARY_CODE) ?? false;
+  // Each moves the focus into the Points tab, so it never drops to the page (the
+  // cross-lane review of C02-T11).
+  const [pointsFocus, setPointsFocus] = useState(0);
   useCommand("view.points", () => {
-    if (isChart) setWorkspaceTab("points");
+    if (!isChart) return;
+    flushSync(() => {
+      setWorkspaceTab("points");
+    });
+    setPointsFocus((n) => n + 1);
   });
   // "Next point of lowest confidence": the Points tab, then its next stretch point.
   const [nextLowest, setNextLowest] = useState(0);
@@ -483,6 +490,7 @@ export function App({
                   announcer={announcer}
                   cursor={cursor}
                   nextLowestRequest={nextLowest}
+                  tableFocusRequest={pointsFocus}
                 />
               </TabPanel>
             )}

@@ -475,6 +475,12 @@ pub enum Request {
         /// Whether the chart's pixels go too (PNG charts only; off unless asked).
         #[serde(default)]
         include_image: bool,
+        /// Replace the file if it exists (default yes, for callers that asked already). The
+        /// UI sends `false`; an existing file is then refused with `SNR-APP-023`, naming the
+        /// file alone, and the UI asks before sending `true` (ADR-0017 "Chart points and
+        /// edits", the cross-lane review of C02-T11).
+        #[serde(default = "yes")]
+        overwrite: bool,
     },
     /// Reads a correction file made on this chart and previews what it would do; with
     /// `confirm`, appends what applies as one undoable edit (RFC-0005 §11). Replies
