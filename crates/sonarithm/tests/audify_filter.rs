@@ -19,6 +19,10 @@ use sonarithm::{Sonarithm, Spec};
 /// t = 45 (20.0). The filter `t < 30` keeps the first 30 rows, so the peak at t = 45 does
 /// not sound.
 fn spec(filter: Option<&str>) -> Spec {
+    Spec::from_json_str(spec_json(filter).to_string()).unwrap()
+}
+
+fn spec_json(filter: Option<&str>) -> serde_json::Value {
     let rows: Vec<serde_json::Value> = (0..60_u32)
         .map(|t| {
             let x = f64::from(t);
@@ -34,17 +38,13 @@ fn spec(filter: Option<&str>) -> Spec {
     if let Some(expr) = filter {
         track["filter"] = json!({ "expr": expr });
     }
-    Spec::from_json_str(
-        json!({
-            "specVersion": "0.1",
-            "data": { "source": { "kind": "inline", "values": rows } },
-            "substrate": { "time": { "field": "t" } },
-            "tracks": [track],
-            "analysis": { "detect": ["extrema"] }
-        })
-        .to_string(),
-    )
-    .unwrap()
+    json!({
+        "specVersion": "0.1",
+        "data": { "source": { "kind": "inline", "values": rows } },
+        "substrate": { "time": { "field": "t" } },
+        "tracks": [track],
+        "analysis": { "detect": ["extrema"] }
+    })
 }
 
 fn audify(compiled: &sonarithm::Compiled) -> &sonarithm::score::Audify {
@@ -108,4 +108,42 @@ fn an_audify_filter_that_cannot_be_applied_is_refused() {
     let diagnostics = err.diagnostics();
     let codes: Vec<&str> = diagnostics.iter().map(|d| d.code.as_str()).collect();
     assert!(codes.contains(&"SNR-ENG-466"), "{codes:?}");
+}
+
+/// An `audify` track plays the default series whatever its channels name: a `loudness`
+/// field (`z`, here falling from row 0) does not become the field the detectors analyse or
+/// the field its navigation series reads (#520 re-check).
+#[test]
+fn an_audify_track_with_a_loudness_field_analyses_and_navigates_its_series() {
+    use sonarithm_core::nav::NavKind;
+    let mut spec = spec_json(None);
+    let rows = spec["data"]["source"]["values"].as_array_mut().unwrap();
+    for (i, row) in (0_u32..).zip(rows.iter_mut()) {
+        row["z"] = json!(100.0 - f64::from(i));
+    }
+    spec["tracks"][0]["channels"] = json!({ "loudness": { "field": "z" } });
+    let spec = Spec::from_json_str(spec.to_string()).unwrap();
+    let snr = Sonarithm::builder()
+        .with_default_engines()
+        .with_navigation()
+        .build()
+        .unwrap();
+    let compiled = snr.compile(&spec).unwrap();
+    let maximum = compiled
+        .annotations()
+        .iter()
+        .find(|a| a.label == "maximum")
+        .unwrap();
+    assert_eq!(maximum.field.as_deref(), Some("y"));
+    assert_eq!(maximum.range.start, 45);
+    let series = compiled
+        .nav()
+        .unwrap()
+        .iter()
+        .find_map(|(_, node)| match &node.kind {
+            NavKind::Series(series) => Some(series.field.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(series.as_deref(), Some("y"));
 }

@@ -821,17 +821,17 @@ fn analyzed_fields<D: CompilerData>(spec: &Spec, data: &D) -> Vec<AnalyzedField>
                 .filter(|(name, _)| *name != ChannelName::Timbre)
                 .find_map(|(_, channel)| channel.field.as_ref())
         });
-        // An `audify` track has no field channel (only `loudness`); it plays the data's
-        // default series, which its encoder chooses the same way (#506 review).
-        let field = match main {
-            Some(field) => field.clone(),
-            None if track.mark == sonarithm_spec::track::Mark::Audify => {
-                let Some(field) = data.default_series(time.as_deref()) else {
-                    continue;
-                };
-                field
-            }
-            None => continue,
+        // An `audify` track plays the data's default series, which its encoder chooses the
+        // same way, whatever its channels carry: a `loudness` field shapes the level, not
+        // the waveform (#506 review).
+        let field = if track.mark == sonarithm_spec::track::Mark::Audify {
+            let Some(field) = data.default_series(time.as_deref()) else {
+                continue;
+            };
+            field
+        } else {
+            let Some(field) = main else { continue };
+            field.clone()
         };
         let filter = track.filter.as_ref().map(|f| f.expr.as_str());
         let rows = data.play_rows(filter, time.as_deref());
