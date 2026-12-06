@@ -58,10 +58,9 @@ pub(super) fn mode_announcement(
     if before.mode == after.mode {
         return None;
     }
-    let args = Args::new().text("mode", after.mode).text(
-        "quantized",
-        if after.quantized { "yes" } else { "no" },
-    );
+    let args = Args::new()
+        .text("mode", after.mode)
+        .text("quantized", if after.quantized { "yes" } else { "no" });
     let terse = localizer.format("announce-mode-changed", &args).ok()?;
     let verbose = localizer
         .format("announce-mode-changed-verbose", &args)
