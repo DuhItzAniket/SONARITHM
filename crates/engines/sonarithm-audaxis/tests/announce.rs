@@ -728,6 +728,79 @@ fn a11y_23_a_partly_estimated_trend_segment_says_so() {
     assert!(!plain.contains("estimated"), "{plain}");
 }
 
+/// AGENTS rule 7 (#520 re-check): an insight's estimate count covers the points it spans in
+/// play order, not the table rows between its first and last row. The rows here are out of
+/// order (day = 7 × row mod 20), so play position p is row 3p mod 20: a segment over rows 0
+/// to 6 starts at row 0 (position 0) and ends at row 6 (position 2), three points, and only
+/// one of them (row 3) is among the estimated rows 1 to 4.
+#[test]
+fn a11y_23_an_out_of_order_partly_estimated_segment_counts_its_played_points() {
+    let mut spec = weather_spec();
+    for (row, value) in (0_u64..).zip(spec["data"]["source"]["values"].as_array_mut().unwrap()) {
+        value["day"] = serde_json::json!((row * 7) % 20);
+    }
+    let rows = inline_bundle(&spec).primary().unwrap().rows();
+    let mut rising = Annotation::new(
+        AnalyzerId::from_static("trend-segments"),
+        "rising",
+        RowRange {
+            start: 0,
+            end: 7,
+            ..rows
+        },
+    );
+    rising.field = Some("temp".to_owned());
+    let base = tree_with(&spec, &[rising]);
+    let mut tree = base.clone();
+    for &point in &base.points(base.series().next().unwrap()) {
+        let Some(NavKind::Point(node)) = base.node(point).map(|n| &n.kind) else {
+            continue;
+        };
+        if (1..=4).contains(&node.row.row) {
+            tree = with_provenance(
+                &tree,
+                point,
+                Provenance {
+                    class: ProvenanceClass::CvEstimate,
+                    confidence: Confidence::new(0.6),
+                },
+            );
+        }
+    }
+    let insight = tree
+        .iter()
+        .find(|(_, node)| matches!(node.kind, NavKind::Insight(_)))
+        .map(|(id, _)| id)
+        .unwrap();
+    let verbose = speak(&tree, insight, Verbosity::Verbose);
+    assert!(verbose.contains("1 of 3 points estimated"), "{verbose}");
+}
+
+/// ECHOMETRIC `periodicity` (#520 re-check): a period is a count of points, so it is said
+/// as one, never in the series' unit.
+#[test]
+fn a_period_is_said_in_points() {
+    let spec = weather_spec();
+    let rows = inline_bundle(&spec).primary().unwrap().rows();
+    let mut period = Annotation::new(AnalyzerId::from_static("periodicity"), "period", rows);
+    period.field = Some("temp".to_owned());
+    period.value = Some(7.0);
+    let tree = tree_with(&spec, &[period]);
+    let insight = tree
+        .iter()
+        .find(|(_, node)| matches!(node.kind, NavKind::Insight(_)))
+        .map(|(id, _)| id)
+        .unwrap();
+    for verbosity in [Verbosity::Terse, Verbosity::Verbose] {
+        let spoken = speak(&tree, insight, verbosity);
+        assert!(spoken.contains("every 7 points"), "{verbosity:?}: {spoken}");
+        assert!(
+            !spoken.contains("degrees") && !spoken.contains("°C"),
+            "{verbosity:?}: {spoken}"
+        );
+    }
+}
+
 /// C05-T06 (keyboard §7): a statistic is worded in the series' units, says how many of its
 /// values are estimates, gives the reason when it has no answer, and a count says how many
 /// rows are missing, also when every one is.

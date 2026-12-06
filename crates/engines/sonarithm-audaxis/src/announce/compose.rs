@@ -1237,12 +1237,14 @@ impl<'l> Composer<'l> {
                 if let Some(target) = insight.target
                     && let Some(NavKind::Point(point)) = tree.node(target).map(|n| &n.kind)
                 {
-                    pieces.value = Some(self.point_value(
-                        tree,
-                        target,
-                        insight.value.or(point.value),
-                        units,
-                    )?);
+                    // A period is a count of points, not a value in the series' unit.
+                    pieces.value = Some(match insight.value {
+                        Some(lag) if insight.analyzer.as_str() == "periodicity" => self.message(
+                            "announce-insight-period",
+                            &Args::new().number("count", lag),
+                        )?,
+                        value => self.point_value(tree, target, value.or(point.value), units)?,
+                    });
                     pieces.x = self.x_label(tree, point.x.as_ref(), verbose)?;
                     // An insight on estimates says so (AGENTS rule 7, A11Y-23; #506 review):
                     // one row as the point itself does, several (a trend segment) as a

@@ -113,6 +113,12 @@ announce-insight-count =
        *[other] { $count } insights
     }
 announce-insight = Insight
+# A periodicity insight's value: the period, in points of the series (play order).
+announce-insight-period =
+    { $count ->
+        [one] every point
+       *[other] every { $count } points
+    }
 announce-filters = Filters
 announce-filter-state =
     { $included ->
