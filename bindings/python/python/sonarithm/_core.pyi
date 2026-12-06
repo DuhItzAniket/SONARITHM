@@ -53,6 +53,7 @@ class Compiled:
         sample_rate: int | None = None,
         preserve_level: bool = False,
         cues: bool = True,
+        stems: bool = False,
     ) -> dict[str, Any]: ...
     def wav(self, *, sample_rate: int | None = None, preserve_level: bool = False) -> tuple[bytes, int]: ...
 

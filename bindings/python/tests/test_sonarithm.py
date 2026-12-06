@@ -215,6 +215,20 @@ def test_renders_write_files_and_memory_matches_them(tmp_path):
         compiled.render(tmp_path / "temps.mp3")
 
 
+def test_render_stems_writes_one_file_per_bus(tmp_path):
+    """C04-T07: ``stems=True`` writes one file per mix bus with tracks, listed in the
+    manifest (version 4) by file name only; off by default."""
+    compiled = snr.compile(TEMPS)
+    plain = compiled.render(tmp_path / "plain.wav")
+    assert "stems" not in plain and plain["manifestVersion"] == 3
+    manifest = compiled.render(tmp_path / "temps.wav", stems=True)
+    assert manifest["manifestVersion"] == 4
+    assert [stem["bus"] for stem in manifest["stems"]] == ["data"]
+    assert manifest["stems"][0]["file"] == "temps.data.wav"
+    assert (tmp_path / "temps.data.wav").is_file()
+    assert str(tmp_path) not in json.dumps(manifest)
+
+
 def test_play_needs_ipython():
     compiled = snr.compile(TEMPS)
     if importlib.util.find_spec("IPython") is None:
