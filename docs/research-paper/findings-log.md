@@ -1490,6 +1490,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** keyboard-and-navigation §5.8; design-language §11 (NumberField); any field that says a unit
 - **Papers:** none yet
 
+### F-231 · With a million rows open, the app core holds 87 MB and the web view's processes the rest of a 727 MB working-set total
+
+- **Date:** 2026-12-06 · **Phase:** B05-T07 · **Type:** engineering (performance, memory) · **Status:** new
+- **Statement:** The first PB-10 run on HW-01 (release build, WebView2 158.0.4370.61; 1,000,000-row CSV open; a 300 s hold reading a zoomed 2,000-pixel view each second; the smoke checks before it, including PB-08's 1M-point WebGL2 scene) peaked at 86.9 MB resident for the host process, which holds the app core and the dataset, and at 727.0 MB for the host and all its descendant processes. PB-10 counts the whole application (12 §8, decided 2026-12-06), so the run is over the 500 MB budget by that reading.
+- **Caveat:** On Windows each process's working set includes the shared pages it maps, and the total adds them per process, so pages shared between the WebView2 browser, GPU, utility and renderer processes are counted more than once: 727.0 MB is an upper bound on what the app costs the machine. Two-minute single-core fuzz runs ran alongside on the same machine; they are separate processes and not in the total. One run, not repeated.
+- **Open:** whether the whole-app figure should count private memory (private bytes, or unique set size) instead of working sets, which would remove the double counting; what the web view holds with the dataset open but no PB-08 scene; and the same run on WKWebView and WebKitGTK. Until then the measurement is evidence that the web view, not the app core, dominates memory.
+- **Evidence:** [the run's report](benchmarks/b05-pb10/pb10-hw01-2026-12-06.json); `apps/desktop/src-tauri/src/memory.rs` (how it is sampled).
+- **Evidence level / confidence:** EV-B / Moderate: one run, one machine, an upper-bound method for the total
+- **Affects:** PB-10 (12 §8); the benchmarks log's desktop table; the v0.4.0 checklist
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)
