@@ -138,7 +138,7 @@ Covered in [06 §10](06-audio-engine.md#10-hearing-safety-and-levels) and [08](0
 | PB-07 | Cold start | ≤ 2 s to an interactive workspace | Startup bench | B01 |
 | PB-08 | UI frame time | 60 fps playhead; ≤ 8 ms script per frame with 1M-point series | Frontend perf test | B04 |
 | PB-09 | IPC bulk transfer | ≤ 30 ms for a 1 MB binary view on all OSes | IPC bench | A02, B01 |
-| PB-10 | Memory | ≤ 500 MB resident with a 1M-row dataset open | Desktop soak | B05 |
+| PB-10 | Memory | ≤ 500 MB resident with a 1M-row dataset open | Desktop soak (`--smoke … --rows 1000000 --hold <s>`, B05-T07; the host and its web view's processes, peak). TODO(verify): whether the budget is the whole app or the host alone; both are reported | B05 |
 | PB-11 | Streaming | 1 kHz input for 1 h: 0 xruns, bounded memory | Stream soak | B06 |
 | PB-12 | Installer size | ≤ 40 MB without ML models | Release CI | C06 |
 | PB-13 | Python wheel size | ≤ 15 MB per platform | Release CI | A07 |

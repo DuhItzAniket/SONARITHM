@@ -12,6 +12,11 @@ export interface SmokeConfig {
   /** The fixture CSV the host wrote. */
   readonly dataset: string;
   readonly rows: number;
+  /**
+   * How long to keep the dataset open and explored before reporting (PB-10 memory soak,
+   * B05-T07), in seconds; 0 for the CI smoke test.
+   */
+  readonly holdSeconds: number;
   /** When the host started, in milliseconds since the Unix epoch (PB-07). */
   readonly startedAtMs: number | null;
 }
@@ -29,11 +34,15 @@ export function smokeConfig(scope: object): SmokeConfig | null {
   if (typeof value !== "object" || value === null) {
     return null;
   }
-  const { dataset, rows, startedAtMs } = value as Record<string, unknown>;
+  const { dataset, rows, holdSeconds, startedAtMs } = value as Record<
+    string,
+    unknown
+  >;
   return typeof dataset === "string" && typeof rows === "number"
     ? {
         dataset,
         rows,
+        holdSeconds: typeof holdSeconds === "number" ? holdSeconds : 0,
         startedAtMs: typeof startedAtMs === "number" ? startedAtMs : null,
       }
     : null;
@@ -47,6 +56,14 @@ export const SMOKE_WATCHDOG_MS = 120_000;
 
 /** The binary view must reach this size to count as the F-042 check (1 MB). */
 const BINARY_BYTES = 1_000_000;
+
+/**
+ * The widest views the checks ask for, whatever the fixture's size: what the default
+ * 50 000-row fixture gives (an LTTB view of 45 000 points, an M4 view 50 000 pixels wide),
+ * so a PB-10 run with a million rows measures the same views and memory, not bigger ones.
+ */
+const LTTB_POINTS = 45_000;
+const M4_PIXELS = 50_000;
 
 /**
  * The CI smoke test (B01-T03): the empty workspace is shown and named, the protocol
@@ -75,6 +92,8 @@ export async function runSmoke(
     reported = true;
     await invoke("smoke_report", { results });
   };
+  // A memory soak holds the run on purpose: its hold is added to the watchdog's time.
+  const watchdogMs = SMOKE_WATCHDOG_MS + config.holdSeconds * 1000;
   const watchdog = setTimeout(() => {
     void send({
       ok: false,
@@ -83,14 +102,14 @@ export async function runSmoke(
         {
           name: waiting,
           ok: false,
-          detail: `still waiting after ${String(SMOKE_WATCHDOG_MS / 1000)} s (watchdog)`,
+          detail: `still waiting after ${String(watchdogMs / 1000)} s (watchdog)`,
         },
       ],
       pb07,
       pb08,
       pb09,
     });
-  }, SMOKE_WATCHDOG_MS);
+  }, watchdogMs);
   const check = async (name: string, run: () => Promise<string>) => {
     waiting = name;
     try {
@@ -145,7 +164,7 @@ export async function runSmoke(
         x: "x",
         y: "y",
         range: null,
-        pxWidth: Math.floor(config.rows * 0.9),
+        pxWidth: Math.min(Math.floor(config.rows * 0.9), LTTB_POINTS),
         method: "lttb",
       },
     });
@@ -196,9 +215,54 @@ export async function runSmoke(
     return `${pb08.backend}: p95 ${pb08.scriptP95Ms.toFixed(1)} ms per redraw of ${String(pb08.points)} points over ${String(pb08.frames)} frames (budget ${String(PB08_BUDGET_MS)} ms); playhead ${pb08.playheadFps.toFixed(0)} fps`;
   });
 
+  // PB-10 (B05-T07): with the dataset still open, explore it for the hold, as a listener
+  // would, while the host samples memory. Reported by the host, not enforced here.
+  if (config.holdSeconds > 0) {
+    await check("pb-10-hold", async () => {
+      const views = await holdAndExplore(transport, config);
+      return `${String(config.rows)} rows open for ${String(config.holdSeconds)} s, ${String(views)} views read`;
+    });
+  }
+
   clearTimeout(watchdog);
   const results = { ok: checks.every((c) => c.ok), checks, pb07, pb08, pb09 };
   await send(results);
+}
+
+/**
+ * Keeps a dataset open for `holdSeconds`, reading a zoomed view of a different part of it
+ * every second (2 000 pixels, M4), and returns how many views it read.
+ */
+async function holdAndExplore(
+  transport: IpcTransport,
+  config: SmokeConfig,
+): Promise<number> {
+  const client = await connect(transport);
+  const dataset = await client.call({
+    command: "dataset_open",
+    args: { path: config.dataset },
+  });
+  const end = performance.now() + config.holdSeconds * 1000;
+  const span = Math.max(1, Math.floor(config.rows / 20));
+  let views = 0;
+  while (performance.now() < end) {
+    // Walk the x range in twentieths, as zooming along a long series would.
+    const from = (views % 20) * span;
+    await client.binary({
+      command: "view_get",
+      args: {
+        dataset: dataset.id,
+        x: "x",
+        y: "y",
+        range: { start: from, end: from + span },
+        pxWidth: 2000,
+        method: "m4",
+      },
+    });
+    views += 1;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  return views;
 }
 
 /** PB-07: 2 s from launch to an interactive workspace (12 §8). */
@@ -264,7 +328,7 @@ async function measurePb09(
       x: "x",
       y: "y",
       range: null,
-      pxWidth: config.rows,
+      pxWidth: Math.min(config.rows, M4_PIXELS),
       method: "m4",
     },
   } as const;
