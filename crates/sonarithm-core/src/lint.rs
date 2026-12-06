@@ -287,12 +287,7 @@ mod tests {
         let config = LintConfig {
             suppressions: vec![
                 LintSuppression::new(rule("SDR-19"), None, "all".to_owned(), at.clone()),
-                LintSuppression::new(
-                    rule("SDR-19"),
-                    Some(TrackId::new("a")),
-                    "a".to_owned(),
-                    at,
-                ),
+                LintSuppression::new(rule("SDR-19"), Some(TrackId::new("a")), "a".to_owned(), at),
             ],
             ..LintConfig::default()
         };

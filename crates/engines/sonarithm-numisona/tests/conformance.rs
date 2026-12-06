@@ -22,9 +22,8 @@ use std::path::Path;
 
 use serde_json::json;
 use sonarithm_data::DataBundle;
-use sonarithm_numisona::examples;
 use sonarithm_numisona::import::erie;
-use support::{compile, has_code, render};
+use support::{compile, render};
 
 /// The rule IDs whose owner names NUMISONA in docs/research/design-rules.md.
 fn owned_rules() -> Vec<String> {
@@ -156,5 +155,6 @@ fn the_owned_rules_are_known() {
             .or_default() += 1;
     }
     insta::assert_snapshot!(format!("{owned:?}"));
-    assert!(counts["SDR"] >= 15);
+    // 14 since C05-T07 moved SDR-21 and SDR-27 to ECHOMETRIC's lint pass.
+    assert!(counts["SDR"] >= 14);
 }

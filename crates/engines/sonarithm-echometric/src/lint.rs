@@ -90,10 +90,8 @@ fn report(config: &LintConfig, findings: Vec<Finding>, cx: &mut CompileContext) 
                     Some(s) => format!("suppressed ({})", s.reason),
                     None => "turned off".to_owned(),
                 };
-                let scope = scope.map_or_else(
-                    || "the spec".to_owned(),
-                    |track| format!("track `{track}`"),
-                );
+                let scope =
+                    scope.map_or_else(|| "the spec".to_owned(), |track| format!("track `{track}`"));
                 let mut diagnostic = Diagnostic::new(
                     &codes::LINT_RULE_QUIET,
                     format!("Lint rule {} is {why} for {scope}.", finding.rule),
@@ -134,7 +132,10 @@ fn pace(facts: &TrackFacts, track: Option<&ScoreTrack>, out: &mut Vec<Finding>) 
     if notes.len() < 2 || span <= 0.0 {
         return;
     }
-    #[expect(clippy::cast_precision_loss, reason = "note counts stay far below 2^52")]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "note counts stay far below 2^52"
+    )]
     let rate = (notes.len() - 1) as f64 / span;
     if rate > MAX_POINTS_PER_SECOND {
         out.push(Finding {
@@ -181,12 +182,26 @@ fn volatility(
         sign_changes(series.values())
     };
     if reversals > STUDIED_REVERSALS {
+        let onsets = notes(track);
+        let span = match (onsets.first(), onsets.last()) {
+            (Some(first), Some(last)) => last.t.0 - first.t.0,
+            _ => 0.0,
+        };
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "reversal counts stay far below 2^52"
+        )]
+        let rate = if span > 0.0 {
+            reversals as f64 / span
+        } else {
+            0.0
+        };
         out.push(Finding {
             code: &codes::LINT_VOLATILE,
             rule: "SDR-21",
             track: Some(facts.id.clone()),
             message: format!(
-                "Track `{}`: field `{field}` reverses direction {reversals} times, more than the up to {STUDIED_REVERSALS} reversals studied; trend reversals hurt estimates more than density does (SDR-21). Add a `smooth` transform or slow the pace if the trend matters.",
+                "Track `{}`: field `{field}` reverses direction {reversals} times ({rate:.1} per second), more than the up to {STUDIED_REVERSALS} reversals studied; trend reversals hurt estimates more than density does (SDR-21). Add a `smooth` transform or slow the pace if the trend matters.",
                 facts.id
             ),
             at: facts.at.key("channels").key("pitch").key("field"),
@@ -271,9 +286,11 @@ fn timbres(
         })
         .collect::<BTreeSet<&str>>()
         .len();
+    // A note without a preset plays the track's own instrument: that is a timbre too.
+    let own = track.map_or("", |t| t.instrument.0.as_str());
     let timbres: BTreeSet<&str> = played
         .iter()
-        .filter_map(|note| note.timbre.preset.as_ref().map(|p| p.0.as_str()))
+        .map(|note| note.timbre.preset.as_ref().map_or(own, |p| p.0.as_str()))
         .collect();
     if !timbres.is_empty() && categories > timbres.len() {
         out.push(Finding {

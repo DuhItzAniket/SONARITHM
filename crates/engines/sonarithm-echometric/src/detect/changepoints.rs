@@ -385,7 +385,7 @@ mod tests {
     }
 
     /// #520 review (F-261): an exact line is one segment, not a staircase every
-    /// MIN_SEGMENT rows, whatever its slope or length.
+    /// `MIN_SEGMENT` rows, whatever its slope or length.
     #[test]
     fn f_261_an_exact_line_has_no_change_points() {
         let ramp: Vec<f64> = (0..60).map(f64::from).collect();

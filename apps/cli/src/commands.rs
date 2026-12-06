@@ -856,7 +856,7 @@ struct Linted<'a> {
 /// any error, which stops the compile before lint can say anything.
 fn lint_findings(all: &Diagnostics) -> Diagnostics {
     let mut kept = Diagnostics::new();
-    for diagnostic in all.iter() {
+    for diagnostic in all {
         let governed = diagnostic
             .rules
             .iter()

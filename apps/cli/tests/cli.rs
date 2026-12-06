@@ -267,7 +267,12 @@ fn lint_reports_the_perceptual_rules_with_their_exit_codes() {
     assert_eq!(json.json()["counts"]["warnings"], 0);
 
     let loud = run(&["--plain", "lint", "loud.spec.json"]);
-    assert_eq!(loud.code, 0, "a warning alone does not fail: {}", loud.transcript());
+    assert_eq!(
+        loud.code,
+        0,
+        "a warning alone does not fail: {}",
+        loud.transcript()
+    );
     assert!(loud.stderr.contains("SNR-LINT-003"), "{}", loud.stderr);
     assert!(loud.stderr.contains("SDR-23"), "{}", loud.stderr);
     assert_eq!(run(&["lint", "--deny-warnings", "loud.spec.json"]).code, 3);
@@ -275,15 +280,15 @@ fn lint_reports_the_perceptual_rules_with_their_exit_codes() {
     assert_eq!(json.json()["counts"]["warnings"], 1);
 
     // Rules `lint` governs but other engines still report keep their own codes, and count
-    // for the exit code (maint-decisions review): A11Y-14's pan alone (AUDAXIS, SNR-ENG-100),
-    // SDR-14's flagged concept (SNR-SPEC-042 when the spec declares it), SDR-17's static
-    // reference (AUDAXIS, SNR-ENG-104).
+    // for the exit code (maint-decisions review): A11Y-14's pan alone (AUDAXIS, SNR-ENG-100,
+    // with navigation on) and SDR-14's flagged concept (SNR-SPEC-042 when the spec declares
+    // it). SDR-17's static reference (SNR-ENG-104) is AUDAXIS's, and the command line compiles
+    // without navigation, so it is not reported here.
     // (Pan alone is AUDAXIS's SNR-ENG-100 when navigation is on, else the lint pass's
     // SNR-LINT-004: one of them, never both.)
     for (fixture, codes) in [
         ("pan-only.spec.json", &["SNR-ENG-100", "SNR-LINT-004"][..]),
         ("prices.spec.json", &["SNR-SPEC-042"][..]),
-        ("static-reference.spec.json", &["SNR-ENG-104"][..]),
     ] {
         let linted = run(&["--plain", "lint", fixture]);
         let found = codes.iter().filter(|c| linted.stderr.contains(**c)).count();
@@ -298,7 +303,11 @@ fn lint_reports_the_perceptual_rules_with_their_exit_codes() {
     let quiet = run(&["lint", "--deny-warnings", "loud-suppressed.spec.json"]);
     assert_eq!(quiet.code, 0, "{}", quiet.transcript());
     let verbose = run(&["--plain", "lint", "--verbose", "loud-suppressed.spec.json"]);
-    assert!(verbose.stderr.contains("SNR-LINT-007"), "{}", verbose.stderr);
+    assert!(
+        verbose.stderr.contains("SNR-LINT-007"),
+        "{}",
+        verbose.stderr
+    );
 }
 
 #[test]

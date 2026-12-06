@@ -389,11 +389,13 @@ impl Run<'_> {
         let channels = self.track.channels.clone();
         let pitch = self.pitch(channels.pitch.as_ref(), &timeline)?;
         out.pitch_range = pitch.range;
-        // `auto` still resolves here and reports its choice (SDR-20); the SDR-19 pace rule
-        // moved to ECHOMETRIC's lint pass, which reads the Score (C05-T07, ADR-0032).
-        if self.track.mark == Mark::Auto {
-            let _ = self.auto_mark(&timeline);
-        }
+        // `auto` resolves here and reports its choice (SDR-20). The SDR-19 pace rule moved to
+        // ECHOMETRIC's lint pass, which reads the Score (C05-T07, ADR-0032).
+        let glide = match self.track.mark {
+            Mark::Glide => true,
+            Mark::Auto => self.auto_mark(&timeline) == AutoMark::Glide,
+            _ => false,
+        };
         let loudness = self.loudness(channels.loudness.as_ref(), &timeline)?;
         let pan = self.scalar(
             ChannelName::Pan,

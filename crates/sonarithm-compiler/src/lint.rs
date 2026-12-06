@@ -106,7 +106,8 @@ pub(crate) fn fields<D: CompilerData>(spec: &Spec, data: &D) -> Vec<FieldFacts> 
         .into_iter()
         .map(|name| {
             let values = if polarity.contains_key(name) {
-                data.field_numbers(name).unwrap_or_else(|| Vec::new().into())
+                data.field_numbers(name)
+                    .unwrap_or_else(|| Vec::new().into())
             } else {
                 Vec::new().into()
             };

@@ -270,7 +270,7 @@ fn track_filters_keep_original_row_references() {
 /// The three paces: even spacing by rate or total duration, and spacing in proportion to
 /// the time field.
 #[test]
-fn paces_space_points_evenly_or_by_value() {
+fn sdr_19_paces_space_points_evenly_or_by_value() {
     let onsets = |pace: serde_json::Value| {
         let spec = spec_with(
             &json!({ "substrate": { "time": { "field": "day", "pace": pace } } }),

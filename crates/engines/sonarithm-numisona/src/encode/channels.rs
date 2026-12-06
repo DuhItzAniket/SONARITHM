@@ -91,16 +91,14 @@ impl Run<'_> {
         channel: Option<&Channel>,
         timeline: &Timeline,
     ) -> Result<Values<f64>, CompileError> {
-        let at = self.channel_at(ChannelName::Loudness);
-        match channel {
-            None => {
-                let message = format!(
-                    "loudness is constant at {DEFAULT_LOUDNESS_DB} dB, so pitch alone carries the data (SDR-23)."
-                );
-                self.report(&codes::DEFAULT_LOUDNESS, &message, at);
-            }
-            // Loudness carrying a field is SDR-23's lint (ECHOMETRIC, C05-T07).
-            Some(_) => {}
+        // Loudness carrying a field is SDR-23's lint (ECHOMETRIC, C05-T07); here only the
+        // default is explained.
+        if channel.is_none() {
+            let at = self.channel_at(ChannelName::Loudness);
+            let message = format!(
+                "loudness is constant at {DEFAULT_LOUDNESS_DB} dB, so pitch alone carries the data (SDR-23)."
+            );
+            self.report(&codes::DEFAULT_LOUDNESS, &message, at);
         }
         self.scalar(
             ChannelName::Loudness,

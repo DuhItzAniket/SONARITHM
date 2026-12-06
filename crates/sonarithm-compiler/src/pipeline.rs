@@ -605,13 +605,8 @@ impl<D: CompilerData> Run<'_, D> {
         let config = crate::lint::config(spec);
         let tracks = crate::lint::tracks(spec);
         let fields = crate::lint::fields(spec, data);
-        let input = sonarithm_core::lint::LintInput::new(
-            score,
-            &config,
-            annotations,
-            &tracks,
-            &fields,
-        );
+        let input =
+            sonarithm_core::lint::LintInput::new(score, &config, annotations, &tracks, &fields);
         for (_, linter) in registry.linters() {
             linter.lint(&input, &mut self.cx).map_err(stop)?;
             self.cx.check_cancelled().map_err(stop)?;

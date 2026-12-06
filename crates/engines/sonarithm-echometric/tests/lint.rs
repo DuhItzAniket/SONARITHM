@@ -53,13 +53,13 @@ fn has(compiled: &Compiled, code: &str) -> bool {
 /// A spec over 40 inline rows (`t`, a smooth `y`, a categorical `kind` of `kinds` values)
 /// with `channels` on one tone track, and `extra` merged at the top level.
 fn spec(channels: &Value, kinds: usize, extra: &Value) -> Value {
-    let rows: Vec<Value> = (0..40)
+    let rows: Vec<Value> = (0..40_u32)
         .map(|i| {
             json!({
                 "t": i,
                 "y": f64::from(i) * 0.5,
                 "saw": if (i / 2) % 2 == 0 { 0.0 } else { 10.0 },
-                "kind": format!("k{}", i % kinds),
+                "kind": format!("k{}", usize::try_from(i).unwrap() % kinds),
             })
         })
         .collect();
@@ -116,7 +116,10 @@ fn sdr_21_a_volatile_series_is_linted_and_a_smooth_one_is_not() {
         .unwrap();
     assert_eq!(advice.severity, Severity::Info);
     assert!(advice.rules.iter().any(|r| r.as_str() == "SDR-21"));
-    assert!(!has(&compile(&plain(&json!({ "pitch": { "field": "y" } }))), "SNR-LINT-002"));
+    assert!(!has(
+        &compile(&plain(&json!({ "pitch": { "field": "y" } }))),
+        "SNR-LINT-002"
+    ));
     // A small zigzag around a ramp: volatile by the default count, as NUMISONA reported it
     // (`SNR-ENG-012` before C05-T07); not with the experimental hysteresis.
     let rows: Vec<Value> = (0..20)
@@ -148,7 +151,10 @@ fn sdr_23_loudness_carrying_data_is_linted() {
         &json!({ "pitch": { "field": "y" }, "loudness": { "field": "y" } }),
     ));
     assert!(has(&loud, "SNR-LINT-003"));
-    assert!(!has(&compile(&plain(&json!({ "pitch": { "field": "y" } }))), "SNR-LINT-003"));
+    assert!(!has(
+        &compile(&plain(&json!({ "pitch": { "field": "y" } }))),
+        "SNR-LINT-003"
+    ));
 }
 
 /// A11Y-14 (MUST): pan alone carrying a field is linted; a constant pan is not.
@@ -179,8 +185,14 @@ fn sdr_27_pan_repeating_pitch_is_linted_in_analysis_mode() {
 #[test]
 fn a11y_14_repeating_timbres_are_linted() {
     let channels = json!({ "pitch": { "field": "y" }, "timbre": { "field": "kind" } });
-    assert!(has(&compile(&spec(&channels, 9, &json!({}))), "SNR-LINT-006"));
-    assert!(!has(&compile(&spec(&channels, 3, &json!({}))), "SNR-LINT-006"));
+    assert!(has(
+        &compile(&spec(&channels, 9, &json!({}))),
+        "SNR-LINT-006"
+    ));
+    assert!(!has(
+        &compile(&spec(&channels, 3, &json!({}))),
+        "SNR-LINT-006"
+    ));
     // Counted over the rows the track plays: 9 categories in the data, but a filter that
     // keeps 3 of them is not reported (maint-decisions review).
     let mut filtered = spec(&channels, 9, &json!({}));
@@ -193,14 +205,24 @@ fn a11y_14_repeating_timbres_are_linted() {
 #[test]
 fn c05_t07_levels_and_suppressions_apply() {
     let loud = json!({ "pitch": { "field": "y" }, "loudness": { "field": "y" } });
-    let error = spec(&loud, 2, &json!({ "lint": { "rules": { "SDR-23": "error" } } }));
+    let error = spec(
+        &loud,
+        2,
+        &json!({ "lint": { "rules": { "SDR-23": "error" } } }),
+    );
     let Err(Failure::Invalid(diagnostics)) = compile_with(&error, true) else {
         panic!("an error-level finding stops the compile");
     };
-    assert!(diagnostics.iter().any(|d| {
-        d.code.as_str() == "SNR-LINT-003" && d.severity == Severity::Error
-    }));
-    let off = compile(&spec(&loud, 2, &json!({ "lint": { "rules": { "SDR-23": "off" } } })));
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| { d.code.as_str() == "SNR-LINT-003" && d.severity == Severity::Error })
+    );
+    let off = compile(&spec(
+        &loud,
+        2,
+        &json!({ "lint": { "rules": { "SDR-23": "off" } } }),
+    ));
     assert!(!has(&off, "SNR-LINT-003"));
     assert!(has(&off, "SNR-LINT-007"));
     let suppressed = compile(&spec(
