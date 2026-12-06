@@ -302,6 +302,15 @@ ui-audify-partly = Part of the band is outside 20 Hz to 20 kHz, so not all of it
 ui-audify-will-not-compile = Will not compile: the whole band is outside 20 Hz to 20 kHz. Choose another speed-up.
 # $detail is the app core's message.
 ui-audify-unavailable = The calculator cannot read this dataset. { $detail }
+# Applying the readout's k to a track of the spec (C03-T08c); $track is the track's id.
+ui-audify-apply = Apply k to the track
+ui-audify-apply-to = Apply k to track { $track }
+ui-audify-apply-track = Track
+ui-audify-apply-edit = Set the speed-up of { $track }
+ui-audify-applied = Track { $track } now plays at speed-up k { $k }.
+ui-audify-apply-refused = The speed-up was not applied. { $detail }
+ui-audify-apply-no-track = To apply k, the spec needs an audification track that reads this dataset.
+ui-audify-apply-blocked = This speed-up will not compile, so it cannot be applied.
 
 ## Commands (B02-T07; keyboard-and-navigation §5). Names say what the command does.
 
