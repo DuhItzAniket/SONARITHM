@@ -280,15 +280,14 @@ fn lint_reports_the_perceptual_rules_with_their_exit_codes() {
     assert_eq!(json.json()["counts"]["warnings"], 1);
 
     // Rules `lint` governs but other engines still report keep their own codes, and count
-    // for the exit code (maint-decisions review): A11Y-14's pan alone (AUDAXIS, SNR-ENG-100,
-    // with navigation on) and SDR-14's flagged concept (SNR-SPEC-042 when the spec declares
-    // it). SDR-17's static reference (SNR-ENG-104) is AUDAXIS's, and the command line compiles
-    // without navigation, so it is not reported here.
-    // (Pan alone is AUDAXIS's SNR-ENG-100 when navigation is on, else the lint pass's
-    // SNR-LINT-004: one of them, never both.)
+    // for the exit code (maint-decisions review): A11Y-14's pan alone, SDR-14's flagged
+    // concept (SNR-SPEC-042 when the spec declares it) and SDR-17's static reference. `lint`
+    // compiles with navigation, so AUDAXIS reports pan alone (SNR-ENG-100, and the lint pass
+    // steps aside: one of the two, never both) and the static reference (SNR-ENG-104).
     for (fixture, codes) in [
         ("pan-only.spec.json", &["SNR-ENG-100", "SNR-LINT-004"][..]),
         ("prices.spec.json", &["SNR-SPEC-042"][..]),
+        ("static-reference.spec.json", &["SNR-ENG-104"][..]),
     ] {
         let linted = run(&["--plain", "lint", fixture]);
         let found = codes.iter().filter(|c| linted.stderr.contains(**c)).count();

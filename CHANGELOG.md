@@ -56,7 +56,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
   | `SNR-ENG-054` | `SNR-LINT-006` | A11Y-14, timbres repeat |
 
   - **Levels and suppressions:** `lint.rules` sets each rule's level, and `lint.suppress` turns one off for the spec or a track. Either way it is noted as `SNR-LINT-007`.
-  - **`sonarithm lint`:** it now reports these findings, and its exit code follows them.
+  - **`sonarithm lint`:** it now reports these findings, and its exit code follows them. It compiles with navigation, so AUDAXIS's checks also run: SDR-17's static reference (`SNR-ENG-104`) and a track whose pan alone varies (`SNR-ENG-100`). The other commands compile as before.
   - **Scores do not change.**
 
 - Columns the data fingerprint cannot encode, such as intervals, are no longer loaded (#511). Each one gets a warning (`SNR-DATA-016`) that names it, and the other columns load as before. Before, such a file loaded, but its project could not be saved, and a Score compiled from it recorded no data fingerprint, with no warning. A compile over data without a fingerprint now stops with an error.

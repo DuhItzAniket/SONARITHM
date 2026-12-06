@@ -169,6 +169,19 @@ fn compile(source: &Source) -> Result<Compiled, Failed> {
     Ok(Sonarithm::new().compile(&spec)?)
 }
 
+/// Compiles a spec with navigation (AUDAXIS) registered, for `lint` only: lint is the one
+/// command whose job is to report every perceptual rule, and AUDAXIS still reports SDR-17's
+/// static reference (`SNR-ENG-104`) and a track whose pan alone varies (`SNR-ENG-100`)
+/// (ADR-0032). The other commands keep their registration, so their Scores do not change.
+fn compile_for_lint(source: &Source) -> Result<Compiled, Failed> {
+    let spec = source.spec().map_err(Failed::Diagnostics)?;
+    let sonarithm = Sonarithm::builder()
+        .with_navigation()
+        .build()
+        .map_err(Failed::from)?;
+    Ok(sonarithm.compile(&spec)?)
+}
+
 #[derive(Serialize)]
 struct Inspected<'a> {
     spec: &'a str,
@@ -876,7 +889,7 @@ fn lint(args: &Checked, out: Out) -> Exit {
         Ok(source) => source,
         Err(message) => return unreadable(out, &file_name(&args.spec), &message),
     };
-    let compiled = match compile(&source) {
+    let compiled = match compile_for_lint(&source) {
         Ok(compiled) => compiled.diagnostics().clone(),
         Err(Failed::Diagnostics(diagnostics)) => diagnostics,
         Err(Failed::Message(message)) => return unreadable(out, &source.name, &message),
