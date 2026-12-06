@@ -1687,14 +1687,24 @@ fn insight_points(tree: &NavTree, target: NavNodeId, rows: RowRange) -> Vec<&Poi
     let Some(series) = series else {
         return Vec::new();
     };
-    points_under(tree, series)
-        .into_iter()
-        .filter(|p| {
-            p.row.table == rows.table
-                && p.row.generation == rows.generation
-                && (rows.start..rows.end).contains(&p.row.row)
+    // The range's ends are the insight's first and last rows. In the series' play order, the
+    // insight covers the points from one to the other, not every row between them in table
+    // order: a filtered or out-of-order series plays other rows in that span (cross-lane
+    // review of local/integration).
+    let points = points_under(tree, series);
+    let at = |row: u64| {
+        points.iter().position(|p| {
+            p.row.table == rows.table && p.row.generation == rows.generation && p.row.row == row
         })
-        .collect()
+    };
+    let last_row = rows.end.saturating_sub(1);
+    match (at(rows.start), at(last_row)) {
+        (Some(a), Some(b)) => points
+            .get(a.min(b)..=a.max(b))
+            .map(<[_]>::to_vec)
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
 }
 
 /// The series containing `node`.
