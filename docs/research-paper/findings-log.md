@@ -1563,7 +1563,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong for what changed; Moderate for the cause (inferred from the before and after, not from cargo's source)
 - **Affects:** ADR-0034; supply-chain-and-licensing (lockfile policy)
 
-### F-262 · A function opened in the desktop app had no critical-point insights, because Quick spec never asked for them
+### F-290 · A function opened in the desktop app had no critical-point insights, because Quick spec never asked for them
 
 - **Date:** 2026-12-06 · **Phase:** C03 (C03-T08c) · **Type:** engineering (integration gap) · **Status:** resolved (code written; the Rust half awaits its local gate run)
 - **Statement:** CURVASONA finds a function's zeros, extrema and asymptotes only when the spec asks for them (`analysis.detect: ["critical-points"]`). The facade's own function spec asks for them. But in the desktop app, `function_open` sets no spec, and Quick spec built its spec from the facade's generic `quick()`, which adds no analysis. So a function opened in the app had no insights: N and Shift+N in the chart explorer found nothing, and the function's cues had no earcons. The critical-point list still showed the points, from `function_open`'s reply, which hid the gap. Every unit and E2E test passed, because each covered one side.

@@ -26,7 +26,7 @@
   - Go to time shows its bounds rounded inwards and takes locale decimals.
   - All three IPC additions are additive and approved; ADR-0017 records them.
 - **C03-T08c**, `c03-t08c-function-ui`: `ae2e7866` feat(app) and `6af6cf60` feat(desktop).
-  - Quick spec on a function asks for its critical points (F-262).
+  - Quick spec on a function asks for its critical points (F-290).
   - The calculator applies k through `spec_apply`.
   - The mock host answers N and Shift+N over a function's critical points.
   - New E2E: T-18, and applying k.
@@ -37,7 +37,7 @@
 | Decision | Why | Record |
 |---|---|---|
 | `transport_seek_by`, `stream_set` and `StreamOfferInfo.host`, all additive | The UI's 2 s-old state made seeks wrong; separate pause and resume calls unhid a hidden stream for a moment; the prompt must name a network host | ADR-0017 amendment row 2026-12-06 |
-| Quick spec on a function adds `sonarithm::function_analysis()` | A function opened in the app had no insights (F-262); one shared block keeps the facade and the app core in step | Coordinator approval 2026-12-06; F-262 |
+| Quick spec on a function adds `sonarithm::function_analysis()` | A function opened in the app had no insights (F-290); one shared block keeps the facade and the app core in step | Coordinator approval 2026-12-06; F-290 |
 | The Statistics menu items wait | CURVASONA's IPC half (the six `NavQuery` tags) is on no branch yet, and generated types are never edited by hand | Plan note |
 
 ## Problems and how they were solved
