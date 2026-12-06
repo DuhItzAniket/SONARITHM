@@ -1564,11 +1564,24 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
     - The other 22 images are unchanged.
   - **Accuracy, with the C02-T08 harness,** which now also scores area charts (reported, not held to the bar):
     - every clean line and bar render scores exactly as before, and both runs meet the C02 bar;
-    - JPEG renders, which are reported only, mostly improved: d3-bar's points went from 1–2 to 5–9 per render (RMS-F1 from about 0.29–0.33 to 0.71–0.999), and d3-line@1x at q90 has the right class again. d3-bar@1.5x at q90 now finds 8 points but with a median error of 47 %.
+    - JPEG renders, which are reported only, mostly improved: d3-bar's points went from 1–2 to 5–9 per render (RMS-F1 from about 0.29–0.33 to 0.71–0.999), and d3-line@1x at q90 has the right class again. `d3-bar@1.5x` at q90 now finds 8 points but with a median error of 47 %.
   - **What remains:** the area charts read 1 point before and after, at all variants except JPEG q60. The raster extractor does not read area fills yet, so area charts stay "reported" in the harness. That is a gap for the extractor, not for `find_axes`.
 - **Evidence:** `crates/engines/sonarithm-plotsona/src/raster.rs` (`outer_line`, `max_axis_thickness`, `SAME_COLOUR`), `raster/tests.rs` (`a_filled_area_is_not_read_as_axes`), `accuracy/raster.rs` (`REPORTED`); the before and after runs used the same harness, with only `raster.rs` swapped (#516's parent commit against the fix), at 2026-11-28 on Windows.
 - **Evidence level / confidence:** EV-C / Strong (all 36 corpus images and every variant measured both ways)
 - **Affects:** C02-T02, C02-T08, #516, #518 (the spec path's fallback order is measured next)
+- **Papers:** none
+
+### F-244 · On the DS-007 raster corpus, reading the anchors' box before the detected plot area changes no score and moves no test record
+
+- **Date:** 2026-12-06 · **Phase:** C02 (maintenance, #518) · **Type:** engineering (accuracy) · **Status:** recorded
+- **Statement:** the spec path's area fallback order (#518): with no `plot_area`, the raster extractor reads the area the axis lines bound, else the box the anchors span. The app reads the anchors' box first since #517. The two orders were measured on the same corpus and give the same result:
+  - **Accuracy:** the C02-T08 harness, run both ways (`measure_518_spec_path_area_order`, the anchors' box written into the calibration as its `plot_area`), gives two identical reports, line for line. That covers all 36 PNGs and every JPEG variant, held and reported.
+  - **Records:** `plot_area` in `raster/extract.rs` was swapped by hand (the detected area skipped), and the whole workspace test suite run. All 1458 tests passed: no golden Score, snapshot or replication record moved.
+  - **Why:** the corpus's hand calibrations put anchors on the outermost ticks, and the anchors' box is widened by half a category or 2 % of the span, so on these charts it covers the same marks as the axis lines' area.
+  - **What it does not show:** a chart whose ticks stop well inside its axes, or anchors placed on inner ticks, would read differently. The corpus has none, so the order is a design choice here, not one the measurement settles.
+- **Evidence:** `crates/engines/sonarithm-plotsona/src/accuracy/raster.rs` (`scores(anchors_first)`, the ignored measurement test); the hand swap of `plot_area` in `raster/extract.rs`, reverted after the run; 2026-12-06 on Windows, at feat/c02-t11-v2 on local/integration 4359795c.
+- **Evidence level / confidence:** EV-C / Moderate (the whole corpus both ways, but the corpus has no chart where the two areas differ)
+- **Affects:** #518, C02-T08, C02-T10
 - **Papers:** none
 
 ### F-252 · Raising the workspace `rust-version` made cargo re-pick dependency edges among versions already locked
