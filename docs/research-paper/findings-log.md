@@ -1553,3 +1553,13 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (the crash input reproduced, then passed)
 - **Affects:** C01-T08 (the PDF tier), #510
 - **Papers:** none
+
+### F-252 · Raising the workspace `rust-version` made cargo re-pick dependency edges among versions already locked
+
+- **Date:** 2026-12-07 · **Phase:** maintenance (RUSTSEC-2026-0628, ADR-0034) · **Type:** engineering (supply chain, reproducibility) · **Status:** new
+- **Statement:** with cargo 1.99, `cargo update -p pin-project-lite --precise 0.2.19` changed only pin-project-lite while the workspace declared `rust-version = "1.88"`. The same command after raising it to 1.89 also rewrote eight dependency edges between versions that were already in Cargo.lock: tempfile now takes getrandom 0.3.4 and windows-sys 0.52.0 (was 0.4.3 and 0.61.2); rustix, errno and winapi-util take windows-sys 0.52.0; dirs-sys and winreg take 0.59.0; bindgen and cssparser-macros take syn 3.0.10 (was 2.0.119). No package was added or removed by it, and every version picked is compatible with 1.89 (windows-sys 0.52/0.59/0.61 declare 1.56/1.60/1.71, getrandom 0.3.4/0.4.3 declare 1.63/1.85, both syn versions 1.71).
+- **Reading:** edition 2024's MSRV-aware resolver re-resolves edges that more than one locked version satisfies whenever `rust-version` changes. The result is deterministic, and a `--locked` build needs it, so an MSRV change and its lockfile go in one commit. `cargo deny check` (advisories, bans, licences, sources) passed with it.
+- **Evidence:** `fix/deny-calamine-pin-project` (5cca638f, rebased on 634ae95f); a structural diff of the two lockfiles (per-package dependency sets); the crates.io index's `rust_version` fields (2026-12-06)
+- **Evidence level / confidence:** EV-C / Strong for what changed; Moderate for the cause (inferred from the before and after, not from cargo's source)
+- **Affects:** ADR-0034; supply-chain-and-licensing (lockfile policy)
+- **Papers:** none
