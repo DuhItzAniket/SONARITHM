@@ -64,8 +64,37 @@
 
 - [ ] HP-21: listening check of AXONOTE's presets (owner or co-design partners). Covers the clarinet-like and soft-pad sounds (golden cases `instrument-clarinet-like` and `instrument-soft-pad`) and their filter and ramp proposals in sound-design §3.1. Record the result in the findings log. Not blocking (implementation-plan HP-21).
 
+## C04-T04 (branch `c04-t04-soundfont`) and the state at the pause (2026-12-07)
+
+- **C04-T04:** SoundFont playback through rustysynth. It adds:
+  - core voice-provider traits (ADR-0014 amendment);
+  - a compiler pass for `instruments`;
+  - AXONOTE's `SoundFontProvider`, with MPE-style voices, at most 15 notes per track (`SNR-ENG-520`) and a sine SF2 writer for tests;
+  - render resolution of a track's instrument from the host's table first;
+  - manifest version 5 listing the instrument files;
+  - the facade and CLI host (`prepare_instruments`);
+  - golden case `instrument-soundfont-fixture`.
+- **Fuzzing (F-284).**
+  - An unseeded 2-minute `sf2_prepare` run was clean (3.65 M runs).
+  - A seeded run then found a rustysynth out-of-bounds panic in its looping reader, reachable on the audio thread.
+  - The fix checks every region before it can play. A maintenance review added more: a sample rate of zero or less is refused, the step stays below 2^20, the check runs under `catch_unwind`, and a `..` path keeps only its file name in the manifest.
+  - Verification: a 10-minute seeded run on 656313aa was clean (2.13 M runs). A 10-minute seeded run on af0c3201, with the three regression seeds (negative rate, loop past the data, short loop), was clean (2.81 M runs, peak 438 MB).
+- **Green locally (Windows x86_64), each at its tip before the last text-only rebase:**
+  - T02: fmt, clippy, nextest, doctests, check-deps, codegen, the wasm32 check and deny.
+  - T07: also golden (every case identical), replication (129 files match) and render `no_alloc` with stems.
+  - T03: five new golden references; no existing one moved.
+  - T04: 366 tests, then 237 after the fixes; deny clean; axonote wasm32 with rustysynth; the seeded fuzz runs above.
+- **The last rebase** onto `local/integration` 89891330 was text only (append-only CHANGELOG conflicts), with no build after it.
+- **Backup.** The branches are pushed to GitHub as a backup, with no pull request. They go up as their own PR after integration.
+- **Waiting:**
+  - the Python `stems=` follow-up (`c04-t07b-python-stems`, unbuilt);
+  - C04-T06, whose design is settled in the session notes (`c04-t06-live-midi-osc-design.md` §6);
+  - HP-21, the listening check (owner);
+  - an upstream rustysynth report (owner's decision);
+  - the desktop transport hosting SoundFonts (Lane U hand-over note).
+
 ## Next steps
 
 - The Integrator fast-forwards both branches into `local/integration` after checkpoint A.
 - Python `stems=` keyword (follow-up list).
-- C04-T03, the instrument library.
+- C04-T06 next week, from the settled design. The C04-T09 UI and C04-T05 wait on OD-21 or Gate U.
