@@ -266,7 +266,9 @@ mod tests {
     #[test]
     fn pb_10_rows_and_hold_come_from_the_command_line() {
         let args = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-        let given = args(&["app", "--smoke", "r.json", "--rows", "1000000", "--hold", "60"]);
+        let given = args(&[
+            "app", "--smoke", "r.json", "--rows", "1000000", "--hold", "60",
+        ]);
         assert_eq!(number_after(&given, "--rows").unwrap(), Some(1_000_000));
         assert_eq!(number_after(&given, "--hold").unwrap(), Some(60));
         assert_eq!(number_after(&args(&["app"]), "--rows").unwrap(), None);

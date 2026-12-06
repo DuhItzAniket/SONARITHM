@@ -3,7 +3,8 @@
 
 //! Resident memory of the app and its web view (PB-10, B05-T07): the host process alone, and
 //! the host with every process it started, directly or not (WebView2's browser and renderer
-//! processes on Windows, WebKitGTK's web and network processes on Linux, WebKit's on macOS).
+//! processes on Windows, the web and network processes of `WebKitGTK` on Linux, and of
+//! `WebKit` on macOS).
 //!
 //! Read with the operating system's own tools, as the stream soak does, so no unsafe code or
 //! new dependency is needed: `/proc` on Linux, CIM through PowerShell on Windows (the working
@@ -167,11 +168,11 @@ mod tests {
     fn pb_10_the_tree_counts_the_host_and_every_descendant() {
         let all = [
             p(1, 0, 1000),
-            p(10, 1, 100),   // the host
-            p(11, 10, 50),   // its web view's browser process
-            p(12, 11, 25),   // a renderer under that
-            p(13, 1, 7),     // unrelated
-            p(14, 13, 3),    // unrelated
+            p(10, 1, 100), // the host
+            p(11, 10, 50), // its web view's browser process
+            p(12, 11, 25), // a renderer under that
+            p(13, 1, 7),   // unrelated
+            p(14, 13, 3),  // unrelated
         ];
         assert_eq!(tree_resident(&all, 10), Some((100, 175)));
         assert_eq!(tree_resident(&all, 99), None);
