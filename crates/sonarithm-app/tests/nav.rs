@@ -296,6 +296,14 @@ fn keyboard_7_a_query_is_announced_and_moves_nothing() {
             json!({ "query": "valueAt", "x": { "number": 3.0 } }),
             "At 3",
         ),
+        // ECHOMETRIC's statistics (C05-T06): computed over the series, worded by AUDAXIS.
+        (json!({ "query": "mean" }), "Mean of "),
+        (json!({ "query": "median" }), "Median of "),
+        // `temp` is quantitative, so its mode is not meaningful (keyboard §7).
+        (json!({ "query": "mode" }), "Mode of "),
+        (json!({ "query": "standardDeviation" }), "Standard deviation of "),
+        (json!({ "query": "sum" }), "Sum of "),
+        (json!({ "query": "count" }), "Count of "),
     ] {
         let said = answers(&h).len();
         let reply = h.ok(&json!({ "command": "nav_query", "args": { "query": query } }));

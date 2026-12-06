@@ -80,6 +80,10 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("included", "yes")
         .text("edge", "last")
         .text("reason", "one-series")
+        // The query menu's statistics (C05-T06).
+        .text("statistic", "mean")
+        .text("ties", "28")
+        .number("missing", 2.0)
         .number("points", 146.0)
         .number("exact", 0.0)
         .number("calibrated", 0.0)

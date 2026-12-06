@@ -21,6 +21,7 @@ use std::sync::Arc;
 use sonarithm_audaxis::announce::{Composer, Query};
 use sonarithm_audaxis::nav::{Cursor, Edge, Invalid, Landmark, Outcome, Verb, XTarget};
 use sonarithm_core::nav::{NavKind, NavNodeId, NavTree};
+use sonarithm::query::{self, Statistic};
 use sonarithm_core::{Score, TrackId};
 
 use super::App;
@@ -280,18 +281,25 @@ impl App {
             .as_ref()
             .and_then(sonarithm::Compiled::nav)
             .ok_or_else(no_tree)?;
+        let cursor = self.cursor.nav.clone().unwrap_or_else(|| {
+            let mut cursor = Cursor::new();
+            cursor.set_excluded(self.cursor.excluded.iter().copied());
+            cursor
+        });
+        let statistic = |statistic| self.statistic(tree, &cursor, statistic);
         let query = match query {
             NavQuery::Summary => Query::Summary,
             NavQuery::Minimum => Query::Minimum,
             NavQuery::Maximum => Query::Maximum,
             NavQuery::Range => Query::Range,
             NavQuery::ValueAt { x } => Query::ValueAt(x_target(x)),
+            NavQuery::Mean => statistic(Statistic::Mean),
+            NavQuery::Median => statistic(Statistic::Median),
+            NavQuery::Mode => statistic(Statistic::Mode),
+            NavQuery::StandardDeviation => statistic(Statistic::StandardDeviation),
+            NavQuery::Sum => statistic(Statistic::Sum),
+            NavQuery::Count => statistic(Statistic::Count),
         };
-        let cursor = self.cursor.nav.clone().unwrap_or_else(|| {
-            let mut cursor = Cursor::new();
-            cursor.set_excluded(self.cursor.excluded.iter().copied());
-            cursor
-        });
         let announcement = self.localizer.as_ref().and_then(|localizer| {
             Composer::with_memory(localizer, settings, self.cursor.memory.clone())
                 .query(tree, &cursor, &query)
@@ -302,6 +310,60 @@ impl App {
             self.transport.announce(announcement);
         }
         Ok(Reply::Announce { queued })
+    }
+
+    /// A statistic over the series the cursor is in (else the first series), computed by
+    /// ECHOMETRIC (C05-T06): each point's row, value and whether it is an estimate (not
+    /// `exact`, `vector` or `user_edited`, 03 §4), in row order.
+    fn statistic(&self, tree: &NavTree, cursor: &Cursor, statistic: Statistic) -> Query {
+        let series = cursor.series().or_else(|| tree.series().next());
+        let mut values: Vec<query::Value> = Vec::new();
+        let mut table = None;
+        if let Some(series) = series {
+            for point in tree.points(series) {
+                if let Some(NavKind::Point(p)) = tree.node(point).map(|n| &n.kind) {
+                    table.get_or_insert((p.row.table, p.row.generation));
+                    values.push(query::Value {
+                        row: p.row.row,
+                        value: p.value,
+                        estimated: !p.provenance.class.states_plainly(),
+                    });
+                }
+            }
+        }
+        values.sort_by_key(|v| v.row);
+        let field = series.and_then(|s| match tree.node(s).map(|n| &n.kind) {
+            Some(NavKind::Series(node)) => node.field.clone(),
+            _ => None,
+        });
+        let (table, generation) =
+            table.unwrap_or((sonarithm_core::TableId(0), sonarithm_core::Generation(0)));
+        let scope = query::Scope {
+            table,
+            generation,
+            scale: self.scale(table, field.as_deref()),
+            values: &values,
+        };
+        Query::Statistic(query::answer(&scope, statistic))
+    }
+
+    /// Whether a mode means anything for `field` of `table`: a nominal or ordinal field is
+    /// discrete. Quantitative and temporal fields are continuous, and so is a field with no
+    /// semantic type, so a mode is never stated for an untyped column of floats (keyboard §7).
+    fn scale(&self, table: sonarithm_core::TableId, field: Option<&str>) -> query::Scale {
+        use sonarithm_data::FieldType;
+        let ftype = field.and_then(|field| {
+            self.datasets
+                .values()
+                .flat_map(|open| open.bundle.tables())
+                .find(|t| t.id() == table)
+                .and_then(|t| t.field_meta(field).ok())
+                .and_then(|meta| meta.ftype)
+        });
+        match ftype {
+            Some(FieldType::Nominal | FieldType::Ordinal) => query::Scale::Discrete,
+            _ => query::Scale::Continuous,
+        }
     }
 
     /// The Score the transport plays: the compiled Score with the excluded series' tracks

@@ -281,6 +281,9 @@ pub enum Query {
     Range,
     /// The value at the point nearest an x.
     ValueAt(XTarget),
+    /// A statistic ECHOMETRIC computed over the series' values (C05-T06): mean, median,
+    /// mode, standard deviation, sum or count. AUDAXIS only words it.
+    Statistic(sonarithm_core::query::StatAnswer),
 }
 
 /// Composes announcements for one localizer and settings.
@@ -645,6 +648,9 @@ impl<'l> Composer<'l> {
         if *query == Query::Summary {
             return self.describe(tree, series);
         }
+        if let Query::Statistic(answer) = query {
+            return self.statistic(tree, series, answer);
+        }
         // The targets come from the cursor's own verbs, run on a copy in this series.
         let mut probe = cursor.clone();
         if probe.series() != Some(series) {
@@ -731,6 +737,117 @@ impl<'l> Composer<'l> {
             speech,
             display,
             node: target.or(Some(series)),
+            earcon: None,
+            speak: true,
+            error: false,
+        })
+    }
+
+    /// A statistic's answer (keyboard §7): "Mean of Temperature, 365 points: 15.2 °C", in the
+    /// series' units, with how many of the values are estimates when any are (AGENTS rule 7).
+    /// An unavailable statistic says why: no values, not meaningful for continuous values,
+    /// or no value repeats. A count says how many are missing, also when all of them are.
+    fn statistic(
+        &self,
+        tree: &NavTree,
+        series: NavNodeId,
+        answer: &sonarithm_core::query::StatAnswer,
+    ) -> Result<Announcement, I18nError> {
+        use sonarithm_core::query::{Statistic, Unavailable};
+        let name = tree
+            .node(series)
+            .and_then(|node| node.label.as_deref())
+            .map(|label| self.text(label))
+            .transpose()?
+            .unwrap_or_default();
+        let point = first_point(tree, series).unwrap_or(series);
+        let key = match answer.statistic {
+            Statistic::Mean => "mean",
+            Statistic::Median => "median",
+            Statistic::Mode => "mode",
+            Statistic::StandardDeviation => "standard-deviation",
+            Statistic::Sum => "sum",
+            _ => "count",
+        };
+        let points = self.message(
+            "announce-points",
+            &Args::new().number("count", count(answer.count)),
+        )?;
+        let mut out = Vec::with_capacity(2);
+        for units in [UnitStyle::Verbose, UnitStyle::Symbol] {
+            let base = Args::new().text("series", name.as_str());
+            let text = if answer.statistic == Statistic::Count {
+                if answer.count == 0 {
+                    self.message(
+                        "announce-query-count-none",
+                        &base.number("missing", count(answer.missing)),
+                    )?
+                } else if answer.missing > 0 {
+                    self.message(
+                        "announce-query-count-missing",
+                        &base
+                            .text("points", points.as_str())
+                            .number("missing", count(answer.missing)),
+                    )?
+                } else {
+                    self.message(
+                        "announce-query-count",
+                        &base.text("points", points.as_str()),
+                    )?
+                }
+            } else if let Some(value) = answer.value {
+                let value = self.point_value(tree, point, Some(value), units)?;
+                if answer.statistic == Statistic::Mode && !answer.ties.is_empty() {
+                    let ties = answer
+                        .ties
+                        .iter()
+                        .map(|tie| self.point_value(tree, point, Some(*tie), units))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    self.message(
+                        "announce-query-mode-ties",
+                        &base
+                            .text("value", value)
+                            .text("ties", ties.join(", ")),
+                    )?
+                } else {
+                    self.message(
+                        &format!("announce-query-{key}"),
+                        &base
+                            .text("points", points.as_str())
+                            .text("value", value),
+                    )?
+                }
+            } else {
+                let reason = match answer.unavailable {
+                    Some(Unavailable::NotMeaningful) => "not-meaningful",
+                    Some(Unavailable::NoRepeat) => "no-repeat",
+                    _ => "no-values",
+                };
+                self.message(
+                    "announce-query-unavailable",
+                    &base.text("statistic", key).text("reason", reason),
+                )?
+            };
+            // An answer over estimates says how many (03 §4, A11Y-02).
+            let text = if answer.estimated > 0 && answer.value.is_some() {
+                let qualifier = self.message(
+                    "announce-query-estimated",
+                    &Args::new().number("estimated", count(answer.estimated)),
+                )?;
+                self.join(&[text, qualifier])?
+            } else {
+                text
+            };
+            out.push(text);
+        }
+        let display = out.pop().unwrap_or_default();
+        let speech = out.pop().unwrap_or_default();
+        Ok(Announcement {
+            class: Class::Response,
+            politeness: Politeness::Polite,
+            speech,
+            display,
+            node: Some(series),
             earcon: None,
             speak: true,
             error: false,

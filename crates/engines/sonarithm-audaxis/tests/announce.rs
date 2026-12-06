@@ -727,3 +727,48 @@ fn a11y_23_a_partly_estimated_trend_segment_says_so() {
     let plain = speak(&base, insight, Verbosity::Verbose);
     assert!(!plain.contains("estimated"), "{plain}");
 }
+
+/// C05-T06 (keyboard §7): a statistic is worded in the series' units, says how many of its
+/// values are estimates, gives the reason when it has no answer, and a count says how many
+/// rows are missing, also when every one is.
+#[test]
+fn keyboard_7_statistics_are_worded_with_their_reasons() {
+    use sonarithm_audaxis::announce::Query;
+    use sonarithm_core::query::{StatAnswer, Statistic, Unavailable};
+
+    let tree = weather();
+    let cursor = sonarithm_audaxis::nav::Cursor::new();
+    let localizer = english();
+    let say = |answer: StatAnswer| -> String {
+        Composer::new(&localizer, Settings::default())
+            .query(&tree, &cursor, &Query::Statistic(answer))
+            .unwrap()
+            .speech
+    };
+    let mut mean = StatAnswer::value(Statistic::Mean, 15.25, Vec::new());
+    mean.count = 20;
+    let said = say(mean.clone());
+    assert!(said.starts_with("Mean of Temperature, 20 points: 15"), "{said}");
+    assert!(said.contains("degrees"), "the series' unit: {said}");
+    mean.estimated = 3;
+    assert!(say(mean).contains("3 of them estimated"));
+
+    let mut mode = StatAnswer::value(Statistic::Mode, 2.0, Vec::new());
+    mode.ties = vec![5.0];
+    assert!(say(mode).contains("tied with"));
+    let not_meaningful = StatAnswer::unavailable(Statistic::Mode, Unavailable::NotMeaningful);
+    assert!(say(not_meaningful).contains("not meaningful for continuous values"));
+    let no_repeat = StatAnswer::unavailable(Statistic::Mode, Unavailable::NoRepeat);
+    assert!(say(no_repeat).contains("no value repeats"));
+    let no_values = StatAnswer::unavailable(Statistic::Mean, Unavailable::NoValues);
+    assert!(say(no_values).ends_with("no values"));
+
+    let mut count = StatAnswer::value(Statistic::Count, 18.0, Vec::new());
+    count.count = 18;
+    count.missing = 2;
+    assert_eq!(say(count), "Count of Temperature: 18 points (2 missing)");
+    // Every row missing: the no-values wording, still with how many are missing.
+    let mut none = StatAnswer::value(Statistic::Count, 0.0, Vec::new());
+    none.missing = 20;
+    assert_eq!(say(none), "Count of Temperature: no values (20 missing)");
+}
