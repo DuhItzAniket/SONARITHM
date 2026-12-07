@@ -13,9 +13,9 @@ catalog:
   "@fluent/bundle": ^0.19.1
   # The desktop shell (B01-T03): the versions the A02 prototype ran (ADR-0002, ADR-0003).
   # The Tauri packages match the `tauri` crate's minor version.
-  "@tauri-apps/api": 2.12.4
-  "@tauri-apps/cli": 2.12.4
-  "@types/react": 19.3.0
+  "@tauri-apps/api": 2.13.0
+  "@tauri-apps/cli": 2.13.0
+  "@types/react": 19.3.3
   "@types/react-dom": 19.3.0
   "@vitejs/plugin-react": 6.3.0
   react: 19.3.1
@@ -30,25 +30,25 @@ catalog:
   xstate: 5.33.4
   # Line and time-series plots (09 §3, B04-T01; notes/05 §6): Canvas2D, MIT, no dependencies.
   uplot: 1.6.32
-  vite: 8.3.8
+  vite: 8.4.0
   # Frontend test infrastructure (B02-T03; testing-strategy §12, §13.1). Storybook 10 with
   # its accessibility (axe-core) and Vitest addons; Vitest 5 browser mode on Playwright's
   # Chromium; Playwright for cross-engine E2E with axe. The CI container image tag
   # (mcr.microsoft.com/playwright) must match the playwright version.
-  "@axe-core/playwright": 4.14.0
+  "@axe-core/playwright": 4.14.1
   "@playwright/test": 1.65.1
-  "@storybook/addon-a11y": 10.6.7
-  "@storybook/addon-vitest": 10.6.7
-  "@storybook/react-vite": 10.6.7
+  "@storybook/addon-a11y": 10.6.9
+  "@storybook/addon-vitest": 10.6.9
+  "@storybook/react-vite": 10.6.9
   "@vitest/browser": 5.1.1
   "@vitest/browser-playwright": 5.1.1
-  axe-core: 4.14.0
+  axe-core: 4.14.1
   playwright: 1.65.1
-  storybook: 10.6.7
+  storybook: 10.6.9
   vitest: 5.1.1
   vitest-browser-react: 2.3.0
   # Node types for package tests run with `node --test` (Node 24, the CI line).
-  "@types/node": ^26.6.6
+  "@types/node": ^26.6.11
   # ESLint stays on 9.x until eslint-plugin-jsx-a11y supports ESLint 10 (its peer range ends at ^9).
   "@eslint/js": ^9.39.5
   eslint: ^9.39.5
@@ -61,7 +61,7 @@ catalog:
   # TypeScript stays on 6.0.x while typescript-eslint supports only TypeScript < 6.1.
   # typescript-eslint 8.73 takes minimatch ^11.0.1 (Dependabot alert 5, GHSA-g3hv-75wg-m249).
   typescript: ~6.0.3
-  typescript-eslint: ^8.73.0
+  typescript-eslint: ^8.74.0
 
 # Security overrides for transitive packages, each with its advisory; drop one once its parent
 # moves on. Storybook 10.6 still asks for @joshwooding/vite-plugin-react-docgen-typescript ^0.7,
