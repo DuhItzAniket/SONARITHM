@@ -315,6 +315,13 @@ impl<D: CompilerData> Run<'_, D> {
             .check_duration(score.header.duration)
             .map_err(stop)?;
         self.shape(spec, &mut score)?;
+        // RFC-0009 §2: the markers were added before the shapers, so a shaper that moved
+        // events in time had to move them too (the `Shaper` contract). `score.check` below
+        // enforces this in every build; this names the cause in a debug build.
+        debug_assert!(
+            markers_inside(&score),
+            "a shaper moved events but not the markers (RFC-0009 §2)"
+        );
         score.header.engines.clone_from(&self.used);
         // The lowest IR version that can read the Score (RFC-0007 §4).
         score.header.ir_version = score.required_ir_version();
@@ -837,6 +844,16 @@ fn analyzed_fields<D: CompilerData>(spec: &Spec, data: &D) -> Vec<AnalyzedField>
     fields
 }
 
+/// Whether every marker lies inside the Score: from 0 to its duration, in time order.
+fn markers_inside(score: &Score) -> bool {
+    let duration = score.header.duration.0;
+    score
+        .markers
+        .iter()
+        .all(|m| (0.0..=duration).contains(&m.t.0))
+        && score.markers.windows(2).all(|w| w[0].t.0 <= w[1].t.0)
+}
+
 /// The time field as the spec names it: the substrate's, else the spec's field with role
 /// `x`. `None` leaves the choice to the data (`play_rows`, `default_series`).
 pub(crate) fn time_field(spec: &Spec) -> Option<String> {
@@ -882,7 +899,7 @@ mod tests {
     use proptest::prelude::*;
     use sonarithm_core::testing::valid_score;
 
-    use super::{analyzed_fields, duration};
+    use super::{analyzed_fields, duration, markers_inside};
 
     /// Data with no rows of its own, for the analyzed-field rule.
     struct NoRows;
@@ -907,6 +924,26 @@ mod tests {
         > {
             None
         }
+    }
+
+    /// RFC-0009 §2 and the `Shaper` contract: the compiler's check that a shaper left every
+    /// marker inside the Score, in time order.
+    #[test]
+    fn rfc_0009_markers_must_stay_inside_the_score() {
+        use sonarithm_core::score::{Marker, MarkerKind, Mode, Score, ScoreHeader, SpecVersion};
+        use sonarithm_core::units::Seconds;
+        let mut score = Score::new(ScoreHeader::new(SpecVersion::V0_1, Mode::Analysis, 0));
+        score.header.duration = Seconds(4.0);
+        score.markers = vec![
+            Marker::new(Seconds(1.0), MarkerKind::Insight, "maximum"),
+            Marker::new(Seconds(3.0), MarkerKind::Insight, "outlier"),
+        ];
+        assert!(markers_inside(&score));
+        // A marker past the end, or out of order, is caught.
+        score.markers[1].t = Seconds(5.0);
+        assert!(!markers_inside(&score));
+        score.markers[1].t = Seconds(0.5);
+        assert!(!markers_inside(&score), "out of order");
     }
 
     /// RFC-0009 §1: one series per track that maps a field, its pitch field, else its first

@@ -555,6 +555,10 @@ pub trait TemplateProvider<D>: Send + Sync {
 }
 
 /// Transforms the merged Score in a fixed slot: quantize, loudness, spatial, lint (05 §2).
+///
+/// A shaper that moves events in time must move `score.markers` with them, as
+/// [`Score::offset`](crate::score::Score::offset) does: the compiler adds the insight markers
+/// before the shapers run (RFC-0009 §2), and checks that each stays inside the Score.
 pub trait Shaper: Send + Sync {
     /// Shapes the Score in place. The lint shaper reports diagnostics and never mutates.
     ///
