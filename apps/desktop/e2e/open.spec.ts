@@ -108,7 +108,8 @@ test("c01_t13_a_chart_opens_says_its_summary_and_reaches_table_and_explorer", as
   await expect.poll(() => commands(page)).toContain("spec_set");
   await expect.poll(() => commands(page)).toContain("compile");
   // The explorer is on the chart, and the table shows each value's provenance.
-  // The explorer re-renders when the template's compile lands; go there until it stays.
+  // The palette's focus restore could take the focus back from its command (fixed on
+  // fix/explorer-focus, f1d986d8); until that lands here, go there until it stays.
   const explorer = page.getByRole("application", {
     name: "Chart explorer, rain.svg",
   });
