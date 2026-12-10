@@ -68,10 +68,11 @@ pub const UNREADABLE_SCALE: CodeInfo = CodeInfo {
 pub const SOUNDFONT_POLYPHONY: CodeInfo = CodeInfo {
     code: "SNR-ENG-520",
     severity: Severity::Error,
-    summary: "Too many notes at once for a SoundFont instrument",
-    help: "A SoundFont instrument plays at most 15 notes at once on one track, so every pitch \
-           stays continuous (SDR-10). Shorten the notes, slow the pace, split the data over \
-           more tracks, or use a built-in preset for this track.",
+    summary: "Too many notes at once for MIDI-channel playback",
+    help: "A SoundFont instrument plays at most 15 notes at once on one track, and live MIDI \
+           output at most 15 across the Score, so every pitch keeps a MIDI channel of its own \
+           and stays continuous (SDR-10). Shorten the notes, slow the pace, or use a built-in \
+           preset for this track.",
     rules: &["SDR-10"],
     status: CodeStatus::Active,
 };
@@ -126,6 +127,20 @@ pub const SOUNDFONT_NO_PRESET: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// Live MIDI output released a sounding note early to make room for a new one (C04-T06):
+/// on a live or monitoring stream, which cannot be checked before it plays, more than 15
+/// notes sounded at once. Reported once per track per session, never silently.
+pub const LIVE_MIDI_STOLE: CodeInfo = CodeInfo {
+    code: "SNR-ENG-540",
+    severity: Severity::Warning,
+    summary: "Live MIDI output released a note early",
+    help: "One MIDI port has 15 channels for notes, one per sounding note so each pitch stays \
+           continuous (SDR-10). More notes sounded at once, so the oldest was released. Slow \
+           the stream's pace or shorten its notes.",
+    rules: &["SDR-10"],
+    status: CodeStatus::Active,
+};
+
 /// Every code AXONOTE emits.
 pub const CODES: CodeTable = CodeTable {
     area: Area::Eng,
@@ -140,6 +155,7 @@ pub const CODES: CodeTable = CodeTable {
         SOUNDFONT_BUDGET,
         SOUNDFONT_GLIDES,
         SOUNDFONT_NO_PRESET,
+        LIVE_MIDI_STOLE,
     ],
 };
 

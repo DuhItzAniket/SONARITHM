@@ -26,6 +26,7 @@ members = [
     "crates/engines/sonarithm-plotsona",
     "crates/engines/sonarithm-curvasona",
     "crates/engines/sonarithm-axonote",
+    "crates/engines/sonarithm-axonote-live",
     "apps/cli",
     "apps/desktop/src-tauri",
     "bindings/python",
@@ -83,6 +84,7 @@ sonarithm-sonotrace = { path = "crates/engines/sonarithm-sonotrace", version = "
 sonarithm-plotsona = { path = "crates/engines/sonarithm-plotsona", version = "0.1.0-alpha" }
 sonarithm-curvasona = { path = "crates/engines/sonarithm-curvasona", version = "0.1.0-alpha" }
 sonarithm-axonote = { path = "crates/engines/sonarithm-axonote", version = "0.1.0-alpha" }
+sonarithm-axonote-live = { path = "crates/engines/sonarithm-axonote-live", version = "0.1.0-alpha" }
 
 # Third-party crates. Each addition needs a justification in its PR and must pass
 # `cargo deny check` (docs/engineering/supply-chain-and-licensing.md).
@@ -202,6 +204,9 @@ tts = "0.26.3"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 # OSC 1.0 packets.
 rosc = { version = "0.11.4", default-features = false, features = ["std"] }
+# Live MIDI output (C04-T06): only sonarithm-axonote-live (check-deps). MIT; its per-OS
+# dependencies are recorded in supply-chain-and-licensing (C04-T01). JACK stays off.
+midir = { version = "0.11.1", default-features = false }
 # Serial ports without libudev (no C dependency on Linux); MPL-2.0, unmodified.
 serialport = { version = "4.10.1", default-features = false }
 # MQTT without TLS; brings tokio, so only the optional `mqtt` feature enables it (02 §3).

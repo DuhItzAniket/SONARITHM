@@ -36,7 +36,7 @@ let compiled = snr.quick()
 | Command | Purpose | Key flags | Phase |
 |---|---|---|---|
 | `sonarithm render <spec> [--data <file>] -o <out>` | Offline render to WAV/FLAC/MIDI + manifest (+ `.cues.vtt`) | `--format`, `--sample-rate`, `--seed`, `--deny-warnings`, `--stems` | A07 |
-| `sonarithm play <spec>` | Real-time playback in the terminal (space = pause, q = quit, arrows = step) | `--device`, `--speed` | A07 |
+| `sonarithm play <spec>` | Real-time playback in the terminal (space = pause, q = quit, arrows = step); with `--osc` or `--midi-out`, also live OSC (`/sonarithm/v1/...`) or MIDI output (C04-T06) | `--device`, `--speed`, `--osc ADDRESS:PORT`, `--midi-out PORT` | A07, C04 |
 | `sonarithm quick <data> --x <f> --y <f>`, `sonarithm quick --function <expr> --domain <min,max>` | Default spec plus playback or render; for a function, a glide with critical-point earcons, its critical points printed as text first (C03-T07) | `-o`, `--mark`, `--range`, `--samples`, `--duration` | A07, C03 |
 | `sonarithm validate <spec>` | Schema and semantic validation | `--json` | A07 |
 | `sonarithm lint <spec>` | Compile plus perceptual lint (rule IDs) | `--json`, `--deny-warnings` | A07 (stub), C05 |
@@ -46,7 +46,7 @@ let compiled = snr.quick()
 | `sonarithm study check <protocol>` | Check a study protocol, compile its conditions with their stimuli, summarize the schedule | `--order-seed`, `--json` | A08 |
 | `sonarithm study run <protocol>` | Run a session of an evaluation protocol (ECHOMETRIC harness): one plain line per prompt, typed answers, a JSONL log | `--participant`, `--session`, `--order-seed`, `--log`, `--resume`, `--audio`, `--device` | A08 |
 | ~~`sonarithm gallery render`~~ | Not built: the replication gallery is checked with `cargo xtask replication` (a developer task), and any of its specs renders with `sonarithm render` | — | A08 |
-| `sonarithm devices` | List audio devices | — | A07 |
+| `sonarithm devices` | List audio devices; with `--midi`, MIDI output ports (C04-T06) | `--midi` | A07, C04 |
 | `sonarithm extract <chart>` | Chart → data with provenance (PLOTSONA) | `--tier`, `--json` | C01 |
 
 **Conventions.** Exit codes: `0` success, `1` errors, `2` usage, `3` warnings denied. `--json` gives machine-readable output with stable fields. Diagnostics are rendered by `miette` with codes and rule IDs. Output is **screen-reader friendly**: `--plain` disables colours and box drawing, and progress is reported as text lines, not spinners.

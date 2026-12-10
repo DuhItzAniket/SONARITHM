@@ -15,6 +15,9 @@ publish.workspace = true
 # SoundFont playback (C04-T04): the SF2 loader and synthesizer behind the `soundfont`
 # instrument kind. Parses from bytes; the host reads the file (ADR-0012).
 rustysynth.workspace = true
+# OSC encoding for live output (C04-T06): packets only, no sockets (sonarithm-axonote-live
+# sends them). MIT/Apache-2.0, already in the workspace through sonarithm-stream.
+rosc.workspace = true
 serde_json.workspace = true
 sonarithm-core.workspace = true
 # The scale vocabulary (mode table, tonic names, cents checks) is RFC-0004 §7's, defined

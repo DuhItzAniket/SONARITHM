@@ -29,6 +29,8 @@ pub mod codes;
 pub mod engine;
 pub mod guard;
 pub mod instruments;
+pub mod live;
+pub mod mpe;
 pub mod quantize;
 pub mod scales;
 pub mod sf2;

@@ -29,7 +29,7 @@
 use rustysynth::{LoopMode, SoundFont};
 use sonarithm_core::math;
 
-use super::voices::BEND_RANGE_SEMITONES;
+use crate::mpe::BEND_RANGE_SEMITONES;
 
 /// The lowest output rate `SoundFont` voices play at; below it the voices are silent,
 /// because the region check's step bound assumes at least this rate. 22.05 kHz is half the

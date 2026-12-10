@@ -23,10 +23,12 @@ use sonarithm_audio::{
     AudioBackend, CpalBackend, DeviceInfo, NullBackend, NullConfig, Player, PlayerEvent,
     StreamConfig,
 };
+use sonarithm_axonote_live::{Consent, LivePlayer, MidiSink, OscSink, Sinks};
 use sonarithm_render::PlanConfig;
 use sonarithm_render::graph::Command;
 
 use crate::cli::BackendArg;
+use crate::output::line;
 
 /// How often the control loop runs: flushes commands, checks the device, reads keys.
 const TICK: Duration = Duration::from_millis(10);
@@ -106,12 +108,53 @@ fn key(event: &KeyEvent) -> Option<Key> {
     }
 }
 
+/// How far the position may move between two loop passes before the live output treats it
+/// as a seek (notes off, then continue from there). The loop passes many times a second.
+const LIVE_SEEK: Seconds = Seconds(0.5);
+
 /// Settings for one playback.
 pub(crate) struct Playback<'a> {
     pub(crate) name: &'a str,
     pub(crate) device: Option<&'a str>,
     pub(crate) speed: Option<f64>,
     pub(crate) json: bool,
+    /// The OSC destination the user typed (`--osc`), their consent to open the socket.
+    pub(crate) osc: Option<&'a str>,
+    /// The MIDI output port the user chose (`--midi-out`).
+    pub(crate) midi_out: Option<&'a str>,
+}
+
+/// Opens the live sinks the user asked for (C04-T06), before audio starts, and says where
+/// they send. The flags are the user's explicit action (ADR-0012).
+fn live(
+    compiled: &Compiled,
+    settings: &Playback<'_>,
+) -> Result<Option<(LivePlayer, Sinks)>, String> {
+    if settings.osc.is_none() && settings.midi_out.is_none() {
+        return Ok(None);
+    }
+    let player = LivePlayer::for_score(compiled.score())
+        .map_err(|diagnostic| format!("{} ({})", diagnostic.message, diagnostic.code))?;
+    let mut sinks = Sinks::default();
+    if let Some(destination) = settings.osc {
+        let sink = OscSink::open(destination, Consent::from_user_action())
+            .map_err(|err| err.to_string())?;
+        if !settings.json {
+            line(if sink.is_loopback() {
+                format!("Sending OSC to {destination} on this computer.")
+            } else {
+                format!("Sending OSC over the network to {destination}, another computer.")
+            });
+        }
+        sinks.osc = Some(sink);
+    }
+    if let Some(port) = settings.midi_out {
+        sinks.midi = Some(MidiSink::open(port).map_err(|err| err.to_string())?);
+        if !settings.json {
+            line(format!("Sending MIDI to port {port}."));
+        }
+    }
+    Ok(Some((player, sinks)))
 }
 
 /// Plays `compiled` on the chosen backend until it ends or the listener stops it.
@@ -239,6 +282,10 @@ fn run<B: AudioBackend>(
     compiled: &Compiled,
     settings: &Playback<'_>,
 ) -> Result<Played, String> {
+    let mut live = live(compiled, settings)?;
+    if let Some((player, sinks)) = &mut live {
+        player.start(sinks).map_err(|err| err.to_string())?;
+    }
     let (mut player, device, rate) = open(backend, compiled, settings)?;
     let duration = compiled.score().header.duration.0;
     let end = Seconds(duration)
@@ -287,7 +334,19 @@ fn run<B: AudioBackend>(
                 break;
             }
         }
-        let position = player.state().graph.position;
+        let state = player.state();
+        let position = state.graph.position;
+        if let Some((live, sinks)) = &mut live
+            && let Err(err) = live.advance(
+                Seconds(seconds(position, rate)),
+                state.graph.playing,
+                LIVE_SEEK,
+                sinks,
+            )
+        {
+            say.say(format!("Live output stopped: {err}."));
+            break;
+        }
         if position >= end {
             player.send(Command::Stop);
             let _ = player.tick();
@@ -302,6 +361,9 @@ fn run<B: AudioBackend>(
         }
     }
     drop(raw);
+    if let Some((live, sinks)) = &mut live {
+        let _ = live.stop(sinks);
+    }
     let state = player.state();
     Ok(Played {
         device,

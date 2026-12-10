@@ -36,22 +36,13 @@ use std::sync::Arc;
 
 use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 use sonarithm_core::engine::InstrumentVoices;
-use sonarithm_core::math;
 
 use super::POLYPHONY;
-
-/// The pitch-bend range set on every channel through RPN 0, in semitones each way. Two is
-/// the General MIDI default, so a bend keeps 14-bit resolution (about 0.05 cents per step);
-/// a note that moves further is retriggered at its new key.
-pub const BEND_RANGE_SEMITONES: f64 = 2.0;
-
-/// The fixed MIDI velocity of every note (SDR-23: loudness follows the note's gain, not
-/// velocity layers). TODO(verify): a provisional value; the level match against the
-/// built-in presets is checked with the golden case.
-pub const VELOCITY: i32 = 100;
-
-/// The MIDI channels notes play on: every channel but 9 (percussion).
-const CHANNELS: [i32; POLYPHONY] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15];
+use crate::mpe::{
+    BANK_SELECT, BEND_RANGE_SEMITONES, CHANNELS, CONTROL, DATA_ENTRY, DATA_ENTRY_FINE, PAN,
+    PAN_FINE, PITCH_BEND, PROGRAM, RPN_COARSE, RPN_FINE, VELOCITY, VOLUME, VOLUME_FINE,
+    bend_range_coarse, bend_value, key_for, midi_note, pan_value, volume_value,
+};
 
 /// rustysynth's internal block, in frames (its default).
 const SYNTH_BLOCK: usize = 64;
@@ -64,20 +55,6 @@ const SYNTH_VOICES: usize = 128;
 /// The scratch buffers' length: [`SoundFontVoices::render`] handles any length in pieces
 /// of at most this many frames.
 const SCRATCH: usize = 1024;
-
-/// MIDI status bytes and controllers.
-const CONTROL: i32 = 0xB0;
-const PROGRAM: i32 = 0xC0;
-const PITCH_BEND: i32 = 0xE0;
-const BANK_SELECT: i32 = 0x00;
-const DATA_ENTRY: i32 = 0x06;
-const VOLUME: i32 = 0x07;
-const PAN: i32 = 0x0A;
-const DATA_ENTRY_FINE: i32 = 0x26;
-const VOLUME_FINE: i32 = 0x27;
-const PAN_FINE: i32 = 0x2A;
-const RPN_FINE: i32 = 0x64;
-const RPN_COARSE: i32 = 0x65;
 
 /// One track's `SoundFont` player ([`InstrumentVoices`]). Made by the prepared
 /// instrument's `voices`, off the audio thread; every method after that is real-time safe.
@@ -163,64 +140,6 @@ impl fmt::Debug for SoundFontVoices {
             .field("notes", &self.notes)
             .finish_non_exhaustive()
     }
-}
-
-/// The fractional MIDI note of `frequency` hertz (A4 = 440 Hz = 69), through
-/// [`sonarithm_core::math`] so it is the same on every platform; `None` unless the
-/// frequency is finite and positive.
-fn midi_note(frequency: f64) -> Option<f64> {
-    (frequency.is_finite() && frequency > 0.0).then(|| 69.0 + 12.0 * math::log2(frequency / 440.0))
-}
-
-/// The key nearest `note`, in 0 ..= 127.
-fn key_for(note: f64) -> i32 {
-    to_i32(note.round().clamp(0.0, 127.0))
-}
-
-/// The 14-bit pitch-bend value for `offset` semitones (8192 is none), clamped.
-fn bend_value(offset: f64) -> i32 {
-    to_i32(
-        (offset / BEND_RANGE_SEMITONES * 8192.0 + 8192.0)
-            .round()
-            .clamp(0.0, 16_383.0),
-    )
-}
-
-/// RPN 0's coarse data entry: the bend range in whole semitones.
-fn bend_range_coarse() -> i32 {
-    to_i32(BEND_RANGE_SEMITONES)
-}
-
-/// The 14-bit channel volume for linear `gain`. rustysynth squares channel volume (as
-/// General MIDI specifies), so `16383 · √gain` gives the channel a gain of `gain`; gains
-/// above 1 are clamped to 1 and NaN is silence. TODO(verify): whether gains above unity
-/// need a post-synthesizer stage.
-fn volume_value(gain: f32) -> i32 {
-    let gain = if gain.is_nan() {
-        0.0
-    } else {
-        f64::from(gain).clamp(0.0, 1.0)
-    };
-    to_i32((gain.sqrt() * 16_383.0).round())
-}
-
-/// The 14-bit pan for `pan` in [−1, 1]: 0 is hard left, 8192 the centre, 16383 hard right.
-fn pan_value(pan: f32) -> i32 {
-    let pan = if pan.is_nan() {
-        0.0
-    } else {
-        f64::from(pan).clamp(-1.0, 1.0)
-    };
-    to_i32(((pan + 1.0) * 8192.0).round().min(16_383.0))
-}
-
-/// `x`, already a whole number in `i32`'s range, as an `i32`.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "every caller clamps to a 14-bit or 7-bit range first"
-)]
-fn to_i32(x: f64) -> i32 {
-    x as i32
 }
 
 /// Sends a 14-bit controller pair (coarse then fine).
@@ -375,6 +294,8 @@ impl InstrumentVoices for SoundFontVoices {
 
 #[cfg(test)]
 mod tests {
+    use sonarithm_core::math;
+
     use super::*;
 
     #[test]

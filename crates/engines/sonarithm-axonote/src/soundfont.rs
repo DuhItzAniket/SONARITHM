@@ -45,7 +45,8 @@ use sonarithm_core::engine::{
 use sonarithm_core::score::{ScoreEvent, ScoreTrack};
 use sonarithm_spec::v02::Instrument;
 
-pub use voices::{BEND_RANGE_SEMITONES, SoundFontVoices, VELOCITY};
+pub use crate::mpe::{BEND_RANGE_SEMITONES, VELOCITY};
+pub use voices::SoundFontVoices;
 
 use crate::codes;
 use scan::ScanError;

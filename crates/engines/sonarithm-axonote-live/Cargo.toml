@@ -1,0 +1,28 @@
+[package]
+name = "sonarithm-axonote-live"
+description = "AXONOTE's live sinks: MIDI output ports and the OSC UDP socket (C04-T06). Never on the audio thread; a socket only after an explicit user action."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["midi", "osc"]
+# Live MIDI output through midir (02 §2, C04-T01: MIT).
+midi = ["dep:midir"]
+# OSC output over UDP (std::net), opened only with a user's consent (ADR-0012).
+osc = []
+
+[dependencies]
+midir = { workspace = true, optional = true }
+sonarithm-axonote.workspace = true
+sonarithm-core.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+rosc.workspace = true
+
+[lints]
+workspace = true
