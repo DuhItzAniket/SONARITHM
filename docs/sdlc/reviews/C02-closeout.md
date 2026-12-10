@@ -49,5 +49,5 @@ The roadmap sets two exit criteria; the plan adds Gate U for T10 and T11, and HP
 
 - The vector-chart overlay (C02-T11 follow-up in the plan): it needs its own review (CSP, scripts inside SVG).
 - Area charts are reported, not extracted (#519).
-- The explorer re-renders when a newly applied spec's compile lands, so a focus moved there just before is lost (found by C01-T13's E2E). This is for the explorer's owner.
+- A palette command that moves the focus could lose it to the palette's own focus restore, about one run in six (found by C01-T13's E2E; first thought to be an explorer re-render, which it was not). Fixed on `fix/explorer-focus` (f1d986d8): the command runs once the focus is back.
 - Once pushes resume: the #518 decision note on its GitHub issue.
