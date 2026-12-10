@@ -1340,6 +1340,27 @@ fn migrate(args: &Migrate, out: Out) -> Exit {
     Exit::Success
 }
 
+/// `sonarithm devices --midi`: the MIDI output ports `play --midi-out` accepts (C04-T06).
+fn midi_ports(out: Out) -> Exit {
+    let ports = match sonarithm_axonote_live::MidiSink::ports() {
+        Ok(ports) => ports,
+        Err(err) => return unreadable(out, "devices", &err.to_string()),
+    };
+    if out.json() {
+        json_value(&json!({ "ok": true, "midiPorts": ports }));
+        return Exit::Success;
+    }
+    line(match ports.len() {
+        0 => "No MIDI output ports.".to_owned(),
+        1 => "1 MIDI output port:".to_owned(),
+        n => format!("{n} MIDI output ports:"),
+    });
+    for (index, port) in ports.iter().enumerate() {
+        line(format!("{index}: {port}"));
+    }
+    Exit::Success
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1364,25 +1385,4 @@ mod tests {
             Some("data/t.csv")
         );
     }
-}
-
-/// `sonarithm devices --midi`: the MIDI output ports `play --midi-out` accepts (C04-T06).
-fn midi_ports(out: Out) -> Exit {
-    let ports = match sonarithm_axonote_live::MidiSink::ports() {
-        Ok(ports) => ports,
-        Err(err) => return unreadable(out, "devices", &err.to_string()),
-    };
-    if out.json() {
-        json_value(&json!({ "ok": true, "midiPorts": ports }));
-        return Exit::Success;
-    }
-    line(match ports.len() {
-        0 => "No MIDI output ports.".to_owned(),
-        1 => "1 MIDI output port:".to_owned(),
-        n => format!("{n} MIDI output ports:"),
-    });
-    for (index, port) in ports.iter().enumerate() {
-        line(format!("{index}: {port}"));
-    }
-    Exit::Success
 }

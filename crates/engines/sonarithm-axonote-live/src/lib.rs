@@ -360,7 +360,7 @@ impl LivePlayer {
     ) -> Result<(), LiveError> {
         let jumped = position.0 < self.position.0 || position.0 - self.position.0 > max_step.0;
         if playing != self.playing || jumped {
-            self.notes_off(out)?;
+            Self::notes_off(out)?;
             let change = if jumped {
                 Transport::Seek(position)
             } else if playing {
@@ -401,12 +401,12 @@ impl LivePlayer {
     ///
     /// The first send error.
     pub fn stop(&mut self, out: &mut dyn LiveOutput) -> Result<(), LiveError> {
-        self.notes_off(out)?;
+        Self::notes_off(out)?;
         self.playing = false;
         out.osc(&osc_transport(Transport::Stop))
     }
 
-    fn notes_off(&self, out: &mut dyn LiveOutput) -> Result<(), LiveError> {
+    fn notes_off(out: &mut dyn LiveOutput) -> Result<(), LiveError> {
         for message in midi_all_notes_off() {
             out.midi(&message)?;
         }

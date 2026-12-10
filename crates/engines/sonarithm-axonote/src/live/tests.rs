@@ -3,8 +3,6 @@
 
 #![allow(clippy::panic, reason = "unit tests panic on the wrong variant")]
 
-use std::fmt::Write as _;
-
 use sonarithm_core::ids::EngineId;
 use sonarithm_core::score::{
     Breakpoint, Earcon, EarconKind, Glide, InstrumentRef, Mode, Note, ScoreHeader, SpecVersion,

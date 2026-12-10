@@ -1,0 +1,13 @@
+---
+source: crates/engines/sonarithm-axonote/src/live/tests.rs
+expression: osc_text(&osc_schedule(&phrase()))
+---
+0.000 /sonarithm/v1/price%20%24/note [Int(0), Float(440.0), Float(1.0), Float(0.0), Float(0.5)]
+0.250 /sonarithm/v1/price%20%24/note [Int(1), Float(449.5049), Float(1.0), Float(0.0), Float(0.5)]
+0.500 /sonarithm/v1/price%20%24/off [Int(0)]
+0.750 /sonarithm/v1/price%20%24/off [Int(1)]
+1.000 /sonarithm/v1/trend/glide [Int(0), Float(440.0), Float(1.0), Float(0.0), Float(0.5)]
+1.500 /sonarithm/v1/trend/glide [Int(0), Float(479.8234), Float(1.0), Float(0.0), Float(0.5)]
+2.000 /sonarithm/v1/trend/glide [Int(0), Float(659.2551), Float(1.0), Float(0.0), Float(0.5)]
+2.000 /sonarithm/v1/trend/off [Int(0)]
+3.000 /sonarithm/v1/trend/earcon [String("boundary")]

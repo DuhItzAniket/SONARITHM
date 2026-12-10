@@ -30,6 +30,7 @@
 //! the host reports `SNR-ENG-540` once per track per session ([`Overflow`]).
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 use rosc::{OscMessage, OscPacket, OscType};
 use sonarithm_core::diagnostic::{Diagnostic, SpecPointer};
@@ -103,7 +104,7 @@ pub fn osc_address(track: &TrackId, param: &str) -> String {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.') {
             address.push(char::from(byte));
         } else {
-            address.push_str(&format!("%{byte:02X}"));
+            let _ = write!(address, "%{byte:02X}");
         }
     }
     address.push('/');
@@ -239,13 +240,13 @@ pub fn osc_schedule(score: &Score) -> Vec<Timed<Vec<u8>>> {
         voices.sort_by(|a, b| a.start.total_cmp(&b.start));
         let mut ends: Vec<f64> = Vec::new();
         for voice in &voices {
-            let slot = match ends.iter().position(|end| *end <= voice.start) {
-                Some(slot) => slot,
-                None => {
+            let slot = ends
+                .iter()
+                .position(|end| *end <= voice.start)
+                .unwrap_or_else(|| {
                     ends.push(0.0);
                     ends.len() - 1
-                }
-            };
+                });
             if let Some(end) = ends.get_mut(slot) {
                 *end = voice.end;
             }
@@ -408,6 +409,10 @@ enum Step {
 ///
 /// With [`Overflow::Refuse`], the `SNR-ENG-520` diagnostic when more than 15 notes sound at
 /// once across the Score's tracks.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass over the time-ordered steps keeps the channel bookkeeping in one place"
+)]
 pub fn midi_schedule(score: &Score, overflow: Overflow) -> Result<MidiSchedule, Box<Diagnostic>> {
     let all: Vec<Voice> = score
         .tracks
