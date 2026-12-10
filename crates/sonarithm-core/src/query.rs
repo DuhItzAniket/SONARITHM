@@ -35,12 +35,35 @@ pub enum Statistic {
 pub enum Unavailable {
     /// No usable values: all are missing, or the scope is empty.
     NoValues,
-    /// The statistic does not apply: the mode of continuous values ("Not meaningful for
-    /// continuous values", keyboard §7), the standard deviation of a single value.
+    /// The mode of continuous values: "Not meaningful for continuous values" (keyboard §7).
     NotMeaningful,
     /// Discrete values none of which occurs more than once: the mode is well defined, there
     /// just is none ("No value occurs more than once").
     NoRepeat,
+    /// A standard deviation of fewer than two values ("needs at least two values").
+    TooFew,
+    /// A sum of values that do not add up: dates and instants, or temperatures on an
+    /// interval scale such as °C or °F, whose zero is arbitrary.
+    NotAdditive,
+    /// The result is too large to compute: it overflowed to infinity.
+    NonFinite,
+}
+
+/// What a field's numbers measure, which decides whether they add up and how a spread of
+/// them is worded (C05-T06 review).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum Measure {
+    /// Amounts on a ratio scale, in the series' unit: they add up.
+    #[default]
+    Amount,
+    /// Values on an interval scale (°C, °F): differences mean something, sums do not.
+    Interval,
+    /// Calendar dates as days since 1970-01-01: a spread is a number of days.
+    Days,
+    /// Instants as seconds since 1970-01-01T00:00:00 UTC: a spread is a duration.
+    Seconds,
 }
 
 /// A statistic over a field's values, with what it cites (A11Y-24) and how much of it is
@@ -67,6 +90,8 @@ pub struct StatAnswer {
     pub estimated: u64,
     /// The mode's other values when several are as frequent, increasing.
     pub ties: Vec<f64>,
+    /// What the values measure: a standard deviation of dates or instants is a duration.
+    pub measure: Measure,
 }
 
 impl StatAnswer {
@@ -82,6 +107,7 @@ impl StatAnswer {
             missing: 0,
             estimated: 0,
             ties: Vec::new(),
+            measure: Measure::Amount,
         }
     }
 
@@ -97,6 +123,7 @@ impl StatAnswer {
             missing: 0,
             estimated: 0,
             ties: Vec::new(),
+            measure: Measure::Amount,
         }
     }
 }

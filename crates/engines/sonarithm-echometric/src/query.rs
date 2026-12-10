@@ -13,20 +13,21 @@
 use std::collections::BTreeMap;
 
 use sonarithm_core::ids::{Generation, RowRange, TableId};
-use sonarithm_core::query::{StatAnswer, Statistic, Unavailable};
+use sonarithm_core::query::{Measure, StatAnswer, Statistic, Unavailable};
 
 use crate::detect::median;
 
 /// Whether a field's values are measurements on a continuum or take repeated values, which
 /// decides whether a mode means anything (keyboard §7: "Not meaningful for continuous
-/// values"). The app core decides from the field's semantic type: nominal, ordinal, count
-/// and binned fields are discrete.
+/// values"). The app core decides from the field's semantic type: nominal and ordinal
+/// fields are discrete; quantitative, temporal and untyped fields are continuous, counts
+/// and bins included, so a mode is never stated for an untyped column of numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Scale {
     /// Continuous measurements.
     Continuous,
-    /// Categories, ranks, counts or bins.
+    /// Categories or ranks.
     Discrete,
 }
 
@@ -51,6 +52,8 @@ pub struct Scope<'a> {
     pub generation: Generation,
     /// Whether a mode applies.
     pub scale: Scale,
+    /// What the values measure: whether they add up, and how a spread is worded.
+    pub measure: Measure,
     /// The rows in scope, in row order.
     pub values: &'a [Value],
 }
@@ -97,10 +100,14 @@ pub fn answer(scope: &Scope<'_>, statistic: Statistic) -> StatAnswer {
     } else {
         match statistic {
             Statistic::Mean => StatAnswer::value(statistic, mean(&numbers), all_rows()),
+            // Dates, instants and interval-scale temperatures do not add up.
+            Statistic::Sum if scope.measure != Measure::Amount => {
+                StatAnswer::unavailable(statistic, Unavailable::NotAdditive)
+            }
             Statistic::Sum => StatAnswer::value(statistic, numbers.iter().sum(), all_rows()),
             Statistic::StandardDeviation => match standard_deviation(&numbers) {
                 Some(sd) => StatAnswer::value(statistic, sd, all_rows()),
-                None => StatAnswer::unavailable(statistic, Unavailable::NotMeaningful),
+                None => StatAnswer::unavailable(statistic, Unavailable::TooFew),
             },
             Statistic::Median => {
                 let centre = median(&numbers);
@@ -111,9 +118,14 @@ pub fn answer(scope: &Scope<'_>, statistic: Statistic) -> StatAnswer {
             _ => StatAnswer::unavailable(statistic, Unavailable::NotMeaningful),
         }
     };
+    // A sum or a spread can overflow to infinity: say so rather than give no value.
+    if out.value.is_some_and(|v| !v.is_finite()) {
+        out = StatAnswer::unavailable(statistic, Unavailable::NonFinite);
+    }
     out.count = numbers.len() as u64;
     out.missing = missing;
     out.estimated = estimated;
+    out.measure = scope.measure;
     out
 }
 
@@ -215,6 +227,7 @@ mod tests {
             table: TableId(1),
             generation: Generation(0),
             scale,
+            measure: Measure::Amount,
             values,
         }
     }
@@ -272,10 +285,51 @@ mod tests {
             &scope(&one, Scale::Continuous),
             Statistic::StandardDeviation,
         );
-        assert_eq!(sd.unavailable, Some(Unavailable::NotMeaningful));
+        assert_eq!(sd.unavailable, Some(Unavailable::TooFew));
         let none = values(&[None, None]);
         let m = answer(&scope(&none, Scale::Continuous), Statistic::Mean);
         assert_eq!((m.unavailable, m.missing), (Some(Unavailable::NoValues), 2));
+    }
+
+    /// C05-T06 review: dates, instants and interval-scale temperatures have no meaningful
+    /// sum; a spread of dates is kept in days, for wording as a duration.
+    #[test]
+    fn values_that_do_not_add_up_have_no_sum_and_a_spread_of_dates_is_a_duration() {
+        let v = values(&[Some(20_000.0), Some(20_014.0), Some(20_007.0)]);
+        for measure in [Measure::Interval, Measure::Days, Measure::Seconds] {
+            let scope = Scope {
+                measure,
+                ..scope(&v, Scale::Continuous)
+            };
+            let sum = answer(&scope, Statistic::Sum);
+            assert_eq!(
+                sum.unavailable,
+                Some(Unavailable::NotAdditive),
+                "{measure:?}"
+            );
+        }
+        let days = Scope {
+            measure: Measure::Days,
+            ..scope(&v, Scale::Continuous)
+        };
+        let sd = answer(&days, Statistic::StandardDeviation);
+        assert_eq!((sd.value, sd.measure), (Some(7.0), Measure::Days));
+        assert!(
+            answer(&scope(&v, Scale::Continuous), Statistic::Sum)
+                .value
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn an_overflowing_sum_gives_a_reason() {
+        let v = values(&[Some(f64::MAX), Some(f64::MAX)]);
+        let a = answer(&scope(&v, Scale::Continuous), Statistic::Sum);
+        assert_eq!(
+            (a.value, a.unavailable),
+            (None, Some(Unavailable::NonFinite))
+        );
+        assert_eq!(a.count, 2);
     }
 
     #[test]

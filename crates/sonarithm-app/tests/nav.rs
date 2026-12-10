@@ -332,6 +332,50 @@ fn keyboard_7_a_query_is_announced_and_moves_nothing() {
     assert_eq!(h.ok(&json!({ "command": "cursor_get" })), before);
 }
 
+/// C05-T06 review: with no series of its own, a statistic answers about the first series
+/// the filters keep, never one they took out.
+#[test]
+fn keyboard_7_a_statistic_skips_an_excluded_series() {
+    let mut h = Harness::new("nav-query-excluded");
+    h.compile(&["temp", "rain"]);
+    h.nav(&json!({ "verb": "landmark", "landmark": "filters" }));
+    h.step("into");
+    let toggled = h.step("activate");
+    let taken_out = toggled["cursor"]["excluded"][0]["label"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let said = h
+        .sink
+        .events()
+        .iter()
+        .filter(|event| matches!(event, Event::Announcement(_)))
+        .count();
+    h.ok(&json!({ "command": "nav_query", "args": { "query": { "query": "count" } } }));
+    let start = Instant::now();
+    let answer = loop {
+        let answers: Vec<String> = h
+            .sink
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Announcement(info) => Some(info.speech),
+                _ => None,
+            })
+            .collect();
+        if let Some(answer) = answers.get(said).cloned() {
+            break answer;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5), "no answer");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(answer.starts_with("Count of "), "{answer}");
+    assert!(
+        !answer.contains(&taken_out),
+        "{taken_out} was taken out: {answer}"
+    );
+}
+
 /// ADR-0017 "Navigation": an export renders every series, so while a filter excludes one,
 /// starting an export says so; with nothing excluded it says nothing about it.
 #[test]

@@ -807,7 +807,7 @@ fn a_period_is_said_in_points() {
 #[test]
 fn keyboard_7_statistics_are_worded_with_their_reasons() {
     use sonarithm_audaxis::announce::Query;
-    use sonarithm_core::query::{StatAnswer, Statistic, Unavailable};
+    use sonarithm_core::query::{Measure, StatAnswer, Statistic, Unavailable};
 
     let tree = weather();
     let cursor = sonarithm_audaxis::nav::Cursor::new();
@@ -838,6 +838,30 @@ fn keyboard_7_statistics_are_worded_with_their_reasons() {
     assert!(say(no_repeat).contains("no value repeats"));
     let no_values = StatAnswer::unavailable(Statistic::Mean, Unavailable::NoValues);
     assert!(say(no_values).ends_with("no values"));
+
+    // C05-T06 review: each reason has its own words.
+    let too_few = StatAnswer::unavailable(Statistic::StandardDeviation, Unavailable::TooFew);
+    assert!(say(too_few).ends_with("needs at least two values"));
+    let not_additive = StatAnswer::unavailable(Statistic::Sum, Unavailable::NotAdditive);
+    assert!(say(not_additive).contains("do not add up"));
+    let huge = StatAnswer::unavailable(Statistic::Sum, Unavailable::NonFinite);
+    assert!(say(huge).ends_with("too large to compute"));
+    // Many ties: three are named, the rest counted.
+    let mut many = StatAnswer::value(Statistic::Mode, 1.0, Vec::new());
+    many.ties = (2..200).map(f64::from).collect();
+    let said = say(many);
+    assert!(said.contains("tied with 2"), "{said}");
+    assert!(said.ends_with("and 195 other values"), "{said}");
+    assert!(!said.contains("199"), "{said}");
+    // A spread of dates is a duration, not a date and not in the series' unit.
+    let mut spread = StatAnswer::value(Statistic::StandardDeviation, 14.0, Vec::new());
+    spread.measure = Measure::Days;
+    let said = say(spread);
+    assert!(said.ends_with("14 days"), "{said}");
+    let mut seconds = StatAnswer::value(Statistic::StandardDeviation, 5_400.0, Vec::new());
+    seconds.measure = Measure::Seconds;
+    let said = say(seconds);
+    assert!(said.ends_with("1.5 hours"), "{said}");
 
     let mut count = StatAnswer::value(Statistic::Count, 18.0, Vec::new());
     count.count = 18;

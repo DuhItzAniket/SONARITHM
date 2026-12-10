@@ -315,8 +315,13 @@ impl App {
     /// A statistic over the series the cursor is in (else the first series), computed by
     /// ECHOMETRIC (C05-T06): each point's row, value and whether it is an estimate (not
     /// `exact`, `vector` or `user_edited`, 03 §4), in row order.
+    /// `statistic` over the explorer's series: every row it plays (the navigation tree holds
+    /// each point of a series, after the track's own filter; nothing thins or windows it,
+    /// and live streams are not in it). With no series of its own, or one a filter took
+    /// out, the first series the filters keep.
     fn statistic(&self, tree: &NavTree, cursor: &Cursor, statistic: Statistic) -> Query {
-        let series = cursor.series().or_else(|| tree.series().next());
+        // The series the composer words the answer for (`Cursor::query_series`).
+        let series = cursor.query_series(tree);
         let mut values: Vec<query::Value> = Vec::new();
         let mut table = None;
         if let Some(series) = series {
@@ -332,16 +337,19 @@ impl App {
             }
         }
         values.sort_by_key(|v| v.row);
-        let field = series.and_then(|s| match tree.node(s).map(|n| &n.kind) {
-            Some(NavKind::Series(node)) => node.field.clone(),
+        let node = series.and_then(|s| match tree.node(s).map(|n| &n.kind) {
+            Some(NavKind::Series(node)) => Some(node),
             _ => None,
         });
+        let field = node.and_then(|n| n.field.clone());
         let (table, generation) =
             table.unwrap_or((sonarithm_core::TableId(0), sonarithm_core::Generation(0)));
+        let interval = node.is_some_and(|n| interval_unit(n.unit.as_deref(), n.ucum.as_deref()));
         let scope = query::Scope {
             table,
             generation,
             scale: self.scale(table, field.as_deref()),
+            measure: self.measure(table, field.as_deref(), interval),
             values: &values,
         };
         Query::Statistic(query::answer(&scope, statistic))
@@ -363,6 +371,37 @@ impl App {
         match ftype {
             Some(FieldType::Nominal | FieldType::Ordinal) => query::Scale::Discrete,
             _ => query::Scale::Continuous,
+        }
+    }
+
+    /// What `field`'s numbers measure (C05-T06 review): a temporal field's are dates (days
+    /// since 1970, for a date column) or instants (seconds, for other date and time
+    /// columns), as AUDAXIS reads them; a temporal field of plain numbers (years) and a
+    /// temperature on an interval scale do not add up; anything else is an amount.
+    fn measure(
+        &self,
+        table: sonarithm_core::TableId,
+        field: Option<&str>,
+        interval: bool,
+    ) -> query::Measure {
+        use arrow_array::types::{ArrowPrimitiveType, Date32Type};
+        use sonarithm_data::FieldType;
+        let found = field.and_then(|field| {
+            let t = self
+                .datasets
+                .values()
+                .flat_map(|open| open.bundle.tables())
+                .find(|t| t.id() == table)?;
+            let ftype = t.field_meta(field).ok().and_then(|meta| meta.ftype);
+            let column = t.column(field).ok()?;
+            Some((ftype, column.data_type().clone()))
+        });
+        match found {
+            Some((_, dtype)) if dtype == Date32Type::DATA_TYPE => query::Measure::Days,
+            Some((_, dtype)) if dtype.is_temporal() => query::Measure::Seconds,
+            Some((Some(FieldType::Temporal), _)) => query::Measure::Interval,
+            _ if interval => query::Measure::Interval,
+            _ => query::Measure::Amount,
         }
     }
 
@@ -533,6 +572,13 @@ fn no_tree() -> IpcError {
     )
 }
 
+/// Whether a unit is a temperature on an interval scale (°C, °F), whose zero is arbitrary,
+/// so a sum of its values means nothing. Kelvin is a ratio scale and adds up.
+fn interval_unit(unit: Option<&str>, ucum: Option<&str>) -> bool {
+    matches!(ucum, Some("Cel" | "[degF]"))
+        || unit.is_some_and(|u| matches!(u.trim(), "°C" | "℃" | "degC" | "°F" | "℉" | "degF"))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -541,6 +587,18 @@ mod tests {
 
     use crate::testing::TempDir;
     use crate::{App, AppConfig, AudioOutput, CollectingSink};
+
+    /// C05-T06 review: Celsius and Fahrenheit are interval scales, whose sums mean nothing;
+    /// Kelvin and other units add up.
+    #[test]
+    fn temperatures_in_celsius_and_fahrenheit_are_interval_scales() {
+        assert!(super::interval_unit(Some("°C"), None));
+        assert!(super::interval_unit(None, Some("[degF]")));
+        assert!(super::interval_unit(Some("whatever"), Some("Cel")));
+        assert!(!super::interval_unit(Some("K"), Some("K")));
+        assert!(!super::interval_unit(Some("mm"), None));
+        assert!(!super::interval_unit(None, None));
+    }
 
     /// Keyboard section 3 (Filters): a filtered series leaves playback, while the compiled
     /// Score, which exports render, keeps every track.

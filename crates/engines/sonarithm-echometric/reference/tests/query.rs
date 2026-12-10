@@ -12,7 +12,7 @@
 
 use proptest::prelude::*;
 use sonarithm_core::ids::{Generation, TableId};
-use sonarithm_core::query::Statistic;
+use sonarithm_core::query::{Measure, Statistic};
 use sonarithm_echometric::query::{Scale, Scope, Value, answer};
 use statrs::statistics::{Data, Distribution, Median};
 
@@ -32,6 +32,7 @@ proptest! {
             table: TableId(0),
             generation: Generation(0),
             scale: Scale::Continuous,
+            measure: Measure::Amount,
             values: &values,
         };
         let data = Data::new(xs.clone());

@@ -94,6 +94,7 @@ function sampleArgs(style: string): MessageArgs {
     // The query menu's statistics (C05-T06).
     statistic: "mean",
     ties: "28",
+    others: { number: 2 },
     missing: { number: 2 },
     // The audification calculator's spoken summary (C03-T08b).
     k: { number: 2200 },

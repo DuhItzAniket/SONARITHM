@@ -638,7 +638,7 @@ impl<'l> Composer<'l> {
         cursor: &Cursor,
         query: &Query,
     ) -> Result<Announcement, I18nError> {
-        let Some(series) = cursor.series().or_else(|| tree.series().next()) else {
+        let Some(series) = cursor.query_series(tree) else {
             let text = self.message(
                 "announce-invalid",
                 &Args::new().text("reason", reason_key(Invalid::NotInSeries)),
@@ -745,8 +745,10 @@ impl<'l> Composer<'l> {
 
     /// A statistic's answer (keyboard §7): "Mean of Temperature, 365 points: 15.2 °C", in the
     /// series' units, with how many of the values are estimates when any are (AGENTS rule 7).
-    /// An unavailable statistic says why: no values, not meaningful for continuous values,
-    /// or no value repeats. A count says how many are missing, also when all of them are.
+    /// An unavailable statistic says why: no values, not meaningful for continuous values, no
+    /// value repeats, too few values, values that do not add up, or a result too large. A
+    /// count says how many are missing, also when all of them are. A spread of dates or
+    /// instants is a duration; a mode names at most three ties, then how many more.
     fn statistic(
         &self,
         tree: &NavTree,
@@ -796,17 +798,9 @@ impl<'l> Composer<'l> {
                     )?
                 }
             } else if let Some(value) = answer.value {
-                let value = self.point_value(tree, point, Some(value), units)?;
+                let value = self.statistic_value(tree, point, answer, value, units)?;
                 if answer.statistic == Statistic::Mode && !answer.ties.is_empty() {
-                    let ties = answer
-                        .ties
-                        .iter()
-                        .map(|tie| self.point_value(tree, point, Some(*tie), units))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    self.message(
-                        "announce-query-mode-ties",
-                        &base.text("value", value).text("ties", ties.join(", ")),
-                    )?
+                    self.mode_ties(tree, point, answer, base.text("value", value), units)?
                 } else {
                     self.message(
                         &format!("announce-query-{key}"),
@@ -817,6 +811,9 @@ impl<'l> Composer<'l> {
                 let reason = match answer.unavailable {
                     Some(Unavailable::NotMeaningful) => "not-meaningful",
                     Some(Unavailable::NoRepeat) => "no-repeat",
+                    Some(Unavailable::TooFew) => "too-few",
+                    Some(Unavailable::NotAdditive) => "not-additive",
+                    Some(Unavailable::NonFinite) => "non-finite",
                     _ => "no-values",
                 };
                 self.message(
@@ -848,6 +845,71 @@ impl<'l> Composer<'l> {
             speak: true,
             error: false,
         })
+    }
+
+    /// A mode with ties: the first [`MODE_TIES_SPOKEN`] named, the rest counted.
+    fn mode_ties(
+        &self,
+        tree: &NavTree,
+        point: NavNodeId,
+        answer: &sonarithm_core::query::StatAnswer,
+        base: Args,
+        units: UnitStyle,
+    ) -> Result<String, I18nError> {
+        let ties = answer
+            .ties
+            .iter()
+            .take(MODE_TIES_SPOKEN)
+            .map(|tie| self.point_value(tree, point, Some(*tie), units))
+            .collect::<Result<Vec<_>, _>>()?;
+        let others = answer.ties.len().saturating_sub(MODE_TIES_SPOKEN);
+        let base = base.text("ties", ties.join(", "));
+        if others > 0 {
+            self.message(
+                "announce-query-mode-ties-more",
+                &base.number("others", count(others as u64)),
+            )
+        } else {
+            self.message("announce-query-mode-ties", &base)
+        }
+    }
+
+    /// A statistic's value in the series' unit, or, for a spread of dates or instants, as a
+    /// duration.
+    fn statistic_value(
+        &self,
+        tree: &NavTree,
+        point: NavNodeId,
+        answer: &sonarithm_core::query::StatAnswer,
+        value: f64,
+        units: UnitStyle,
+    ) -> Result<String, I18nError> {
+        use sonarithm_core::query::{Measure, Statistic};
+        match answer.measure {
+            Measure::Days if answer.statistic == Statistic::StandardDeviation => {
+                self.duration(value * 86_400.0, units)
+            }
+            Measure::Seconds if answer.statistic == Statistic::StandardDeviation => {
+                self.duration(value, units)
+            }
+            _ => self.point_value(tree, point, Some(value), units),
+        }
+    }
+
+    /// `seconds` as a duration in the largest unit it fills: days, hours, minutes or seconds
+    /// ("14 days", "3.5 hours").
+    fn duration(&self, seconds: f64, units: UnitStyle) -> Result<String, I18nError> {
+        let (value, ucum) = match seconds.abs() {
+            s if s >= 86_400.0 => (seconds / 86_400.0, "d"),
+            s if s >= 3_600.0 => (seconds / 3_600.0, "h"),
+            s if s >= 60.0 => (seconds / 60.0, "min"),
+            _ => (seconds, "s"),
+        };
+        let unit = UnitRef {
+            text: ucum,
+            ucum: Some(ucum),
+        };
+        self.quantity(value, Some(unit), units)
     }
 
     /// "Range of Temperature: 3.1 to 28.7 °C, span 25.6 °C", or `None` for a series with no
@@ -1769,6 +1831,10 @@ fn x_type(tree: &NavTree) -> XType {
         })
         .unwrap_or(XType::Number)
 }
+
+/// How many of a mode's tied values are named; the rest are counted (C05-T06 review: a big
+/// discrete field can tie hundreds of values).
+const MODE_TIES_SPOKEN: usize = 3;
 
 #[expect(
     clippy::cast_precision_loss,
