@@ -37,6 +37,8 @@ zip = { workspace = true, features = ["deflate-flate2-zlib-rs"] }
 # Counts allocations in the project-memory test only (RFC-0002 §6, condition B).
 allocation-counter.workspace = true
 proptest.workspace = true
+# A one-voice SoundFont for the instrument tests (C04-T04).
+sonarithm-axonote.workspace = true
 # The cue sidecar of a narrated Score in the speech tests (B03-T07).
 sonarithm-export.workspace = true
 # Chart files with remote data and HTML pages, read under the network-deny harness

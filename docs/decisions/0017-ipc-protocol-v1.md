@@ -99,6 +99,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-11-28 | `nav_query` and `NavQuery` added (B03-T09): the query menu's summary, minimum, maximum, range and value at x, answered as a response announcement without moving the cursor; `NavQuery` is non-exhaustive for ECHOMETRIC's statistics (C05-T06). `NavResult.cue` added: whether the move played the point's cue. Designed 2026-11-01; approved by the coordinator under the owner's delegation, 2026-11-28; additive |
 | 2026-11-28 | The settings gain `keyboard.singleKeyCommands` (KB-02's group switch) beside the existing `keymap` (B03-T09). `settings_set` refuses a reserved combination with `SNR-APP-091`; keys in a project's profile are ignored with the settings notice `SNR-APP-092` (ADR-0020, amended the same day). Designed 2026-11-01; approved by the coordinator under the owner's delegation, 2026-11-28; additive |
 | 2026-11-28 | `function_info { dataset }` added (#498 review): the function behind any open dataset by its ID, replying `function_details { dataset, function? }`, so the Inspector shows a second function, or one reopened from a project, and not only the last `function_open`. Approved by the coordinator, additive |
+| 2026-12-10 | No protocol change (C04-T04 app transport): `compile` prepares the spec's instruments, and its report may carry `SNR-APP-099` (a SoundFont not read in an unsaved session, naming its tracks) or `SNR-APP-100` (one that could not be prepared). Where the files are read from is in §7. Approved by the coordinator under the owner's delegation |
 
 #### Cursor
 
@@ -412,6 +413,7 @@ B01-T02 generates the header constants for TypeScript from the Rust constants; B
 * `IpcError` messages and hints, diagnostics, replies and events never contain an absolute user path or personal data. A file is named by its file name alone, as the data layer's redacted locator does (03 §2, `locator_redacted`); an export result names the files it wrote, not their folder.
 * Paths a user passes in (a dataset to open, an export target, later a project) are canonicalised and validated in the app core, not in the host: the file must exist and be a regular file of a supported type, or, for a target, its folder must exist; nothing outside what the user chose is read or written.
 * The protocol has no command that sends data off the machine; network features (B06 streams) need their own per-action consent (ADR-0012).
+* A spec's instruments (SoundFonts, C04-T04) are read when it compiles. A relative path is read from the saved project's folder, never from the app's working directory. In an unsaved session nothing is read: the tracks play the mallet, and the compile report says so once, naming the tracks, not the path (`SNR-APP-099`). An absolute path the user wrote is read as written (it warns, `SNR-SPEC-052`). Export reads from the same folder, so it plays the same files. Messages name the file alone. `file` data sources are unchanged (OD-34).
 
 ### 8. Layering
 

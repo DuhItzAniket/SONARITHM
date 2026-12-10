@@ -46,6 +46,10 @@ pub struct RenderOptions {
     /// Whether to write one stem per mix bus that has tracks, `<stem>.<bus>.<ext>`, beside
     /// the master; they sum to it (C04-T07, 06 §7; default no).
     pub stems: bool,
+    /// The folder relative instrument paths are read from; by default the spec's own
+    /// ([`Compiled::base_dir`]). The app sets the saved project's folder (C04-T04), so an
+    /// export reads the same files as playback.
+    pub instrument_dir: Option<PathBuf>,
 }
 
 impl Default for RenderOptions {
@@ -56,6 +60,7 @@ impl Default for RenderOptions {
             normalization: None,
             cues: true,
             stems: false,
+            instrument_dir: None,
         }
     }
 }
@@ -65,6 +70,13 @@ impl RenderOptions {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Reads relative instrument paths from `dir` instead of the spec's folder (C04-T04).
+    #[must_use]
+    pub fn with_instrument_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.instrument_dir = Some(dir.into());
+        self
     }
 
     /// The same options with a format.
@@ -158,7 +170,8 @@ fn settings(
             .unwrap_or(sonarithm_spec::defaults::DEFAULT_TRUE_PEAK_DBTP),
     });
     let mut export = ExportOptions::new(format);
-    let instruments = crate::instruments::prepare_instruments(compiled)?;
+    let base = options.instrument_dir.as_deref().or(compiled.base_dir());
+    let instruments = crate::instruments::prepare_instruments_in(compiled, base)?;
     export.plan = PlanConfig::new(rate).with_instruments(instruments.table);
     export.block_size = block;
     export.normalization = normalization;

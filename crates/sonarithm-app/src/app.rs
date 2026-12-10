@@ -145,6 +145,8 @@ pub struct App {
     /// The compiled Score's prepared instruments (C04-T04), read once per compile and
     /// handed to the transport with every load.
     instruments: crate::transport::Instruments,
+    /// The instrument warnings last said, so a recompile does not repeat them (C04-T04).
+    instrument_notice: String,
     history: History<Snapshot>,
     tiles: TileCache,
     config_dir: PathBuf,
@@ -220,6 +222,7 @@ impl App {
             spec: None,
             compiled: None,
             instruments: crate::transport::Instruments::new(),
+            instrument_notice: String::new(),
             history: History::default(),
             tiles: TileCache::new(crate::views::TILE_CACHE),
             config_dir,
@@ -807,11 +810,15 @@ impl App {
         self.live = None;
         match self.snr.compile_with(&spec, &datasets) {
             Ok(compiled) => {
-                let report = report(true, compiled.diagnostics().iter(), Some(&compiled));
+                let mut report = report(true, compiled.diagnostics().iter(), Some(&compiled));
                 // The filters' excluded series carry over by label (B03-T09), so the
                 // transport plays the new Score without them.
                 let (excluded, series) = (self.excluded_tracks(), self.nav_series_track());
-                self.instruments = self.prepare_instruments(&compiled);
+                let (instruments, notices) = self.prepare_instruments(&compiled);
+                self.instruments = instruments;
+                self.say_instrument_notices(&notices);
+                report.diagnostics.extend(notices);
+                report.counts = count(&report.diagnostics);
                 self.compiled = Some(compiled);
                 self.renumber_nav(&excluded, series.as_ref());
                 self.load_playback();
@@ -830,14 +837,96 @@ impl App {
         }
     }
 
-    /// The instruments `compiled` names, prepared for live playback (C04-T04): on this
-    /// thread, as the compile itself runs, never on the audio thread.
-    ///
-    /// TODO(decision): which folder a relative instrument path is read from in the app.
-    /// The session's spec has no base directory, so nothing is read yet and SoundFont
-    /// tracks play the mallet; asked of the coordinator 2026-12-10.
-    fn prepare_instruments(&self, _compiled: &Compiled) -> crate::transport::Instruments {
-        crate::transport::Instruments::new()
+    /// The folder relative instrument paths are read from: the saved project's (C04-T04).
+    /// `None` in an unsaved session, where such paths are not read at all: the app never
+    /// reads from its working directory (approved by the coordinator 2026-12-10).
+    fn instrument_dir(&self) -> Option<PathBuf> {
+        self.project.path.as_deref()?.parent().map(Path::to_path_buf)
+    }
+
+    /// The instruments `compiled` names, prepared for live playback (C04-T04), on this
+    /// thread as the compile itself runs, never on the audio thread; and a warning for each
+    /// one not prepared, naming its tracks (never a folder). Their tracks play the mallet.
+    fn prepare_instruments(
+        &self,
+        compiled: &Compiled,
+    ) -> (crate::transport::Instruments, Vec<DiagnosticInfo>) {
+        let tracks = |instrument: &str| -> String {
+            compiled
+                .summary()
+                .tracks
+                .iter()
+                .filter(|track| track.instrument == instrument)
+                .map(|track| track.id.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let warning =
+            |code: &crate::codes::CodeInfo, instrument: Option<&str>, message: String| {
+                DiagnosticInfo {
+                    severity: "warning".to_owned(),
+                    code: code.code.to_owned(),
+                    rules: Vec::new(),
+                    message,
+                    pointer: instrument.map(|name| {
+                        format!(
+                            "/instruments/{}",
+                            name.replace('~', "~0").replace('/', "~1")
+                        )
+                    }),
+                }
+            };
+        let dir = self.instrument_dir();
+        match sonarithm::prepare_instruments_in(compiled, dir.as_deref()) {
+            Ok(prepared) => {
+                let notices = prepared
+                    .unresolved
+                    .iter()
+                    .map(|name| {
+                        warning(
+                            &codes::INSTRUMENT_UNSAVED,
+                            Some(name),
+                            format!(
+                                "Save the project to play its SoundFonts: track {} plays the \
+                                 mallet until then.",
+                                tracks(name)
+                            ),
+                        )
+                    })
+                    .collect();
+                (prepared.table, notices)
+            }
+            // The facade's message names the instrument and the file alone (ADR-0012).
+            Err(err) => (
+                crate::transport::Instruments::new(),
+                vec![warning(
+                    &codes::INSTRUMENT_UNPREPARED,
+                    None,
+                    format!("An instrument could not be prepared, so its tracks play the mallet: {err}."),
+                )],
+            ),
+        }
+    }
+
+    /// Says the instrument warnings once: again only when they change, not on every
+    /// compile (C04-T04).
+    fn say_instrument_notices(&mut self, notices: &[DiagnosticInfo]) {
+        let text = notices
+            .iter()
+            .map(|notice| notice.message.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if text == self.instrument_notice {
+            return;
+        }
+        self.instrument_notice.clone_from(&text);
+        if !text.is_empty() {
+            self.transport
+                .announce(sonarithm_audaxis::announce::Announcement::status(
+                    text.clone(),
+                    text,
+                ));
+        }
     }
 
     fn export(&mut self, request: &ExportRequest) -> Result<Reply, IpcError> {
@@ -865,6 +954,11 @@ impl App {
         }
         if request.preserve_level {
             options = options.with_normalization(Normalization::Preserve);
+        }
+        // The same folder playback reads instruments from, so the export plays the same
+        // files (C04-T04); unsaved, relative instrument paths are not read.
+        if let Some(dir) = self.instrument_dir() {
+            options = options.with_instrument_dir(dir);
         }
         let snr = self.snr.clone();
         let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
