@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { ModalDialog } from "@sonarithm/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 // The palette composes React Aria's Autocomplete, SearchField and Menu directly: no
 // @sonarithm/ui component wraps that pattern yet, and the palette is its only user
 // (design-language §11, "Command palette").
@@ -21,6 +21,60 @@ import { useLocalizer } from "../i18n.ts";
 import { displayChord } from "./chords.ts";
 import { useAvailableCommands, useCommands } from "./context.tsx";
 import styles from "./commands.module.css";
+
+/** A command chosen in the palette, run once the palette has gone. */
+interface Chosen {
+  id: string | null;
+}
+
+/** The most frames to wait for the focus to come back before running anyway (≈0.5 s). */
+const RESTORE_FRAMES = 30;
+
+/**
+ * Runs the chosen command once the palette has gone and React Aria has given the focus
+ * back to the element the palette was opened from. That restore comes some frames after
+ * the content unmounts; a command run before it (a `setTimeout(0)` did, about one run in
+ * six) had its focus taken back, so "Go to the chart explorer" could leave the focus on
+ * the Announcements tab. Waiting for the restore itself, not a guessed delay, lets the
+ * command decide where the focus goes (keyboard §3). It must come before the search field:
+ * its layout effect then runs before the search field takes the focus, so it sees the
+ * element the palette was opened from.
+ */
+function RunWhenGone({
+  chosen,
+  registry,
+}: {
+  readonly chosen: Chosen;
+  /** The app's one command registry: stable, so the effect runs on unmount only. */
+  readonly registry: { run(id: string): void };
+}) {
+  const opener = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    opener.current = document.activeElement;
+  }, []);
+  useEffect(
+    () => () => {
+      const id = chosen.id;
+      chosen.id = null;
+      if (id === null) return;
+      const from = opener.current;
+      let frames = 0;
+      const wait = () => {
+        const back =
+          from === null || !from.isConnected || document.activeElement === from;
+        if (back || frames >= RESTORE_FRAMES) {
+          registry.run(id);
+        } else {
+          frames += 1;
+          requestAnimationFrame(wait);
+        }
+      };
+      requestAnimationFrame(wait);
+    },
+    [chosen, registry],
+  );
+  return null;
+}
 
 /** Props for {@link CommandPalette}. */
 export interface CommandPaletteProps {
@@ -45,6 +99,8 @@ export function CommandPalette({
   const commands = useAvailableCommands();
   const { contains } = useFilter({ sensitivity: "base" });
   const [query, setQuery] = useState("");
+  // The command to run once the palette's content has unmounted (RunWhenGone).
+  const chosen = useRef<Chosen>({ id: null });
   // Autocomplete filters the menu itself (it keeps the active result in step); the same
   // test counts the matches for the announcement.
   const count = commands.filter(({ spec }) =>
@@ -79,6 +135,8 @@ export function CommandPalette({
           onInputChange={setQuery}
           filter={contains}
         >
+          {/* First, so its layout effect sees the element the palette was opened from. */}
+          <RunWhenGone chosen={chosen.current} registry={registry} />
           {/* The palette exists to be typed into; focus starts in its search field
               (APG combobox in a dialog). */}
           <SearchField
@@ -99,11 +157,11 @@ export function CommandPalette({
               </p>
             )}
             onAction={(id) => {
+              // Run after the dialog has returned the focus, so the command decides where
+              // the focus goes next (RunWhenGone).
+              chosen.current.id = String(id);
               close();
               setQuery("");
-              // Run after the dialog has returned focus, so the command decides where
-              // focus goes next.
-              setTimeout(() => registry.run(String(id)), 0);
             }}
           >
             {({ spec, bindings }) => {
