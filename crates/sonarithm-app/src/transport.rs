@@ -126,7 +126,7 @@ const MUTED_DB: f64 = -120.0;
 /// through cpal in WASAPI shared mode (F-031). cpal reported 31.8 ms for the same path,
 /// against 112 ms measured (F-033), so the report alone lets speech overlap the cue.
 /// INFER: one machine, until ADR-0016's per-device calibration exists (#513 review).
-const UNCALIBRATED_CUE_LATENCY_S: f64 = 0.1231;
+pub(crate) const UNCALIBRATED_CUE_LATENCY_S: f64 = 0.1231;
 
 impl OutputConfig {
     /// The master level to apply: the volume, or silence while sonification is off.
