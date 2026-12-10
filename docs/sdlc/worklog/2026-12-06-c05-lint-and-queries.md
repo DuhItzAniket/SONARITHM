@@ -40,10 +40,9 @@
   - The `static-reference.spec.json` fixture had been committed empty in b5adfc86; it is restored.
   - The CLI's `lint` builder now registers the default engines.
   - The composer and the app chose a query's series differently: `Cursor::query_series` is now the one rule, skipping excluded series.
-- **Not run: the desktop E2E.** Vite's prebundled `react-aria-components` imports `client-only` bare, and `apps/desktop` cannot resolve it in this worktree. This happens for every explorer spec, so it is an environment problem, not this change. Firefox also fails to launch here.
+- **The desktop E2E:** the explorer spec, Lane U's Statistics spec included, passes in Chromium and WebKit (28 tests). It first failed because Vite could not resolve `client-only`. `pnpm install --frozen-lockfile --force` re-linked the store and fixed it, with no download.
 
 ## Next steps
 
-- [ ] Run the explorer E2E (Lane U's Statistics spec) where Vite resolves `client-only`.
 - [ ] Integration step 5 (the T07 cherry-picks) and step 7 (T06), with the integration token.
 - [ ] A CHANGELOG entry for the statistics when the desktop query menu offers them.
