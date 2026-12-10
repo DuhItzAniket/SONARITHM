@@ -1586,7 +1586,7 @@ export type NavQuery = { "query": "summary" } | { "query": "minimum" } | { "quer
 /**
  * The x value.
  */
-x: NavX, };
+x: NavX, } | { "query": "mean" } | { "query": "median" } | { "query": "mode" } | { "query": "standardDeviation" } | { "query": "sum" } | { "query": "count" };
 
 /**
  * Where [`NavVerb::GoTo`] goes.

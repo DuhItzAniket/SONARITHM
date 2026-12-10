@@ -29,17 +29,21 @@
 | Work | State |
 |---|---|
 | F-261 and C05-T07, including the CLI change | **Built.** Tier 1 green at e484eb66 (980/980 tests); codes regenerated. |
-| C05-T06 nav_query statistics (61a7aeef before the rebase) | **Not built.** |
-| Fixes 1 to 3 (d2220180, dd034a0a, f723fcfe before the rebase) | **Not built.** |
+| C05-T06 nav_query statistics, fixes 1 to 3 and maint-decisions' six review items | **Built (2026-12-10)** on `local/integration` 22dc11cc. |
 
-- **Partial checks after the rebase:**
-  - `cargo fmt --all` has been applied and committed.
-  - Codegen did not finish: the run was stopped when the usage limit neared.
-  - Clippy, nextest, the desktop typecheck and the codes check have not run on the T06 work.
+- **Checks on 2026-12-10 (CARGO_BUILD_JOBS=2, one test thread):**
+  - fmt, codegen (`protocol.ts` gains the six `NavQuery` tags), codes, check-deps, doctests and replication (91 specs, 129 files matching) pass.
+  - Clippy `-D warnings` passes on the touched crates.
+  - nextest passes: 749 tests, then the reruns after the fixes.
+  - The desktop typecheck and unit tests (128) and `@sonarithm/i18n`'s tests (13) pass.
+- **The build found three things:**
+  - The `static-reference.spec.json` fixture had been committed empty in b5adfc86; it is restored.
+  - The CLI's `lint` builder now registers the default engines.
+  - The composer and the app chose a query's series differently: `Cursor::query_series` is now the one rule, skipping excluded series.
+- **Not run: the desktop E2E.** Vite's prebundled `react-aria-components` imports `client-only` bare, and `apps/desktop` cannot resolve it in this worktree. This happens for every explorer spec, so it is an environment problem, not this change. Firefox also fails to launch here.
 
 ## Next steps
 
-- [ ] Run codegen (`protocol.ts` gains the six `NavQuery` variants), the desktop typecheck (the mock host may need cases) and Tier 1 on `c05-t06-nav-query`. Owner: ECHOMETRIC lane, in a builder slot.
-- [ ] Rebase again once Lane U's step 6 lands on `local/integration`.
+- [ ] Run the explorer E2E (Lane U's Statistics spec) where Vite resolves `client-only`.
 - [ ] Integration step 5 (the T07 cherry-picks) and step 7 (T06), with the integration token.
 - [ ] A CHANGELOG entry for the statistics when the desktop query menu offers them.

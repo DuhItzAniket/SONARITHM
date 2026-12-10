@@ -8,11 +8,6 @@ import type { NavQuery } from "@sonarithm/ipc";
  * order, as `nav_query`'s `query` tags. ECHOMETRIC computes them from the table, and the
  * app core words the answer, why there is none included ("Not meaningful for continuous
  * values").
- *
- * The contract is approved (2026-12-06), but CURVASONA's IPC half is not integrated yet, so
- * the generated `NavQuery` does not have these tags. Until it does, the menu types them
- * here and widens `NavQuery` with them. When the generated union has them, `MenuQuery` is
- * `NavQuery` and this widening goes. Generated files are never edited by hand.
  */
 export const STATISTICS = [
   "mean",
@@ -21,12 +16,9 @@ export const STATISTICS = [
   "standardDeviation",
   "sum",
   "count",
-] as const;
+] as const satisfies readonly NavQuery["query"][];
 
 export type Statistic = (typeof STATISTICS)[number];
-
-/** A question the menu asks: the generated ones, and the statistics. */
-export type MenuQuery = NavQuery | { readonly query: Statistic };
 
 /** The menu keys that are questions with no argument, so the key is the whole question. */
 export const PLAIN_QUERIES: ReadonlySet<string> = new Set([
