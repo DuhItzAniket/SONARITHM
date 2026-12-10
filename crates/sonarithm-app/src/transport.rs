@@ -146,7 +146,7 @@ pub(crate) enum Action {
 
 type Reply<T> = Sender<Result<T, IpcError>>;
 
-/// The Score's prepared instruments by name, such as SoundFonts (C04-T04): read and
+/// The Score's prepared instruments by name, such as `SoundFonts` (C04-T04): read and
 /// prepared off the audio thread when the spec is compiled, planned with on open.
 pub(crate) type Instruments = BTreeMap<String, Arc<dyn PreparedInstrument>>;
 
@@ -717,7 +717,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
 
     /// Opens the device and replays the transport onto the fresh graph.
     /// How the output plans the Score: at 48 kHz (re-planned at the device's rate), with
-    /// the Score's prepared instruments, so a SoundFont track plays its SoundFont and not
+    /// the Score's prepared instruments, so a `SoundFont` track plays its `SoundFont` and not
     /// the mallet (`SNR-RENDER-001`; C04-T04). Live swaps reuse it through the player.
     fn plan_config(&self) -> PlanConfig {
         PlanConfig::new(SampleRate::HZ_48000).with_instruments(self.instruments.clone())
@@ -1272,8 +1272,8 @@ mod tests {
     }
 
     impl PreparedInstrument for Silent {
-        fn name(&self) -> &str {
-            "sine"
+        fn name(&self) -> &'static str {
+            "font"
         }
         fn polyphony(&self) -> usize {
             4
@@ -1284,13 +1284,13 @@ mod tests {
     }
 
     /// C04-T04: a loaded Score's prepared instruments reach the plan the output opens with,
-    /// so a track that names a SoundFont plays it, not the mallet (`SNR-RENDER-001`); a load
+    /// so a track that names a `SoundFont` plays it, not the mallet (`SNR-RENDER-001`); a load
     /// without them falls back, as before.
     #[test]
     fn c04_t04_the_output_plans_with_the_scores_instruments() {
         let mut score = sonarithm_render::fixtures::benchmark_score(2.0, 1);
         for track in &mut score.tracks {
-            track.instrument = sonarithm_core::InstrumentRef("sine".to_owned());
+            track.instrument = sonarithm_core::InstrumentRef("font".to_owned());
         }
         let fallback = |control: &Control<NullBackend, _>| {
             let planned =
@@ -1306,7 +1306,7 @@ mod tests {
             "no table: the mallet, with SNR-RENDER-001"
         );
         let table: Instruments = BTreeMap::from([(
-            "sine".to_owned(),
+            "font".to_owned(),
             Arc::new(Silent) as Arc<dyn PreparedInstrument>,
         )]);
         control.handle(Message::Load(

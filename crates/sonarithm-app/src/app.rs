@@ -841,7 +841,11 @@ impl App {
     /// `None` in an unsaved session, where such paths are not read at all: the app never
     /// reads from its working directory (approved by the coordinator 2026-12-10).
     fn instrument_dir(&self) -> Option<PathBuf> {
-        self.project.path.as_deref()?.parent().map(Path::to_path_buf)
+        self.project
+            .path
+            .as_deref()?
+            .parent()
+            .map(Path::to_path_buf)
     }
 
     /// The instruments `compiled` names, prepared for live playback (C04-T04), on this
@@ -862,7 +866,7 @@ impl App {
                 .join(", ")
         };
         let warning =
-            |code: &crate::codes::CodeInfo, instrument: Option<&str>, message: String| {
+            |code: &sonarithm_core::codes::CodeInfo, instrument: Option<&str>, message: String| {
                 DiagnosticInfo {
                     severity: "warning".to_owned(),
                     code: code.code.to_owned(),
@@ -902,7 +906,9 @@ impl App {
                 vec![warning(
                     &codes::INSTRUMENT_UNPREPARED,
                     None,
-                    format!("An instrument could not be prepared, so its tracks play the mallet: {err}."),
+                    format!(
+                        "An instrument could not be prepared, so its tracks play the mallet: {err}."
+                    ),
                 )],
             ),
         }

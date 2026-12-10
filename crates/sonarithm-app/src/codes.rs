@@ -551,7 +551,7 @@ pub const POINT_CHANGED: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
-/// A SoundFont named by a relative path is not read in an unsaved session: there is no
+/// A `SoundFont` named by a relative path is not read in an unsaved session: there is no
 /// project folder to read it from, and the app never reads from its working directory
 /// (C04-T04).
 pub const INSTRUMENT_UNSAVED: CodeInfo = CodeInfo {

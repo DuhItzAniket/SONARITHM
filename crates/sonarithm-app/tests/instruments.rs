@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! SoundFont instruments in the app (C04-T04; ADR-0017, approved by the coordinator
+//! `SoundFont` instruments in the app (C04-T04; ADR-0017, approved by the coordinator
 //! 2026-12-10): a relative instrument path is read from the saved project's folder, never
 //! from the app's working directory; an unsaved session reads nothing and says which track
 //! plays the mallet, once; an absolute path is read as written; a file that cannot be read
@@ -45,7 +45,7 @@ impl Harness {
             .unwrap_or_else(|err| panic!("{request} failed: {err}"))
     }
 
-    /// Sets a spec whose track `font` plays the SoundFont at `path`, and compiles it.
+    /// Sets a spec whose track `font` plays the `SoundFont` at `path`, and compiles it.
     fn compile(&mut self, path: &str) -> Value {
         let spec = json!({
             "specVersion": "0.2",
@@ -81,12 +81,14 @@ impl Harness {
         self.sink
             .events()
             .into_iter()
-            .filter(|event| matches!(event, Event::Announcement(info) if info.speech.contains(text)))
+            .filter(
+                |event| matches!(event, Event::Announcement(info) if info.speech.contains(text)),
+            )
             .count()
     }
 }
 
-/// A one-voice sine SoundFont in `dir/name`.
+/// A one-voice sine `SoundFont` in `dir/name`.
 fn write_sf2(dir: &Path, name: &str) {
     std::fs::write(
         dir.join(name),
@@ -103,11 +105,13 @@ fn c04_t04_a_saved_project_reads_its_soundfont_from_its_folder() {
     write_sf2(&project, "sine.sf2");
     h.compile("sine.sf2");
     h.ok(&json!({ "command": "project_save_as",
-        "args": { "path": project.join("song.snrproj"), "embedData": true } }));
+        "args": { "path": project.join("song.sonarithm"), "embedData": true } }));
     let report = h.compile("sine.sf2");
     let codes = Harness::codes(&report);
     assert!(
-        !codes.iter().any(|c| c == "SNR-APP-099" || c == "SNR-APP-100"),
+        !codes
+            .iter()
+            .any(|c| c == "SNR-APP-099" || c == "SNR-APP-100"),
         "read from the project's folder: {report}"
     );
     // Playback opens with it on the null device.
@@ -131,8 +135,14 @@ fn c04_t04_an_unsaved_session_reads_nothing_and_says_which_track_once() {
     assert_eq!(warning["pointer"], "/instruments/sine");
     let message = warning["message"].as_str().unwrap();
     assert!(message.contains("track font"), "{message}");
-    assert!(!message.contains(".sf2"), "the track by name, not the file: {message}");
-    assert!(report["counts"]["warnings"].as_u64().unwrap() >= 1, "{report}");
+    assert!(
+        !message.contains(".sf2"),
+        "the track by name, not the file: {message}"
+    );
+    assert!(
+        report["counts"]["warnings"].as_u64().unwrap() >= 1,
+        "{report}"
+    );
     // Said once: a recompile with the same problem keeps quiet.
     let start = std::time::Instant::now();
     while h.said("Save the project") == 0 && start.elapsed().as_secs() < 3 {
@@ -152,7 +162,9 @@ fn c04_t04_an_absolute_path_is_read_as_written() {
     let report = h.compile(path.to_str().unwrap());
     let codes = Harness::codes(&report);
     assert!(
-        !codes.iter().any(|c| c == "SNR-APP-099" || c == "SNR-APP-100"),
+        !codes
+            .iter()
+            .any(|c| c == "SNR-APP-099" || c == "SNR-APP-100"),
         "{report}"
     );
     // The spec's author is warned that the path is absolute (SNR-SPEC-052).
@@ -166,7 +178,7 @@ fn c04_t04_a_missing_soundfont_is_reported_not_swallowed() {
     std::fs::create_dir_all(&project).unwrap();
     h.compile("missing.sf2");
     h.ok(&json!({ "command": "project_save_as",
-        "args": { "path": project.join("song.snrproj"), "embedData": true } }));
+        "args": { "path": project.join("song.sonarithm"), "embedData": true } }));
     let report = h.compile("missing.sf2");
     let warning = report["diagnostics"]
         .as_array()
@@ -178,5 +190,8 @@ fn c04_t04_a_missing_soundfont_is_reported_not_swallowed() {
     let message = warning["message"].as_str().unwrap();
     assert!(message.contains("missing.sf2"), "{message}");
     let folder = project.to_string_lossy();
-    assert!(!message.contains(&*folder), "the file alone, no folder: {message}");
+    assert!(
+        !message.contains(&*folder),
+        "the file alone, no folder: {message}"
+    );
 }

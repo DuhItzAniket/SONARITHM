@@ -61,6 +61,8 @@ Owner: `sonarithm-app`.
 | `SNR-APP-096` | error | That chart image is no longer open for calibration | Open the image again with Open chart image. A session ends when its chart is applied or cancelled, and the oldest of four ends when a fifth image opens. Nothing was changed. | — |
 | `SNR-APP-097` | error | That chart point is not in the dataset | The point may have been deleted or the chart read again since the list was shown. Ask for the points again and choose one from the new list. Nothing was changed. | — |
 | `SNR-APP-098` | error | That chart point has changed since it was shown | Another edit, an undo or an import changed it. Ask for the points again, check the point, then correct it. Nothing was changed. | — |
+| `SNR-APP-099` | warning | A SoundFont is not played until the project is saved | Save the project: a relative instrument path is read from the project's folder. Until then the track plays the mallet. | — |
+| `SNR-APP-100` | warning | An instrument could not be prepared | Check that the file is there and is a SoundFont the message does not refuse. Until then its tracks play the mallet. | — |
 
 ## SNR-COMP
 
