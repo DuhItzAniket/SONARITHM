@@ -23,6 +23,7 @@ pub mod codes;
 pub mod detect;
 pub mod engine;
 pub mod harness;
+pub mod insights;
 pub mod lint;
 pub mod query;
 

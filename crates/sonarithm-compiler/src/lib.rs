@@ -14,6 +14,7 @@
 pub mod codes;
 pub mod data;
 mod lint;
+mod markers;
 pub mod pipeline;
 pub mod registry;
 mod template;

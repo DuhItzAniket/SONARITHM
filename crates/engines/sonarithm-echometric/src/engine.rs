@@ -101,6 +101,9 @@ impl Engine<DataBundle> for Echometric {
         registrar.analyzer(CHANGEPOINTS, Arc::new(Detector::Changepoints))?;
         registrar.analyzer(PERIODICITY, Arc::new(Detector::Periodicity))?;
         registrar.analyzer(TREND_SEGMENTS, Arc::new(Detector::TrendSegments))?;
+        // The insight cues (C05-T04, RFC-0009 §3): a track only for specs that name one of
+        // the detectors above, so other Scores do not change.
+        registrar.context(Arc::new(crate::insights::InsightCues));
         // The perceptual lint (C05-T07, ADR-0032): it reads the finished compile and
         // records nothing in the Score.
         registrar.linter(Arc::new(crate::lint::PerceptualLint));

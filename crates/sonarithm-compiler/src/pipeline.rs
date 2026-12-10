@@ -305,6 +305,10 @@ impl<D: CompilerData> Run<'_, D> {
         header.data_fingerprint_scheme = data.fingerprint_scheme();
         let mut score = Score::new(header);
         self.encode(spec, &data, &annotations, &mut score)?;
+        // Insight markers (RFC-0009 §2), timed on the encoded data tracks. They are added
+        // before the context providers so ECHOMETRIC's cue track can read them; no shaper
+        // moves time, so they are the times "after the shapers" the RFC names.
+        score.markers = crate::markers::insight_markers(spec, &data, &score, &annotations);
         self.add_context(spec, &data, &annotations, &mut score)?;
         score.header.duration = duration(&score);
         self.cx
@@ -796,18 +800,7 @@ fn detector_id(detector: Detector) -> &'static str {
 /// SDR-25), over the rows it plays in play order. The time field is chosen as the encoders
 /// choose it: the substrate's, else the spec's field with role `x`, else the data's own.
 fn analyzed_fields<D: CompilerData>(spec: &Spec, data: &D) -> Vec<AnalyzedField> {
-    let time = spec
-        .substrate
-        .as_ref()
-        .and_then(|s| s.time.as_ref())
-        .and_then(|t| t.field.clone())
-        .or_else(|| {
-            spec.data
-                .fields
-                .iter()
-                .find(|(_, field)| field.role == Some(sonarithm_spec::data::Role::X))
-                .map(|(name, _)| name.clone())
-        });
+    let time = time_field(spec);
     let mut fields: Vec<AnalyzedField> = Vec::new();
     for track in &spec.tracks {
         let present = track.channels.present();
@@ -842,6 +835,38 @@ fn analyzed_fields<D: CompilerData>(spec: &Spec, data: &D) -> Vec<AnalyzedField>
         ));
     }
     fields
+}
+
+/// The time field as the spec names it: the substrate's, else the spec's field with role
+/// `x`. `None` leaves the choice to the data (`play_rows`, `default_series`).
+pub(crate) fn time_field(spec: &Spec) -> Option<String> {
+    spec.substrate
+        .as_ref()
+        .and_then(|s| s.time.as_ref())
+        .and_then(|t| t.field.clone())
+        .or_else(|| {
+            spec.data
+                .fields
+                .iter()
+                .find(|(_, field)| field.role == Some(sonarithm_spec::data::Role::X))
+                .map(|(name, _)| name.clone())
+        })
+}
+
+/// The analyzer IDs of the spec's ECHOMETRIC detectors, the ones that get insight markers
+/// (RFC-0009 §2; CURVASONA's `critical-points` does not, Unresolved question 1).
+pub(crate) fn echometric_detectors(spec: &Spec) -> Vec<&'static str> {
+    spec.analysis
+        .as_ref()
+        .map(|analysis| {
+            analysis
+                .detect
+                .iter()
+                .filter(|d| detector_owner(**d) == "echometric")
+                .map(|d| detector_id(*d))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn detector_owner(detector: Detector) -> &'static str {
