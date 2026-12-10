@@ -221,6 +221,95 @@ test("a11y_10_enter_on_a_point_moves_the_one_cursor_and_the_list_marks_it", asyn
   ).toHaveLength(1);
 });
 
+test("t_18_find_a_functions_zeros_and_extrema_with_n_and_shift_n", async ({
+  page,
+  browserName,
+}) => {
+  // T-18 by keyboard alone: open a function, go to the explorer, and N walks its critical
+  // points in x order, each said; the list marks the one under the cursor (A11Y-10).
+  await openCubic(page);
+  const explorer = page.getByRole("application", {
+    name: "Chart explorer, f(x) = x^3 - 3*x",
+  });
+  await explorer.focus();
+  const polite = page.locator('[data-announcer] [aria-live="polite"]');
+  const rows = points(page).getByRole("row");
+  await page.keyboard.press("n");
+  await expect(polite).toHaveText("zero at x = -1");
+  await expect(rows.nth(0)).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("n");
+  await expect(polite).toHaveText("local maximum at x = 0, y = 1");
+  await page.keyboard.press("n");
+  await expect(polite).toHaveText("zero at x = 1");
+  await expect(rows.nth(2)).toHaveAttribute("aria-current", "true");
+  // Past the last one it stays put.
+  await page.keyboard.press("n");
+  await expect(rows.nth(2)).toHaveAttribute("aria-current", "true");
+  // Shift+N goes back.
+  await page.keyboard.press("Shift+N");
+  await expect(polite).toHaveText("local maximum at x = 0, y = 1");
+  await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
+  // The explorer kept the focus throughout.
+  await expect(explorer).toBeFocused();
+  await expectNoSeriousViolations(page, browserName);
+});
+
+test("c03_t08c_k_applies_to_the_audification_track_as_one_edit", async ({
+  page,
+  browserName,
+}) => {
+  await openCubic(page);
+  await page.getByRole("button", { name: "Audification calculator" }).click();
+  const apply = page.getByRole("button", { name: /^Apply k to/ });
+  // No spec yet: the reason is visible text, and nothing can be applied.
+  await expect(apply).toBeDisabled();
+  await expect(
+    page.getByText(
+      "To apply k, the spec needs an audification track that reads this dataset.",
+    ),
+  ).toBeVisible();
+  // A session whose spec audifies this function (f1, the first function opened).
+  await page.addInitScript(() => {
+    Reflect.set(
+      window,
+      "__SONARITHM_MOCK_SPEC__",
+      JSON.stringify({
+        specVersion: "0.4",
+        data: { source: { kind: "dataset", id: "f1" } },
+        tracks: [
+          { id: "a", mark: "audify", channels: { pitch: { field: "y" } } },
+        ],
+      }),
+    );
+  });
+  await page.goto("/e2e.html");
+  await expect(page.getByRole("tab", { name: "Plot" })).toBeVisible();
+  await openCubic(page);
+  await page.getByRole("button", { name: "Audification calculator" }).click();
+  await expect(
+    page.getByRole("button", { name: "Apply k to track a" }),
+  ).toBeEnabled();
+  await page
+    .getByRole("button", { name: "Use the seismic speed-up (k = 2200)" })
+    .focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Apply k to track a" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText("Track a now plays at speed-up k 2,200.");
+  const applied = await page.evaluate(() => {
+    const mock = Reflect.get(window, "__SONARITHM_MOCK__") as {
+      specText(): string | null;
+    };
+    return JSON.parse(mock.specText() ?? "null") as {
+      tracks: { audify?: { k: number } }[];
+    };
+  });
+  expect(applied.tracks[0]?.audify?.k).toBe(2200);
+  await expectNoSeriousViolations(page, browserName);
+});
+
 test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", async ({
   page,
   browserName,
@@ -263,4 +352,33 @@ test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", a
   await expect(readout.nth(1)).toHaveText("0.0001 to 0.05 Hz");
   // Named lookups precede this scan: F-226 (Firefox skips it).
   await expectNoSeriousViolations(page, browserName);
+});
+
+test("c03_t08b_a_second_function_shows_its_own_critical_points", async ({
+  page,
+}) => {
+  // #498 review: the Inspector asks the app core for the function behind the shown
+  // dataset by its ID, so a second function replaces the first one's points.
+  await openCubic(page);
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  await expect(inspector.getByText(/^f\(x\) = x\^3 - 3\*x from/)).toBeVisible();
+  await newFunction(page);
+  // The dialog keeps the last expression; select it and type over it.
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Shift+End");
+  await page.keyboard.type("x^2 - 1");
+  await expect(expression(page)).toHaveAccessibleDescription(
+    "Reads as: x^2 - 1",
+  );
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(inspector.getByText(/^f\(x\) = x\^2 - 1 from/)).toBeVisible();
+  await expect(inspector.getByText(/^f\(x\) = x\^3 - 3\*x from/)).toHaveCount(
+    0,
+  );
+  expect(
+    (await (await host(page)).evaluate((mock) => mock.commands())).filter(
+      (command) => command === "function_info",
+    ).length,
+  ).toBeGreaterThanOrEqual(2);
 });

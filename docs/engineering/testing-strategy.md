@@ -231,7 +231,7 @@ The headless app core (`sonarithm-app`, B01) holds all non-UI desktop behaviour,
 
 - **Before B01**: integration tests drive the facade (`sonarithm`): spec + data → Score → rendered file + manifest.
 - **From B01**: scenarios drive `sonarithm-app` with a null audio backend: open dataset → compile → plan → play → seek → export; undo/redo; autosave and crash recovery; settings and profiles.
-- **Network deny (B01)**: the scenarios run under a harness that fails on any network connection attempt (P8): `cargo xtask network-deny`, in the `network-deny` CI job on three OSes. It builds the `sonarithm-app` test executables and runs each under the OS's mechanism:
+- **Network deny (B01)**: the scenarios run under a harness that fails on any network connection attempt (P8). Every test binary runs under it; none is left out. A consent check that must show when a connection would open injects a recording connector instead of opening a socket (B06-T06: `sonarithm-app`'s `StreamConnector`, so `stream_offer` never calls it and `stream_connect` calls it once). The harness is `cargo xtask network-deny`, in the `network-deny` CI job on three OSes. It builds the `sonarithm-app` test executables and runs each under the OS's mechanism:
 
   | OS | Mechanism | What counts as an attempt |
   |---|---|---|

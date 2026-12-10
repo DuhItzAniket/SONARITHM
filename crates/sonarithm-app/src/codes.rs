@@ -166,6 +166,16 @@ pub const EXPORT_PATH: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// The export file exists and the request asked not to replace it (ADR-0033).
+pub const EXPORT_EXISTS: CodeInfo = CodeInfo {
+    code: "SNR-APP-023",
+    severity: Severity::Error,
+    summary: "Export file exists",
+    help: "Confirm that the file may be replaced, or choose another name.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// The export failed while rendering or writing.
 pub const EXPORT_FAILED: CodeInfo = CodeInfo {
     code: "SNR-APP-022",
@@ -281,7 +291,8 @@ pub const UNKNOWN_STREAM: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
-/// A stream source cannot be offered: an unknown transport or a bad address.
+/// A stream source cannot be offered (an unknown transport or a bad address), or a file to
+/// follow is not in an existing folder when the user confirms it.
 pub const STREAM_SOURCE: CodeInfo = CodeInfo {
     code: "SNR-APP-071",
     severity: Severity::Error,
@@ -518,6 +529,29 @@ pub const RASTER_SESSION: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// A chart point named by an edit is not in the dataset (C02-T11).
+pub const UNKNOWN_POINT: CodeInfo = CodeInfo {
+    code: "SNR-APP-097",
+    severity: Severity::Error,
+    summary: "That chart point is not in the dataset",
+    help: "The point may have been deleted or the chart read again since the list was \
+           shown. Ask for the points again and choose one from the new list. Nothing was \
+           changed.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// A chart point's value is no longer the one an edit was made on (C02-T11).
+pub const POINT_CHANGED: CodeInfo = CodeInfo {
+    code: "SNR-APP-098",
+    severity: Severity::Error,
+    summary: "That chart point has changed since it was shown",
+    help: "Another edit, an undo or an import changed it. Ask for the points again, check \
+           the point, then correct it. Nothing was changed.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every `SNR-APP` code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::App,
@@ -539,6 +573,7 @@ pub const CODES: CodeTable = CodeTable {
         UNKNOWN_JOB,
         EXPORT_PATH,
         EXPORT_FAILED,
+        EXPORT_EXISTS,
         NO_PROJECT_PATH,
         PROJECT_MAJOR,
         PROJECT_DAMAGED,
@@ -570,6 +605,8 @@ pub const CODES: CodeTable = CodeTable {
         MODALITY_LOCKOUT,
         NOTHING_TO_RELINK,
         RASTER_SESSION,
+        UNKNOWN_POINT,
+        POINT_CHANGED,
     ],
 };
 

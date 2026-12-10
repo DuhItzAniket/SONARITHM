@@ -7,12 +7,14 @@ import type {
   DatasetSummary,
   NavQuery,
 } from "@sonarithm/ipc";
-import { MenuButton, MenuItem } from "@sonarithm/ui";
+import { MenuButton, MenuItem, MenuSection } from "@sonarithm/ui";
 import type { RefObject } from "react";
 import { useId, useState } from "react";
 
 import { useLocalizer } from "../i18n.ts";
 import styles from "./explorer.module.css";
+import type { MenuQuery, Statistic } from "./queries.ts";
+import { PLAIN_QUERIES, STATISTICS, statisticMessage } from "./queries.ts";
 import { ValueDialog } from "./ValueDialog.tsx";
 
 /**
@@ -51,9 +53,11 @@ export function Explorer({
   const hint = useId();
   // Value at x asks for the x first (the go-to dialog's "valueAt" kind).
   const [valueAt, setValueAt] = useState(false);
-  const ask = (query: NavQuery) => {
+  const ask = (query: MenuQuery) => {
     void client
-      .call({ command: "nav_query", args: { query } })
+      // The statistics are approved IPC (C05-T06) not yet in the generated union; the app
+      // core takes them as they are (queries.ts).
+      .call({ command: "nav_query", args: { query: query as NavQuery } })
       .catch(() => undefined);
   };
   const position = cursor?.path.at(-1);
@@ -97,21 +101,28 @@ export function Explorer({
         onAction={(key) => {
           if (key === "valueAt") {
             setValueAt(true);
-          } else if (
-            key === "summary" ||
-            key === "minimum" ||
-            key === "maximum" ||
-            key === "range"
-          ) {
-            ask({ query: key });
+          } else if (typeof key === "string" && PLAIN_QUERIES.has(key)) {
+            ask({ query: key } as MenuQuery);
           }
         }}
       >
         <MenuItem id="summary">{t.format("ui-query-summary")}</MenuItem>
-        <MenuItem id="minimum">{t.format("ui-query-minimum")}</MenuItem>
-        <MenuItem id="maximum">{t.format("ui-query-maximum")}</MenuItem>
-        <MenuItem id="range">{t.format("ui-query-range")}</MenuItem>
-        <MenuItem id="valueAt">{t.format("ui-query-value-at")}</MenuItem>
+        {/* Values: read on the plot, moving a probe as the explorer keys do. */}
+        <MenuSection title={t.format("ui-query-section-values")}>
+          <MenuItem id="minimum">{t.format("ui-query-minimum")}</MenuItem>
+          <MenuItem id="maximum">{t.format("ui-query-maximum")}</MenuItem>
+          <MenuItem id="range">{t.format("ui-query-range")}</MenuItem>
+          <MenuItem id="valueAt">{t.format("ui-query-value-at")}</MenuItem>
+        </MenuSection>
+        {/* Statistics: computed from the table by ECHOMETRIC (C05-T06; keyboard §7). Mode
+            stays enabled for continuous values; the answer says why it has none. */}
+        <MenuSection title={t.format("ui-query-section-statistics")}>
+          {STATISTICS.map((statistic: Statistic) => (
+            <MenuItem key={statistic} id={statistic}>
+              {t.format(statisticMessage(statistic))}
+            </MenuItem>
+          ))}
+        </MenuSection>
       </MenuButton>
       <ValueDialog
         kind={valueAt ? "valueAt" : null}

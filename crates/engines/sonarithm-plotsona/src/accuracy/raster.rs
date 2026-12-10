@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The C02 accuracy harness (C02-T08, DS-007's raster part): the line and bar charts,
+//! The C02 accuracy harness (C02-T08, DS-007's raster part): the line, bar and area charts,
 //! rendered at 1x, 1.5x and 2x and without anti-aliasing (`generate/raster.py`), are read
 //! through anchors a person would click (the SVG's outermost ticks and category labels,
 //! scaled to the image) and scored against their ground truth. Each PNG is also re-encoded
@@ -13,7 +13,9 @@
 //! largest absolute truth value, as for the vector tiers (a digitizing error is measured
 //! against the axis); a truth value with no matching point counts as a full error.
 //!
-//! The test fails if a **clean** render (PNG, any resolution, with or without
+//! Area charts are scored and reported, not held to the bar (#516).
+//!
+//! The test fails if a **clean** line or bar render (PNG, any resolution, with or without
 //! anti-aliasing) has the wrong class, a median error above the C02 bar of 2 %
 //! (notes/06 §8, SDR-42), or an RMS-F1 below 0.95. JPEG renders are reported, not held to
 //! the bar. The report goes to `SONARITHM_ACCURACY_REPORT` with `-raster` before its
@@ -35,6 +37,10 @@ const BAR: f64 = 0.02;
 const F1_BAR: f64 = 0.95;
 /// The chart types the C02 bar covers.
 const KINDS: [&str; 2] = ["line", "bar"];
+/// The chart types scored and reported but not held to the bar (#516): an area chart's fill
+/// is a dark shape the axis finder once read as both axes, so it stays in the report to
+/// show that it is not.
+const REPORTED: [&str; 1] = ["area"];
 /// The JPEG qualities measured.
 const QUALITIES: [u8; 2] = [90, 60];
 
@@ -44,6 +50,8 @@ struct Score {
     name: String,
     variant: String,
     clean: bool,
+    /// Whether the chart type is held to the bar ([`KINDS`]), not only reported.
+    held: bool,
     class_ok: bool,
     points: usize,
     median: f64,
@@ -119,11 +127,21 @@ fn pair_series(truth: &[Entry], found: &[Entry], top: f64) -> Vec<Entry> {
         .collect()
 }
 
-fn score(stem: &str, variant: &str, clean: bool, bytes: &[u8], truth: &Value) -> Score {
+/// One render's scores. With `anchors_first`, the area read is the anchors' box, as the
+/// app's calibration dialog reads it, instead of the plot area the axis lines bound (#518).
+fn score(
+    stem: &str,
+    variant: &str,
+    clean: bool,
+    bytes: &[u8],
+    truth: &Value,
+    anchors_first: bool,
+) -> Score {
     let mut out = Score {
         name: stem.to_owned(),
         variant: variant.to_owned(),
         clean,
+        held: true,
         class_ok: false,
         points: 0,
         median: f64::INFINITY,
@@ -139,9 +157,18 @@ fn score(stem: &str, variant: &str, clean: bool, bytes: &[u8], truth: &Value) ->
     let Some(hand) = crate::svg::hand_calibration(&drawing, scale) else {
         return out;
     };
-    let Ok(calibration) = serde_json::from_value(hand) else {
+    let Ok(mut calibration) = serde_json::from_value::<sonarithm_spec::v02::Calibration>(hand)
+    else {
         return out;
     };
+    if anchors_first
+        && calibration.plot_area.is_none()
+        && let Ok(axes) = crate::raster::RasterCalibration::from_spec(&calibration)
+    {
+        let area = crate::raster::extract::anchor_box(&calibration, &axes);
+        calibration.plot_area =
+            serde_json::from_value(serde_json::json!({ "min": area.min, "max": area.max })).ok();
+    }
     let options = ExtractOptions::new().with_calibration(calibration);
     let Ok(read) = extract(bytes, stem, &options) else {
         return out;
@@ -170,7 +197,7 @@ fn score(stem: &str, variant: &str, clean: bool, bytes: &[u8], truth: &Value) ->
     out
 }
 
-fn scores() -> Vec<Score> {
+fn scores(anchors_first: bool) -> Vec<Score> {
     let dir = folder("raster");
     let mut truths: Vec<PathBuf> = std::fs::read_dir(&dir)
         .map(|entries| entries.filter_map(|e| e.ok().map(|e| e.path())).collect())
@@ -185,9 +212,11 @@ fn scores() -> Vec<Score> {
         let Ok(truth) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
-        if !KINDS.contains(&truth["chart_type"].as_str().unwrap_or_default()) {
+        let kind = truth["chart_type"].as_str().unwrap_or_default();
+        if !KINDS.contains(&kind) && !REPORTED.contains(&kind) {
             continue;
         }
+        let held = KINDS.contains(&kind);
         let file = path
             .file_name()
             .map(|f| f.to_string_lossy().into_owned())
@@ -197,25 +226,31 @@ fn scores() -> Vec<Score> {
             continue;
         };
         let crisp = stem.ends_with("-crisp");
-        out.push(score(
+        let mut clean = score(
             &stem,
             if crisp { "PNG, crisp" } else { "PNG" },
             true,
             &png,
             &truth,
-        ));
+            anchors_first,
+        );
+        clean.held = held;
+        out.push(clean);
         if crisp {
             continue;
         }
         for quality in QUALITIES {
             if let Some(bytes) = jpeg(&png, quality) {
-                out.push(score(
+                let mut lossy = score(
                     &stem,
                     &format!("JPEG q{quality}"),
                     false,
                     &bytes,
                     &truth,
-                ));
+                    anchors_first,
+                );
+                lossy.held = held;
+                out.push(lossy);
             }
         }
     }
@@ -224,14 +259,15 @@ fn scores() -> Vec<Score> {
 
 fn report(scores: &[Score]) -> String {
     let mut text = String::from(
-        "# C02 raster chart accuracy (DS-007, raster part)\n\nClean renders are held to a median error of 2 % and an RMS-F1 of 0.95; JPEG renders are reported only.\n\n| Chart | Variant | Class | Points | Median error | Worst error | RMS-F1 |\n|---|---|---|---|---|---|---|\n",
+        "# C02 raster chart accuracy (DS-007, raster part)\n\nClean line and bar renders are held to a median error of 2 % and an RMS-F1 of 0.95; JPEG renders and area charts are reported only.\n\n| Chart | Variant | Held | Class | Points | Median error | Worst error | RMS-F1 |\n|---|---|---|---|---|---|---|---|\n",
     );
     for s in scores {
         let _ = writeln!(
             text,
-            "| {} | {} | {} | {} | {} | {} | {:.4} |",
+            "| {} | {} | {} | {} | {} | {} | {} | {:.4} |",
             s.name,
             s.variant,
+            if s.held && s.clean { "yes" } else { "reported" },
             if s.class_ok { "cv_estimate" } else { "wrong" },
             s.points,
             percent(s.median),
@@ -262,7 +298,7 @@ fn report(scores: &[Score]) -> String {
 /// median error of at most 2 % and an RMS-F1 of at least 0.95; JPEG renders are reported.
 #[test]
 fn the_raster_corpus_meets_the_c02_accuracy_bar() {
-    let scores = scores();
+    let scores = scores(false);
     let text = report(&scores);
     if let Ok(path) = std::env::var("SONARITHM_ACCURACY_REPORT") {
         let path = PathBuf::from(path);
@@ -275,7 +311,7 @@ fn the_raster_corpus_meets_the_c02_accuracy_bar() {
         let _ = std::fs::write(raster, &text);
     }
     println!("{text}");
-    let clean: Vec<&Score> = scores.iter().filter(|s| s.clean).collect();
+    let clean: Vec<&Score> = scores.iter().filter(|s| s.clean && s.held).collect();
     assert!(clean.len() >= 24, "only {} clean renders", clean.len());
     for s in clean {
         assert!(s.class_ok, "{} ({}): provenance class", s.name, s.variant);
@@ -305,4 +341,21 @@ fn render_names_give_their_svg_and_scale() {
         Some(("plotly-line", 1.0))
     );
     assert_eq!(parse_name("no-scale"), None);
+}
+
+/// #518: the spec path's fallback order, measured. The same corpus read with the area the
+/// axis lines bound first (today's spec path) and with the anchors' box first (the app's
+/// default since #517). Run by hand; it writes both reports to `SONARITHM_518_REPORT`'s
+/// folder (or prints them) and asserts nothing.
+#[test]
+#[ignore = "a measurement for #518, run by hand"]
+fn measure_518_spec_path_area_order() {
+    let detected = report(&scores(false));
+    let anchors = report(&scores(true));
+    if let Ok(dir) = std::env::var("SONARITHM_518_REPORT") {
+        let dir = PathBuf::from(dir);
+        let _ = std::fs::write(dir.join("518-detected-first.md"), &detected);
+        let _ = std::fs::write(dir.join("518-anchors-first.md"), &anchors);
+    }
+    println!("{detected}\n\n{anchors}");
 }

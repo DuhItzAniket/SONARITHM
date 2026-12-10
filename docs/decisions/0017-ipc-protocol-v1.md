@@ -49,6 +49,14 @@ A reply is tagged by `reply`, for example `{ "reply": "transport", "status": "pa
 
 Every transport command replies with the authoritative `TransportState`. The UI renders it and never assumes an intent succeeded.
 
+> Amended 2026-11-28, B06-T06: `TransportState.liveBand` added, approved by the coordinator under the owner's delegation, additive.
+
+While playback is live, `liveBand` (a `LiveBand`, `{ startS, endS }` in Score seconds) is the band behind the newest data that the app core keeps the playhead in; it is `null` otherwise. The UI limits its seeks to it and never repeats the app core's lag constants. `PROTOCOL_VERSION` stays 1 (§5).
+
+> Amended 2026-12-06, B06-T06 review: `transport_seek_by` added, approved by the coordinator under the owner's delegation, additive.
+
+`transport_seek_by { deltaS }` moves the playhead by `deltaS` seconds from where the app core's playhead is now, not from the last state the UI saw, which can be one anchor period (2 s) old. Back and Forward send it. The app core clamps every seek, absolute or relative, to the Score and, while live, to `liveBand`; the UI says the position of the reply, never one it computed.
+
 Spec and data problems are results, not errors: `compile` replies with a `CompileReport` (diagnostics with codes, rules and JSON pointers, and whether a Score was produced). `IpcError` is for commands that could not run.
 
 ### 3. Errors
@@ -98,6 +106,9 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-11-26 | Functions, Projects: project format 1.1 stores a function dataset as its definition, so `SNR-APP-089` and the autosave notice are retired (C03-T08, RFC-0002 §12); no command or reply changes |
 | 2026-11-28 | `nav_query` and `NavQuery` added (B03-T09): the query menu's summary, minimum, maximum, range and value at x, answered as a response announcement without moving the cursor; `NavQuery` is non-exhaustive for ECHOMETRIC's statistics (C05-T06). `NavResult.cue` added: whether the move played the point's cue. Designed 2026-11-01; approved by the coordinator under the owner's delegation, 2026-11-28; additive |
 | 2026-11-28 | The settings gain `keyboard.singleKeyCommands` (KB-02's group switch) beside the existing `keymap` (B03-T09). `settings_set` refuses a reserved combination with `SNR-APP-091`; keys in a project's profile are ignored with the settings notice `SNR-APP-092` (ADR-0020, amended the same day). Designed 2026-11-01; approved by the coordinator under the owner's delegation, 2026-11-28; additive |
+| 2026-11-28 | `function_info { dataset }` added (#498 review): the function behind any open dataset by its ID, replying `function_details { dataset, function? }`, so the Inspector shows a second function, or one reopened from a project, and not only the last `function_open`. Approved by the coordinator, additive |
+| 2026-11-28 | `TransportState.liveBand` and `LiveBand` added (B06-T06): the live playhead's band, so the UI's seeks stay where the app core keeps the playhead; approved by the coordinator under the owner's delegation; additive. The injectable `StreamConnector` in `AppConfig` is an app-core API for tests, not part of the protocol |
+| 2026-12-06 | B06-T06 review, three additions: `transport_seek_by { deltaS }`, a seek from the app core's true position, with every seek clamped to the Score and the live band; `stream_set { id, paused, hidden }`, both flags in one call, so resuming a hidden stream never shows its notices for a moment; `StreamOfferInfo.host`, the host of a network file path, read from its text, for the consent prompt. `stream_offer` no longer touches the filesystem; a file is resolved in `stream_connect` (§7). Approved by the coordinator under the owner's delegation; additive |
 
 #### Cursor
 
@@ -135,6 +146,7 @@ Each change sends a `cursor` event with `origin: null`. A `cursor` event never m
 * `function_open { expr, domain, samples?, step?, variables?, name? }` samples the function (CURVASONA's limits) and opens it as the next dataset. It replies `function { dataset, function }`. `dataset` is the `DatasetSummary` `dataset_open` gives (fields `x`, `y`, `dy`, all `synthetic`; the name defaults to "f(x) =" followed by the canonical expression, such as `f(x) = x^3 - 3*x`). `function` is `FunctionInfo { canonical, summary, criticalPoints }`. Each `CriticalPointInfo { kind, x, end?, y?, row?, text }` gives CURVASONA's stable label, its place, and `row`, the first dataset row its insight covers, where its cue sounds and where `cursor_set` goes to reach it. Sampling errors are `IpcError`s with CURVASONA's code (`SNR-ENG-400` to `404`). `dataset_close` closes it.
 * `audify_calculate { dataset, time?, k?, topHz? }` replies `audify_readout { k, fsHz, samples, series, durationS, bandHz, audibleHz, codes }`: the SDR-31 calculator for the series an `audify` track would play, on the encoder's own grid and with its rule for k (`k`, else `topHz`, else SDR-44's 4 kHz top), so the calculator and a compile agree. `codes` lists `SNR-ENG-461` or `462` when they would apply (`462`, a band that is all inaudible, is an error a compile refuses on, so a host shows that readout as "will not compile"); k out of bounds, too many samples or no series are `IpcError`s with `SNR-ENG-463`, `464` or `465`.
 * **Limits.** Before anything is read, an expression over 4096 bytes or more than 64 variables is refused with `SNR-APP-088`; the expression language's own limits (1024 characters, 16 variables, ADR-0028) then apply.
+* `function_info { dataset }` (2026-11-28, #498 review) replies `function_details { dataset, function }`. `function` is the dataset's `FunctionInfo`, sampled again from the definition the dataset keeps, so it is the same as `function_open` gave, also for a function reopened from a project. It is `null` for a dataset that is not a function. An unknown ID is an `IpcError` (`SNR-APP-` unknown dataset). The Inspector asks for it by the shown dataset's ID instead of keeping the last `function_open` reply, so a second function shows its own critical points. Additive; `PROTOCOL_VERSION` stays 1 (§5).
 * **Projects.** A project, and every autosave, stores a function dataset as its definition and samples it again on open (project format 1.1, [RFC-0002 §12](../rfcs/0002-project-format-v1.md#12-amendment-1-2026-11-01-format-11-function-datasets-and-unknown-storages)). Before 1.1, saving one failed with `SNR-APP-089` and autosave left it out and said so once; 1.1 retired both (C03-T08). `function_open` holds a source to the same checks as a spec's function source (`SNR-SPEC-051`: the domain, at least 2 samples, a positive step, not both `samples` and `step`).
 
 No event is added. A `cursor` event follows only under the rules above (Cursor).
@@ -190,6 +202,26 @@ No event is added. A `cursor` event follows only under the rules above (Cursor).
 **What each one does.** Speech off: announcements still go out on the `announcements` channel, for the log, with `muted: true`, and the UI does not speak them. They take the same path through the speech queue as spoken ones (supersession, holding during cues and playback, history-only items), so the log holds exactly what would have been spoken; a muted one neither pauses nor ducks playback, and R repeats it. Errors and alarms are never muted (INFER, OD-30): a design choice for safety, with no cited rule; the queue policy only says errors are never dropped (keyboard §9.1). Sonification off: the master is silent and `TransportState.muted` is `true`. Braille off: the braille line is empty. Visual off: the UI hides the plot's cursor highlight. The verbosity is the composer's.
 
 **No lockout (INFER, OD-30).** A toggle that would leave speech, sonification and braille all off is refused with `SNR-APP-094`, and the refusal is announced as an error, so it is heard whatever is off. Nothing changes. A blind listener cannot silence the app by accident; the screen-reader walkthrough checks it.
+
+#### Spec effective values
+
+> Amended 2026-11-26, B05-T02: `spec_effective` and the `spec_effective` reply added, approved by the coordinator, additive (as `cursor_set`). `PROTOCOL_VERSION` stays 1 (§5).
+
+**Why.** The inspector shows what will sound, including the defaults a spec does not write: the pitch range (SDR-08), the pitch space (SDR-09), polarity from the concept (SDR-12..14), the pace (SDR-19) and the context cues (SDR-16..18). Copying those defaults into the UI would duplicate research defaults without their rule IDs (AGENTS rule 5), so the app core reports them.
+
+* `spec_effective` (no arguments) replies `spec_effective { text, defaults, migrated, diagnostics, concepts, channels }`. It changes nothing; the UI asks again after every reply that changes the spec. No event is added.
+* `text` is the session's spec with every data-independent default written in, in canonical form, from `sonarithm_spec::prepare::effective`: the same migration, parse and `apply_defaults` a compile runs, so compiling `text` gives the same spec hash and Score as compiling the spec (a test checks it). It does not validate, so a spec being edited has effective values too. `null` before a spec is set, or when the text is not a spec; `diagnostics` then says why.
+* `defaults` lists each value that came from a default as `{ pointer, rules }`, from its `SNR-SPEC-080` diagnostic, so the inspector can say "Default (SDR-08)". Writing a value there with `spec_apply` adds the key; removing the key goes back to the default.
+* `migrated` is `true` when the spec was read from an older version in memory. Its pointers then differ from the session text's, so an inspector shows it but does not patch it.
+* `channels` gives each channel's limits from the validator's own table (`sonarithm_spec::validate::channel_limits`): `{ channel, units, plain, min, max, minExclusive, integer }`, in the base unit (Hz, s, dB or plain), so the inspector states a range ("20 to 20000 Hz") without copying it.
+* `concepts` is NUMISONA's concept table, by name: `{ id, polarity, autoPolarity, flagged, rules }`, where `polarity` is the table's direction (`positive`, `negative`, `avoid`, `unknown`) and `autoPolarity` what `polarity: "auto"` gives (`positive` or `negative`).
+
+#### Export overwrite
+
+> Amended 2026-12-06, B05-T05: `ExportRequest.overwrite` and `SNR-APP-023` added, approved by the coordinator, additive (ADR-0033 amendment). `PROTOCOL_VERSION` stays 1 (§5).
+
+* `export_render { options: { path, sampleRate?, cues, preserveLevel, overwrite } }`: `overwrite` defaults to `true`, so a request without it behaves as before.
+* With `overwrite: false` and a file already at the path, the request fails with `SNR-APP-023` and the message "<name> already exists.", with the file's name only (§7). No job is created. The desktop UI sends `false` only when it added the file's extension after the save dialog (ADR-0033).
 
 #### Braille
 
@@ -292,6 +324,36 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 * **Opening:** "Open chart image…" (`chart.openImage`, palette, no default key) asks for the file, then calibrates it.
 * **The file:** the app has no file chooser yet (the window's capability grants no dialog or file-system plugin), so the file is typed as a full path. The app core checks it and never echoes the folder.
 
+#### Chart points and edits
+
+> Amended 2026-12-06, C02-T11: `chart_points` and `chart_point_edit`, the `chart_points` reply, `SNR-APP-097` and `SNR-APP-098` added, approved by the coordinator under the owner's delegation, additive. `PROTOCOL_VERSION` stays 1 (§5).
+
+**Why.** A correction names a point by its stable ID (RFC-0005 §4: `<series>#<index>` as extracted, `+e<n>` for an added point). After corrections, a table row no longer gives that ID, and no point carries its place on a chart image. So the correction view asks the app core for the points, and the app core writes each edit.
+
+**Commands.**
+
+* `chart_points { dataset, offset?, limit?, image? }` replies `chart_points { dataset, total, offset, points, image, editable }`.
+  * **The points:** in table order, after corrections. Each is `{ id, row, series, x, y, provenance, confidence, lowest, at }`:
+    * `id`, its stable ID;
+    * `row`, its table row, for the shared cursor;
+    * `x`, a number, or a label or ISO date as text;
+    * `provenance` and `confidence`, always sent (rule 7);
+    * `lowest`, whether it lies in its series' lowest-confidence stretch: the stretch announcements name, from `sonarithm_core::lowest_confidence_stretch` over the series' estimates, as AUDAXIS computes it (C02-T09; OD-07, a relative rule with no absolute cut-off);
+    * `at`, its pixel on the image through the calibration, for a raster chart.
+  * **Pages:** `limit` is 500 when absent and at most 2 000; `total` says how many points there are.
+  * **`image`:** the raster chart's image, on the first page (`offset` 0) only and only when `image` is not `false`, under the `raster_chart` rules (at most 20 MiB, the media type from the bytes' signature); `null` for a chart read from any other format. The app core encodes it once per open chart and keeps it; the view asks for it once per dataset.
+  * **Fitting:** the calibration is fitted once per page, not per point.
+  * **`editable`:** false for a reopened project, whose corrections are read-only until the chart file is opened again; it then has no points.
+* `chart_point_edit { dataset, edit, label? }` replies `corrections`, as `corrections_apply` does.
+  * **`edit`:** `{ op: "move", point, was, y }`, `{ op: "add", series, x, y }` or `{ op: "delete", point, was }`. `was` is the value the user saw (`null` for a gap); when the point's value is no longer that, the edit is refused with `SNR-APP-098` and nothing changes (amended 2026-12-06, the #517 review of C02-T11).
+  * **The one write path:** the app core writes the RFC-0005 edit, its `was` guard and `before` taken from the point as last read, and applies it through `corrections_apply`: one undoable edit, re-read at once. An edit that does not apply is in `notApplied` (`SNR-ENG-386`).
+  * **Edit IDs** are monotonic for the session: past every `e<n>` the document holds and every one `chart_point_edit` gave out, so an edit undone and another made never share an ID, nor an added point its `+e<n>`. The counter is the app core's, not a key of the correction file (RFC-0005's format is unchanged); a reopened project starts past the highest ID its document holds.
+* **The `corrections_changed` event** (`app` channel) `{ dataset }` follows every change of a chart dataset's corrections: an edit, an undo or redo, an import. Views of its points read them again.
+  * **Errors:** a point the dataset does not have is `SNR-APP-097`; a point whose value is no longer `was` is `SNR-APP-098`; a read-only document is `SNR-APP-085`.
+* **Export and import** are `corrections_export` and `corrections_import`, as before; their paths are typed and checked like every typed path, and errors name the file alone (rule 9).
+
+**Not here.** An overlay for vector charts (SVG, PDF, Office) would draw the file itself in the webview; that needs its own review (CSP, scripts in SVG) and is a plan follow-up of C02-T11. Retyping a point (`retype`) and edits of several points at once are not commands yet.
+
 #### Meter frames
 
 > Amended 2026-10-30, B01-T04, approved by the coordinator under delegation.
@@ -360,6 +422,7 @@ B01-T02 generates the header constants for TypeScript from the Rust constants; B
 * `IpcError` messages and hints, diagnostics, replies and events never contain an absolute user path or personal data. A file is named by its file name alone, as the data layer's redacted locator does (03 §2, `locator_redacted`); an export result names the files it wrote, not their folder.
 * Paths a user passes in (a dataset to open, an export target, later a project) are canonicalised and validated in the app core, not in the host: the file must exist and be a regular file of a supported type, or, for a target, its folder must exist; nothing outside what the user chose is read or written.
 * The protocol has no command that sends data off the machine; network features (B06 streams) need their own per-action consent (ADR-0012).
+* `stream_offer` reads only the text it is given: nothing on disk or the network is touched before the user confirms. A file to follow is resolved in `stream_connect`, because resolving a network path (`\\host\share\…`) opens a session with that host. The offer's `host` names that host, read from the path's text, so the consent prompt says which computer will be contacted. (Amended 2026-12-06, B06-T06 review; `StreamOfferInfo.host` and `stream_set` approved by the coordinator under the owner's delegation, additive.)
 
 ### 8. Layering
 

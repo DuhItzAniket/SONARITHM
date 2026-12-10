@@ -39,7 +39,9 @@ use sonarithm_speech::Speaker;
 use crate::codes;
 use crate::events::EventSink;
 use crate::ipc::meters::MeterFrame;
-use crate::ipc::{ClockAnchor, Event, IpcError, LoopSpan, PlaybackStatus, TransportState};
+use crate::ipc::{
+    ClockAnchor, Event, IpcError, LiveBand, LoopSpan, PlaybackStatus, TransportState,
+};
 use crate::live::LAG;
 use crate::speech::{Output, Sequencer, SequencerConfig, SpeakerSource, SpeechRoute};
 use crate::streams::{LiveStreams, StreamAction};
@@ -119,6 +121,13 @@ pub(crate) struct OutputConfig {
 /// The master level while sonification is off: silence, as far as any output can tell.
 const MUTED_DB: f64 = -120.0;
 
+/// The least output latency assumed when holding speech for a cue on a device with no
+/// calibrated latency: the measured p95 from a trigger to the cue's onset on HW-01, 123.1 ms
+/// through cpal in WASAPI shared mode (F-031). cpal reported 31.8 ms for the same path,
+/// against 112 ms measured (F-033), so the report alone lets speech overlap the cue.
+/// INFER: one machine, until ADR-0016's per-device calibration exists (#513 review).
+pub(crate) const UNCALIBRATED_CUE_LATENCY_S: f64 = 0.1231;
+
 impl OutputConfig {
     /// The master level to apply: the volume, or silence while sonification is off.
     fn master_db(&self) -> f64 {
@@ -138,6 +147,8 @@ pub(crate) enum Action {
     Pause,
     Stop,
     Seek(f64),
+    /// A seek relative to the true current position (B06-T06 review).
+    SeekBy(f64),
     Speed(f64),
     Loop(Option<LoopSpan>),
     StopAll,
@@ -471,6 +482,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             loaded: self.score.is_some(),
             device: self.model.device.clone(),
             live: self.model.live.is_some(),
+            live_band: self.live_band(),
             xruns: self.model.xruns,
             muted: self.config.sonification_muted,
             excluded_tracks: self.model.excluded_tracks.clone(),
@@ -651,6 +663,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                 }
             }
             Action::Seek(seconds) => self.seek(seconds)?,
+            Action::SeekBy(delta) => self.seek_by(delta)?,
             Action::Speed(speed) => {
                 if !(SPEED_RANGE.0..=SPEED_RANGE.1).contains(&speed) {
                     return Err(IpcError::new(
@@ -756,13 +769,42 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                 format!("{seconds} is not a position in seconds."),
             ));
         }
-        let target = seconds.min(self.duration());
+        let target = self.clamp_seek(seconds);
         self.seek_engine(target);
         self.model.position_s = target;
         if self.model.status == PlaybackStatus::Stopped && target > 0.0 {
             self.model.status = PlaybackStatus::Paused;
         }
         Ok(())
+    }
+
+    /// Moves the playhead by `delta` seconds from where it is now: the engine's position
+    /// while playing, not the last anchor the UI saw, which can be 2 s old (B06-T06
+    /// review). Clamped as [`Self::seek`] clamps.
+    fn seek_by(&mut self, delta: f64) -> Result<(), IpcError> {
+        self.require_score()?;
+        if !delta.is_finite() {
+            return Err(IpcError::new(
+                &codes::TRANSPORT_VALUE,
+                format!("{delta} is not a number of seconds."),
+            ));
+        }
+        self.refresh();
+        let (start, _) = self.seek_range();
+        self.seek((self.model.position_s + delta).max(start))
+    }
+
+    /// Where a seek may go: the whole Score, or while live the band behind the newest data
+    /// (`TransportState.liveBand`), so a seek stays where it is sent.
+    fn seek_range(&self) -> (f64, f64) {
+        self.live_band()
+            .map_or((0.0, self.duration()), |band| (band.start_s, band.end_s))
+    }
+
+    /// `seconds` inside [`Self::seek_range`].
+    fn clamp_seek(&self, seconds: f64) -> f64 {
+        let (start, end) = self.seek_range();
+        seconds.min(end).max(start)
     }
 
     fn seek_engine(&mut self, seconds: f64) {
@@ -814,10 +856,9 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     /// silently (keyboard §9.2 item 3); otherwise on an open output, then the sequencer
     /// holds speech until it ends (A11Y-20, §9.2 item 1). Returns whether it played.
     ///
-    /// The cue is heard one output latency after it is sent (about 117 ms p95 on HW-01,
-    /// F-031), so speech waits for that latency plus the cue's own length: the calibrated
-    /// latency of the device, else the backend's reported one, else none (#513 review;
-    /// "by ear on HW-01" is TODO(verify)).
+    /// The cue is heard one output latency after it is sent (p50 116.4 ms, p95 123.1 ms
+    /// key to onset on HW-01, F-031), so speech waits for that latency plus the cue's own
+    /// length: [`Self::cue_latency_s`] (#513 review; "by ear on HW-01" is TODO(verify)).
     fn cue(&mut self, cue: Cue) -> bool {
         if self.model.status == PlaybackStatus::Playing {
             return false;
@@ -828,27 +869,47 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         }
         self.send(Command::Cue(cue));
         let now = self.now_ms();
-        let latency = self.output_latency_s().unwrap_or(0.0);
+        let latency = self.cue_latency_s();
         self.sequencer.cue(now, Seconds(latency + cue.duration.0));
         true
+    }
+
+    /// How long after it is sent a cue is heard, for holding speech: the device's
+    /// calibrated latency (ADR-0016) when there is one, else the backend's reported latency
+    /// but never less than [`UNCALIBRATED_CUE_LATENCY_S`], because cpal under-reports it
+    /// (31.8 ms reported against 112 ms measured on HW-01, F-033).
+    fn cue_latency_s(&self) -> f64 {
+        if let Some(calibrated) = self.calibrated_latency_s() {
+            return calibrated;
+        }
+        self.reported_latency_s()
+            .unwrap_or(0.0)
+            .max(UNCALIBRATED_CUE_LATENCY_S)
     }
 
     /// The open output's latency in seconds: the device's calibrated latency (ADR-0016),
     /// else the backend's reported latency, else `None` (ADR-0017 "Clock anchors").
     fn output_latency_s(&self) -> Option<f64> {
-        let calibrated = self
-            .opened_device
+        self.calibrated_latency_s()
+            .or_else(|| self.reported_latency_s())
+    }
+
+    /// The open device's calibrated latency in seconds (ADR-0016), if the user stored one.
+    fn calibrated_latency_s(&self) -> Option<f64> {
+        self.opened_device
             .as_ref()
             .and_then(|id| self.config.calibrated_latency_s.get(id))
             .copied()
-            .filter(|_| self.player.is_some());
-        calibrated.or_else(|| {
-            self.player
-                .as_ref()
-                .and_then(|player| player.stream())
-                .and_then(|stream| stream.latency().reported)
-                .map(|latency| latency.as_secs_f64())
-        })
+            .filter(|_| self.player.is_some())
+    }
+
+    /// The open stream's latency as the backend reports it, in seconds.
+    fn reported_latency_s(&self) -> Option<f64> {
+        self.player
+            .as_ref()
+            .and_then(|player| player.stream())
+            .and_then(|stream| stream.latency().reported)
+            .map(|latency| latency.as_secs_f64())
     }
 
     fn mark_stale(&mut self) {
@@ -1008,6 +1069,18 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             .map(|device| device.id)
     }
 
+    /// In live mode, the band behind the newest data the playhead is kept in, from
+    /// `2 × LAG` to `LAG / 4` before the end; `None` outside live mode. Reported in
+    /// `TransportState.liveBand`, so a seek can stay inside it (B06-T06).
+    fn live_band(&self) -> Option<LiveBand> {
+        self.model.live?;
+        let duration = self.duration();
+        Some(LiveBand {
+            start_s: (duration - 2.0 * LAG).max(0.0),
+            end_s: (duration - LAG / 4.0).max(0.0),
+        })
+    }
+
     /// In live mode, where the playhead belongs when `position` has left the band behind
     /// the newest data, from `2 × LAG` to `LAG / 4` before the end: `LAG` before the end.
     /// `None` inside the band or outside live mode.
@@ -1015,7 +1088,8 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         self.model.live?;
         let duration = self.duration();
         let target = (duration - LAG).max(0.0);
-        let band = (duration - 2.0 * LAG).max(0.0)..=(duration - LAG / 4.0).max(0.0);
+        let band = self.live_band()?;
+        let band = band.start_s..=band.end_s;
         (!band.contains(&position)).then_some(target)
     }
 
@@ -1219,16 +1293,47 @@ mod tests {
     fn a11y_20_speech_waits_for_the_point_cue() {
         let mut control = null_control();
         assert!(control.player.is_none());
-        let now = control.now_ms();
         control.cue(point_cue());
         assert!(control.player.is_some(), "the first cue opens the output");
+        // Read after the cue: opening the output takes a moment, and the hold starts when
+        // the cue is sent.
+        let now = control.now_ms();
         control
             .sequencer
             .push(Announcement::status("Point", "Point"), now);
         assert!(!delivered(&control.sequencer.poll(now + 1, false, None)));
-        // The cue lasts 120 ms; 200 ms later the announcement is due.
-        let after = now + 200;
-        assert!(delivered(&control.sequencer.poll(after, false, None)));
+        // The cue lasts 120 ms and an uncalibrated device is assumed to take at least
+        // UNCALIBRATED_CUE_LATENCY_S (123.1 ms) to play it, so speech is still held at
+        // 200 ms and due by 250 ms.
+        assert!(!delivered(&control.sequencer.poll(now + 200, false, None)));
+        assert!(delivered(&control.sequencer.poll(now + 250, false, None)));
+    }
+
+    /// B06-T06 review: Back and Forward move from the app core's own position, not the
+    /// last state the UI saw, and stop at the Score's ends.
+    #[test]
+    fn b06_t06_relative_seeks_start_from_the_true_position() {
+        let mut control = null_control();
+        let at = |state: TransportState| state.position_s;
+        assert!((at(control.act(Action::Seek(1.0)).unwrap()) - 1.0).abs() < 1e-9);
+        assert!((at(control.act(Action::SeekBy(-0.25)).unwrap()) - 0.75).abs() < 1e-9);
+        assert!((at(control.act(Action::SeekBy(0.5)).unwrap()) - 1.25).abs() < 1e-9);
+        assert_eq!(at(control.act(Action::SeekBy(10.0)).unwrap()), 2.0);
+        assert_eq!(at(control.act(Action::SeekBy(-10.0)).unwrap()), 0.0);
+        assert!(control.act(Action::SeekBy(f64::NAN)).is_err());
+    }
+
+    /// B06-T06 review: while live, absolute and relative seeks land inside the band the
+    /// state reports, so the position said is where the playhead is.
+    #[test]
+    fn b06_t06_live_seeks_stay_in_the_reported_band() {
+        let mut control = null_control();
+        control.model.live = Some(1);
+        let band = control.state().live_band.unwrap();
+        let state = control.act(Action::Seek(1.9)).unwrap();
+        assert_eq!(state.position_s, band.end_s);
+        let state = control.act(Action::SeekBy(-10.0)).unwrap();
+        assert_eq!(state.position_s, band.start_s);
     }
 
     /// Keyboard §9.2 item 3: during playback the cursor follows the playhead silently, so a

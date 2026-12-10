@@ -117,8 +117,9 @@ fn b04_t06_a_table_move_sends_the_cursor_and_is_not_spoken() {
     let got = h.ok(&json!({ "command": "cursor_get" }));
     assert_eq!(got["row"], 1);
     assert_eq!(got["seq"], reply["seq"]);
-    // The screen reader reads the focused row; SONARITHM says nothing more (OD-30).
-    std::thread::sleep(Duration::from_millis(300));
+    // The screen reader reads the focused row; SONARITHM says nothing more (OD-30). Any
+    // speech would come within the cue hold; wait past it (#528).
+    std::thread::sleep(sonarithm_app::testing::cue_hold() + Duration::from_millis(200));
     assert_eq!(h.announcements(), 0);
 }
 
@@ -156,7 +157,7 @@ fn b04_t06_a_plot_move_on_a_point_has_its_path_and_is_announced() {
     // A table move on a point stays silent.
     let spoken = h.announcements();
     h.set(1, "table");
-    std::thread::sleep(Duration::from_millis(300));
+    std::thread::sleep(sonarithm_app::testing::cue_hold() + Duration::from_millis(200));
     assert_eq!(h.announcements(), spoken);
 }
 

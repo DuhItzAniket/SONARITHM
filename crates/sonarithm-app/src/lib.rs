@@ -55,4 +55,5 @@ mod views;
 
 pub use app::{App, AppConfig};
 pub use events::{CollectingSink, EventSink, NullSink};
+pub use streams::StreamConnector;
 pub use transport::AudioOutput;

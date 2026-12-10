@@ -4,7 +4,7 @@ description = "Test-only: ECHOMETRIC's detectors checked against statrs and augu
 version.workspace = true
 edition.workspace = true
 # statrs 0.19 needs Rust 1.89. This crate alone declares it, so ECHOMETRIC stays at the core
-# MSRV (1.88) and the CI `msrv` job checks this crate at its own version (ADR-0031).
+# MSRV (1.89 since ADR-0034, the same as statrs now) and the CI `msrv` job checks this crate at its own version (ADR-0031).
 rust-version = "1.89"
 repository.workspace = true
 license.workspace = true
@@ -15,6 +15,11 @@ publish = false
 [dev-dependencies]
 proptest.workspace = true
 sonarithm-echometric.workspace = true
+# augurs-changepoint's results are pinned in tests/fixtures (ADR-0031's fallback): its
+# dependencies (argmin through rv) carry unmaintained-crate advisories that `cargo deny`
+# refuses, and the advisory policy is not this crate's to change.
+augurs-seasons = "0.10.3"
+serde_json.workspace = true
 statrs = { version = "0.19.1", default-features = false }
 
 [lints]

@@ -82,29 +82,29 @@ SONARITHM/
 
 | Crate | Purpose | Key dependencies | wasm32 | MSRV | Introduced |
 |---|---|---|---|---|---|
-| `sonarithm-core` | Foundational types: units (`Hz`, `Cents`, `Db`, `Seconds`, `Frames`), IDs, `Score` IR, `EngineCapability` traits, `Provenance`, `Diagnostic`, error types. **No I/O.** | serde, thiserror, arrow-schema | Yes | 1.88 | A03 |
-| `sonarithm-spec` | Spec structs, JSON (de)serialization, JSON Schema export, semantic validation, version migration, Erie/Vega-Lite importers | core, serde_json, schemars | Yes | 1.88 | A03 |
-| `sonarithm-data` | `DataBundle` over Arrow, file sources (CSV, JSON, Parquet, Arrow IPC, XLSX/ODS), type and concept inference, transforms, M4/LTTB downsampling, fingerprints | core, arrow, parquet, csv, calamine, jiff | Partial (no fs) | 1.88 | A04 |
-| `sonarithm-compiler` | Pipeline orchestration, engine registry, diagnostics aggregation, spec → Score | core, spec, data | Yes | 1.88 | A03 (skeleton), A06 |
-| `sonarithm-dsp` | Oscillators, envelopes, filters, panners, granular, wavetable, modal nodes; ISO 226 compensation; EBU R128 meter | core, fundsp, rubato, realfft, ebur128 | Yes | 1.88 | A05 |
-| `sonarithm-render` | RenderGraph, Scheduler, `RenderPlan`, voice pool, transport, real-time-safe command and telemetry channels; offline driver | core, dsp, rtrb, triple_buffer, basedrop, atomic_float | Yes | 1.88 | A05 |
-| `sonarithm-audio` | `AudioBackend` trait; cpal backend; device enumeration and hot-plug; latency reporting | render, cpal | Via cpal WebAudio | 1.88 | A05 |
-| `sonarithm-export` | WAV/FLAC writers; writes the bytes of AXONOTE's `midi-file` sink to disk (C04); render manifest (`*.render.json`); speech/cue sidecar | core, render, hound, flacenc, sha2 | Yes | 1.88 | A05 |
-| `sonarithm-i18n` | Message catalogues (`locales/<locale>/*.ftl`, shared with `@sonarithm/i18n`), locale formatting of numbers and dates, spoken unit names, the `en-XA` pseudo-locale and its check (12 §5) | fluent-bundle, ICU4X (`icu_decimal`, `icu_datetime`) | Yes | 1.88 | B02 |
-| `sonarithm-stream` | Live source adapters with backpressure and reconnect | core, data, tokio, tokio-tungstenite, serialport, rumqttc, rosc | No | 1.88 | B06 |
-| `sonarithm-speech` | Optional self-voicing: the `Speaker` trait, a silent recorder, and the platform engine behind the opt-in `system` feature | core; tts (optional) | No | 1.88 | B03 |
-| `sonarithm-app` | Projects (`.sonarithm` bundles), sessions, undo/redo (command pattern), job queue, profiles, settings, the IPC protocol ([ADR-0017](../decisions/0017-ipc-protocol-v1.md)) | facade, compiler, render, audio, export, data | No | 1.88 | B01 |
-| `sonarithm` | Facade: stable public API (`Sonarithm::compile`, `render_to_file`, builders) | all library crates (feature-gated) | Yes | 1.88 | A07 |
-| `sonarithm-cli` | `sonarithm` binary: `render`, `play`, `validate`, `schema`, `describe`, `lint`, `inspect` | facade, app, clap, miette | No | 1.88 | A07 |
-| `sonarithm-py` | Python module (`sonarithm._core`) | facade, pyo3, numpy, arrow (C Data Interface) | No | 1.88 | A07 |
+| `sonarithm-core` | Foundational types: units (`Hz`, `Cents`, `Db`, `Seconds`, `Frames`), IDs, `Score` IR, `EngineCapability` traits, `Provenance`, `Diagnostic`, error types. **No I/O.** | serde, thiserror, arrow-schema | Yes | 1.89 | A03 |
+| `sonarithm-spec` | Spec structs, JSON (de)serialization, JSON Schema export, semantic validation, version migration, Erie/Vega-Lite importers | core, serde_json, schemars | Yes | 1.89 | A03 |
+| `sonarithm-data` | `DataBundle` over Arrow, file sources (CSV, JSON, Parquet, Arrow IPC, XLSX/ODS), type and concept inference, transforms, M4/LTTB downsampling, fingerprints | core, arrow, parquet, csv, calamine, jiff | Partial (no fs) | 1.89 | A04 |
+| `sonarithm-compiler` | Pipeline orchestration, engine registry, diagnostics aggregation, spec → Score | core, spec, data | Yes | 1.89 | A03 (skeleton), A06 |
+| `sonarithm-dsp` | Oscillators, envelopes, filters, panners, granular, wavetable, modal nodes; ISO 226 compensation; EBU R128 meter | core, fundsp, rubato, realfft, ebur128 | Yes | 1.89 | A05 |
+| `sonarithm-render` | RenderGraph, Scheduler, `RenderPlan`, voice pool, transport, real-time-safe command and telemetry channels; offline driver | core, dsp, rtrb, triple_buffer, basedrop, atomic_float | Yes | 1.89 | A05 |
+| `sonarithm-audio` | `AudioBackend` trait; cpal backend; device enumeration and hot-plug; latency reporting | render, cpal | Via cpal WebAudio | 1.89 | A05 |
+| `sonarithm-export` | WAV/FLAC writers; writes the bytes of AXONOTE's `midi-file` sink to disk (C04); render manifest (`*.render.json`); speech/cue sidecar | core, render, hound, flacenc, sha2 | Yes | 1.89 | A05 |
+| `sonarithm-i18n` | Message catalogues (`locales/<locale>/*.ftl`, shared with `@sonarithm/i18n`), locale formatting of numbers and dates, spoken unit names, the `en-XA` pseudo-locale and its check (12 §5) | fluent-bundle, ICU4X (`icu_decimal`, `icu_datetime`) | Yes | 1.89 | B02 |
+| `sonarithm-stream` | Live source adapters with backpressure and reconnect | core, data, tokio, tokio-tungstenite, serialport, rumqttc, rosc | No | 1.89 | B06 |
+| `sonarithm-speech` | Optional self-voicing: the `Speaker` trait, a silent recorder, and the platform engine behind the opt-in `system` feature | core; tts (optional) | No | 1.89 | B03 |
+| `sonarithm-app` | Projects (`.sonarithm` bundles), sessions, undo/redo (command pattern), job queue, profiles, settings, the IPC protocol ([ADR-0017](../decisions/0017-ipc-protocol-v1.md)) | facade, compiler, render, audio, export, data | No | 1.89 | B01 |
+| `sonarithm` | Facade: stable public API (`Sonarithm::compile`, `render_to_file`, builders) | all library crates (feature-gated) | Yes | 1.89 | A07 |
+| `sonarithm-cli` | `sonarithm` binary: `render`, `play`, `validate`, `schema`, `describe`, `lint`, `inspect` | facade, app, clap, miette | No | 1.89 | A07 |
+| `sonarithm-py` | Python module (`sonarithm._core`) | facade, pyo3, numpy, arrow (C Data Interface) | No | 1.89 | A07 |
 | `sonarithm-desktop` | Tauri host: commands, channels, a11y bridge, menus, updater | app, tauri | No | 1.90 (Tauri) | B01 |
 | `sonarithm-plugin-host` | wasmtime component host for engine plugins (compile-time only) | core, wasmtime | No | 1.96 (wasmtime) | D05 |
-| `sonarithm-wasm` | Browser build: compile + WebAudio render | facade, wasm-bindgen | Yes | 1.88 | D05 |
-| Engine crates (9) | One per engine (see [07-engines.md](07-engines.md)) | core, spec, data (+ dsp for Voice providers) | Yes (except stream-facing parts) | 1.88 | Per roadmap |
-| `sonarithm-plotsona` | Chart ingestion, exact first: container sniffing, input budgets, Office chart, chart JSON, SVG and vector PDF extractors, axis calibration, chart templates | core, spec, data, zip (Deflate only), roxmltree ([C01-T02](../engineering/supply-chain-and-licensing.md#c01-plotsonas-parsers-and-corpus-tools-c01-t02-checked-2026-10-26)) | Yes | 1.88 | C01 |
-| `sonarithm-plotsona-ml` | ML-assisted chart extraction | plotsona, tract-onnx; ort (feature) | No | ≥1.88 | D04 |
-| `sonarithm-curvasona` | Functions: the `function` source over the `expr` facade (own parser, limits and symbolic derivatives; exmex evaluation), sampling, critical points, cues, audification | core, spec, data, exmex ([C03-T01](../engineering/supply-chain-and-licensing.md#c03-curvasona-crates-c03-t01-checked-2026-10-31)) | Yes | 1.88 | C03 |
-| `sonarithm-axonote-live` | AXONOTE's live sinks: MIDI output ports and the OSC UDP socket, driven from the control thread, never the audio thread. The engine crate encodes; this crate only does device and socket I/O. The app core opens a socket only after an explicit user action (ADR-0012) | axonote, core, midir (feature `midi`); `std::net` (feature `osc`) | No | 1.88 | C04 |
+| `sonarithm-wasm` | Browser build: compile + WebAudio render | facade, wasm-bindgen | Yes | 1.89 | D05 |
+| Engine crates (9) | One per engine (see [07-engines.md](07-engines.md)) | core, spec, data (+ dsp for Voice providers) | Yes (except stream-facing parts) | 1.89 | Per roadmap |
+| `sonarithm-plotsona` | Chart ingestion, exact first: container sniffing, input budgets, Office chart, chart JSON, SVG and vector PDF extractors, axis calibration, chart templates | core, spec, data, zip (Deflate only), roxmltree ([C01-T02](../engineering/supply-chain-and-licensing.md#c01-plotsonas-parsers-and-corpus-tools-c01-t02-checked-2026-10-26)) | Yes | 1.89 | C01 |
+| `sonarithm-plotsona-ml` | ML-assisted chart extraction | plotsona, tract-onnx; ort (feature) | No | ≥1.89 | D04 |
+| `sonarithm-curvasona` | Functions: the `function` source over the `expr` facade (own parser, limits and symbolic derivatives; exmex evaluation), sampling, critical points, cues, audification | core, spec, data, exmex ([C03-T01](../engineering/supply-chain-and-licensing.md#c03-curvasona-crates-c03-t01-checked-2026-10-31)) | Yes | 1.89 | C03 |
+| `sonarithm-axonote-live` | AXONOTE's live sinks: MIDI output ports and the OSC UDP socket, driven from the control thread, never the audio thread. The engine crate encodes; this crate only does device and socket I/O. The app core opens a socket only after an explicit user action (ADR-0012) | axonote, core, midir (feature `midi`); `std::net` (feature `osc`) | No | 1.89 | C04 |
 
 ## 3. Dependency rules (enforced)
 

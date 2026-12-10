@@ -77,8 +77,8 @@ pub use chart::{Chart, read_chart_bytes, summary_diagnostic, summary_sentence};
 pub use compiled::{Compiled, Description, DiagnosticCounts, Summary, TrackSummary};
 pub use error::Error;
 pub use function::{
-    CriticalPoint, ExpressionCheck, FUNCTION_DURATION_S, Function, check_expression, function_spec,
-    read_function, read_function_with_ids,
+    CriticalPoint, ExpressionCheck, FUNCTION_DURATION_S, Function, check_expression,
+    function_analysis, function_spec, read_function, read_function_with_ids,
 };
 pub use quick::{QUICK_DATASET, Quick};
 pub use render::{
@@ -93,17 +93,18 @@ pub use sonarithm_curvasona::audify::{
 };
 pub use sonarithm_plotsona::{
     Budgets, ChartData, ChartType, ClassCounts, CorrectionRecord, CorrectionSet, ExtractOptions,
-    ExtractionReport, SeriesReport,
+    ExtractionReport, Point, Series, SeriesReport, XValue,
 };
 
 /// A raster chart before it is read (C02-T10, ADR-0017 "Raster calibration"): inspect the
 /// image, and check a calibration as it is entered, without extracting.
 pub mod raster {
-    pub use sonarithm_plotsona::raster::PixelRect;
     pub use sonarithm_plotsona::raster::preview::{
-        AxisFit, CalibrationCheck, MAX_VALUES, RasterInfo, ReadValue, anchor_area, anchors_outside,
-        check, inspect,
+        AxisFit, CalibrationCheck, ColourMask, MAX_VALUES, PixelMap, RasterInfo, ReadValue,
+        anchor_area, anchors_outside, check, inspect, inspect_image, iso_from_ms, pixel_of,
+        series_past,
     };
+    pub use sonarithm_plotsona::raster::{PixelRect, Raster};
 }
 pub use spec::{Migration, Spec};
 

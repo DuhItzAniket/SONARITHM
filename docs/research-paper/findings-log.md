@@ -1042,6 +1042,56 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-260 · Removing only the mean made a noisy trend look periodic; removing a least-squares line fixed it
+
+- **Date:** 2026-11-28 · **Phase:** C05 · **Type:** engineering (detector design) · **Status:** new
+- **Statement:** a02-closeout's review of #520 found that `periodicity` reported false periods on ordinary trending data.
+  - **The method:** the autocorrelation removed only the series' mean. A trend's slowly decaying autocorrelation then had noise peaks above the 0.5 threshold.
+  - **The size of it, in the review's simulation:** 100 points of 0.1·i + N(0, 1) gave a period in about 51 % of seeds ("period 11 rows, r = 0.62"). White noise gave 0 of 200, and a random walk 2 of 200.
+  - **Why the tests missed it:** they used a noise-free ramp only.
+- **Fix:** subtract the least-squares line over the row index before the autocorrelation (`detrended`, O(n)). If what the line leaves is below a 10⁻¹² share of the spread, it is a straight line's rounding residue, and the series is not periodic. The method is recorded as `detrended-autocorrelation`.
+- **Measured after the fix (HW-01, 100 seeds each):**
+  - **GEN-012 with a 25-point sine:** period found 100 of 100 (as before).
+  - **GEN-012 noise alone:** 0 of 100 false alarms (as before).
+  - **A noisy trend (GEN-011 with no spikes or sine, slope 0.1 per point, σ = 1, 100 points):** 0 of 100 false alarms. It joins the false-alarm set.
+  - **The noisy-ramp unit test:** 200 seeds, at most 10 allowed.
+  - **Agreement with augurs-seasons' periodogram:** still 50 of 50 GEN-012 series.
+- **Also from the review:**
+  - Trend-segment labels now use the same robust range as the turns (F-209). On humidity's sawtooth with one spike, every segment had been "flat".
+  - `changepoints` takes the smallest step as the noise when the differences' MAD is 0, so a noise-free step is a change (INFER).
+  - It centres values before its prefix sums, so an offset of 10⁸ adds no false changes.
+  - Change points on GEN-012: precision 0.9868, recall 1.0 (unchanged).
+- **Evidence:** `f_260_a_noisy_ramp_is_not_periodic`, `c05_t03_periodicity_on_gen_012` (with the noisy-trend set), `a_noise_free_step_is_a_change`, `a_large_offset_changes_nothing`, and the `two_series_annotations` snapshot with trend segments.
+- **Evidence level / confidence:** EV-D / Strong for the noisy trend (a generated set with ground truth); Moderate for the zero-noise fallback (constructed cases, INFER).
+- **Affects:** `detect/periodicity.rs`, `detect/trends.rs`, `detect/changepoints.rs`; `periodicity`'s and `trend-segments`' parameters.
+
+### F-209 · One spike widened the extrema band until it hid every other reversal
+
+- **Date:** 2026-11-28 · **Phase:** C05 · **Type:** engineering (detector design) · **Status:** new
+- **Statement:** a02-closeout's review of #506 found that `extrema`'s hysteresis band was 10 % of the full value range, outliers included. One spike could therefore widen it past every real swing.
+  - **The test series:** in `two_series`, humidity is a 1.5-unit sawtooth around 40 with one spike to 95. Its band was 5.5, so no reversal of the sawtooth counted.
+  - **Fix:** the band is 10 % of the robust range, from the 5th to the 95th percentile (`RANGE_PERCENTILES`, INFER), or of the full range when that is zero, so a lone spike in a flat series is still a turn.
+- **Measured effect:**
+  - The humidity band falls to 0.15, and the sawtooth's turns appear: the reviewed `two_series_annotations` snapshot gains the humidity series' local extrema (rows 3, 4, 7, 8, 13, 15, 16, …).
+  - GEN-001's reversal counts are still found exactly, and T03's trend-segment and change-point tests pass unchanged.
+  - `f_209_one_spike_does_not_hide_the_reversals` holds a spike of 100 over swings of 5.
+- **Evidence level / confidence:** EV-D / Moderate: constructed and generated series. The percentiles are INFER (ADR-0031), not measured on real data.
+- **Affects:** `detect/extrema.rs` (`extrema` and `trend-segments` through `turns`); their annotations' parameters (`rangeLow`, `rangeHigh`).
+
+### F-207 · Theil–Sen end lines find every end spike, but raise false alarms at ordinary ends to seven times the interior rate
+
+- **Date:** 2026-11-28 · **Phase:** C05 · **Type:** engineering (detector design) · **Status:** new
+- **Statement:** #507 asked whether the outliers' first and last values, which the symmetric moving median never judges (F-205), can be judged by predicting each from a Theil–Sen line through its next 10 values. Measured on GEN-011 (5 spikes of 8σ, noise σ = 1, 200 points), on flat, sloped (0.05 per row) and periodic (sine of amplitude 2) bases, on HW-01, with both halves reported.
+- **End spikes found (spikes forced at both ends, 1000 seeds per base, 2000 end spikes):** `Skip` finds none, by design. `TheilSen` finds all of them (recall 1.0) on every base, the periodic one included, where the line's curvature error was the worry. End precision is 1.0 here by construction: with both ends spiked, every end finding is a hit.
+- **False alarms at ordinary ends (the same bases and seeds, no end spikes, 2000 end values per base):** `Skip` gives 0. `TheilSen` gives 16 (0.80 %), 17 (0.85 %) and 18 (0.90 %) on the flat, sloped and periodic bases.
+  - The interior's rate is about 0.12 % per value: some 240 false alarms in 198 000 interior values, from its precision of 0.930 to 0.955.
+  - So the ends would be judged with about seven times the interior's false-alarm rate. A first run with 100 seeds had 1 false alarm per base and could not tell the two apart.
+- **Interior:** recall 1.0 in every case. Its precision rises slightly with `TheilSen` (0.940 → 0.955 flat, 0.938 → 0.954 sloped, 0.930 → 0.945 periodic), because the judged end residuals enter the MAD.
+- **Decision (rule 5, the coordinator's bar "ends at least as good as the interior"):** the recall half supports the change and the false-alarm half does not. So `END_FIT` stays `Skip`, and `TheilSen` stays an experimental option. Descriptions and the module documentation say the first and last values are not judged.
+- **Evidence:** `f_207_outlier_ends_against_the_interior` (100 seeds in CI; the 1000-seed run was local, with only the seed count changed).
+- **Evidence level / confidence:** EV-D / Moderate: one spike size (8σ) and one window (10). A smaller window, or a curvature term, might lower the end false alarms; not measured.
+- **Affects:** `detect/outliers.rs` (`EndFit`, `END_FIT`, `END_WINDOW`; annotations record `endFit` and `endWindow`); GEN-011's `ends` and `slope` options.
+
 ### F-208 · The outlier detector's zero-MAD fallback called every small step in sparse or integer data an outlier
 
 - **Date:** 2026-11-28 · **Phase:** C05 · **Type:** engineering (detector design) · **Status:** new
@@ -1051,7 +1101,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
   - **A flat integer reading:** 20 °C with two 21s gave both 21s (z 16).
   - **Fix:** on the fallback path only, a value is an outlier if its z exceeds 3.5 **and** its residual is at least `FALLBACK_SEPARATION` = 3 times the largest residual among the other values. Both cases above then give none, and a lone spike in a flat series (50 among 5s) is still found.
 - **Why not a share of the value range (the review's suggestion):** the range includes the value being judged, so a lone step is 100 % of it in every case. The 21 among 20s, the 2 among 0s and 1s, and the 50 among 5s all score the same, and no share can keep the third while dropping the first two. Separation from the other residuals does.
-- **Cost:** two equal spikes in a flat series do not stand apart from each other, so neither is reported (`f_208_two_equal_spikes_in_a_flat_series_are_not_separated`). The normal path (a nonzero MAD), which F-205 measured, is unchanged.
+- **Cost, stated exactly (a02-closeout's check):** in zero-MAD data, a spike is not reported whenever another residual is at least a third of its size. Two equal spikes in a flat series are one case. Another is daily counts of mostly 0 with a 12 and a 5: the 12 is less than 3 × 5, so neither is reported. Tests: `f_208_two_equal_spikes_in_a_flat_series_are_not_separated` and `f_208_a_spike_within_three_times_another_is_not_separated`. The normal path (a nonzero MAD), which F-205 measured, is unchanged.
 - **Evidence:** the unit tests `f_208_a_flat_integer_series_with_small_steps_has_no_outliers`, `f_208_sparse_counts_have_no_outliers` and `a_zero_mad_falls_back_to_the_mean_absolute_deviation`. GEN-011's precision and recall are as before, since its noise never gives a zero MAD.
 - **Evidence level / confidence:** EV-D / Moderate: a review finding with constructed cases. The factor 3 is INFER (ADR-0031), not measured on real sparse data.
 - **Affects:** `detect/outliers.rs`; every `outliers` annotation's parameters (`fallbackSeparation`); ADR-0031's INFER list.
@@ -1075,6 +1125,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
   - **Inside each 21-value window (the Hampel identifier):** precision 0.8657 and recall 0.9800, with 76 false positives. Twenty-one values estimate the MAD too loosely, and noise crosses 3.5.
   - **Adopted: the residual from a 21-value moving median, then one robust z over all residuals:** precision 0.9579 and recall 1.0000, with 22 false positives. The moving median removes the base, and the MAD comes from every value.
 - **A second effect:** a window cut short at an end is not centred, so on a slope its median leaves every value near the end looking like an outlier. A unit test on a straight rise found it. Windows are therefore symmetric and shrink toward the ends, so the first and last values are never judged.
+- **Limitation:** the first and last values of a series are never judged, so a spike in either is not reported. The detector's documentation says so, C05-T05's descriptions will, and judging the ends against a local trend is #507.
 - **Not a result:** the threshold (3.5) and the window (21) are INFER (ADR-0031). No sonification study sets them, and the rates above are for GEN-011's defaults only.
 - **Evidence:** `crates/engines/sonarithm-echometric/src/detect/outliers.rs`; `c05_t02_outliers_precision_and_recall_on_gen_011` (it asserts both rates ≥ 0.95 and prints the measured ones); `a_spike_against_a_slope_is_found`; the reference test `robust_z_scores_match_statrs` (statrs's medians, `crates/engines/sonarithm-echometric/reference`).
 - **Evidence level / confidence:** EV-D / Moderate: measured on one synthetic generator. Real series with level shifts or seasonality need C05-T03's change points before outliers are trusted on them.
@@ -1403,6 +1454,42 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** PB-09; A02-T05; ADR-0002 Confirmation (1); B01-T04
 - **Papers:** P07
 
+### F-228 · A React Aria tab panel whose content loads on demand stays a Tab stop for a moment, and WebKit then drops the focus to the page
+
+- **Date:** 2026-11-26 · **Phase:** B05-T03 · **Type:** engineering (accessibility, focus) · **Status:** new
+- **Statement:** React Aria's `TabPanel` takes `tabindex="0"` while it holds nothing tabbable, and drops it when a mutation observer sees a tabbable child. The Spec tab's editor loads on demand (PB-07), so for a moment after it appears the panel is still a Tab stop.
+  - **Chromium:** Tab from the tab list reached the editor in every run.
+  - **WebKit (Playwright 1.65.1, Windows):** in about two of three runs, a Tab pressed right after the editor appeared focused the panel; the panel then lost its tabindex while focused, and the focus fell to `<body>`.
+  - **Settling:** polled every 200 ms, the panel had no tabindex at the first poll.
+- **Fix (test):** the E2E waits for the panel to lose its tabindex before pressing Tab. The app is unchanged; a person is unlikely to press Tab within that moment, but a screen reader's quick navigation could.
+- **Open:** whether to keep the panel's tabindex in step with the lazy content (for example by giving the loading text a focusable role, or by making the editor part of the first render). To be checked with NVDA in the HP-07 walkthrough.
+- **Evidence:** `apps/desktop/e2e/spec.spec.ts` (`openSpecTab`); `react-aria` 3.53.1 `useHasTabbableChild` (a mutation observer; its `attributeFilter` names `tabIndex`, and HTML attribute names are lower case, so a tabindex change alone may not trigger a re-check; not confirmed).
+- **Evidence level / confidence:** EV-B / Moderate (reproduced in WebKit only; the cause is read from the source, not traced)
+- **Affects:** any React Aria tab panel whose content is loaded on demand
+- **Papers:** none yet
+
+### F-229 · CodeMirror's styles go in a `<style>` element, which a CSP without `'unsafe-inline'` blocks unless it has the page's nonce
+
+- **Date:** 2026-11-26 · **Phase:** B05-T03 · **Type:** engineering (security) · **Status:** new
+- **Statement:** CodeMirror 6 mounts its base theme through `style-mod` 4.1.5. On a document (not a shadow root) it adds a `<style>` element to `<head>`; it uses constructable stylesheets only for shadow roots. The desktop CSP is `style-src 'self'` with no `'unsafe-inline'` (09 §4), so that element needs a nonce.
+- **Route:** Tauri 2 replaces every `__TAURI_STYLE_NONCE__` in a served HTML page with a fresh random nonce and adds it to `style-src` (`tauri` 2.12.5 `manager::replace_csp_nonce`, tauri-utils `STYLE_NONCE_TOKEN`). `index.html` carries it on `<meta property="csp-nonce">`, and the editor passes it to `EditorView.cspNonce`. The CSP is not weakened.
+- **Evidence:** `style-mod` `StyleSet` constructor; `tauri` 2.12.5 `src/manager/mod.rs`. Checked in the desktop app (debug build, WebView2, Windows, 2026-11-26) through the remote-debugging port: the meta's token was replaced by a nonce, CodeMirror's `<style>` carried it, the editor rendered styled (`.cm-editor` `display: flex`, gutters, line numbers, the error mark), and the console had no CSP report. A `<style>` added without the nonce was refused with "Applying inline style violates … style-src 'self' 'nonce-…'", so the policy was in force.
+- **Evidence level / confidence:** EV-B / Strong on WebView2; WKWebView and WebKitGTK follow the same nonce route, unchecked locally
+- **Later check (2026-11-28, #505):** the same way, CodeMirror's popups were opened under the real CSP: a diagnostic's hover tooltip, the search panel (Primary+F) and the completion popup (Primary+I) with its info tooltip were drawn and placed (the tooltips `position: fixed`, the panel sticky), and the console had no CSP message. The HP-07 walkthrough repeats these three on each platform.
+- **Affects:** 09 §4; `apps/desktop/index.html`, `apps/desktop/src/spec/nonce.ts`
+- **Papers:** none yet
+
+### F-230 · React Aria's number field is a text box, so a unit spoken in words needs a spin button of our own
+
+- **Date:** 2026-11-26 · **Phase:** B05-T02 · **Type:** engineering (accessibility) · **Status:** new
+- **Statement:** `react-aria` 3.53.1's `useNumberField` gives its input the text box role with `aria-roledescription="Number field"` and no `aria-valuenow`, `aria-valuemin` or `aria-valuemax`. Adding `aria-valuetext` to it fails axe's `aria-allowed-attr`: the attribute is not allowed on a text box. So React Aria's number field cannot say a value with its unit in words ("1,400 hertz"), which keyboard §5.8 asks for, and its `Intl` formatting has no hertz anyway (F-171).
+- **Fix:** `UnitNumberField` (`@sonarithm/ui`, #389) is a spin button built from React Aria's `useSpinButton` and `useField` hooks, as the Slider is from its slider hooks: `aria-valuetext` is the value with its unit in words, `aria-valuenow`, `aria-valuemin` and `aria-valuemax` carry the number and range, and the description repeats the range and any default. React Aria announces a changed value text while the field has the focus, so a typed "1.2 kHz" is heard as "1,200 hertz" once committed. An entry that is not a number in the unit stays as typed and is marked invalid, while the value (and so the value text) stays the last valid one.
+- **Caveat:** `useSpinButton` is not re-exported from `react-aria`'s root; it comes from the package's `react-aria/private/spinbutton/useSpinButton` subpath. The catalogue pins `react-aria` exactly, and the story's keyboard test checks the role, value text and announcement, so an upgrade that changes the hook fails a test rather than the user. Whether an editable spin button reads well in each screen reader is for the HP-07 walkthrough (React Aria chose a text box partly for iOS VoiceOver, which is not a SONARITHM target).
+- **Evidence:** the first version's axe failure and accessibility tree in Chromium; the `UnitNumberField` story; `react-aria` `useNumberField.mjs` and `useSpinButton.mjs`.
+- **Evidence level / confidence:** EV-B / Strong for the roles and attributes; screen-reader behaviour unchecked
+- **Affects:** keyboard-and-navigation §5.8; design-language §11 (NumberField); any field that says a unit
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)
@@ -1465,4 +1552,54 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** the CI crash input (4437 bytes, SHA-1 500dcd70…), committed as `crates/engines/sonarithm-plotsona/fuzz/corpus/pdf_chart/seed-regression-cid-widths-overflow`; `tests/fuzz_regressions.rs` (no panic hook, every `seed-regression-*` PDF through the fuzz target's check); `pdf/content.rs` tests `cid_widths_never_overflow_or_run_away` and `a_repeated_cmap_range_is_bounded`.
 - **Evidence level / confidence:** EV-C / Strong (the crash input reproduced, then passed)
 - **Affects:** C01-T08 (the PDF tier), #510
+
+### F-242 · Thin, one-colour axis groups removed 12 axis misreads in the raster corpus and changed no clean line or bar score; area fills are still not read
+
+- **Date:** 2026-11-28 · **Phase:** C02 (maintenance, #516) · **Type:** engineering (accuracy) · **Status:** recorded
+- **Statement:** `find_axes` accepted any group of adjacent long dark lines as an axis, so an area chart's fill, or a column of dark bars, passed for one. Accepting only thin groups (at most 4 lines, or 1 % of the image) of one colour (a mean colour within 40 per channel) removes those misreads without moving any clean score.
+  - **The axes, before and after,** on all 36 DS-007 corpus PNGs:
+    - vl-area@1x and @2x read the fill as both axes and the plot area as `[419, 33]` to `[799, 283]` (and its 2x double); now they find no axes.
+    - vl-bar (4 renders) and plotly-bar (4 renders) read a bar as the y axis; now they find none.
+    - d3-bar and d3-line at 1.5x moved their axes by half a pixel (826 to 826.5, 106 to 105.5), because the colour rule splits off an anti-aliased edge row.
+    - The other 22 images are unchanged.
+  - **Accuracy, with the C02-T08 harness,** which now also scores area charts (reported, not held to the bar):
+    - every clean line and bar render scores exactly as before, and both runs meet the C02 bar;
+    - JPEG renders, which are reported only, mostly improved: d3-bar's points went from 1–2 to 5–9 per render (RMS-F1 from about 0.29–0.33 to 0.71–0.999), and d3-line@1x at q90 has the right class again. `d3-bar@1.5x` at q90 now finds 8 points but with a median error of 47 %.
+  - **What remains:** the area charts read 1 point before and after, at all variants except JPEG q60. The raster extractor does not read area fills yet, so area charts stay "reported" in the harness. That is a gap for the extractor, not for `find_axes`.
+- **Evidence:** `crates/engines/sonarithm-plotsona/src/raster.rs` (`outer_line`, `max_axis_thickness`, `SAME_COLOUR`), `raster/tests.rs` (`a_filled_area_is_not_read_as_axes`), `accuracy/raster.rs` (`REPORTED`); the before and after runs used the same harness, with only `raster.rs` swapped (#516's parent commit against the fix), at 2026-11-28 on Windows.
+- **Evidence level / confidence:** EV-C / Strong (all 36 corpus images and every variant measured both ways)
+- **Affects:** C02-T02, C02-T08, #516, #518 (the spec path's fallback order is measured next)
+- **Papers:** none
+
+### F-244 · On the DS-007 raster corpus, reading the anchors' box before the detected plot area changes no score and moves no test record
+
+- **Date:** 2026-12-06 · **Phase:** C02 (maintenance, #518) · **Type:** engineering (accuracy) · **Status:** resolved (closed by documentation)
+- **Statement:** the spec path's area fallback order (#518): with no `plot_area`, the raster extractor reads the area the axis lines bound, else the box the anchors span. The app reads the anchors' box first since #517. The two orders were measured on the same corpus and give the same result:
+  - **Accuracy:** the C02-T08 harness, run both ways (`measure_518_spec_path_area_order`, the anchors' box written into the calibration as its `plot_area`), gives two identical reports, line for line. That covers all 36 PNGs and every JPEG variant, held and reported.
+  - **Records:** `plot_area` in `raster/extract.rs` was swapped by hand (the detected area skipped), and the whole workspace test suite run. All 1458 tests passed: no golden Score, snapshot or replication record moved.
+  - **Why:** the corpus's hand calibrations put anchors on the outermost ticks, and the anchors' box is widened by half a category or 2 % of the span, so on these charts it covers the same marks as the axis lines' area.
+  - **What it does not show:** a chart whose ticks stop well inside its axes, or anchors placed on inner ticks, would read differently. The corpus has none, so the order is a design choice here, not one the measurement settles.
+- **Decision (coordinator, 2026-12-06):** the spec path is aligned only if a measurement favours it, and this one is neutral. So specs and the CLI keep the detected area first, the desktop app keeps the anchors' area, and both behaviours are documented: RFC-0005 "Reading in the app", [10 §C02-T03](../architecture/10-ingestion-and-extraction.md) and the CLI README. #518 is closed by documentation; revisit it if a corpus with anchors on inner ticks shows a difference.
+- **Evidence:** `crates/engines/sonarithm-plotsona/src/accuracy/raster.rs` (`scores(anchors_first)`, the ignored measurement test); the hand swap of `plot_area` in `raster/extract.rs`, reverted after the run; 2026-12-06 on Windows, at feat/c02-t11-v2 on local/integration 4359795c.
+- **Evidence level / confidence:** EV-C / Moderate (the whole corpus both ways, but the corpus has no chart where the two areas differ)
+- **Affects:** #518, C02-T08, C02-T10
+- **Papers:** none
+
+### F-252 · Raising the workspace `rust-version` made cargo re-pick dependency edges among versions already locked
+
+- **Date:** 2026-12-07 · **Phase:** maintenance (RUSTSEC-2026-0628, ADR-0034) · **Type:** engineering (supply chain, reproducibility) · **Status:** new
+- **Statement:** with cargo 1.99, `cargo update -p pin-project-lite --precise 0.2.19` changed only pin-project-lite while the workspace declared `rust-version = "1.88"`. The same command after raising it to 1.89 also rewrote eight dependency edges between versions that were already in Cargo.lock: tempfile now takes getrandom 0.3.4 and windows-sys 0.52.0 (was 0.4.3 and 0.61.2); rustix, errno and winapi-util take windows-sys 0.52.0; dirs-sys and winreg take 0.59.0; bindgen and cssparser-macros take syn 3.0.10 (was 2.0.119). No package was added or removed by it, and every version picked is compatible with 1.89 (windows-sys 0.52/0.59/0.61 declare 1.56/1.60/1.71, getrandom 0.3.4/0.4.3 declare 1.63/1.85, both syn versions 1.71).
+- **Reading:** edition 2024's MSRV-aware resolver re-resolves edges that more than one locked version satisfies whenever `rust-version` changes. The result is deterministic, and a `--locked` build needs it, so an MSRV change and its lockfile go in one commit. `cargo deny check` (advisories, bans, licences, sources) passed with it.
+- **Evidence:** `fix/deny-calamine-pin-project` (5cca638f, rebased on 634ae95f); a structural diff of the two lockfiles (per-package dependency sets); the crates.io index's `rust_version` fields (2026-12-06)
+- **Evidence level / confidence:** EV-C / Strong for what changed; Moderate for the cause (inferred from the before and after, not from cargo's source)
+- **Affects:** ADR-0034; supply-chain-and-licensing (lockfile policy)
+
+### F-290 · A function opened in the desktop app had no critical-point insights, because Quick spec never asked for them
+
+- **Date:** 2026-12-06 · **Phase:** C03 (C03-T08c) · **Type:** engineering (integration gap) · **Status:** resolved
+- **Statement:** CURVASONA finds a function's zeros, extrema and asymptotes only when the spec asks for them (`analysis.detect: ["critical-points"]`). The facade's own function spec asks for them. But in the desktop app, `function_open` sets no spec, and Quick spec built its spec from the facade's generic `quick()`, which adds no analysis. So a function opened in the app had no insights: N and Shift+N in the chart explorer found nothing, and the function's cues had no earcons. The critical-point list still showed the points, from `function_open`'s reply, which hid the gap. Every unit and E2E test passed, because each covered one side.
+- **The fix:** `sonarithm::function_analysis()` is the one analysis block. `function_spec` and the app core's `spec_quick` (for a function dataset only) both use it, so they cannot drift. Quick spec over other data is unchanged, shown by a snapshot taken with the old code.
+- **Evidence:** a read of `origin/main` (`app/functions.rs`, `app/profiles.rs::spec_quick`, `compiler/pipeline.rs::detector_id`, `sonarithm/src/function.rs::function_spec`); `crates/sonarithm-app/tests/functions.rs::a11y_28_quick_spec_on_a_function_has_its_critical_points`; `tests/profiles.rs::c03_t08c_quick_spec_on_data_is_unchanged`.
+- **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
+- **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
 - **Papers:** none

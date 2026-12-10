@@ -156,6 +156,36 @@ fn a_function_opens_as_a_dataset_the_cursor_and_the_cues_use() {
     );
 }
 
+/// C03-T08c (A11Y-23, A11Y-28): Quick spec over a function asks for its critical points, as
+/// the facade's own function spec does, so the explorer's N reaches them and the cues have
+/// their earcons. Before this, a function opened in the app had no insights at all.
+#[test]
+fn a11y_28_quick_spec_on_a_function_has_its_critical_points() {
+    let mut h = Harness::new("function-quick");
+    h.ok(&cubic());
+    let quick = h.ok(&json!({ "command": "spec_quick",
+        "args": { "dataset": "d1", "x": "x", "y": "y" } }));
+    let text: Value = serde_json::from_str(quick["text"].as_str().unwrap()).unwrap();
+    assert_eq!(text["analysis"], sonarithm::function_analysis());
+    let report = h.ok(&json!({ "command": "compile" }));
+    assert_eq!(report["ok"], true, "{report}");
+    let cues = report["score"]["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == "curvasona.cues")
+        .unwrap_or_else(|| panic!("no earcons: {report}"));
+    assert_eq!(cues["events"], 5, "three zeros, two extrema");
+    let moved = h.ok(&json!({ "command": "nav_move",
+        "args": { "verb": { "verb": "nextInsight" } } }));
+    assert_eq!(moved["outcome"], "moved", "{moved}");
+    // N lands on the first critical point in x order, the zero at x = -√3, with the
+    // landmark earcon; the cursor goes to the insight's point (A11Y-10).
+    assert_eq!(moved["earcon"], "E-LANDMARK", "{moved}");
+    let x = moved["cursor"]["x"].as_f64().unwrap();
+    assert!((x + 3f64.sqrt()).abs() < 1e-9, "N lands on a zero: {moved}");
+}
+
 #[test]
 fn a_function_that_cannot_be_sampled_is_an_error_with_its_code() {
     let mut h = Harness::new("function-bad");
@@ -285,4 +315,57 @@ fn rfc_0002_12_autosave_keeps_a_function_and_recovers_it() {
     assert_eq!(datasets[1]["name"], "f(x) = x^3 - 3*x", "{recovered}");
     assert_eq!(datasets[1]["available"], true);
     next.shutdown();
+}
+
+/// #498 review: `function_info` gives the function behind any open dataset by its ID: a
+/// second function as well as the first, one reopened from a project, and `null` for a
+/// dataset that is not a function.
+#[test]
+fn function_info_finds_each_function_by_its_dataset() {
+    let mut h = Harness::new("function-info");
+    let csv = h.dir.path().join("temps.csv");
+    std::fs::write(&csv, "day,temp\n1,20.5\n2,21.0\n3,19.8\n").unwrap();
+    h.ok(&json!({ "command": "dataset_open", "args": { "path": csv } }));
+    let cubic_open = h.ok(&cubic());
+    let sine_open = h.ok(&json!({ "command": "function_open",
+        "args": { "expr": "sin(x)", "domain": [0, 10] } }));
+    let info = |h: &mut Harness, id: &str| {
+        h.ok(&json!({ "command": "function_info", "args": { "dataset": id } }))
+    };
+    let cubic_id = cubic_open["dataset"]["id"].as_str().unwrap().to_owned();
+    let sine_id = sine_open["dataset"]["id"].as_str().unwrap().to_owned();
+    let cubic = info(&mut h, &cubic_id);
+    assert_eq!(cubic["reply"], "function_details");
+    assert_eq!(
+        cubic["function"], cubic_open["function"],
+        "the same as function_open gave"
+    );
+    assert_eq!(info(&mut h, &sine_id)["function"], sine_open["function"]);
+    assert_eq!(
+        info(&mut h, "d1")["function"],
+        Value::Null,
+        "a CSV is not a function"
+    );
+    let unknown = h
+        .send(&json!({ "command": "function_info", "args": { "dataset": "d99" } }))
+        .unwrap_err();
+    assert!(unknown.code.starts_with("SNR-APP-"), "{unknown}");
+    // Reopened from a project, the functions still describe themselves.
+    let spec = json!({
+        "specVersion": "0.4",
+        "data": { "source": { "kind": "dataset", "id": sine_id } },
+        "tracks": [{ "id": "t", "mark": "glide", "channels": { "pitch": { "field": "y" } } }]
+    })
+    .to_string();
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec } }));
+    let path = h.dir.path().join("functions.sonarithm");
+    h.ok(&json!({ "command": "project_save_as", "args": { "path": path, "embedData": true } }));
+    let reopened = h.ok(&json!({ "command": "project_open", "args": { "path": path } }));
+    let datasets = reopened["datasets"].as_array().unwrap();
+    let sine = datasets
+        .iter()
+        .find(|d| d["name"] == "f(x) = sin(x)")
+        .unwrap_or_else(|| panic!("{reopened}"));
+    let id = sine["id"].as_str().unwrap().to_owned();
+    assert_eq!(info(&mut h, &id)["function"], sine_open["function"]);
 }

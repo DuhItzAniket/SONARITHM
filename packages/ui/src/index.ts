@@ -76,6 +76,8 @@ export {
   type MenuButtonProps,
   MenuItem,
   type MenuItemProps,
+  MenuSection,
+  type MenuSectionProps,
   MenuSeparator,
   Submenu,
   type SubmenuProps,
@@ -87,7 +89,17 @@ export {
   type ReorderableListProps,
   type ReorderLabels,
 } from "./components/ReorderableList.tsx";
+export {
+  ProgressBar,
+  type ProgressBarProps,
+} from "./components/ProgressBar.tsx";
 export { Slider, type SliderProps } from "./components/Slider.tsx";
+export {
+  PointOverlay,
+  type OverlayPoint,
+  type PointKind,
+  type PointOverlayProps,
+} from "./components/PointOverlay.tsx";
 export {
   Radio,
   RadioGroup,
@@ -114,6 +126,11 @@ export {
 } from "./components/ToggleButton.tsx";
 export { Toolbar, type ToolbarProps } from "./components/Toolbar.tsx";
 export {
+  UnitNumberField,
+  type UnitNumberFieldProps,
+} from "./components/UnitNumberField.tsx";
+export { parseQuantity, type QuantityUnit } from "./components/quantity.ts";
+export {
   Tooltip,
   type TooltipProps,
   TooltipTrigger,
@@ -125,3 +142,4 @@ export {
   type TreeProps,
 } from "./components/Tree.tsx";
 export { THEMES, type Theme } from "./foundations/themes.ts";
+export { type Severity, SeverityIcon } from "./icons/Severity.tsx";

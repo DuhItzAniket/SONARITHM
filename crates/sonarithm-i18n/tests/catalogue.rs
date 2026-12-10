@@ -49,6 +49,13 @@ fn sample_args(style: UnitStyle) -> Args {
         .number("count", 3.0)
         .number("index", 2.0)
         .number("total", 5.0)
+        // The correction view (C02-T11).
+        .number("shown", 4.0)
+        .number("applies", 3.0)
+        .number("conflicts", 1.0)
+        .number("duplicates", 0.0)
+        .text("point", "29")
+        .text("next", "30")
         .text("unit", "furlongs")
         // Data arguments have no letters, so the pseudo-locale test sees only catalogue
         // text; selectors fall back to their default variant.
@@ -123,6 +130,33 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("keys", "20")
         .text("rule", "reserved")
         .text("other", "21")
+        // Applying k to a track (C03-T08c): the track id is data.
+        .text("track", "31")
+        // The spec editor (B05-T03).
+        .number("errors", 2.0)
+        .number("warnings", 1.0)
+        .number("notes", 4.0)
+        .text("severity", "23")
+        .number("line", 4.0)
+        .number("column", 12.0)
+        // `label` is shared with the function messages above.
+        .text("cause", "24")
+        .text("duration", "25")
+        // The export dialog (B05-T05).
+        .text("rate", "23")
+        .text("loudness", "24")
+        .text("cues", "25")
+        // Live streams (B06-T06): the target and topic are data.
+        .text("transport", "websocket")
+        .text("target", "28")
+        .text("topic", "29")
+        .text("connection", "connected")
+        .text("notices", "active")
+        .number("received", 1234.0)
+        .number("invalid", 2.0)
+        // A network file's host is data; a failed control names its action (B06-T06 review).
+        .text("host", "30")
+        .text("action", "pause")
 }
 
 #[test]

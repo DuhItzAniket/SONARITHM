@@ -88,9 +88,86 @@ pub fn prepare_value(value: Value, fields: Option<&FieldCatalog>) -> Result<Prep
     })
 }
 
+/// A spec with its data-independent defaults written in, for an inspector (B05-T02).
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Effective {
+    /// The canonical form of the spec with every default [`prepare`] would apply.
+    pub canonical: String,
+    /// One `Info` diagnostic (`SNR-SPEC-080`) per default, with its pointer and rules.
+    pub applied: Diagnostics,
+    /// Whether the spec was migrated from an older version in memory, so its pointers
+    /// differ from the text's.
+    pub migrated: bool,
+}
+
+/// The spec as the compiler will read it: migrated, parsed and with the same defaults
+/// [`prepare`] applies, by the same functions, so an inspector shows what will sound. It
+/// does not validate, so a spec that is still being edited has effective values too.
+/// Compiling the returned canonical text gives the same Score as compiling `text`.
+///
+/// # Errors
+///
+/// The syntax, version or shape diagnostic when `text` is not a spec.
+pub fn effective(text: &str) -> Result<Effective, Diagnostics> {
+    let value: Value = serde_json::from_str(text).map_err(|err| one(syntax(&err)))?;
+    let migrated = migrate_for_reading(value).map_err(|diagnostic| one(*diagnostic))?;
+    let was_migrated = migrated.path.len() > 1;
+    let spec = parse_value(migrated.value)?;
+    let (resolved, applied) = apply_defaults(&spec);
+    let canonical = to_canonical(&resolved).map_err(|err| {
+        one(Diagnostic::new(
+            &codes::INVALID_VALUE,
+            format!("The spec has no canonical form: {err}."),
+        ))
+    })?;
+    Ok(Effective {
+        canonical,
+        applied,
+        migrated: was_migrated,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// B05-T02: the effective text is a fixed point of the compiler's own pipeline. It
+    /// prepares to the same canonical form and hash as the original, and has no defaults
+    /// left to apply.
+    #[test]
+    fn b05_t02_the_effective_spec_prepares_like_the_original() {
+        let original = prepare(MINIMAL, None).unwrap();
+        let resolved = effective(MINIMAL).unwrap();
+        assert_eq!(resolved.canonical, original.canonical);
+        let again = prepare(&resolved.canonical, None).unwrap();
+        assert_eq!(again.hash, original.hash);
+        assert!(effective(&resolved.canonical).unwrap().applied.is_empty());
+        assert!(!resolved.applied.is_empty());
+        assert!(
+            resolved
+                .applied
+                .iter()
+                .all(|d| d.code.as_str() == "SNR-SPEC-080" && d.location.is_some())
+        );
+        // Every readable version is read as written, so its pointers are the text's.
+        assert!(!resolved.migrated);
+    }
+
+    /// B05-T02: a spec that does not validate yet still has effective values.
+    #[test]
+    fn b05_t02_an_invalid_spec_still_has_effective_values() {
+        let reversed = MINIMAL.replace(
+            r#""field": "anomaly""#,
+            r#""field": "anomaly", "range": { "hz": [1400, 400] }"#,
+        );
+        assert!(prepare(&reversed, None).is_err());
+        assert!(effective(&reversed).is_ok());
+        assert_eq!(
+            effective("{").unwrap_err().into_vec()[0].code.as_str(),
+            "SNR-SPEC-001"
+        );
+    }
 
     const MINIMAL: &str = r#"{ "specVersion": "0.1", "data": { "source": { "kind": "file", "path": "temps.csv" } },
   "tracks": [{ "id": "y", "mark": "tone", "channels": { "pitch": { "field": "anomaly" } } }] }"#;

@@ -53,7 +53,7 @@ test("b03_t10_b_shows_the_braille_line_and_it_follows_the_cursor", async ({
   await expect(line).toHaveValue("");
   await expect(line).toHaveAttribute("aria-disabled", "true");
   await expect(line).toHaveAttribute("tabindex", "-1");
-  await expect(line).toHaveAccessibleDescription(/Braille output is off/);
+  await expect(line).toHaveAccessibleDescription(/^Off\. /);
   await explorer(page).focus();
   await page.keyboard.press("b");
   await page.keyboard.press("ArrowRight");
@@ -188,4 +188,44 @@ test("b03_t10_turning_braille_off_from_the_field_keeps_the_focus", async ({
     .poll(() => page.evaluate(() => document.activeElement?.tagName))
     .not.toBe("BODY");
   await expect(line).toBeFocused();
+});
+
+test("b03_t10_enter_routes_to_the_cell_under_the_caret", async ({ page }) => {
+  // Keyboard §14 (#513 review): a routing press on the caret's own cell changes no
+  // selection, so Enter routes there. TODO(verify) with a real display.
+  await explorer(page).focus();
+  await page.keyboard.press("b");
+  await page.keyboard.press("Shift+B");
+  await page.keyboard.press("ArrowRight");
+  const sparkline = page.getByRole("textbox", { name: "Braille sparkline" });
+  await expect(sparkline).toBeVisible();
+  await sparkline.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => routes(page)).toBe(1);
+});
+
+test("b03_t10_the_field_follows_braille_changed_in_preferences", async ({
+  page,
+}) => {
+  // #513 review: the field's off state follows the modality however it changes.
+  const line = page.getByRole("textbox", { name: "Braille line" });
+  await expect(line).toHaveAccessibleDescription(/^Off\. /);
+  await page.keyboard.press(`${await primary(page)}+Comma`);
+  const dialog = page.getByRole("dialog", { name: "Preferences" });
+  const output = dialog.getByRole("switch", { name: "Braille output" });
+  await expect(output).not.toBeChecked();
+  await output.focus();
+  await page.keyboard.press("Space");
+  await expect(output).toBeChecked();
+  // A React Aria switch with its visible name and state; no serious axe violation.
+  await expect(output).toHaveAccessibleName("Braille output");
+  expect(await seriousViolations(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(line).toHaveAccessibleDescription(/^No point yet\./);
+  await page.keyboard.press(`${await primary(page)}+Comma`);
+  await dialog.getByRole("switch", { name: "Braille output" }).focus();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Escape");
+  await expect(line).toHaveAccessibleDescription(/^Off\. /);
 });

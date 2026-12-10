@@ -112,6 +112,21 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     keys: [],
   },
   {
+    // C02-T11, keyboard §5.12: the Points tab; unbound by default.
+    id: "view.points",
+    name: "command-view-points",
+    scope: "global",
+    keys: [],
+  },
+  {
+    // C02-T11, keyboard §5.12: the next point in a series' lowest-confidence stretch, the
+    // stretch announcements name (C02-T09, OD-07); unbound by default.
+    id: "points.nextLowestConfidence",
+    name: "command-points-next-lowest",
+    scope: "global",
+    keys: [],
+  },
+  {
     id: "app.preferences",
     name: "command-app-preferences",
     scope: "global",
@@ -184,6 +199,26 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     // Keyboard §5.3: unbound by default; reached from the toolbar and the palette.
     id: "transport.loop",
     name: "command-transport-loop",
+    scope: "global",
+    keys: [],
+  },
+  {
+    // B06-T06: scrubbing without a drag (A11Y-26), unbound by default like Loop; reached
+    // from the toolbar and the palette.
+    id: "transport.back",
+    name: "command-transport-back",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "transport.forward",
+    name: "command-transport-forward",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "transport.goToTime",
+    name: "command-transport-go-to-time",
     scope: "global",
     keys: [],
   },
@@ -425,6 +460,13 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     keys: ["V"],
   },
   {
+    // B06-T06: unbound by default; reached from the palette.
+    id: "stream.connect",
+    name: "command-stream-connect",
+    scope: "global",
+    keys: [],
+  },
+  {
     id: "mod.reset",
     name: "command-mod-reset",
     scope: "global",
@@ -449,6 +491,55 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     name: "command-table-go-to-row",
     scope: "table",
     keys: [],
+  },
+  // The spec editor (B05-T03; keyboard-and-navigation §5.9). CodeMirror keeps its editing,
+  // selection, search-panel and text-undo keys; these are the app's, so the palette lists
+  // them and users can remap them. Completion is Primary+I, never Ctrl+Space (KB-04).
+  {
+    id: "spec.edit",
+    name: "command-spec-edit",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "spec.apply",
+    name: "command-spec-apply",
+    scope: "editor",
+    keys: ["Ctrl+Enter"],
+    macKeys: ["Meta+Enter"],
+  },
+  {
+    id: "spec.nextDiagnostic",
+    name: "command-spec-next-diagnostic",
+    scope: "editor",
+    keys: ["F8"],
+  },
+  {
+    id: "spec.previousDiagnostic",
+    name: "command-spec-previous-diagnostic",
+    scope: "editor",
+    keys: ["Shift+F8"],
+  },
+  {
+    id: "spec.format",
+    name: "command-spec-format",
+    scope: "editor",
+    keys: ["Alt+Shift+F"],
+  },
+  {
+    id: "spec.complete",
+    name: "command-spec-complete",
+    scope: "editor",
+    keys: ["Ctrl+I"],
+    macKeys: ["Meta+I"],
+  },
+  {
+    // Primary+F in the editor: its search panel, before the global "Find in this region".
+    id: "spec.find",
+    name: "command-spec-find",
+    scope: "editor",
+    keys: ["Ctrl+F"],
+    macKeys: ["Meta+F"],
   },
 ];
 

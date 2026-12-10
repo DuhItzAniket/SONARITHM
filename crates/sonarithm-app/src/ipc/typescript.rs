@@ -108,6 +108,10 @@ pub fn typescript() -> String {
     declare::<DiagnosticInfo>(&mut out, &cfg);
     declare::<SpecState>(&mut out, &cfg);
     declare::<SpecPatchResult>(&mut out, &cfg);
+    declare::<crate::ipc::SpecEffective>(&mut out, &cfg);
+    declare::<crate::ipc::DefaultInfo>(&mut out, &cfg);
+    declare::<crate::ipc::ConceptInfo>(&mut out, &cfg);
+    declare::<crate::ipc::ChannelLimitsInfo>(&mut out, &cfg);
     declare::<crate::patch::PatchOp>(&mut out, &cfg);
     declare::<serde_json::Value>(&mut out, &cfg);
     declare::<CompileReport>(&mut out, &cfg);
@@ -116,6 +120,7 @@ pub fn typescript() -> String {
     declare::<TrackInfo>(&mut out, &cfg);
     declare::<PlaybackStatus>(&mut out, &cfg);
     declare::<LoopSpan>(&mut out, &cfg);
+    declare::<crate::ipc::LiveBand>(&mut out, &cfg);
     declare::<TransportState>(&mut out, &cfg);
     declare::<ClockAnchor>(&mut out, &cfg);
     declare::<crate::ipc::CursorState>(&mut out, &cfg);
@@ -158,7 +163,12 @@ pub fn typescript() -> String {
     declare::<crate::ipc::ValueAt>(&mut out, &cfg);
     declare::<crate::ipc::AxisValues>(&mut out, &cfg);
     declare::<crate::ipc::AxisTable>(&mut out, &cfg);
+    declare::<crate::ipc::FitKeys>(&mut out, &cfg);
     declare::<crate::ipc::ReadArea>(&mut out, &cfg);
+    declare::<crate::ipc::ChartPointsPage>(&mut out, &cfg);
+    declare::<crate::ipc::ChartPointInfo>(&mut out, &cfg);
+    declare::<crate::ipc::ChartImageInfo>(&mut out, &cfg);
+    declare::<crate::ipc::PointEdit>(&mut out, &cfg);
     declare::<crate::ipc::RecentProject>(&mut out, &cfg);
     declare::<crate::ipc::AutosaveInfo>(&mut out, &cfg);
     declare::<ViewRange>(&mut out, &cfg);
@@ -175,6 +185,7 @@ pub fn typescript() -> String {
     declare::<crate::settings::AnnouncerRoute>(&mut out, &cfg);
     declare::<crate::settings::GpuPreference>(&mut out, &cfg);
     declare::<crate::settings::BrailleSettings>(&mut out, &cfg);
+    declare::<crate::settings::EditorSettings>(&mut out, &cfg);
     declare::<crate::speech::SpeechRoute>(&mut out, &cfg);
     declare::<crate::ipc::AnnouncementInfo>(&mut out, &cfg);
     declare::<crate::ipc::AnnouncementClass>(&mut out, &cfg);

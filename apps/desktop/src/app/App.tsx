@@ -5,7 +5,7 @@ import type { Client, DatasetSummary, IpcTransport } from "@sonarithm/ipc";
 import { connect } from "@sonarithm/ipc";
 import { Tab, TabList, TabPanel, Tabs } from "@sonarithm/ui";
 import type { Key } from "react-aria-components";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
@@ -27,14 +27,29 @@ import { Explorer } from "../explorer/Explorer.tsx";
 import { brailleOn, visualOn } from "../explorer/effective.ts";
 import { ExplorerCommands } from "../explorer/ExplorerCommands.tsx";
 import { FunctionCommands } from "../function/FunctionCommands.tsx";
-import type { OpenedFunction } from "../function/FunctionDialog.tsx";
 import { FunctionInspector } from "../function/FunctionInspector.tsx";
 import { DatasetPlot } from "../plot/DatasetPlot.tsx";
 import { useCursor } from "../cursor/useCursor.ts";
+import { StreamConnectDialog } from "../streams/StreamConnectDialog.tsx";
+import { StreamsPanel } from "../streams/StreamsPanel.tsx";
+import { useStreams } from "../streams/useStreams.ts";
 import { DatasetTable } from "../table/DatasetTable.tsx";
+import { Inspector } from "../inspector/Inspector.tsx";
+import { ExportDialog } from "../export/ExportDialog.tsx";
+import { EditorBridge, SpecContext } from "../spec/context.ts";
+import { SpecCommands } from "../spec/SpecCommands.tsx";
+import { SpecStore } from "../spec/store.ts";
+import { PointsView } from "../points/PointsView.tsx";
+import { SUMMARY_CODE } from "../points/model.ts";
 import { useTransport } from "../transport/useTransport.ts";
 import styles from "./App.module.css";
+import { ChunkBoundary } from "./ChunkBoundary.tsx";
 import { Frame } from "./frame/Frame.tsx";
+
+// The spec editor and the diagnostics list load when their tabs first open, so CodeMirror
+// and the JSON parser stay out of the start-up bundle (B05-T03, PB-07).
+const SpecEditor = lazy(() => import("../spec/SpecEditor.tsx"));
+const DiagnosticsPanel = lazy(() => import("../spec/DiagnosticsPanel.tsx"));
 
 /**
  * Start-up facts the host passes before the page loads (`src-tauri/src/gpu.rs`): whether
@@ -62,7 +77,7 @@ type Start =
  */
 export function App({
   transport,
-  announcer,
+  announcer: route,
 }: {
   readonly transport: IpcTransport;
   readonly announcer: RoutedAnnouncer;
@@ -70,7 +85,8 @@ export function App({
   const t = useLocalizer();
   const [start, setStart] = useState<Start>({ state: "starting" });
   const client = start.state === "ready" ? start.client : null;
-  const log = useAnnouncementFeed(client, announcer);
+  // Every UI-side announcement goes through `announcer`, which also logs it (A11Y-24).
+  const { log, announcer } = useAnnouncementFeed(client, route);
   const [gpuFallback] = useState(() => startFacts().gpuFallback);
   // Said once the app is ready, and shown in the Status region: the GPU setting applies
   // after a full restart (B04-T02).
@@ -124,11 +140,13 @@ export function App({
       live = false;
     };
   }, [client]);
+  // The fields the inspector offers for a channel (B05-T02).
+  const dataFields = useMemo(
+    () => dataset?.fields.map((field) => field.name) ?? [],
+    [dataset],
+  );
   // The one cursor, Rust's (B04-T06): the table and the readout show it.
   const cursor = useCursor(client);
-  // A function opened with "New function…" (C03-T08b) becomes the shown dataset, and the
-  // Inspector lists its critical points.
-  const [opened, setOpened] = useState<OpenedFunction | null>(null);
   // The visual highlight (V, B03-T09): the plot shows the cursor only while it is on.
   const [visual, setVisual] = useState(true);
   // Braille output (B, B03-T10): the braille field says when it is off.
@@ -155,6 +173,18 @@ export function App({
   // from any tab; "Go to the chart explorer" selects the Plot tab, then focuses it.
   const explorer = useRef<HTMLDivElement>(null);
   const [workspaceTab, setWorkspaceTab] = useState<Key>("plot");
+  // Once opened, the Spec tab stays mounted (hidden while another tab shows), so its
+  // unapplied edits and their undo history survive a tab switch (B05-T03). Before that it
+  // is not mounted, so CodeMirror stays out of the start-up bundle (PB-07).
+  const [specOpened, setSpecOpened] = useState(false);
+  if (workspaceTab === "spec" && !specOpened) {
+    setSpecOpened(true);
+  }
+  const chunkFailed = (name: string) => (message: string) => (
+    <p role="alert" className={styles.error}>
+      {t.format("ui-chunk-failed", { name, cause: message })}
+    </p>
+  );
   useCommand("view.focusExplorer", () => {
     // Render the Plot tab now, so its explorer exists to take the focus.
     flushSync(() => {
@@ -171,6 +201,42 @@ export function App({
     });
     setQueryOpen(true);
   };
+  // The one spec store (B05-T03): the editor, the inspector and undo all go through it.
+  const spec = useMemo(
+    () =>
+      client === null
+        ? null
+        : { store: new SpecStore(client), bridge: new EditorBridge() },
+    [client],
+  );
+  useEffect(() => {
+    void spec?.store.refresh().catch(() => undefined);
+  }, [spec]);
+  const showSpec = () => {
+    flushSync(() => {
+      setWorkspaceTab("spec");
+    });
+  };
+  // Whether the spec editor's completion opens while typing (B05-T03): off unless set.
+  const [autoComplete, setAutoComplete] = useState(false);
+  useEffect(() => {
+    if (client === null) return;
+    let live = true;
+    client.call({ command: "settings_get" }).then(
+      (settings) => {
+        if (live) setAutoComplete(settings.editor.autoComplete);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [client]);
+  // Export audio (B05-T05): Ctrl+E, Cmd+E, and the palette.
+  const [exportOpen, setExportOpen] = useState(false);
+  useCommand("file.export", () => {
+    setExportOpen(true);
+  });
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   useCommand("app.preferences", () => {
     setPreferencesOpen(true);
@@ -180,6 +246,28 @@ export function App({
   const [chartImageOpen, setChartImageOpen] = useState(false);
   useCommand("chart.openImage", () => {
     setChartImageOpen(true);
+  });
+  // The correction view (C02-T11): a Points tab for a dataset read from a chart, which
+  // carries the extraction summary (10 §5).
+  const isChart =
+    dataset?.diagnostics.some((d) => d.code === SUMMARY_CODE) ?? false;
+  useCommand("view.points", () => {
+    if (isChart) setWorkspaceTab("points");
+  });
+  // "Next point of lowest confidence": the Points tab, then its next stretch point.
+  const [nextLowest, setNextLowest] = useState(0);
+  useCommand("points.nextLowestConfidence", () => {
+    if (!isChart) return;
+    flushSync(() => {
+      setWorkspaceTab("points");
+    });
+    setNextLowest((n) => n + 1);
+  });
+  // Live streams (B06-T06): the connect dialog asks before anything opens (ADR-0012).
+  const streams = useStreams(client);
+  const [connectOpen, setConnectOpen] = useState(false);
+  useCommand("stream.connect", () => {
+    setConnectOpen(true);
   });
 
   useEffect(() => {
@@ -214,10 +302,10 @@ export function App({
     );
 
   return (
-    <>
+    <SpecContext value={spec}>
       <Frame
         startIn={start.state === "ready" ? "project" : null}
-        top={<TransportBar transport={transportView} />}
+        top={<TransportBar transport={transportView} announcer={announcer} />}
         project={
           <p className={styles.status}>{t.format("ui-workspace-empty")}</p>
         }
@@ -227,6 +315,7 @@ export function App({
               <Tab id="plot">{t.format("ui-tab-plot")}</Tab>
               <Tab id="table">{t.format("ui-tab-table")}</Tab>
               <Tab id="spec">{t.format("ui-tab-spec")}</Tab>
+              {isChart && <Tab id="points">{t.format("ui-tab-points")}</Tab>}
             </TabList>
             <TabPanel id="plot">
               {client !== null && dataset !== null ? (
@@ -270,20 +359,63 @@ export function App({
                 startText
               )}
             </TabPanel>
-            <TabPanel id="spec">{startText}</TabPanel>
+            <TabPanel id="spec" shouldForceMount={specOpened}>
+              {client !== null ? (
+                <ChunkBoundary
+                  fallback={chunkFailed(t.format("ui-spec-editor"))}
+                  onError={() => {
+                    spec?.bridge.markUnavailable();
+                  }}
+                >
+                  <Suspense
+                    fallback={
+                      <p className={styles.status}>
+                        {t.format("ui-spec-loading")}
+                      </p>
+                    }
+                  >
+                    <SpecEditor
+                      announcer={announcer}
+                      autoComplete={autoComplete}
+                    />
+                  </Suspense>
+                </ChunkBoundary>
+              ) : (
+                startText
+              )}
+            </TabPanel>
+            {isChart && client !== null && dataset !== null && (
+              <TabPanel id="points">
+                <PointsView
+                  // A new dataset is a new view: nothing of the last one's points remains.
+                  key={dataset.id}
+                  client={client}
+                  dataset={dataset}
+                  announcer={announcer}
+                  cursor={cursor}
+                  nextLowestRequest={nextLowest}
+                />
+              </TabPanel>
+            )}
           </Tabs>
         }
         inspector={
-          client !== null && dataset !== null ? (
-            <FunctionInspector
-              client={client}
-              dataset={dataset}
-              opened={opened}
-              cursor={cursor}
-              announcer={announcer}
-            />
-          ) : (
+          client === null ? (
             <p className={styles.status}>{t.format("ui-inspector-empty")}</p>
+          ) : (
+            <>
+              {/* The spec's settings (B05-T02), then the shown dataset's sections: the
+                  function and the audification calculator (C03-T08b). */}
+              <Inspector announcer={announcer} dataFields={dataFields} />
+              {dataset !== null && (
+                <FunctionInspector
+                  client={client}
+                  dataset={dataset}
+                  cursor={cursor}
+                  announcer={announcer}
+                />
+              )}
+            </>
           )
         }
         status={
@@ -296,12 +428,36 @@ export function App({
               <TabList label={t.format("ui-region-status")}>
                 <Tab id="announcements">{t.format("ui-tab-announcements")}</Tab>
                 <Tab id="diagnostics">{t.format("ui-tab-diagnostics")}</Tab>
+                <Tab id="streams">{t.format("ui-tab-streams")}</Tab>
               </TabList>
               <TabPanel id="announcements">
                 <AnnouncementLog entries={log} />
               </TabPanel>
               <TabPanel id="diagnostics">
-                <p className={styles.status}>{t.format("ui-no-diagnostics")}</p>
+                <ChunkBoundary
+                  fallback={chunkFailed(t.format("ui-tab-diagnostics"))}
+                >
+                  <Suspense
+                    fallback={
+                      <p className={styles.status}>
+                        {t.format("ui-no-diagnostics")}
+                      </p>
+                    }
+                  >
+                    <DiagnosticsPanel
+                      announcer={announcer}
+                      showSpec={showSpec}
+                    />
+                  </Suspense>
+                </ChunkBoundary>
+              </TabPanel>
+              <TabPanel id="streams">
+                <StreamsPanel
+                  client={client}
+                  streams={streams.streams}
+                  onChange={streams.set}
+                  announcer={announcer}
+                />
               </TabPanel>
             </Tabs>
           </>
@@ -316,19 +472,42 @@ export function App({
         }}
         onQueryMenu={openQueryMenu}
       />
+      <SpecCommands announcer={announcer} showSpec={showSpec} />
       <FunctionCommands
         client={client}
         announcer={announcer}
+        // A function opened with "New function…" (C03-T08b) becomes the shown dataset;
+        // the Inspector asks the app core for its critical points by the dataset's ID.
         onOpened={(next) => {
-          setOpened(next);
           setDataset(next.dataset);
         }}
+      />
+      <ExportDialog
+        client={client}
+        announcer={announcer}
+        isOpen={exportOpen}
+        onOpenChange={setExportOpen}
+        suggestedName={dataset?.name ?? t.format("ui-export-default-name")}
+      />
+      <StreamConnectDialog
+        client={client}
+        isOpen={connectOpen}
+        onOpenChange={setConnectOpen}
+        onConnected={streams.set}
       />
       <Preferences
         client={client}
         isOpen={preferencesOpen}
         onOpenChange={setPreferencesOpen}
         onKeysChange={reloadKeys}
+        onSaved={(settings) => {
+          setAutoComplete(settings.editor.autoComplete);
+        }}
+        braille={braille}
+        onEffective={(settings) => {
+          setVisual(visualOn(settings));
+          setBraille(brailleOn(settings));
+        }}
       />
       {client !== null && (
         <ChartImageDialog
@@ -352,6 +531,6 @@ export function App({
           setReferenceScopes(null);
         }}
       />
-    </>
+    </SpecContext>
   );
 }
