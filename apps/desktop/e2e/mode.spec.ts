@@ -92,10 +92,14 @@ test("sdr_36_the_mode_switch_by_keyboard_is_said_logged_and_undoable", async ({
     "Presentation: for an audience. Musical settings may change how values sound.",
   );
 
-  // Undo, outside a text field, steps the spec back; the old mode is said again.
+  // Undo, outside a text field, steps the spec back; the app core says the old mode again.
+  // The log also keeps the UI's own "Undid spec change" (B04 announcement log), so look for
+  // the mode's line, not the last one.
   await page.keyboard.press(`${await primary(page)}+z`);
   await expect.poll(() => specMode(page)).toBeUndefined();
-  await expect(log(page).last()).toHaveText(/Analysis mode\./);
+  await expect(log(page).filter({ hasText: /^Analysis mode\./ })).toHaveCount(
+    1,
+  );
   await expect(status(page)).toHaveText("Analysis mode");
   await expect(analysis).toBeChecked();
 
@@ -118,10 +122,11 @@ test("sdr_36_the_palette_sets_the_mode_and_says_nothing_when_it_is_already_set",
   await page.keyboard.press("Enter");
   await expect.poll(() => specMode(page)).toBe("monitoring");
   await expect(status(page)).toHaveText("Monitoring mode");
-  await expect(log(page).last()).toHaveText(/Monitoring mode\./);
-  const logged = await log(page).count();
+  const monitoring = log(page).filter({ hasText: /^Monitoring mode\./ });
+  await expect(monitoring).toHaveCount(1);
 
-  // The same mode again is no edit: nothing is recorded or said.
+  // The same mode again is no edit: no mode change is recorded or said. (The palette's own
+  // announcements are logged too, so count the mode's lines, not all of them.)
   await openPalette();
   await page.keyboard.type("Monitoring mode");
   await page.keyboard.press("Enter");
@@ -129,6 +134,6 @@ test("sdr_36_the_palette_sets_the_mode_and_says_nothing_when_it_is_already_set",
     page.getByRole("dialog", { name: "Command palette" }),
   ).toBeHidden();
   await page.waitForTimeout(300);
-  await expect(log(page)).toHaveCount(logged);
+  await expect(monitoring).toHaveCount(1);
   expect(await specMode(page)).toBe("monitoring");
 });
