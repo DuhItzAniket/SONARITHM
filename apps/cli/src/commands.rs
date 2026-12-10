@@ -176,6 +176,7 @@ fn compile(source: &Source) -> Result<Compiled, Failed> {
 fn compile_for_lint(source: &Source) -> Result<Compiled, Failed> {
     let spec = source.spec().map_err(Failed::Diagnostics)?;
     let sonarithm = Sonarithm::builder()
+        .with_default_engines()
         .with_navigation()
         .build()
         .map_err(Failed::from)?;
