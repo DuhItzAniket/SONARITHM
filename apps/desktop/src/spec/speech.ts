@@ -4,6 +4,8 @@
 import type { Localizer } from "@sonarithm/i18n";
 import type { DiagnosticInfo } from "@sonarithm/ipc";
 
+import type { HistoryOutcome } from "./store.ts";
+
 /**
  * Diagnostics in words, and the step from one to the next (B05-T03). No parser here: the
  * app's commands use this at start-up, while placing diagnostics in the text (`place.ts`)
@@ -101,4 +103,29 @@ export function diagnosticSpeech(
     column: { number: at.column },
     detail: detailOf(placed.info),
   });
+}
+
+/** What Undo and Redo say about the spec history (B05-T03): which history, and the edit. */
+export function historySpeech(
+  t: Localizer,
+  step: "undo" | "redo",
+  outcome: HistoryOutcome,
+): string {
+  if (outcome.kind === "failed") {
+    return outcome.error.message;
+  }
+  if (outcome.kind === "nothing") {
+    return t.format(
+      step === "undo" ? "ui-nothing-to-undo" : "ui-nothing-to-redo",
+    );
+  }
+  // The one history holds spec edits and chart-point corrections: say which was stepped.
+  const message = outcome.correction
+    ? step === "undo"
+      ? "ui-undo-correction"
+      : "ui-redo-correction"
+    : step === "undo"
+      ? "ui-undo-spec"
+      : "ui-redo-spec";
+  return t.format(message, { label: outcome.label });
 }

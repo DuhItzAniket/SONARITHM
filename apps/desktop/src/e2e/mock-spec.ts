@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type {
+  CorrectionsState,
   CompileReport,
   DiagnosticInfo,
   MockHandlers,
@@ -26,6 +27,19 @@ export interface MockSpec {
   readonly handlers: MockHandlers;
   /** The session's spec text. */
   text(): string | null;
+  /**
+   * Records a chart-point correction in the one history, as the app core does (C02-T11),
+   * so Undo and Redo step it like a spec edit and reply with `corrections`.
+   */
+  recordCorrection(correction: MockCorrection): void;
+}
+
+/** A correction the history can undo and redo, and the state it leaves. */
+export interface MockCorrection {
+  readonly label: string;
+  readonly undo: () => void;
+  readonly redo: () => void;
+  readonly state: () => CorrectionsState;
 }
 
 /** The fields the mock dataset has (mock-host.ts), besides those a spec declares. */
@@ -247,6 +261,8 @@ interface Edit {
   readonly label: string;
   readonly before: string | null;
   readonly after: string | null;
+  /** Set for a chart-point correction: the spec text stays as it is. */
+  readonly correction?: MockCorrection;
 }
 
 /** The mock spec session. */
@@ -360,7 +376,8 @@ export function mockSpec(): MockSpec {
       const edit = done.pop();
       if (edit !== undefined) {
         undone.push(edit);
-        text = edit.before;
+        if (edit.correction === undefined) text = edit.before;
+        else edit.correction.undo();
       }
       return {
         reply: "history" as const,
@@ -369,14 +386,15 @@ export function mockSpec(): MockSpec {
         canUndo: done.length > 0,
         canRedo: undone.length > 0,
         spec: { text, undoToken: null },
-        corrections: null,
+        corrections: edit?.correction?.state() ?? null,
       };
     },
     history_redo: () => {
       const edit = undone.pop();
       if (edit !== undefined) {
         done.push(edit);
-        text = edit.after;
+        if (edit.correction === undefined) text = edit.after;
+        else edit.correction.redo();
       }
       return {
         reply: "history" as const,
@@ -385,9 +403,22 @@ export function mockSpec(): MockSpec {
         canUndo: done.length > 0,
         canRedo: undone.length > 0,
         spec: { text, undoToken: null },
-        corrections: null,
+        corrections: edit?.correction?.state() ?? null,
       };
     },
   };
-  return { handlers, text: () => text };
+  return {
+    handlers,
+    text: () => text,
+    recordCorrection: (correction) => {
+      done.push({
+        label: correction.label,
+        before: text,
+        after: text,
+        correction,
+      });
+      undone.length = 0;
+      token += 1;
+    },
+  };
 }

@@ -66,7 +66,15 @@ export type ApplyOutcome =
 
 /** What an undo or redo did, and which history it stepped. */
 export type HistoryOutcome =
-  | { readonly kind: "stepped"; readonly label: string }
+  | {
+      readonly kind: "stepped";
+      readonly label: string;
+      /**
+       * Whether the step undid or redid a chart-point correction (C02-T11), which shares
+       * the one app history, rather than a spec edit: Undo says which (#528 review).
+       */
+      readonly correction: boolean;
+    }
   | { readonly kind: "nothing" }
   | { readonly kind: "failed"; readonly error: IpcError };
 
@@ -246,7 +254,11 @@ export class SpecStore {
       return { kind: "nothing" };
     }
     this.setText(reply.spec.text);
-    return { kind: "stepped", label: reply.label ?? "" };
+    return {
+      kind: "stepped",
+      label: reply.label ?? "",
+      correction: reply.corrections !== null,
+    };
   }
 
   private setText(text: string | null, checked?: Checked): void {

@@ -559,6 +559,9 @@ ui-undo-text = Undid a text edit.
 ui-redo-text = Redid a text edit.
 ui-undo-spec = Undid spec change: { $label }
 ui-redo-spec = Redid spec change: { $label }
+# The one history also holds chart-point corrections (C02-T11); undoing one says so.
+ui-undo-correction = Undid correction: { $label }
+ui-redo-correction = Redid correction: { $label }
 ui-nothing-to-undo = Nothing to undo.
 ui-nothing-to-redo = Nothing to redo.
 command-spec-edit = Edit the spec

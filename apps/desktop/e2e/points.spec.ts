@@ -189,3 +189,38 @@ test("c02_t11_an_undo_elsewhere_reads_the_points_again_and_a_new_point_gets_a_ne
   await expect(table.getByRole("rowheader", { name: "+e2" })).toBeVisible();
   await expect(table.getByRole("rowheader", { name: "+e1" })).toHaveCount(0);
 });
+
+test("c02_t11_undo_and_redo_of_a_correction_say_correction_not_spec_change", async ({
+  page,
+}) => {
+  const mod = await primary(page);
+  await run(page, "Points");
+  const table = page.getByRole("grid", { name: "Points of Readings" });
+  const row = table.getByRole("rowheader", { name: "Series 1#3" });
+  await row.focus();
+  await setField(page, "New value", "50");
+  await page.getByRole("button", { name: "Correct value" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toContainText("Series 1#3: 50, edited");
+
+  // Undo from the table (not a text field) goes through the app's one history, which holds
+  // corrections and spec edits alike, and says which it undid (#528 review).
+  await row.focus();
+  await page.keyboard.press(`${mod}+z`);
+  await expect(polite(page)).toHaveText(
+    "Undid correction: Correct Series 1#3 to 50",
+  );
+  await expect(
+    page.locator('[data-point="Series 1#3"][data-kind="edited"]'),
+  ).toHaveCount(0);
+  expect(await commands(page)).toContain("history_undo");
+
+  await row.focus();
+  await page.keyboard.press(mod === "Meta" ? "Meta+Shift+z" : "Control+y");
+  await expect(polite(page)).toHaveText(
+    "Redid correction: Correct Series 1#3 to 50",
+  );
+  await expect(
+    page.locator('[data-point="Series 1#3"][data-kind="edited"]'),
+  ).toHaveCount(1);
+});

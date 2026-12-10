@@ -9,8 +9,8 @@ import { useCommand } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import { useSpecContext } from "./context.ts";
 import type { PlacedDiagnostic } from "./speech.ts";
-import { diagnosticSpeech, stepDiagnostic } from "./speech.ts";
-import type { ApplyOutcome, HistoryOutcome } from "./store.ts";
+import { diagnosticSpeech, historySpeech, stepDiagnostic } from "./speech.ts";
+import type { ApplyOutcome } from "./store.ts";
 
 /** What Apply says: applied and compiled, applied with errors, or not applied. */
 export function applySpeech(t: Localizer, outcome: ApplyOutcome): string {
@@ -37,25 +37,6 @@ export function applySpeech(t: Localizer, outcome: ApplyOutcome): string {
   return t.format("ui-spec-applied-not-compiled", {
     errors: { number: report.counts.errors },
     detail: first === undefined ? "" : `${first.code}: ${first.message}`,
-  });
-}
-
-/** What Undo and Redo say about the spec history (B05-T03): which history, and the edit. */
-export function historySpeech(
-  t: Localizer,
-  step: "undo" | "redo",
-  outcome: HistoryOutcome,
-): string {
-  if (outcome.kind === "failed") {
-    return outcome.error.message;
-  }
-  if (outcome.kind === "nothing") {
-    return t.format(
-      step === "undo" ? "ui-nothing-to-undo" : "ui-nothing-to-redo",
-    );
-  }
-  return t.format(step === "undo" ? "ui-undo-spec" : "ui-redo-spec", {
-    label: outcome.label,
   });
 }
 

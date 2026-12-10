@@ -280,7 +280,6 @@ let mockNextEdit = 1;
 // How many times a page carried the image: the view asks for it on the first load only.
 let mockImageSends = 0;
 // How to take back each edit, newest last, for an undo from elsewhere (the history).
-const mockUndo: (() => void)[] = [];
 
 function correctionsReply() {
   return { reply: "corrections" as const, ...correctionsState() };
@@ -863,12 +862,11 @@ const handlers: MockHandlers = {
   chart_point_edit: (request) => {
     const { edit } = request.args;
     const id = `e${String(mockNextEdit)}`;
+    // The edit's undo and redo, recorded in the one history as the app core does (C02-T11).
+    let undo: () => void;
+    let redo: () => void;
     if (edit.op === "add") {
-      mockUndo.push(() => {
-        const at = mockPoints.findIndex((p) => p.id === `+${id}`);
-        if (at >= 0) mockPoints.splice(at, 1);
-      });
-      mockPoints.push({
+      const added = {
         id: `+${id}`,
         series: edit.series,
         x: String(edit.x),
@@ -876,7 +874,15 @@ const handlers: MockHandlers = {
         provenance: "user_edited",
         confidence: null,
         lowest: false,
-      });
+      };
+      undo = () => {
+        const at = mockPoints.findIndex((p) => p.id === added.id);
+        if (at >= 0) mockPoints.splice(at, 1);
+      };
+      redo = () => {
+        mockPoints.push({ ...added });
+      };
+      redo();
     } else {
       const at = mockPoints.findIndex((p) => p.id === edit.point);
       const found = mockPoints[at];
@@ -898,23 +904,49 @@ const handlers: MockHandlers = {
         });
       }
       const before = { ...found };
-      mockUndo.push(() => {
+      const after =
+        edit.op === "move"
+          ? {
+              ...found,
+              y: edit.y,
+              provenance: "user_edited",
+              confidence: null,
+              lowest: false,
+            }
+          : null;
+      undo = () => {
         const now = mockPoints.findIndex((p) => p.id === before.id);
-        if (now >= 0) mockPoints[now] = before;
-        else mockPoints.splice(at, 0, before);
-      });
-      if (edit.op === "move") {
-        found.y = edit.y;
-        found.provenance = "user_edited";
-        found.confidence = null;
-        found.lowest = false;
-      } else {
-        mockPoints.splice(at, 1);
-      }
+        if (now >= 0) mockPoints[now] = { ...before };
+        else mockPoints.splice(at, 0, { ...before });
+      };
+      redo = () => {
+        const now = mockPoints.findIndex((p) => p.id === before.id);
+        if (now < 0) return;
+        if (after === null) mockPoints.splice(now, 1);
+        else mockPoints[now] = { ...after };
+      };
+      redo();
     }
     mockEdits.push({ id });
     mockNextEdit += 1;
-    emit({ event: "corrections_changed", dataset: request.args.dataset });
+    const changed = () => {
+      emit({ event: "corrections_changed", dataset: request.args.dataset });
+    };
+    spec.recordCorrection({
+      label: request.args.label ?? "Correct chart",
+      undo: () => {
+        undo();
+        mockEdits.pop();
+        changed();
+      },
+      redo: () => {
+        redo();
+        mockEdits.push({ id });
+        changed();
+      },
+      state: correctionsState,
+    });
+    changed();
     return correctionsReply();
   },
   chart_raster_open: (request) => {
@@ -1295,11 +1327,12 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     });
   },
   emit,
-  /** Undoes the newest correction as the history would, and says so (`corrections_changed`). */
+  /**
+   * Undoes the newest history entry from outside the view, as another window's Undo would
+   * (`history_undo` on the one history; a correction says so with `corrections_changed`).
+   */
   undoCorrection() {
-    mockUndo.pop()?.();
-    mockEdits.pop();
-    emit({ event: "corrections_changed", dataset: dataset?.id ?? "d1" });
+    void spec.handlers.history_undo?.({ command: "history_undo" });
   },
   /** How many `chart_points` pages carried the image. */
   imageSends(): number {
