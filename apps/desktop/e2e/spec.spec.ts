@@ -372,6 +372,9 @@ test("b05_t03_preferences_turn_on_completion_while_typing_by_keyboard", async ({
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await page.keyboard.type('"na');
+  // The typed text is in the editor before the list is looked for: on a slow Firefox
+  // runner the check once came before the keys had landed (#528).
+  await expect(editor(page)).toContainText('"na');
   await expect(page.getByRole("listbox")).toBeVisible();
 });
 
@@ -387,10 +390,16 @@ test("completion_opens_on_request_and_tab_leaves_the_editor", async ({
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await page.keyboard.type('"na');
+  // As above: the text first, then the request (#528).
+  await expect(editor(page)).toContainText('"na');
   await expect(page.getByRole("listbox")).toHaveCount(0);
-  await page.keyboard.press(`${mod}+i`);
   const list = page.getByRole("listbox");
-  await expect(list).toBeVisible();
+  // Primary+I again if the first press came before the editor was ready for it; a second
+  // press while the list is open changes nothing.
+  await expect(async () => {
+    if ((await list.count()) === 0) await page.keyboard.press(`${mod}+i`);
+    await expect(list).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
   const option = list.getByRole("option", { name: /"name"/ });
   await expect(option).toHaveAttribute("aria-selected", "true");
   // CodeMirror ignores Enter for 75 ms after the list opens (its interactionDelay), so a

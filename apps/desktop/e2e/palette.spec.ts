@@ -68,21 +68,25 @@ async function commandNames(
   page: Page,
 ): Promise<{ readonly id: string; readonly name: string }[]> {
   await openPalette(page);
-  const names = await palette(page)
-    .getByRole("menuitem")
-    .evaluateAll((items) =>
-      items.map((item) => {
-        // The name is the item's content without its key binding, which is hidden.
-        const copy = item.cloneNode(true) as HTMLElement;
-        for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) {
-          hidden.remove();
-        }
-        return {
-          id: item.getAttribute("data-key") ?? "",
-          name: copy.textContent.trim(),
-        };
-      }),
-    );
+  // Read through locators, one item at a time: `evaluateAll` over the palette's items
+  // crashes Firefox's page (F-226). An item's text is its name and then its key binding,
+  // which is hidden from the accessible name, so the name is the text without it.
+  const items = palette(page).getByRole("menuitem");
+  const names: { id: string; name: string }[] = [];
+  for (let i = 0; i < (await items.count()); i++) {
+    const item = items.nth(i);
+    const text = (await item.textContent()) ?? "";
+    const hidden = (
+      await item.locator('[aria-hidden="true"]').allTextContents()
+    ).join("");
+    names.push({
+      id: (await item.getAttribute("data-key")) ?? "",
+      name: (hidden !== "" && text.endsWith(hidden)
+        ? text.slice(0, -hidden.length)
+        : text
+      ).trim(),
+    });
+  }
   await page.keyboard.press("Escape");
   await expect(palette(page)).toBeHidden();
   return names;
