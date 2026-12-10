@@ -142,6 +142,9 @@ pub struct App {
     raster: raster::Sessions,
     spec: Option<String>,
     compiled: Option<Compiled>,
+    /// The compiled Score's prepared instruments (C04-T04), read once per compile and
+    /// handed to the transport with every load.
+    instruments: crate::transport::Instruments,
     history: History<Snapshot>,
     tiles: TileCache,
     config_dir: PathBuf,
@@ -216,6 +219,7 @@ impl App {
             raster: raster::Sessions::default(),
             spec: None,
             compiled: None,
+            instruments: crate::transport::Instruments::new(),
             history: History::default(),
             tiles: TileCache::new(crate::views::TILE_CACHE),
             config_dir,
@@ -807,6 +811,7 @@ impl App {
                 // The filters' excluded series carry over by label (B03-T09), so the
                 // transport plays the new Score without them.
                 let (excluded, series) = (self.excluded_tracks(), self.nav_series_track());
+                self.instruments = self.prepare_instruments(&compiled);
                 self.compiled = Some(compiled);
                 self.renumber_nav(&excluded, series.as_ref());
                 self.load_playback();
@@ -823,6 +828,16 @@ impl App {
                 Ok(Reply::Compile(report(false, diagnostics.iter(), None)))
             }
         }
+    }
+
+    /// The instruments `compiled` names, prepared for live playback (C04-T04): on this
+    /// thread, as the compile itself runs, never on the audio thread.
+    ///
+    /// TODO(decision): which folder a relative instrument path is read from in the app.
+    /// The session's spec has no base directory, so nothing is read yet and SoundFont
+    /// tracks play the mallet; asked of the coordinator 2026-12-10.
+    fn prepare_instruments(&self, _compiled: &Compiled) -> crate::transport::Instruments {
+        crate::transport::Instruments::new()
     }
 
     fn export(&mut self, request: &ExportRequest) -> Result<Reply, IpcError> {

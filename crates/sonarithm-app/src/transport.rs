@@ -29,6 +29,7 @@ use sonarithm_audio::{
     AudioBackend, CpalBackend, DeviceInfo, NullBackend, NullConfig, Player, PlayerEvent,
     StreamConfig,
 };
+use sonarithm_core::engine::PreparedInstrument;
 use sonarithm_core::{Db, Frames, SampleRate, Score, Seconds};
 use sonarithm_i18n::{Args, Localizer};
 use sonarithm_render::graph::Cue;
@@ -145,8 +146,12 @@ pub(crate) enum Action {
 
 type Reply<T> = Sender<Result<T, IpcError>>;
 
+/// The Score's prepared instruments by name, such as SoundFonts (C04-T04): read and
+/// prepared off the audio thread when the spec is compiled, planned with on open.
+pub(crate) type Instruments = BTreeMap<String, Arc<dyn PreparedInstrument>>;
+
 enum Message {
-    Load(Option<Arc<Score>>, Vec<String>),
+    Load(Option<Arc<Score>>, Vec<String>, Instruments),
     Act(Action, Reply<TransportState>),
     Configure(OutputConfig, Reply<TransportState>),
     Devices(Reply<Vec<DeviceInfo>>),
@@ -296,8 +301,18 @@ impl Transport {
     /// Score on its own (A11Y-15). `excluded` names the compiled Score's tracks this one
     /// leaves out (the explorer's filters, B03-T09), so the transport state says the Score
     /// playing is not the canonical one.
-    pub(crate) fn load(&self, score: Option<Arc<Score>>, excluded: Vec<String>) {
-        let _ = self.sender.send(Message::Load(score, excluded));
+    ///
+    /// `instruments` are the Score's prepared instruments (C04-T04); the transport plans
+    /// with them whenever it opens the output, so a track that names one plays it.
+    pub(crate) fn load(
+        &self,
+        score: Option<Arc<Score>>,
+        excluded: Vec<String>,
+        instruments: Instruments,
+    ) {
+        let _ = self
+            .sender
+            .send(Message::Load(score, excluded, instruments));
     }
 
     /// Makes the null device disappear, as an unplugged headset does (tests).
@@ -376,6 +391,8 @@ struct Control<B: AudioBackend, F: Fn() -> B> {
     config: OutputConfig,
     sink: Arc<dyn EventSink>,
     score: Option<Arc<Score>>,
+    /// The loaded Score's prepared instruments (C04-T04).
+    instruments: Instruments,
     player: Option<Player<B>>,
     /// The open stream's sample rate.
     rate: SampleRate,
@@ -423,6 +440,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             config,
             sink,
             score: None,
+            instruments: Instruments::new(),
             player: None,
             rate: SampleRate::HZ_48000,
             stale_until: 0,
@@ -479,9 +497,10 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
 
     fn handle(&mut self, message: Message) {
         match message {
-            Message::Load(score, excluded) => {
+            Message::Load(score, excluded, instruments) => {
                 // Set first: `load` sends a clock anchor, which carries the exclusions.
                 self.model.excluded_tracks = excluded;
+                self.instruments = instruments;
                 self.load(score);
             }
             Message::Act(action, reply) => {
@@ -697,6 +716,13 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     }
 
     /// Opens the device and replays the transport onto the fresh graph.
+    /// How the output plans the Score: at 48 kHz (re-planned at the device's rate), with
+    /// the Score's prepared instruments, so a SoundFont track plays its SoundFont and not
+    /// the mallet (`SNR-RENDER-001`; C04-T04). Live swaps reuse it through the player.
+    fn plan_config(&self) -> PlanConfig {
+        PlanConfig::new(SampleRate::HZ_48000).with_instruments(self.instruments.clone())
+    }
+
     fn open(&mut self) -> Result<(), IpcError> {
         let Some(score) = self.score.clone() else {
             return self.require_score();
@@ -711,7 +737,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         let player = Player::open(
             (self.make)(),
             Score::clone(&score),
-            PlanConfig::new(SampleRate::HZ_48000),
+            self.plan_config(),
             stream,
             BLOCK,
         )
@@ -1229,6 +1255,68 @@ mod tests {
         // The cue lasts 120 ms; 200 ms later the announcement is due.
         let after = now + 200;
         assert!(delivered(&control.sequencer.poll(after, false, None)));
+    }
+
+    /// A prepared instrument that plays silence: what the plan needs to know it exists.
+    #[derive(Debug)]
+    struct Silent;
+
+    struct Quiet;
+
+    impl sonarithm_core::engine::InstrumentVoices for Quiet {
+        fn note_on(&mut self, _slot: usize, _frequency: f64, _gain: f32, _pan: f32) {}
+        fn set_frequency(&mut self, _slot: usize, _frequency: f64) {}
+        fn note_off(&mut self, _slot: usize) {}
+        fn render(&mut self, _left: &mut [f32], _right: &mut [f32]) {}
+        fn reset(&mut self) {}
+    }
+
+    impl PreparedInstrument for Silent {
+        fn name(&self) -> &str {
+            "sine"
+        }
+        fn polyphony(&self) -> usize {
+            4
+        }
+        fn voices(&self, _sample_rate: u32) -> Box<dyn sonarithm_core::engine::InstrumentVoices> {
+            Box::new(Quiet)
+        }
+    }
+
+    /// C04-T04: a loaded Score's prepared instruments reach the plan the output opens with,
+    /// so a track that names a SoundFont plays it, not the mallet (`SNR-RENDER-001`); a load
+    /// without them falls back, as before.
+    #[test]
+    fn c04_t04_the_output_plans_with_the_scores_instruments() {
+        let mut score = sonarithm_render::fixtures::benchmark_score(2.0, 1);
+        for track in &mut score.tracks {
+            track.instrument = sonarithm_core::InstrumentRef("sine".to_owned());
+        }
+        let fallback = |control: &Control<NullBackend, _>| {
+            let planned =
+                sonarithm_render::RenderPlan::build(&score, &control.plan_config()).unwrap();
+            planned
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code.as_str() == "SNR-RENDER-001")
+        };
+        let mut control = null_control();
+        assert!(
+            fallback(&control),
+            "no table: the mallet, with SNR-RENDER-001"
+        );
+        let table: Instruments = BTreeMap::from([(
+            "sine".to_owned(),
+            Arc::new(Silent) as Arc<dyn PreparedInstrument>,
+        )]);
+        control.handle(Message::Load(
+            Some(Arc::new(score.clone())),
+            Vec::new(),
+            table,
+        ));
+        assert!(!fallback(&control), "the table is planned with");
+        control.act(Action::Play).unwrap();
+        assert!(control.player.is_some(), "the output opened with it");
     }
 
     /// Keyboard §9.2 item 3: during playback the cursor follows the playhead silently, so a

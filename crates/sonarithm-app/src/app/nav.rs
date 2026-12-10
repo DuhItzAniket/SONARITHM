@@ -249,7 +249,8 @@ impl App {
             .iter()
             .map(ToString::to_string)
             .collect();
-        self.transport.load(self.playback_score(), excluded);
+        self.transport
+            .load(self.playback_score(), excluded, self.instruments.clone());
     }
 
     /// The compiled Score's tracks of the series the filters took out, in track order.
