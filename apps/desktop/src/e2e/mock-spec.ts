@@ -20,13 +20,16 @@ import { applyPatch, at, setPatch } from "../inspector/model.ts";
  *
  * A test sets `window.__SONARITHM_MOCK_SPEC__ = "<text>"` before the page loads to start
  * with a spec. At any time it may set `window.__SONARITHM_MOCK_COMPILE_MS__` to delay each
- * compile, `window.__SONARITHM_MOCK_SPEC_SET_MS__` to delay each `spec_set`, and `window.__SONARITHM_MOCK_VALIDATE_FAILURES__` to a count of `spec_validate`
+ * compile, `window.__SONARITHM_MOCK_COMPILE_NOTES__` to add that many diagnostics to each
+ * compile, the last a warning, `window.__SONARITHM_MOCK_SPEC_SET_MS__` to delay each `spec_set`, and `window.__SONARITHM_MOCK_VALIDATE_FAILURES__` to a count of `spec_validate`
  * calls that fail as a broken transport would.
  */
 export interface MockSpec {
   readonly handlers: MockHandlers;
   /** The session's spec text. */
   text(): string | null;
+  /** Replaces the spec and forgets the history, as opening a project does (B05-T09). */
+  load(next: string | null): void;
   /**
    * Records a chart-point correction in the one history, as the app core does (C02-T11),
    * so Undo and Redo step it like a spec edit and reply with `corrections`.
@@ -381,6 +384,20 @@ export function mockSpec(say?: (text: string) => void): MockSpec {
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
       const diagnostics = text === null ? [] : validate(text);
+      // What only a compile finds, among as many notes as a real spec gets.
+      const notes = knob("__SONARITHM_MOCK_COMPILE_NOTES__");
+      for (let i = 1; i <= notes; i++) {
+        diagnostics.push({
+          severity: i === notes ? "warning" : "info",
+          code: i === notes ? "SNR-APP-099" : "SNR-SPEC-080",
+          rules: [],
+          message:
+            i === notes
+              ? "Save the project to play its SoundFonts: track t plays the mallet until then."
+              : `Assumed default ${String(i)}.`,
+          pointer: null,
+        });
+      }
       const ok =
         text !== null && !diagnostics.some((d) => d.severity === "error");
       return {
@@ -445,6 +462,11 @@ export function mockSpec(say?: (text: string) => void): MockSpec {
   return {
     handlers,
     text: () => text,
+    load: (next) => {
+      text = next;
+      done.length = 0;
+      undone.length = 0;
+    },
     recordCorrection: (correction) => {
       done.push({
         label: correction.label,

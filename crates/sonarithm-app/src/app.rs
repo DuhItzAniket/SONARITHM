@@ -23,8 +23,8 @@ use crate::ipc::StreamOfferInfo;
 use crate::ipc::{
     ChannelLimitsInfo, CompileReport, ConceptInfo, Counts, DatasetSummary, DefaultInfo,
     DeviceSummary, DiagnosticInfo, Event, ExportRequest, ExportResult, FieldSummary, HistoryState,
-    IpcError, JobKind, PROTOCOL_VERSION, PlaybackStatus, Reply, Request, ScoreInfo, SpecEffective,
-    SpecPatchResult, SpecState, TrackInfo,
+    IpcError, JobKind, PROTOCOL_VERSION, PlaybackStatus, ProjectSummary, Reply, Request, ScoreInfo,
+    SpecEffective, SpecPatchResult, SpecState, TrackInfo,
 };
 use crate::jobs::{Failure, JobQueue, Output, Work};
 use crate::settings::{Settings, SettingsStore};
@@ -61,6 +61,9 @@ pub struct AppConfig {
     pub speaker: Option<SpeakerSource>,
     /// Opens approved live streams (ADR-0012): `sonarithm_stream::connect` by default.
     pub streams: StreamConnector,
+    /// The shortest gap between two autosaves: 30 s (RFC-0002 §8), shorter in tests.
+    #[doc(hidden)]
+    pub autosave_gap: Duration,
 }
 
 impl AppConfig {
@@ -73,7 +76,16 @@ impl AppConfig {
             data_dir: None,
             speaker: None,
             streams: StreamConnector::default(),
+            autosave_gap: crate::autosave::AUTOSAVE_GAP,
         }
+    }
+
+    /// The same configuration with another gap between autosaves (tests).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_autosave_gap(mut self, gap: Duration) -> Self {
+        self.autosave_gap = gap;
+        self
     }
 
     /// The same configuration with another stream connector, such as a recording one in a
@@ -106,16 +118,28 @@ impl AppConfig {
     }
 }
 
+/// How the project stores a dataset (RFC-0002 §15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stored {
+    /// Copied into the project file.
+    Embedded,
+    /// Linked to the file it came from.
+    Linked,
+}
+
 /// An open dataset.
 struct Open {
     summary: DatasetSummary,
     bundle: DataBundle,
     /// The canonical file it was read from, if any: what a saved project links.
     origin: Option<PathBuf>,
+    /// How the project stores it, as opened or last saved; `None` while it is new to the
+    /// project (RFC-0002 §15).
+    stored: Option<Stored>,
     /// For a dataset read from a chart: its corrections (C02-T06).
     chart: Option<corrections::ChartState>,
-    /// For a dataset sampled from a function: its definition (C03-T08). Projects cannot
-    /// save it yet (`SNR-APP-089`).
+    /// For a dataset sampled from a function: its definition (C03-T08), which a project
+    /// saves instead of its samples (RFC-0002 §12).
     function: Option<sonarithm::FunctionSpec>,
     /// That function's summary and critical points, once computed: `function_open` fills
     /// it, and `function_info` fills it on first use for a function reopened from a project,
@@ -169,9 +193,10 @@ pub struct App {
     history: History<Snapshot>,
     tiles: TileCache,
     config_dir: PathBuf,
-    data_dir: PathBuf,
     project: projects::ProjectState,
-    autosaves: crate::project::Autosaves,
+    /// The project as `project_changed` last sent it (ADR-0017).
+    project_sent: ProjectSummary,
+    autosaves: crate::autosave::Autosaver,
     /// The live worker while playback follows a stream (B06-T07).
     live: Option<crate::live::LiveWorker>,
     next_live: u64,
@@ -207,9 +232,10 @@ impl App {
             data_dir,
             speaker,
             streams: connector,
+            autosave_gap,
         } = config;
         let data_dir = data_dir.unwrap_or_else(|| config_dir.clone());
-        let autosaves = crate::project::Autosaves::new(data_dir.join("autosave"));
+        let autosaves = crate::autosave::Autosaver::spawn(data_dir.join("autosave"), autosave_gap)?;
         let mut store = SettingsStore::new(config_dir.clone());
         let loaded = store.load();
         for error in loaded.notices {
@@ -226,7 +252,7 @@ impl App {
             .with_navigation()
             .build()
             .unwrap_or_else(|_| Sonarithm::new());
-        let app = Self {
+        let mut app = Self {
             snr,
             connector,
             localizer: Localizer::new(LOCALE).ok(),
@@ -247,8 +273,8 @@ impl App {
             history: History::default(),
             tiles: TileCache::new(crate::views::TILE_CACHE),
             config_dir,
-            data_dir,
             project: projects::ProjectState::new(),
+            project_sent: ProjectSummary::default(),
             autosaves,
             live: None,
             next_live: 1,
@@ -256,6 +282,8 @@ impl App {
             jobs,
             transport,
         };
+        // Nothing has changed yet: the first `project_changed` is of a real change.
+        app.project_sent = app.project_info();
         // The active profile's speech preferences (ADR-0020 §3).
         app.transport.configure(app.output_config())?;
         // A reserved binding edited into the active profile's file is said once (#513).
@@ -263,10 +291,23 @@ impl App {
         Ok(app)
     }
 
-    /// Ends the session cleanly: the autosaves go (RFC-0002 §8). Dropping the app without
-    /// this is what a crash looks like, and the next start offers the autosaves.
+    /// Ends the session cleanly, once the user has saved or chosen not to: its autosaves go
+    /// (RFC-0002 §15). Those of an earlier session stay until the user answers. Dropping the
+    /// app without this is what a crash looks like, and the next start offers the autosaves.
     pub fn shutdown(self) {
         self.autosaves.discard();
+    }
+
+    /// Ends a session the user was not asked about: the page did not answer, or the system
+    /// is signing out (ADR-0017 "Project state, saving and closing"). Work that is not saved
+    /// is autosaved and kept for the next start to offer; with none, this is
+    /// [`App::shutdown`].
+    pub fn leave(self) {
+        if self.unsaved_work() {
+            self.autosaves.flush();
+        } else {
+            self.autosaves.discard();
+        }
     }
 
     /// Runs one command (the command bus). Every session, transport, export, history,
@@ -282,6 +323,7 @@ impl App {
         if reply.is_ok() {
             self.sync_cursor();
         }
+        self.sync_project();
         reply
     }
 
@@ -346,11 +388,17 @@ impl App {
             | Request::CorrectionsImport { .. }
             | Request::ChartPoints { .. }
             | Request::ChartPointEdit { .. }) => self.corrections_request(request),
+            Request::ProjectGet => Ok(self.project_summary()),
             Request::ProjectNew => Ok(self.project_new()),
             Request::ProjectOpen { path } => self.project_open(Path::new(&path)),
             Request::ProjectOpenRecent { index } => self.project_open_recent(index),
             Request::ProjectSave => self.project_save(),
-            Request::ProjectSaveAs { path, embed_data } => self.project_save_as(&path, embed_data),
+            Request::ProjectDataChoice { embed_data } => Ok(self.project_data_choice(embed_data)),
+            Request::ProjectSaveAs {
+                path,
+                embed_data,
+                overwrite,
+            } => self.project_save_as(&path, embed_data, overwrite),
             Request::ProjectRecent => Ok(self.project_recent()),
             Request::ProjectRecovery => Ok(self.project_recovery()),
             Request::ProjectRecover { id } => self.project_recover(id),
@@ -729,6 +777,7 @@ impl App {
                 summary: summary.clone(),
                 bundle,
                 origin: Some(path.clone()),
+                stored: None,
                 chart: chart_state,
                 function: None,
                 function_info: None,

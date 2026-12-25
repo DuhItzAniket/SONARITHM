@@ -56,18 +56,33 @@ export interface RadioProps {
   readonly value: string;
   /** The visible text, which names the radio. */
   readonly children: string;
+  /**
+   * Visible text the radio is described by, when the choice needs explaining: it is read
+   * with the choice it belongs to, not with the group. Never only a tooltip (DL-X11).
+   */
+  readonly description?: string;
   /** Whether the choice cannot be made now; say why in the group's description. */
   readonly isDisabled?: boolean;
 }
 
 /** One choice of a {@link RadioGroup} (React Aria `RadioField` and `RadioButton`). */
-export function Radio({ value, children, isDisabled = false }: RadioProps) {
+export function Radio({
+  value,
+  children,
+  description,
+  isDisabled = false,
+}: RadioProps) {
   return (
     <RadioField value={value} isDisabled={isDisabled}>
       <RadioButton className={cx(styles.radio)}>
         <span className={cx(styles.dot)} aria-hidden="true" />
         {children}
       </RadioButton>
+      {description !== undefined && (
+        <Text slot="description" className={cx(styles.choiceDescription)}>
+          {description}
+        </Text>
+      )}
     </RadioField>
   );
 }

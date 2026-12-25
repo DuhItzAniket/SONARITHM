@@ -15,6 +15,7 @@ const DIR = new URL("../src-tauri/capabilities/", import.meta.url);
 /** The permissions the host may grant, and no other (ADR-0017 commands; ADR-0033 dialogs). */
 const ALLOWED = [
   "allow-announce-native",
+  "allow-close-window",
   "allow-ipc-binary",
   "allow-ipc-dispatch",
   "allow-ipc-subscribe",

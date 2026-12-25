@@ -77,7 +77,7 @@ Spec and data problems are results, not errors: `compile` replies with a `Compil
 | `jobs` | Job progress, finished, failed, cancelled | On change, at most 10 per second per job |
 | `diagnostics` | Diagnostics outside a reply (for example from a background compile) | On change |
 | `announcements` | Text for the announcer (B03) | Rate-limited per 08 §4 |
-| `app` | Rare app-wide notices: device changed or lost, settings recovered | Rare |
+| `app` | Rare app-wide notices: device changed or lost, settings recovered, the project changed, the window asked to close | Rare |
 | `cursor` | The one cursor: every move and every change of the data under it (see Cursor below) | On change |
 | `meters` | Binary meter frames, never JSON (see Meter frames below) | At most one every 1/30 s while playing, plus one last frame when playback stops |
 
@@ -112,6 +112,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-06 | `NavQuery` gains `mean`, `median`, `mode`, `standardDeviation`, `sum` and `count` (C05-T06): ECHOMETRIC's statistics over the cursor's series, worded by AUDAXIS as a response announcement; the reply is unchanged. Approved by the coordinator under the owner's delegation, 2026-12-06; additive |
 | 2026-12-10 | No protocol change (C04-T04 app transport): `compile` prepares the spec's instruments, and its report may carry `SNR-APP-099` (a SoundFont not read in an unsaved session, naming its tracks) or `SNR-APP-100` (one that could not be prepared). Where the files are read from is in §7. Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | No protocol change: an export from an unsaved session whose spec names a SoundFont by a relative path fails (`EXPORT_FAILED`, asking the user to save the project first) instead of writing a file played by the mallet (§7; ADR-0014 amendment 2026-12-26). Approved by the coordinator under the owner's delegation |
+| 2026-12-26 | Project state, saving and closing (B05-T09): `project_get`, `project_data_choice` and the events `project_changed` and `close_requested` added; `ProjectSummary` gains `unsavedWork`, `embedsData` and `needsDataChoice`, `ProjectDatasetInfo` gains `canLink`, `project_save_as` gains `overwrite`; `SNR-APP-101`; the host command `close_window`; `project_save` keeps each dataset's storage. Approved by the coordinator under the owner's delegation, 2026-12-26; additive |
 
 #### Cursor
 
@@ -271,13 +272,15 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
   * `reason` is `"olderBuild"` when the project was saved before RFC-0008 (scheme 1, nothing to verify against), or `"changed"` when its recorded size and SHA-256 no longer match.
   * Nothing else sees the data: it is not shown, analysed, compiled or kept. The session does not change, and no event is sent.
 * `dataset_relink { id }` reads the file once more, so a file changed between the check and the relink is what gets linked, and makes the dataset available. It replies `relinked { dataset, project }`: `dataset` is the `DatasetSummary` `dataset_open` gives (its `rows` is the row count now), and `project` the `ProjectSummary`, with `unsaved: true` and the dataset available. The dataset's entry now holds the file's size, SHA-256 and scheme-2 fingerprint, which the next save records. It announces "`{file}` is relinked. Save the project to keep it, or close without saving to undo." (`announce-dataset-relinked`) on the `announcements` channel.
-* **Errors.** An unknown `id` is `SNR-APP-002`. A dataset that is available, or not linked, is `SNR-APP-095` ("There is nothing to relink"). A file that cannot be read under §4 is `SNR-APP-034`, with the wording of the warning a project open gives for it (for example "The linked data `prices.csv` is missing, so it is unavailable."); so is a project that has no folder yet (an unsaved recovery).
+* **Errors.** An unknown `id` is `SNR-APP-002`. A dataset that is available, or not linked, is `SNR-APP-095` ("There is nothing to relink"). A file that cannot be read under §4 is `SNR-APP-034`, with the wording of the warning a project open gives for it (for example "The linked data `prices.csv` is missing, so it is unavailable."); the link is followed from the folder it was read in, so an unsaved recovery can be relinked too (amended 2026-12-26, RFC-0002 §15).
 
 **The dialog (UI).** RFC-0008 §6 fixes its wording; the strings are the catalogue's source text.
 
 * After `dataset_relink_check`, a modal dialog opens. Its title and description are announced when it opens, and focus starts on **Cancel**:
   * title: "Relink `{name}`?";
-  * description: "This data could not be verified against the project: the project has no record of the file's contents to compare it with. It has {rows} rows now; the project recorded {recordedRows}. If you relink it, SONARITHM uses the file as it is now. Relinking changes the project: save it to keep the link, or close it without saving to undo." When `rows` differs from `recordedRows`, it adds: "The number of rows has changed.";
+  * description: "{lead} It has {rows} rows now; the project recorded {recordedRows}. If you relink it, SONARITHM uses the file as it is now. Relinking changes the project: save it to keep the link, or close it without saving to undo." When `rows` differs from `recordedRows`, it adds: "The number of rows has changed." `{lead}` says why, by `reason` (amended 2026-12-26, RFC-0008 §12):
+    * `{lead}` for `olderBuild`: "This data could not be verified against the project: the project has no record of the file's contents to compare it with.";
+    * `{lead}` for `changed`: "This file has changed since the project was saved.";
   * buttons: **Relink** (sends `dataset_relink`) and **Cancel**.
 * **Cancel** and Escape close the dialog, send nothing and announce nothing more. Focus returns to the action.
 * A refused check shows its `IpcError` message in the Status region, like other dataset errors, and opens no dialog.
@@ -385,7 +388,45 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 * **The `files_dropped` event** (`app` channel) `{ paths }`: files dropped on the window, in the order the OS gave them. The host forwards Tauri's native drop on the existing subscription, so the webview needs no event permission.
   * **What the UI does with it:** it opens the first path with `dataset_open`, and says "Only one file opens at a time" when there were more.
   * **Names only:** the UI may hold the paths, but shows and says file names alone.
-* **Projects** opened through "Open…" are refused in the UI for now ("Open projects from Project → Open"). The project UI (B05) takes `project_open` there, with its unsaved-changes question.
+* **Projects** opened through "Open…" or dropped on the window go to `project_open`, after the unsaved-changes question (see Project state, saving and closing below).
+
+#### Project state, saving and closing
+
+> Amended 2026-12-26, B05-T09: approved by the coordinator under the owner's delegation, additive. `PROTOCOL_VERSION` stays 1 (§5). RFC-0002 §15 has the storage and autosave rules behind it.
+
+**Why.** The project UI must know the project's name and whether anything is unsaved, keep the user's choice about their data, and ask before anything is lost. Before this amendment no command read the project without changing something, no event said it had changed, and the window closed without a question.
+
+**State.**
+
+* `project_get` replies `project`. It changes nothing.
+* **Event `project_changed { project }`** (`app` channel). After every command the app core compares the `ProjectSummary` with the last one it sent, and sends the new one only when they differ. It is compared on the thread that ran the command, never on the audio path. A command's reply may repeat what the event said; the UI takes the latest.
+* `ProjectSummary` gains:
+  * `unsavedWork: boolean`: whether closing or replacing the project now would lose something the user made. It is `unsaved`, except that data files opened in a project with no file, no spec, no correction, no calibration, no function and no profile of its own are not work: the files are still where they were. The UI asks its question on `unsavedWork` and shows `unsaved`.
+  * `embedsData: boolean | null`: what a save does with data that is new to the project. `true` copies it into the file, `false` links it, `null` means that the user has never chosen.
+  * `needsDataChoice: boolean`: whether a save must ask first, because there is data that is new to the project and `embedsData` is `null`.
+* `ProjectDatasetInfo` gains `canLink: boolean`: whether the data came from a file that a project can link. Data that did not (a chart read from an image, data recovered from an autosave) is copied into the file whichever choice is made, and the Save as dialog says so. `linked` now says how the dataset is, or will be, stored: it is `false` while the choice is open.
+
+**Saving.**
+
+* `project_save` keeps every dataset stored as it is, also in a project that has both kinds (RFC-0002 §15). Before, it linked everything that came from a file, so Save after "include the data" silently rewrote the file without the data.
+* `project_save` never copies or links data that the user was not asked about: with `needsDataChoice` it fails with `SNR-APP-101` and writes nothing. The UI asks the Save as dialog's question once, then sends `project_data_choice { embedData }`, which records the answer for the project and replies `project`, and saves again. The user is not asked where to save, because the project has a file.
+* `project_save_as { path, embedData, overwrite }`: `embedData` applies to every dataset; with none, no choice is recorded. `overwrite` defaults to `true`, as in Export overwrite. With `false` and a file already at the path, it fails with `SNR-APP-023`, naming the file alone, and writes nothing. The refusal is made by the write itself, which creates the file only if there is none, so a file that appears between the question and the write is not replaced either. A save that fails leaves the project's name, file and choice as they were.
+
+**Recovery.** `project_recovery` lists the work of earlier sessions that did not end cleanly, one entry for each, newest first, and never this session's or that of another running copy of the app (RFC-0002 §15). `project_recover { id }` opens it as an unsaved project; `project_discard_recovery` deletes all that it lists. A save and a clean exit leave them alone.
+
+**Closing the window.** The host asks the UI; the app core takes no part, so the window's thread never waits for a command that is running.
+
+* **Event `close_requested`** (`app` channel), sent by the host when the user closes the window. The host keeps the window open.
+* **Host command `close_window { step }`**, with its own permission `allow-close-window` for the main window alone:
+  * `step: "asking"` is the UI's answer at once, before it looks at anything: it has the request. Someone who is thinking about the question is never timed out.
+  * `step: "close"` closes the window. The UI sends it when there is nothing to ask, or after Save or Don't save. Cancel sends nothing.
+* **A page that does not answer cannot trap the user.** On Windows the web view is a separate process, so when a page hangs the window's own thread stays healthy and the operating system does not step in. If no `"asking"` has come within 5 s of a request, the next close request closes the window. With no subscriber on the `app` channel, the first one does.
+* **A window closed without the UI's `"close"` keeps the work.** Then, and whenever the app ends in another way (signing out, or quitting from the system on macOS), the host has the app core write what is not yet autosaved and keep the autosaves, and the next start offers them. Only `step: "close"` discards them.
+* TODO(verify) on a built app: signing out on Windows and Cmd+Q on macOS.
+
+**The window's title** is the page's `document.title`, which the host copies to the window. No command and no permission.
+
+**New, Open and Recover stop live playback**, as `live_stop` does. The transport had left the live session already, so no old Score could play, but its worker went on compiling the replaced project's data about once a second.
 
 #### Meter frames
 

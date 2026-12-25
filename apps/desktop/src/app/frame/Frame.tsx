@@ -45,8 +45,9 @@ const TABBABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * Focuses `remembered` if it is still inside `element` and shown, otherwise the region's
- * first shown Tab stop, otherwise the region itself.
+ * Focuses `remembered` if it is still inside `element` and shown, otherwise the first shown
+ * Tab stop of the region's `data-lands-first` part (the transport in the top bar, keyboard
+ * §3), otherwise the region's first shown Tab stop, otherwise the region itself.
  */
 function focusIn(
   element: HTMLElement | undefined,
@@ -55,9 +56,14 @@ function focusIn(
   if (element === undefined) {
     return;
   }
-  const first = [...element.querySelectorAll<HTMLElement>(TABBABLE)].find(
-    (el) => el.getClientRects().length > 0,
-  );
+  const firstOf = (part: Element | null) =>
+    part === null
+      ? undefined
+      : [...part.querySelectorAll<HTMLElement>(TABBABLE)].find(
+          (el) => el.getClientRects().length > 0,
+        );
+  const first =
+    firstOf(element.querySelector("[data-lands-first]")) ?? firstOf(element);
   const target =
     remembered?.isConnected === true &&
     element.contains(remembered) &&

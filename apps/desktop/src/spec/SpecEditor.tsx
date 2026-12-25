@@ -101,9 +101,19 @@ export default function SpecEditor({
       setOutsideChanges(0);
     }
   }
-  // The session's spec changed (any view, or undo): follow it unless edits would be lost.
+  // Another project: its spec replaces the draft, which the user has answered for.
+  const [seenSession, setSeenSession] = useState(snapshot.session);
   const [seenRevision, setSeenRevision] = useState(snapshot.revision);
-  if (snapshot.revision !== seenRevision) {
+  if (snapshot.session !== seenSession) {
+    setSeenSession(snapshot.session);
+    setSeenRevision(snapshot.revision);
+    const text = snapshot.text ?? "";
+    setLoaded((count) => count + 1);
+    setDraft(text);
+    setBase(text);
+    setOutsideChanges(0);
+  } else if (snapshot.revision !== seenRevision) {
+    // The session's spec changed (any view, or undo): follow it unless edits would be lost.
     setSeenRevision(snapshot.revision);
     const text = snapshot.text ?? "";
     if (text === draft || draft === from) {
@@ -153,7 +163,10 @@ export default function SpecEditor({
       timer.current = null;
       // An empty editor has nothing to check: clear the list rather than keep an old one.
       if (draft.trim() === "") store.clearChecked(draft);
-      else void store.validate(draft);
+      // A compile has checked this very text, and knows more than a validation does.
+      else if (store.snapshot().checked?.text !== draft) {
+        void store.validate(draft);
+      }
     }, VALIDATE_AFTER_MS);
     return () => {
       if (timer.current !== null) clearTimeout(timer.current);

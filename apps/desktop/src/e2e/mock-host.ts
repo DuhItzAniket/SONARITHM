@@ -28,6 +28,7 @@ import {
 import { mockIPC } from "@tauri-apps/api/mocks";
 
 import { mockExport } from "./mock-export.ts";
+import { mockProject } from "./mock-project.ts";
 import { mockSpec } from "./mock-spec.ts";
 
 /**
@@ -642,6 +643,21 @@ function insightMove(direction: 1 | -1) {
 const spec = mockSpec(say);
 /** The export job and the save dialog (B05-T05). */
 const exporting = mockExport(emit);
+/** The project commands and their events (B05-T09). */
+const project = mockProject({
+  dataset: () => dataset,
+  setDataset: (next) => {
+    dataset = next;
+  },
+  spec: () => spec.text(),
+  loadSpec: (text) => {
+    spec.load(text);
+  },
+  emit,
+  say,
+});
+/** The steps the UI sent to the host's `close_window`, in order. */
+const closing: string[] = [];
 
 /**
  * The chart image of the calibration flow (C02-T10): a 200 by 120 line chart, axes at
@@ -1132,6 +1148,7 @@ const handlers: MockHandlers = {
   }),
   ...spec.handlers,
   ...exporting.handlers,
+  ...project.handlers,
   stream_offer: (request) => {
     const { transport, url, port, topic, path } = request.args;
     const target =
@@ -1376,8 +1393,17 @@ mockIPC(async (command, payload) => {
     id?: number;
   };
   switch (command) {
-    case "ipc_dispatch":
-      return args.request === undefined ? null : host.invoke(args.request);
+    case "ipc_dispatch": {
+      const { request } = args;
+      if (request === undefined) return null;
+      const answer = await host.invoke(request);
+      await project.settle(request);
+      project.after(request);
+      return answer;
+    }
+    case "close_window":
+      closing.push(String(Reflect.get(args, "step")));
+      return null;
     case "ipc_binary":
       return args.request === undefined ? null : host.binary(args.request);
     case "ipc_subscribe": {
@@ -1515,6 +1541,14 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   /** The settings as the UI last saved them. */
   settings(): Settings {
     return settings;
+  },
+  /** Asks the UI to close the window, as the close button does (B05-T09). */
+  requestClose() {
+    emit({ event: "close_requested" });
+  },
+  /** What the UI answered: `asking`, then `close` when the window may close. */
+  closing(): string[] {
+    return [...closing];
   },
   /** The session's spec text (B05-T03). */
   specText(): string | null {

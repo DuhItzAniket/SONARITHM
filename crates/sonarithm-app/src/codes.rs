@@ -577,6 +577,18 @@ pub const INSTRUMENT_UNPREPARED: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// A save would have to decide for the user how their data is stored (B05-T09).
+pub const DATA_CHOICE: CodeInfo = CodeInfo {
+    code: "SNR-APP-101",
+    severity: Severity::Error,
+    summary: "Choose how the project stores its data",
+    help: "The project has data that was never saved with it. Choose whether to copy the \
+           data into the project file or to link to the data files, then save again. \
+           Nothing was written.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every `SNR-APP` code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::App,
@@ -634,6 +646,7 @@ pub const CODES: CodeTable = CodeTable {
         POINT_CHANGED,
         INSTRUMENT_UNSAVED,
         INSTRUMENT_UNPREPARED,
+        DATA_CHOICE,
     ],
 };
 

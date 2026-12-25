@@ -36,7 +36,7 @@ async function run(page: Page, name: string): Promise<void> {
 }
 
 const dialog = (page: Page) =>
-  page.getByRole("dialog", { name: "Open a data or chart file" });
+  page.getByRole("dialog", { name: "Open a project, data or chart file" });
 
 /** Opens "Open…" with Ctrl+O (Cmd+O) and types `path` into its field. */
 async function typePath(page: Page, path: string): Promise<void> {
@@ -134,14 +134,10 @@ test("c01_t13_choose_opens_the_os_dialog_and_a_data_file_says_its_rows", async (
   expect(await commands(page)).not.toContain("spec_set");
 });
 
-test("c01_t13_a_project_a_chart_image_and_a_missing_file_are_refused_by_name", async ({
+test("c01_t13_a_chart_image_and_a_missing_file_are_refused_by_name", async ({
   page,
 }) => {
-  await typePath(page, "C:/work/study.sonarithm");
-  await page.keyboard.press("Enter");
-  await expect(dialog(page).getByRole("alert")).toHaveText(
-    "Open projects from Project → Open.",
-  );
+  await typePath(page, "");
   const field = dialog(page).getByRole("textbox", { name: "File" });
   await field.fill("C:/work/rain.png");
   await field.press("Enter");

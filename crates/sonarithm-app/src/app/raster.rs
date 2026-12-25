@@ -452,6 +452,7 @@ impl App {
                 // A raster chart is embedded in a project, not linked: the project keeps
                 // its table and its correction document, which holds the calibration.
                 origin: None,
+                stored: None,
                 chart: Some(state),
                 function: None,
                 function_info: None,

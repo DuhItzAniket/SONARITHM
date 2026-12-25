@@ -44,6 +44,14 @@ impl Core {
             app.shutdown();
         }
     }
+
+    /// Ends a session whose user was not asked, keeping the work (RFC-0002 §15).
+    pub(crate) fn leave(&self) {
+        let app = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(app) = app {
+            app.leave();
+        }
+    }
 }
 
 /// Parses a request as the protocol's [`Request`], with the app core's error for anything

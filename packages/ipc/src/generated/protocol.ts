@@ -40,10 +40,12 @@ export const REPLY_KINDS = {
   settings_set: "settings",
   devices_list: "devices",
   device_select: "transport",
+  project_get: "project",
   project_new: "project",
   project_open: "project",
   project_open_recent: "project",
   project_save: "project",
+  project_data_choice: "project",
   project_save_as: "project",
   project_recent: "recent",
   project_recovery: "recovery",
@@ -107,6 +109,8 @@ export const EVENT_CHANNELS = {
   cursor: "cursor",
   corrections_changed: "app",
   files_dropped: "app",
+  project_changed: "app",
+  close_requested: "app",
 } as const;
 
 /** The commands whose reply is a binary view (ADR-0017 §6). */
@@ -266,7 +270,7 @@ settings: Settings, } } | { "command": "devices_list" } | { "command": "device_s
 /**
  * The device's ID from `devices_list`, or `null`.
  */
-id: string | null, } } | { "command": "project_new" } | { "command": "project_open", "args": { 
+id: string | null, } } | { "command": "project_get" } | { "command": "project_new" } | { "command": "project_open", "args": { 
 /**
  * The project file.
  */
@@ -274,7 +278,11 @@ path: string, } } | { "command": "project_open_recent", "args": {
 /**
  * The position in `project_recent`'s list.
  */
-index: number, } } | { "command": "project_save" } | { "command": "project_save_as", "args": { 
+index: number, } } | { "command": "project_save" } | { "command": "project_data_choice", "args": { 
+/**
+ * Copy it into the project file; otherwise link the files it came from.
+ */
+embedData: boolean, } } | { "command": "project_save_as", "args": { 
 /**
  * The project file, ending in `.sonarithm`.
  */
@@ -282,7 +290,13 @@ path: string,
 /**
  * Embed every dataset; otherwise data opened from files is linked.
  */
-embedData: boolean, } } | { "command": "project_recent" } | { "command": "project_recovery" } | { "command": "project_recover", "args": { 
+embedData: boolean, 
+/**
+ * Replace the file if it exists (default yes, for callers that asked already). The
+ * UI sends `false`; an existing file is then refused with `SNR-APP-023`, naming the
+ * file alone, by the write itself, and the UI asks before sending `true`.
+ */
+overwrite: boolean, } } | { "command": "project_recent" } | { "command": "project_recovery" } | { "command": "project_recover", "args": { 
 /**
  * The autosave's ID from `project_recovery`.
  */
@@ -891,7 +905,11 @@ dataset: string, } | { "event": "files_dropped",
 /**
  * The dropped files' paths, in the order the OS gave them.
  */
-paths: Array<string>, };
+paths: Array<string>, } | { "event": "project_changed", 
+/**
+ * The project now.
+ */
+project: ProjectSummary, } | { "event": "close_requested" };
 
 /**
  * The event channels of ADR-0017 §4.
@@ -1906,6 +1924,21 @@ fileName: string | null,
  */
 unsaved: boolean, 
 /**
+ * Whether closing or replacing the project now would lose something the user made: the
+ * UI asks first. Files only opened, with no spec or other work on them, are not work.
+ */
+unsavedWork: boolean, 
+/**
+ * What a save does with data that is new to the project: copies it into the file
+ * (`true`), links it (`false`), or nothing yet, since the user has not chosen
+ * (RFC-0002 §15).
+ */
+embedsData: boolean | null, 
+/**
+ * Whether a save must ask first: there is new data and no choice.
+ */
+needsDataChoice: boolean, 
+/**
  * The spec IDs, in order.
  */
 specs: Array<string>, 
@@ -1935,9 +1968,15 @@ id: string,
  */
 name: string, 
 /**
- * Linked to a file rather than embedded.
+ * Linked to a file rather than embedded, as saved or as the next save would store it;
+ * `false` while the user has not chosen.
  */
 linked: boolean, 
+/**
+ * Whether it came from a file a project can link. Other data is copied into the
+ * project whatever the user chooses.
+ */
+canLink: boolean, 
 /**
  * Whether its data is loaded (linked data can be missing or changed).
  */

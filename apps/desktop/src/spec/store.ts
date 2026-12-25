@@ -32,6 +32,11 @@ export interface SpecSnapshot {
    * new base, never a change made outside it. `null` before its first Apply.
    */
   readonly applied: { readonly text: string } | null;
+  /**
+   * Counts the projects the session has held: at a new one the editor drops its draft and
+   * shows the new project's spec, since the user has already answered for the draft.
+   */
+  readonly session: number;
   /** The latest diagnostics: live validation, an apply or a compile. */
   readonly checked: Checked | null;
   /** Whether a newer text is being validated. */
@@ -87,6 +92,7 @@ const EMPTY: SpecSnapshot = {
   text: null,
   revision: 0,
   applied: null,
+  session: 0,
   checked: null,
   checking: false,
   effective: null,
@@ -133,10 +139,43 @@ export class SpecStore {
   /** For `useSyncExternalStore`: stable between changes. */
   snapshot = (): SpecSnapshot => this.state;
 
-  /** Reads the session's spec (`spec_get`), as after opening a project. */
+  /** Reads the session's spec (`spec_get`), as at the start. */
   async refresh(): Promise<void> {
     const reply = await this.client.call({ command: "spec_get" });
     this.setText(reply.text);
+  }
+
+  /**
+   * Reads the spec of a project that has just replaced the session, and compiles it so
+   * that it can be played; `null` for a project without a spec.
+   */
+  async reload(): Promise<CompileReport | null> {
+    const { text } = await this.client.call({ command: "spec_get" });
+    this.validation += 1;
+    this.setText(text, {
+      session: this.state.session + 1,
+      applied: null,
+      checked: null,
+      checking: false,
+    });
+    return text === null ? null : this.compile(text);
+  }
+
+  /** Compiles the session's spec again, as when its data has become available. */
+  async recompile(): Promise<CompileReport | null> {
+    const { text } = this.state;
+    return text === null ? null : this.compile(text);
+  }
+
+  /** Compiles the session's spec, which is `text`; its diagnostics are the latest. */
+  private async compile(text: string): Promise<CompileReport> {
+    const report = await this.client.call({ command: "compile" });
+    this.validation += 1;
+    this.update({
+      checked: { text, diagnostics: report.diagnostics, counts: report.counts },
+      checking: false,
+    });
+    return report;
   }
 
   /**
@@ -177,17 +216,7 @@ export class SpecStore {
       return { kind: "notApplied", error: ipcError(error) };
     }
     try {
-      const report = await this.client.call({ command: "compile" });
-      this.validation += 1;
-      this.update({
-        checked: {
-          text,
-          diagnostics: report.diagnostics,
-          counts: report.counts,
-        },
-        checking: false,
-      });
-      return { kind: "applied", report };
+      return { kind: "applied", report: await this.compile(text) };
     } catch (error) {
       return { kind: "appliedNotCompiled", error: ipcError(error) };
     }
@@ -291,7 +320,9 @@ export class SpecStore {
 
   private setText(
     text: string | null,
-    more: Partial<Pick<SpecSnapshot, "applied" | "checked" | "checking">> = {},
+    more: Partial<
+      Pick<SpecSnapshot, "applied" | "session" | "checked" | "checking">
+    > = {},
   ): void {
     // Only a new text is a change: the revision counts changes of the spec, and the editor
     // reads a new revision as a change made outside it (#505 review).
@@ -303,7 +334,14 @@ export class SpecStore {
     });
     // The effective spec follows the text; one still missing (its fetch failed) is asked
     // for again, without counting a change.
-    if (changed || this.state.effective === null) void this.loadEffective();
+    // Another project's data may give the same text other defaults.
+    if (
+      changed ||
+      this.state.effective === null ||
+      more.session !== undefined
+    ) {
+      void this.loadEffective();
+    }
   }
 
   /** Asks for the effective spec of the current text; an older answer never wins. */
