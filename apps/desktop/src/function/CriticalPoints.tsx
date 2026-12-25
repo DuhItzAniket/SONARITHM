@@ -49,6 +49,7 @@ export function CriticalPoints({
           announcer.announce({
             text: t.format("ui-function-no-row", { name: point.text }),
             assertive: false,
+            error: true,
           });
           return;
         }

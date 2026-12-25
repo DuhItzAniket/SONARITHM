@@ -9,6 +9,12 @@ export interface Announcement {
   /** Errors, device loss and alarms only; everything else is polite (08 §4). */
   readonly assertive: boolean;
   /**
+   * Says that something was refused, failed or is missing, though politely: it is spoken
+   * while speech is off, as the app core's errors are (keyboard §5.5; INFER, OD-30).
+   * Assertive texts always are.
+   */
+  readonly error?: boolean;
+  /**
    * For an announcement that updates on every keystroke, its live kind: consecutive ones
    * of the same kind replace each other in the history (keyboard §9.1). Unset for the
    * rest, which are each kept.

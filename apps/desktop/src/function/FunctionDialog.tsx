@@ -145,7 +145,7 @@ export function FunctionDialog({
   const open = async (close: () => void) => {
     if (client === null) return;
     if (reason !== undefined) {
-      announcer.announce({ text: reason, assertive: false });
+      announcer.announce({ text: reason, assertive: false, error: true });
       return;
     }
     const { from: min, to: max, samples: count } = latest.current;
@@ -160,6 +160,7 @@ export function FunctionDialog({
           name: names[empty[0] ?? "from"],
         }),
         assertive: false,
+        error: true,
       });
       return;
     }

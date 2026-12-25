@@ -557,9 +557,18 @@ test("a save names the file it could not link to", () => {
   const saved = project({
     diagnostics: [note("SNR-APP-034", "No link to `a.csv`.")],
   });
+  // Polite, and an error: it is spoken with speech off too (keyboard §5.5).
+  assert.deepEqual(
+    outcomeSpeech(t, { kind: "saved", project: saved, draft: false }),
+    {
+      text: "Temperatures.sonarithm saved. No link to `a.csv`.",
+      assertive: false,
+      error: true,
+    },
+  );
   assert.equal(
-    outcomeSpeech(t, { kind: "saved", project: saved, draft: false }).text,
-    "Temperatures.sonarithm saved. No link to `a.csv`.",
+    outcomeSpeech(t, { kind: "saved", project: project(), draft: false }).error,
+    undefined,
   );
 });
 

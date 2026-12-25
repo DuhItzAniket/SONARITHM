@@ -171,6 +171,8 @@ export function useProject({
               count: { number: autosaves.length },
             }),
             assertive: false,
+            // SONARITHM did not close properly, and work may be lost.
+            error: true,
           });
         }, OFFER_AFTER_MS);
       },

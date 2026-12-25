@@ -1558,6 +1558,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** 08 §4; keyboard §9.1; B07 screen-reader checks
 - **Papers:** none yet
 
+### F-234 · "Speech off" silenced only half of the announcements, because each side muted its own and one side did not
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** accessibility · **Status:** resolved
+- **Statement:** keyboard §5.5 says that turning speech off stops SONARITHM sending announcements. The app core muted its own (B03-T09), but the UI's own, such as "Spec applied" and the palette's result count, were still given to the screen reader on both routes. The tests covered only announcements from the app core. It was found by reading the code for the self-voicing proposal. The same reading showed that the desktop app has no self-voicing at all, although a comment in `sonarithm-speech` says that the app enables it.
+- **Fix:** the UI's announcer follows the app core's effective speech setting (08 §4 "Speech off"). Polite messages that report a failure are now marked as errors, so they are not lost with speech off.
+- **Evidence:** `apps/desktop/e2e/announcer.spec.ts` (`b03_t09_speech_off_silences_the_uis_own_texts_on_the_*_route`), which failed on both routes before the fix; `apps/desktop/test/toggles.test.ts`.
+- **Evidence level / confidence:** EV-B / Strong for what the announcer is given; not checked with a screen reader (HP-07)
+- **Affects:** 08 §4; keyboard §5.5; OD-30; B07-T11
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)

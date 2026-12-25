@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { Client, DatasetSummary, IpcTransport } from "@sonarithm/ipc";
+import type {
+  Client,
+  DatasetSummary,
+  EffectiveSetting,
+  IpcTransport,
+} from "@sonarithm/ipc";
 import { connect } from "@sonarithm/ipc";
 import { Tab, TabList, TabPanel, Tabs } from "@sonarithm/ui";
 import type { Key } from "react-aria-components";
@@ -32,7 +37,7 @@ import { TransportBar } from "../transport/TransportBar.tsx";
 import { CursorReadout } from "../cursor/CursorReadout.tsx";
 import { BrailleField } from "../braille/BrailleField.tsx";
 import { Explorer } from "../explorer/Explorer.tsx";
-import { brailleOn, visualOn } from "../explorer/effective.ts";
+import { brailleOn, speechOn, visualOn } from "../explorer/effective.ts";
 import { ExplorerCommands } from "../explorer/ExplorerCommands.tsx";
 import { FunctionCommands } from "../function/FunctionCommands.tsx";
 import { FunctionInspector } from "../function/FunctionInspector.tsx";
@@ -173,6 +178,16 @@ export function App({
   const [visual, setVisual] = useState(true);
   // Braille output (B, B03-T10): the braille field says when it is off.
   const [braille, setBraille] = useState(false);
+  // The toggles as the app core has them, at the start and after each change. The UI's own
+  // announcements follow speech (T) as the app core's do.
+  const showEffective = useCallback(
+    (settings: readonly EffectiveSetting[]) => {
+      setVisual(visualOn(settings));
+      setBraille(brailleOn(settings));
+      announcer.setSpeech(speechOn(settings));
+    },
+    [announcer],
+  );
   useEffect(() => {
     if (client === null) {
       return;
@@ -180,18 +195,17 @@ export function App({
     let live = true;
     client.call({ command: "settings_effective" }).then(
       (reply) => {
-        if (live) {
-          setVisual(visualOn(reply.settings));
-          setBraille(brailleOn(reply.settings));
-        }
+        if (live) showEffective(reply.settings);
       },
-      () => undefined,
+      () => {
+        if (live) announcer.setSpeech(null);
+      },
     );
     return () => {
       live = false;
     };
     // A project's profile changes the settings in effect.
-  }, [client, session]);
+  }, [client, session, announcer, showEffective]);
   // The chart explorer (B03-T09): its commands are the app's, so the palette reaches them
   // from any tab; "Go to the chart explorer" selects the Plot tab, then focuses it.
   const explorer = useRef<HTMLDivElement>(null);
@@ -675,10 +689,7 @@ export function App({
       <ExplorerCommands
         client={client}
         announcer={announcer}
-        onEffective={(settings) => {
-          setVisual(visualOn(settings));
-          setBraille(brailleOn(settings));
-        }}
+        onEffective={showEffective}
         onQueryMenu={openQueryMenu}
       />
       <SpecCommands announcer={announcer} showSpec={showSpec} />
@@ -754,10 +765,7 @@ export function App({
           setAutoComplete(settings.editor.autoComplete);
         }}
         braille={braille}
-        onEffective={(settings) => {
-          setVisual(visualOn(settings));
-          setBraille(brailleOn(settings));
-        }}
+        onEffective={showEffective}
       />
       {client !== null && (
         <ChartImageDialog

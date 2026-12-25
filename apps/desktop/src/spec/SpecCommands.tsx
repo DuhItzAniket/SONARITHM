@@ -63,6 +63,10 @@ export function SpecCommands({
   const say = (text: string, assertive = false) => {
     announcer.announce({ text, assertive });
   };
+  /** Says a failure politely; it is spoken with speech off too. */
+  const sayError = (text: string) => {
+    announcer.announce({ text, assertive: false, error: true });
+  };
   /** Says what a key that can be held just did: the next press makes it stale. */
   const sayStep = (text: string) => {
     announcer.announce({ text, assertive: false, passing: true });
@@ -117,7 +121,10 @@ export function SpecCommands({
           editor.resetHistory();
         })
         .then((outcome) => {
-          say(applySpeech(t, outcome), outcome.kind !== "applied");
+          const text = applySpeech(t, outcome);
+          if (outcome.kind !== "applied") say(text, true);
+          else if (outcome.report.ok) say(text);
+          else sayError(text);
         });
     });
   });
@@ -134,7 +141,7 @@ export function SpecCommands({
         const formatted = formatJson(editor.text());
         if (!formatted.ok) {
           editor.select(formatted.offset);
-          say(t.format("ui-spec-format-failed"));
+          sayError(t.format("ui-spec-format-failed"));
           return;
         }
         editor.replaceAll(formatted.text);
@@ -159,7 +166,7 @@ export function SpecCommands({
     if (store === undefined) return;
     void (step === "undo" ? store.undo() : store.redo()).then((outcome) => {
       const text = historySpeech(t, step, outcome);
-      if (outcome.kind === "failed") say(text);
+      if (outcome.kind === "failed") sayError(text);
       else sayStep(text);
     });
   };
