@@ -300,6 +300,35 @@ test("typing_while_apply_compiles_keeps_the_typing_and_checks_it", async ({
   await expect(polite(page)).toHaveText("Undid spec change: Set spec");
 });
 
+test("b05_t03_typing_before_apply_is_answered_is_not_an_outside_change", async ({
+  page,
+}) => {
+  const mod = await primary(page);
+  await openSpecTab(page);
+  await page.keyboard.press("Tab");
+  await expect(editor(page)).toBeFocused();
+  await page.evaluate(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_SPEC_SET_MS__", 1000);
+  });
+  await page.keyboard.press(`${mod}+End`);
+  await page.keyboard.type("\n");
+  await page.keyboard.press(`${mod}+Enter`);
+  // The app core has not answered yet, so this is typed on top of the text being applied.
+  await expect.poll(() => sent(page, "spec_set")).toBe(1);
+  await page.keyboard.type("zz");
+  await expect(polite(page)).toHaveText(/^Spec applied/);
+  const notice = page.getByRole("button", { name: "Load the current spec" });
+  await expect(notice).toHaveCount(0);
+  await expect(editor(page)).toHaveText(/zz/);
+  await expect(page.getByText(/changed outside the editor/)).toHaveCount(0);
+
+  // The applied text is the base now: a change made elsewhere does count, and is said.
+  await page.getByRole("tab", { name: "Spec" }).focus();
+  await page.keyboard.press(`${mod}+z`);
+  await expect(notice).toBeVisible();
+  await expect(editor(page)).toHaveText(/zz/);
+});
+
 test("a_check_that_fails_says_so_and_the_next_change_checks_again", async ({
   page,
 }) => {

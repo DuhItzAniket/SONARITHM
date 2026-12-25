@@ -73,30 +73,47 @@ export default function SpecEditor({
   // Changes made outside the editor while it holds unapplied edits: each one is said.
   const [outsideChanges, setOutsideChanges] = useState(0);
   const changedOutside = outsideChanges > 0;
+  // Counts the texts the editor must take over from the session; what it reported itself
+  // needs none (F-270).
+  const [loaded, setLoaded] = useState(0);
   const [schema, setSchema] = useState<Schema | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let live = true;
-    void loadSchema().then((loaded) => {
-      if (live) setSchema(loaded);
+    void loadSchema().then((read) => {
+      if (live) setSchema(read);
     });
     return () => {
       live = false;
     };
   }, []);
 
+  // The text this editor's Apply set is the new base, also when more was typed before the
+  // app core answered: that typing is a new edit, not a change made outside.
+  const [seenApplied, setSeenApplied] = useState(snapshot.applied);
+  let from = base;
+  if (snapshot.applied !== seenApplied) {
+    setSeenApplied(snapshot.applied);
+    if (snapshot.applied !== null) {
+      from = snapshot.applied.text;
+      setBase(from);
+      setOutsideChanges(0);
+    }
+  }
   // The session's spec changed (any view, or undo): follow it unless edits would be lost.
   const [seenRevision, setSeenRevision] = useState(snapshot.revision);
   if (snapshot.revision !== seenRevision) {
     setSeenRevision(snapshot.revision);
     const text = snapshot.text ?? "";
-    if (text === draft || draft === base) {
+    if (text === draft || draft === from) {
+      if (text !== draft) setLoaded((count) => count + 1);
       setDraft(text);
       setBase(text);
       setOutsideChanges(0);
     } else {
-      setOutsideChanges((count) => count + 1);
+      // The base itself (just applied, or changed elsewhere and back) is no outside change.
+      setOutsideChanges((count) => (text === from ? 0 : count + 1));
     }
   }
   // Said for every further change too, politely; a burst of changes is said once more.
@@ -268,6 +285,7 @@ export default function SpecEditor({
         label={t.format("ui-spec-editor")}
         descriptionId="spec-summary"
         value={draft}
+        revision={loaded}
         onChange={setDraft}
         diagnostics={marks}
         completion={completion}

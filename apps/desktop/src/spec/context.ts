@@ -116,6 +116,7 @@ export function useSpecContext(): SpecContextValue | null {
 const NO_SPEC: SpecSnapshot = {
   text: null,
   revision: 0,
+  applied: null,
   checked: null,
   checking: false,
   effective: null,

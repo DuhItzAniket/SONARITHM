@@ -27,6 +27,11 @@ export interface SpecSnapshot {
   readonly text: string | null;
   /** Counts every change of the session's spec, whatever made it (editor, inspector, undo). */
   readonly revision: number;
+  /**
+   * The text the spec editor's own Apply set last, a new object each time: the editor's
+   * new base, never a change made outside it. `null` before its first Apply.
+   */
+  readonly applied: { readonly text: string } | null;
   /** The latest diagnostics: live validation, an apply or a compile. */
   readonly checked: Checked | null;
   /** Whether a newer text is being validated. */
@@ -81,6 +86,7 @@ export type HistoryOutcome =
 const EMPTY: SpecSnapshot = {
   text: null,
   revision: 0,
+  applied: null,
   checked: null,
   checking: false,
   effective: null,
@@ -134,19 +140,38 @@ export class SpecStore {
   }
 
   /**
-   * Apply: sets the spec to `text` (`spec_set`, one undoable edit), then compiles it. A text
-   * that is not a spec is refused and nothing changes; a spec that does not compile is kept,
-   * and the compile's diagnostics are the latest. `onSet` runs as soon as the spec is set,
-   * before the compile, so the editor's own undo history starts again from the applied text
-   * and keeps what is typed while the compile runs.
+   * Sets the spec to `text` (`spec_set`, one undoable edit), then compiles it. A text that
+   * is not a spec is refused and nothing changes; a spec that does not compile is kept, and
+   * the compile's diagnostics are the latest. To the spec editor this is a change made
+   * outside it; its own Apply is {@link applyDraft}.
    */
-  async apply(text: string, onSet?: () => void): Promise<ApplyOutcome> {
+  apply(text: string): Promise<ApplyOutcome> {
+    return this.setAndCompile(text, null);
+  }
+
+  /**
+   * The spec editor's Apply: as {@link apply}, but the text is the editor's own, so it
+   * becomes the base its later edits are compared with, whatever was typed before the app
+   * core answered. `onSet` runs as soon as the spec is set, before the compile, so the
+   * editor's own undo history starts again from the applied text and keeps what is typed
+   * while the compile runs.
+   */
+  applyDraft(text: string, onSet: () => void): Promise<ApplyOutcome> {
+    return this.setAndCompile(text, onSet);
+  }
+
+  private async setAndCompile(
+    text: string,
+    /** The spec editor's, for its own Apply; `null` for a change made elsewhere. */
+    onSet: (() => void) | null,
+  ): Promise<ApplyOutcome> {
     try {
       const reply = await this.client.call({
         command: "spec_set",
         args: { text },
       });
-      this.setText(reply.text);
+      // One update, so no view sees the new text without knowing whose it is.
+      this.setText(reply.text, onSet === null ? {} : { applied: { text } });
       onSet?.();
     } catch (error) {
       return { kind: "notApplied", error: ipcError(error) };
@@ -195,9 +220,12 @@ export class SpecStore {
     });
     this.validation += 1;
     this.setText(reply.text, {
-      text: reply.text,
-      diagnostics: reply.diagnostics,
-      counts: reply.counts,
+      checked: {
+        text: reply.text,
+        diagnostics: reply.diagnostics,
+        counts: reply.counts,
+      },
+      checking: false,
     });
     return reply;
   }
@@ -261,14 +289,17 @@ export class SpecStore {
     };
   }
 
-  private setText(text: string | null, checked?: Checked): void {
+  private setText(
+    text: string | null,
+    more: Partial<Pick<SpecSnapshot, "applied" | "checked" | "checking">> = {},
+  ): void {
     // Only a new text is a change: the revision counts changes of the spec, and the editor
     // reads a new revision as a change made outside it (#505 review).
     const changed = text !== this.state.text;
     this.update({
       text,
       revision: changed ? this.state.revision + 1 : this.state.revision,
-      ...(checked === undefined ? {} : { checked, checking: false }),
+      ...more,
     });
     // The effective spec follows the text; one still missing (its fetch failed) is asked
     // for again, without counting a change.
