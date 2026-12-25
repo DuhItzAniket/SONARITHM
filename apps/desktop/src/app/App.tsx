@@ -304,6 +304,13 @@ export function App({
     client,
     announcer,
     onOffersChanged: keepFocus,
+    onMoved: () => {
+      // A SoundFont's relative path is read from the project's folder when the spec
+      // compiles (C04-T04): it plays from now on, or its warning is said now.
+      if (spec?.store.snapshot().text?.includes('"soundfont"') === true) {
+        void spec.store.recompile().catch(() => undefined);
+      }
+    },
     hasDraft: () =>
       spec?.bridge.hasUnapplied(spec.store.snapshot().text) ?? false,
     onReplaced: (next) => {

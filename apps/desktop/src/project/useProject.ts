@@ -37,6 +37,7 @@ const noop = () => () => undefined;
 const SILENT: FlowEvents = {
   report: () => undefined,
   replaced: () => undefined,
+  moved: () => undefined,
 };
 
 /** The project as the views see it, and the flow that changes it. */
@@ -60,6 +61,7 @@ export function useProject({
   announcer,
   hasDraft,
   onReplaced,
+  onMoved,
   onOffersChanged,
 }: {
   readonly client: Client | null;
@@ -68,6 +70,8 @@ export function useProject({
   readonly hasDraft: () => boolean;
   /** The session is another project now: every view reads it again. */
   readonly onReplaced: (project: ProjectSummary) => void;
+  /** The project has another file, perhaps in another folder. */
+  readonly onMoved: () => void;
   /** Offers were used or deleted, so the button that had the focus may have gone. */
   readonly onOffersChanged: () => void;
 }): ProjectView {
@@ -117,6 +121,7 @@ export function useProject({
           if (outcome.kind.startsWith("recover")) readOffers();
         },
         replaced: onReplaced,
+        moved: onMoved,
       },
       hasDraft,
     );

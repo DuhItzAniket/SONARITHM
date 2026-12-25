@@ -108,6 +108,7 @@ function setup(
     {
       report: (outcome) => outcomes.push(outcome),
       replaced: (next) => replaced.push(next),
+      moved: () => calls.push("moved"),
     },
     () => draft,
   );
@@ -580,6 +581,29 @@ test("a note about unavailable data goes once it is relinked", () => {
     );
   assert.deepEqual(codes(false), ["SNR-APP-034", "SNR-APP-035"]);
   assert.deepEqual(codes(true), ["SNR-APP-035"]);
+});
+
+test("c04_t04 only a save as another file moves the project", async () => {
+  const { flow, calls } = setup(CHANGED);
+  assert.equal(await flow.save(), true);
+  assert.ok(!calls.includes("moved"));
+  const done = flow.saveAs();
+  await settled();
+  flow.answerSaveAs({
+    path: "C:/w/b.sonarithm",
+    overwrite: false,
+    name: "b.sonarithm",
+    embed: true,
+  });
+  assert.equal(await done, true);
+  assert.equal(calls.at(-1), "moved");
+});
+
+test("b05_t09 a project is called by the file that is open", () => {
+  const copied = project({ name: "Old", fileName: "Copy of Old.sonarithm" });
+  assert.equal(windowTitle(t, copied), "Copy of Old - SONARITHM");
+  const recovered = project({ name: "Rainfall", fileName: null });
+  assert.equal(windowTitle(t, recovered), "Rainfall - SONARITHM");
 });
 
 test("data that came from no file is never offered as a link", () => {

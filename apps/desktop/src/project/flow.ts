@@ -93,6 +93,8 @@ export interface FlowEvents {
   report(outcome: Outcome): void;
   /** The session is now another project: every view reads it again. */
   replaced(project: ProjectSummary): void;
+  /** The project was saved as another file, so what is read from its folder may differ. */
+  moved(): void;
 }
 
 export interface FlowSnapshot {
@@ -367,6 +369,7 @@ export class ProjectFlow {
       for (;;) {
         try {
           this.saved(await this.port.saveAs(path, { embed, overwrite }));
+          this.events.moved();
           return true;
         } catch (error) {
           if (codeOf(error) !== FILE_EXISTS || overwrite) {
