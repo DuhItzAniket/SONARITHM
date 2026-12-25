@@ -40,6 +40,7 @@ test("a11y_24_ui_announcements_are_spoken_and_logged", () => {
   const ui = logged(announcer, (e) => {
     history = append(history, e);
   });
+  ui.setSpeech(true);
   ui.announce({ text: "Sorted by Temperature, ascending", assertive: false });
   ui.announce({
     text: "The GPU setting applies after a restart",
@@ -69,6 +70,7 @@ test("keyboard_9_1_typing_five_characters_in_the_palette_leaves_one_count_entry"
   const ui = logged(announcer, (e) => {
     history = append(history, e);
   });
+  ui.setSpeech(true);
   // The palette opens, then each of five characters narrows the results.
   for (const count of [120, 40, 12, 5, 2, 1]) {
     ui.announce({

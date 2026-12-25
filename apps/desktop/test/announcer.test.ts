@@ -195,15 +195,15 @@ test("a11y_17_the_app_cores_interrupt_decides_what_is_passing", () => {
 
 test("a11y_17_the_native_route_collects_as_live_regions_do", async () => {
   const h = harness();
-  const sent: string[] = [];
+  const sent: [string, boolean][] = [];
   const { announcements, live } = spyLive();
   let works = true;
   const announcer = createRoutedAnnouncer({
     live,
     native: {
-      announce(text) {
+      announce(text, _assertive, passing) {
         if (!works) return Promise.reject(new Error("no UI Automation here"));
-        sent.push(text);
+        sent.push([text, passing]);
         return Promise.resolve();
       },
     },
@@ -216,10 +216,14 @@ test("a11y_17_the_native_route_collects_as_live_regions_do", async () => {
   announcer.announce(move("1 °C"));
   announcer.announce(move("2 °C"));
   h.flush();
+  // One that holds a message is a message: the host must not let it be replaced.
   assert.deepEqual(sent, [
-    "2 °C. Track t plays the mallet until then. Spec applied.",
+    ["2 °C. Track t plays the mallet until then. Spec applied.", false],
   ]);
   h.flush();
+  announcer.announce(move("4 °C"));
+  h.flush();
+  assert.deepEqual(sent.at(-1), ["4 °C", true]);
   // Joined texts that fall back stay a message.
   works = false;
   announcer.announce(message("Saved."));
@@ -275,10 +279,10 @@ test("od_05_live_regions_are_the_default_route", () => {
 
 test("od_05_the_native_route_is_used_when_selected", async () => {
   const { said, live } = spyLive();
-  const sent: [string, boolean][] = [];
+  const sent: [string, boolean, boolean][] = [];
   const native: NativeAnnouncer = {
-    announce(text, assertive) {
-      sent.push([text, assertive]);
+    announce(text, assertive, passing) {
+      sent.push([text, assertive, passing]);
       return Promise.resolve();
     },
   };
@@ -291,7 +295,7 @@ test("od_05_the_native_route_is_used_when_selected", async () => {
   });
   announcer.announce({ text: "Clipped.", assertive: true });
   await Promise.resolve();
-  assert.deepEqual(sent, [["Clipped.", true]]);
+  assert.deepEqual(sent, [["Clipped.", true, false]]);
   assert.deepEqual(said, []);
 });
 

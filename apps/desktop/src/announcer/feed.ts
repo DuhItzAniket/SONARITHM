@@ -4,7 +4,7 @@
 import type { AnnouncementInfo, Client, Event } from "@sonarithm/ipc";
 import { useEffect, useMemo, useState } from "react";
 
-import type { RoutedAnnouncer } from "./announcer.ts";
+import type { Announcement, RoutedAnnouncer } from "./announcer.ts";
 import type { HistoryEntry } from "./history.ts";
 import { append } from "./history.ts";
 
@@ -27,17 +27,39 @@ export function deliver(
   return info;
 }
 
+/** The announcer the UI speaks with: it follows the speech modality (keyboard §5.5). */
+export interface UiAnnouncer extends RoutedAnnouncer {
+  /**
+   * Says whether speech is on in the app core's effective settings. `null` when the app
+   * core could not say: what was known stays, and speech is on when nothing was.
+   */
+  setSpeech(on: boolean | null): void;
+}
+
 /**
  * An announcer that speaks through `announcer` and records each announcement with
  * `record`, so an announcement the UI makes itself reaches the history too (A11Y-24,
  * #502). It keeps `announcer`'s route.
+ *
+ * With speech off it follows the app core's rule (keyboard §5.5, ADR-0017 "Modality
+ * toggles"): a text is recorded and not spoken, except errors and alarms (INFER, OD-30).
+ * Until the first `setSpeech` nobody knows, so other texts wait for it. "Speech off" and
+ * "Speech on" are the app core's own texts, which do not come through here.
  */
 export function logged(
   announcer: RoutedAnnouncer,
   record: (entry: HistoryEntry) => void,
-): RoutedAnnouncer {
+): UiAnnouncer {
   let count = 0;
+  let speech: boolean | null = null;
+  let held: Announcement[] = [];
   return {
+    setSpeech(on) {
+      speech = on ?? speech ?? true;
+      const waiting = held;
+      held = [];
+      if (speech) for (const text of waiting) announcer.announce(text);
+    },
     get route() {
       return announcer.route;
     },
@@ -45,7 +67,9 @@ export function logged(
       announcer.setRoute(route);
     },
     announce(announcement) {
-      announcer.announce(announcement);
+      const urgent = announcement.assertive || announcement.error === true;
+      if (urgent || speech === true) announcer.announce(announcement);
+      else if (speech === null) held.push(announcement);
       count += 1;
       record({
         id: `ui-${String(count)}`,
@@ -60,14 +84,15 @@ export function logged(
  * Connects the announcer to the app core: reads the route from `speech.announcer`, then
  * speaks every event on the `announcements` channel. Returns the announcement history
  * (keyboard §9.1) and the announcer the UI speaks with, which writes to the same history,
- * so everything heard is also in the log whoever said it.
+ * so everything heard is also in the log whoever said it. That announcer needs to be told
+ * whether speech is on ({@link UiAnnouncer.setSpeech}).
  */
 export function useAnnouncementFeed(
   client: Client | null,
   announcer: RoutedAnnouncer,
 ): {
   readonly log: readonly HistoryEntry[];
-  readonly announcer: RoutedAnnouncer;
+  readonly announcer: UiAnnouncer;
 } {
   const [log, setLog] = useState<readonly HistoryEntry[]>([]);
   const ui = useMemo(

@@ -51,6 +51,20 @@ The `desktop (windows-latest)` CI job's smoke report must show `browserAccelerat
 
 Accepted on 2026-10-29 by the coordinator under the owner's delegation of ADR approvals, with the scope limited to the two operations above, the rest of the crate under `deny(unsafe_code)`, and the page-level guard kept as defence in depth. Numbered 0025 because 0023 and 0024 are reserved in implementation-plan §4 (OD-25's static-parsing rule, the C06-T10 support policy).
 
+### Amendment 2026-12-26: what a notification may replace
+
+Approved by the coordinator under the owner's delegation. The scope is unchanged: the same `UiaRaiseNotificationEvent` call in the same module, with other values. The host command `announce_native { text, assertive, passing }` gains the required `passing`: whether the next command makes the text stale ([08 §4](../architecture/08-interaction-and-accessibility.md#4-announcement-pipeline)).
+
+| Text | `NotificationProcessing` | Activity ID |
+|---|---|---|
+| Passing (`passing`, not `assertive`) | `MostRecent` | `sonarithm.passing` |
+| Message (neither) | `All` | `sonarithm.message` |
+| Alert (`assertive`, whatever `passing` says) | `ImportantAll` | `sonarithm.alert` |
+
+* **Why.** Every polite notification was `MostRecent` and every assertive one `ImportantMostRecent`. [Microsoft documents](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/ne-uiautomationcore-notificationprocessing) both as delivering only the latest notification of a source, so a cursor move could drop a result, and a second error the first. `All` and `ImportantAll` deliver every one.
+* **`ImportantAll` for alerts.** The same loss applied to them, and a dropped error is worse than a dropped status. The same page advises using it sparingly, because it can flood the user. Only errors, device loss and true alarms are assertive (08 §4), and those that come within 50 ms are joined into one text first.
+* **TODO(verify): whether a passing notification can still drop a message.** Microsoft does not define the "source" within which the latest replaces the others, nor say that the activity ID separates sources. If a client takes the provider as the source, a later `MostRecent` could still drop an `All`. To be checked with Narrator. NVDA spoke no notification of this route at all ([F-046](../research-paper/findings-log.md)), and live regions stay the default.
+
 ## Pros and cons of the options
 
 ### A. Register the host's platform module
