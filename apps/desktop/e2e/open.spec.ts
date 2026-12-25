@@ -181,3 +181,41 @@ test("c01_t13_a_drop_of_two_files_opens_the_first_and_says_only_one_opens", asyn
   await expect(log).toContainText("36 points");
   await expect(page.locator("body")).not.toContainText("someone");
 });
+
+test("c01_t13_a_chart_opened_over_unapplied_spec_edits_keeps_them_and_says_so", async ({
+  page,
+}) => {
+  const spec = page.getByRole("tab", { name: "Spec" });
+  const editor = page.getByRole("textbox", { name: "Spec (JSON)" });
+  await spec.focus();
+  await page.keyboard.press("Enter");
+  await expect(editor).toBeVisible();
+  await editor.focus();
+  await page.keyboard.type("my draft");
+  await expect(editor).toHaveText("my draft");
+
+  // Ctrl+O works from the editor. The chart applies its own spec, an outside change to it.
+  await typePath(page, "C:/Users/someone/charts/rain.svg");
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect.poll(() => commands(page)).toContain("compile");
+
+  // It is said, and kept in the history with the chart's summary.
+  const kept =
+    "The spec changed outside the editor. Your unapplied edits are kept.";
+  await page.getByRole("tab", { name: "Announcements" }).focus();
+  await page.keyboard.press("Enter");
+  const log = page.getByRole("log", { name: "Announcements" });
+  await expect(log).toContainText("36 points");
+  await expect(log).toContainText(kept);
+
+  // The draft is still there, and the chart's spec is one button away.
+  await spec.focus();
+  await page.keyboard.press("Enter");
+  await expect(editor).toHaveText("my draft");
+  const panel = page.getByRole("tabpanel", { name: "Spec" });
+  await expect(panel.getByText(kept)).toBeVisible();
+  await panel.getByRole("button", { name: "Load the current spec" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(editor).toContainText('"kind": "dataset"');
+});
