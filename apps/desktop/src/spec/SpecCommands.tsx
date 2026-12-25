@@ -106,7 +106,7 @@ export function SpecCommands({
       const store = context?.store;
       if (store === undefined) return;
       void store
-        .apply(editor.text(), () => {
+        .applyDraft(editor.text(), () => {
           // The applied text is now a spec change: Undo outside steps it back, and the
           // editor's own undo starts again from here, as soon as the spec is set, so what
           // is typed while the compile runs keeps its own undo.

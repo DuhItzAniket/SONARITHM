@@ -1525,6 +1525,28 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** keyboard-and-navigation §5.8; design-language §11 (NumberField); any field that says a unit
 - **Papers:** none yet
 
+### F-231 · With a million rows open, the app core holds 87 MB and the web view's processes the rest of a 727 MB working-set total
+
+- **Date:** 2026-12-06 · **Phase:** B05-T07 · **Type:** engineering (performance, memory) · **Status:** new
+- **Statement:** The first PB-10 run on HW-01 (release build, WebView2 158.0.4370.61; 1,000,000-row CSV open; a 300 s hold reading a zoomed 2,000-pixel view each second; the smoke checks before it, including PB-08's 1M-point WebGL2 scene) peaked at 86.9 MB resident for the host process, which holds the app core and the dataset, and at 727.0 MB for the host and all its descendant processes. PB-10 counts the whole application (12 §8, decided 2026-12-06), so the run is over the 500 MB budget by that reading.
+- **Caveat:** On Windows each process's working set includes the shared pages it maps, and the total adds them per process, so pages shared between the WebView2 browser, GPU, utility and renderer processes are counted more than once: 727.0 MB is an upper bound on what the app costs the machine. Two-minute single-core fuzz runs ran alongside on the same machine; they are separate processes and not in the total. One run, not repeated.
+- **Decision (2026-12-06, coordinator under delegation):** PB-10 is judged on the sum of each process's private memory (private bytes on Windows, PSS on Linux), and the working-set total is reported beside it (12 §8). The sampler now reads both, and the private working set on Windows, from one CIM query, and the report lists the processes at the peak. Windows private bytes count committed private memory whether or not it is resident; the private working set is the resident part.
+- **Open:** the private-memory figure for this run (to measure); if it is still over 500 MB, what the web view holds: the PB-08 scene (`--skip-dense` leaves it out for comparison), typed arrays, retained views (the report now carries the web view's JavaScript heap where Chromium gives it); and the same run on WKWebView and WebKitGTK. Until then the measurement is evidence that the web view, not the app core, dominates memory.
+- **Evidence:** [the run's report](benchmarks/b05-pb10/pb10-hw01-2026-12-06.json); `apps/desktop/src-tauri/src/memory.rs` (how it is sampled).
+- **Evidence level / confidence:** EV-B / Moderate: one run, one machine, an upper-bound method for the total
+- **Affects:** PB-10 (12 §8); the benchmarks log's desktop table; the v0.4.0 checklist
+- **Papers:** none yet
+
+### F-232 · A mock host with one diagnostic hid a layout that left the workspace no height with a real spec
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** engineering (testing, accessibility) · **Status:** new
+- **Statement:** On the real desktop build (Windows, WebView2, 1280 by 801 CSS pixels) an ordinary spec with one track gets some twenty `SNR-SPEC-080` notes. With the Diagnostics tab open, the Status region grew with the list to 760 pixels, and the Project region, workspace and Inspector were left with no height. The browser tests did not see it, because the mock host's compile returned at most a few diagnostics. The same run showed that a warning only a compile finds was announced ("with 1 warning") but not listed: the live validation that runs when typing pauses had replaced the compile's list.
+- **Fix:** the Status region is at most 40 % of the window and scrolls; a text that a compile has checked is not validated again. The mock can now return as many diagnostics as a real spec (`__SONARITHM_MOCK_COMPILE_NOTES__`).
+- **Evidence:** `apps/desktop/e2e/frame.spec.ts` (`b05_t03_what_only_a_compile_finds_stays_listed_and_the_list_leaves_room`), which fails with either fix removed; the real-app run in [the worklog](../sdlc/worklog/2026-12-26-b05-t09-project-ui.md).
+- **Evidence level / confidence:** EV-B / Strong for this build and window size
+- **Affects:** `apps/desktop/src/e2e/`; testing-strategy (what the mock host can and cannot show)
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)
@@ -1638,7 +1660,10 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Statement:** `CodeEditor` wrote its `value` back into the document whenever the two differed. Under load React hands back an older text after the next key was typed, so the editor replaced the newer document with the older one. The letters typed in between were lost, and so was the undo history, which a text from outside resets.
 - **How it showed:** the `Completion` story failed once on #528 (CI job 160225170336, one theme of four): after typing `"n`, the document held `""`. The same job had passed before.
 - **Reproduced:** a story whose parent hands each text back 40 ms late, typed at 5 ms a key, fails with the old editor and passes with the new one.
-- **Fix:** the editor remembers the texts it reported and ignores one that comes back. Only a text it did not report replaces the document.
+- **First fix (c930842a), replaced:** the editor remembered the texts it had reported and ignored one that came back. It guessed whose text it was by comparing, and a text can come from both sides. Typed and deleted within one React batch, a text never comes back, so it stayed on the list; when an undo or the inspector then set that same text, the editor took it for its own and went on showing the old one, with the session on another. The B05-T03 review found and reproduced this before the code was released.
+- **Fix:** the owner says whose text it is. `CodeEditor` takes a `revision`, which the Spec tab raises only when it follows a change of the session, and the editor writes `value` to the document only then. Whatever else comes back is its own text, perhaps late, and is left alone.
+- **Found with it:** text typed between Apply and the app core's answer was reported as "changed outside the editor", because the applied text came back to a draft that had moved on. The store now says which text the editor's own Apply set, and that text becomes the base.
+- **Evidence:** the stories `TypingWhileBusy` and `OutsideTextOnceTyped` (the second fails on c930842a), and `b05_t03_typing_before_apply_is_answered_is_not_an_outside_change` in `apps/desktop/e2e/spec.spec.ts` (fails on c930842a).
 - **Lesson:** a story that fails once in CI can be showing a real race. The earlier fix for this story (#505) made it wait for the typed text, which treated the symptom.
 - **Evidence level / confidence:** EV-C / Strong for the race, which the story reproduces; the CI failure itself is matched by its symptom, not traced.
 - **Affects:** `packages/ui/src/editor/CodeEditor.tsx`, and the Spec tab that uses it. No release has shipped the editor.

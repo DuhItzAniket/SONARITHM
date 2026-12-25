@@ -1,0 +1,18 @@
+/* SPDX-FileCopyrightText: 2026 SONARITHM contributors */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+
+/* "Open…" (C01-T13): the path field, then the OS dialog's button, as the chart-image
+   dialog lays out its first step. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: min(36rem, 90vw);
+}
+
+.failure {
+  margin: 0;
+  color: var(--signal-error);
+  font-size: var(--type-13-size);
+  line-height: var(--type-13-line);
+}

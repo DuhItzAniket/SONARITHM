@@ -1,6 +1,6 @@
 # RFC 0002: Project format v1 (`.sonarithm` bundles)
 
-> **Status:** **Accepted** on 2026-10-21 by the coordinator under the owner's delegation of contract approvals, with the three proposed answers to the unresolved questions and two conditions added (linked-data safety, §4; memory, §6). The 7-day final comment period was waived by the coordinator under the same delegation (fast-track, sole maintainer, no other participants). Outcome recorded in [ADR-0018](../decisions/0018-project-format-v1.md). **Amended** on 2026-11-01 (format 1.1: function datasets and unknown storages, §12) and on 2026-11-26 (fingerprints computed by another build, §13), both approved by the coordinator. **Author(s):** project lead (drafted by an AI coding agent, Claude Code, for review by the coordinator under the owner's delegation).
+> **Status:** **Accepted** on 2026-10-21 by the coordinator under the owner's delegation of contract approvals, with the three proposed answers to the unresolved questions and two conditions added (linked-data safety, §4; memory, §6). The 7-day final comment period was waived by the coordinator under the same delegation (fast-track, sole maintainer, no other participants). Outcome recorded in [ADR-0018](../decisions/0018-project-format-v1.md). **Amended** on 2026-11-01 (format 1.1: function datasets and unknown storages, §12) on 2026-11-26 (fingerprints computed by another build, §13; format 1.2, §14) and on 2026-12-26 (each dataset keeps its storage, and earlier sessions' autosaves are kept, §15), all approved by the coordinator. **Author(s):** project lead (drafted by an AI coding agent, Claude Code, for review by the coordinator under the owner's delegation).
 > **Related:** [RFC process](README.md) · [12 §4 project file format](../architecture/12-cross-cutting-concerns.md#4-project-file-format) · [09 §5 persistence](../architecture/09-desktop-app.md#5-persistence) · [ADR-0013](../decisions/0013-determinism-and-provenance.md) · [ADR-0012](../decisions/0012-privacy-and-telemetry.md) · [ADR-0017](../decisions/0017-ipc-protocol-v1.md)
 
 | Field | Value |
@@ -270,6 +270,32 @@ No data member is written: the definition is the dataset. The manifest stays can
 - **Relinking** is two protocol commands, `dataset_relink_check` and `dataset_relink` (ADR-0017 "Relinking linked data").
 - **Older readers.** A 1.0 or 1.1 reader opens a 1.2 project with `SNR-APP-035` and ignores the new fields (§5). Its next save drops them and writes its own version.
 - **Tests.** `crates/sonarithm-app/tests/projects.rs`: `rfc_0008_a_link_from_an_older_build_is_checked_relinked_and_saved` and `rfc_0008_a_same_length_file_with_other_values_is_never_opened_silently`, on the pre-#470 fixture.
+
+### 15. Amendment 4 (2026-12-26): each dataset keeps its storage, and earlier sessions' autosaves are kept
+
+| Date | Change | Approved |
+|---|---|---|
+| 2026-12-26 | Behaviour only; `formatVersion` stays 1.2. Save keeps how each dataset is stored; no data is copied or linked without a choice; autosaves of an earlier session are kept until the user answers; a timer writes the last changes. Replaces §8's second, third and fourth points, and §9's note on `project_save` | Coordinator, under the owner's delegation of contract approvals (B05-T09) |
+
+**Storage.** §9 let `project_save` link whatever came from a file, so a project saved with its data lost it at the next Save. Now:
+
+- The app remembers how each dataset is stored: as the project had it when opened, or as the last save wrote it. **Save keeps each one as it is.** A project may hold both kinds, since `storage` has always been per dataset; only the writer treated it as one choice.
+- **The choice for new data** is the project's: none yet, embed, or link. Save as sets it when the project has data, and so does the first Save that has to ask. A project just opened has the choice its data shows: embed when all of it is embedded, link when all of it is linked, and none when it has no data or both kinds. Function datasets (§12) and entries of an unknown storage say nothing about it.
+- **With no choice, data is never copied or linked silently:** the save is refused with `SNR-APP-101` until the user has chosen.
+- Save as applies its choice to every dataset. Data that came from no file cannot be linked and is embedded, and the dialog says so. A recovered project has no choice yet: its autosave embedded everything, but the user did not decide that.
+- **A link of unavailable data follows the project.** Saved to another folder, an autosave included, the link is written again from the new folder to the same file, which need not exist. Where no relative path leads there (another drive), the entry is written without `link`, never with one that points elsewhere, and the save warns with `SNR-APP-034`, naming the file. A reader has always treated a linked entry without `link` as unavailable. Relinking follows the link from the folder it was read in, so it works after such a save, and after a recovery.
+
+**Autosaves.** §8 kept one rotation for all sessions, and a save or a clean exit emptied it, so someone who had not yet answered the recovery offer lost the recovered work without being told.
+
+- Each running session writes to its own folder, `autosave/session-<k>/`, and holds a lock on the file `session.lock` in it. The operating system releases the lock when the process ends, however it ends. **A locked folder belongs to a running copy of the app** and is never offered, pruned or deleted by another; an unlocked one was left by a session that did not end cleanly. Where the file system cannot lock, the folder is neither offered nor deleted.
+- The limits of §8 (5 autosaves, 2 GiB) apply to the running session's folder. A save, a clean exit, and New, Open or Recover empty that folder only.
+- Of an earlier session only the newest autosave is kept. It stays until the user recovers or discards it. Autosaves written before this amendment lie in `autosave/` itself and count as one earlier session.
+- `project_recovery` lists one autosave for each earlier session, newest first. After `project_recover` the earlier autosave is deleted only once the running session has written its own copy.
+- **Timer.** A change is autosaved at once when the last autosave is 30 s old or older, and otherwise when it becomes so, whether or not another change follows. A thread of the app core writes it, not the thread that runs commands and never the audio thread. Nothing is written when nothing has changed. An autosave that cannot be written is tried again after 30 s.
+- A crash can still lose the changes of the last 30 s.
+- A session without a spec has no autosave, since a project needs one.
+
+**Tests** (`crates/sonarithm-app/tests/project_ui.rs`): Save after "include the data" still embeds; a mixed project keeps each dataset as it was; a project without data asks once before it copies any; an unanswered recovery offer survives a save and a clean exit; a second copy of the app is not offered the first one's autosaves; the timer writes the last change and nothing more; `overwrite: false` never replaces a file; the link of unavailable data still leads to its file after Save as to another folder, and a link that cannot be written is named.
 
 ## Drawbacks
 

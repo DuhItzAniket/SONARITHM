@@ -27,6 +27,16 @@ export interface SpecSnapshot {
   readonly text: string | null;
   /** Counts every change of the session's spec, whatever made it (editor, inspector, undo). */
   readonly revision: number;
+  /**
+   * The text the spec editor's own Apply set last, a new object each time: the editor's
+   * new base, never a change made outside it. `null` before its first Apply.
+   */
+  readonly applied: { readonly text: string } | null;
+  /**
+   * Counts the projects the session has held: at a new one the editor drops its draft and
+   * shows the new project's spec, since the user has already answered for the draft.
+   */
+  readonly session: number;
   /** The latest diagnostics: live validation, an apply or a compile. */
   readonly checked: Checked | null;
   /** Whether a newer text is being validated. */
@@ -81,6 +91,8 @@ export type HistoryOutcome =
 const EMPTY: SpecSnapshot = {
   text: null,
   revision: 0,
+  applied: null,
+  session: 0,
   checked: null,
   checking: false,
   effective: null,
@@ -127,42 +139,84 @@ export class SpecStore {
   /** For `useSyncExternalStore`: stable between changes. */
   snapshot = (): SpecSnapshot => this.state;
 
-  /** Reads the session's spec (`spec_get`), as after opening a project. */
+  /** Reads the session's spec (`spec_get`), as at the start. */
   async refresh(): Promise<void> {
     const reply = await this.client.call({ command: "spec_get" });
     this.setText(reply.text);
   }
 
   /**
-   * Apply: sets the spec to `text` (`spec_set`, one undoable edit), then compiles it. A text
-   * that is not a spec is refused and nothing changes; a spec that does not compile is kept,
-   * and the compile's diagnostics are the latest. `onSet` runs as soon as the spec is set,
-   * before the compile, so the editor's own undo history starts again from the applied text
-   * and keeps what is typed while the compile runs.
+   * Reads the spec of a project that has just replaced the session, and compiles it so
+   * that it can be played; `null` for a project without a spec.
    */
-  async apply(text: string, onSet?: () => void): Promise<ApplyOutcome> {
+  async reload(): Promise<CompileReport | null> {
+    const { text } = await this.client.call({ command: "spec_get" });
+    this.validation += 1;
+    this.setText(text, {
+      session: this.state.session + 1,
+      applied: null,
+      checked: null,
+      checking: false,
+    });
+    return text === null ? null : this.compile(text);
+  }
+
+  /** Compiles the session's spec again, as when its data has become available. */
+  async recompile(): Promise<CompileReport | null> {
+    const { text } = this.state;
+    return text === null ? null : this.compile(text);
+  }
+
+  /** Compiles the session's spec, which is `text`; its diagnostics are the latest. */
+  private async compile(text: string): Promise<CompileReport> {
+    const report = await this.client.call({ command: "compile" });
+    this.validation += 1;
+    this.update({
+      checked: { text, diagnostics: report.diagnostics, counts: report.counts },
+      checking: false,
+    });
+    return report;
+  }
+
+  /**
+   * Sets the spec to `text` (`spec_set`, one undoable edit), then compiles it. A text that
+   * is not a spec is refused and nothing changes; a spec that does not compile is kept, and
+   * the compile's diagnostics are the latest. To the spec editor this is a change made
+   * outside it; its own Apply is {@link applyDraft}.
+   */
+  apply(text: string): Promise<ApplyOutcome> {
+    return this.setAndCompile(text, null);
+  }
+
+  /**
+   * The spec editor's Apply: as {@link apply}, but the text is the editor's own, so it
+   * becomes the base its later edits are compared with, whatever was typed before the app
+   * core answered. `onSet` runs as soon as the spec is set, before the compile, so the
+   * editor's own undo history starts again from the applied text and keeps what is typed
+   * while the compile runs.
+   */
+  applyDraft(text: string, onSet: () => void): Promise<ApplyOutcome> {
+    return this.setAndCompile(text, onSet);
+  }
+
+  private async setAndCompile(
+    text: string,
+    /** The spec editor's, for its own Apply; `null` for a change made elsewhere. */
+    onSet: (() => void) | null,
+  ): Promise<ApplyOutcome> {
     try {
       const reply = await this.client.call({
         command: "spec_set",
         args: { text },
       });
-      this.setText(reply.text);
+      // One update, so no view sees the new text without knowing whose it is.
+      this.setText(reply.text, onSet === null ? {} : { applied: { text } });
       onSet?.();
     } catch (error) {
       return { kind: "notApplied", error: ipcError(error) };
     }
     try {
-      const report = await this.client.call({ command: "compile" });
-      this.validation += 1;
-      this.update({
-        checked: {
-          text,
-          diagnostics: report.diagnostics,
-          counts: report.counts,
-        },
-        checking: false,
-      });
-      return { kind: "applied", report };
+      return { kind: "applied", report: await this.compile(text) };
     } catch (error) {
       return { kind: "appliedNotCompiled", error: ipcError(error) };
     }
@@ -195,9 +249,12 @@ export class SpecStore {
     });
     this.validation += 1;
     this.setText(reply.text, {
-      text: reply.text,
-      diagnostics: reply.diagnostics,
-      counts: reply.counts,
+      checked: {
+        text: reply.text,
+        diagnostics: reply.diagnostics,
+        counts: reply.counts,
+      },
+      checking: false,
     });
     return reply;
   }
@@ -261,18 +318,30 @@ export class SpecStore {
     };
   }
 
-  private setText(text: string | null, checked?: Checked): void {
+  private setText(
+    text: string | null,
+    more: Partial<
+      Pick<SpecSnapshot, "applied" | "session" | "checked" | "checking">
+    > = {},
+  ): void {
     // Only a new text is a change: the revision counts changes of the spec, and the editor
     // reads a new revision as a change made outside it (#505 review).
     const changed = text !== this.state.text;
     this.update({
       text,
       revision: changed ? this.state.revision + 1 : this.state.revision,
-      ...(checked === undefined ? {} : { checked, checking: false }),
+      ...more,
     });
     // The effective spec follows the text; one still missing (its fetch failed) is asked
     // for again, without counting a change.
-    if (changed || this.state.effective === null) void this.loadEffective();
+    // Another project's data may give the same text other defaults.
+    if (
+      changed ||
+      this.state.effective === null ||
+      more.session !== undefined
+    ) {
+      void this.loadEffective();
+    }
   }
 
   /** Asks for the effective spec of the current text; an older answer never wins. */

@@ -3,7 +3,7 @@
 
 //! AXONOTE, SONARITHM's musical engine (docs/architecture/07-engines.md, AXONOTE).
 //!
-//! C04-T02 brings the [`Quantize`](quantize::Quantize) shaper: in Presentation mode it moves
+//! C04-T02 brings the [`Quantize`] shaper: in Presentation mode it moves
 //! every data pitch to the nearest degree of the spec's `music.quantize` scale
 //! ([`scales`], RFC-0004 §7) and reports the resolution that costs, in cents. The
 //! [`guard`] refuses to quantize in any other mode, because Analysis mode keeps pitch

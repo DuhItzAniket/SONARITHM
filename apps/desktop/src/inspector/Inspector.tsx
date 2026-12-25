@@ -13,6 +13,8 @@ import {
   Disclosure,
   DisclosureGroup,
   Option,
+  Radio,
+  RadioGroup,
   Select,
   ToggleButton,
   ToggleButtonGroup,
@@ -25,6 +27,7 @@ import { useMemo, useState } from "react";
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
 import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
+import { MODES } from "../spec/mode.tsx";
 import styles from "./inspector.module.css";
 import type {
   ChannelModel,
@@ -447,10 +450,34 @@ export function Inspector({
           )}
         </Disclosure>
         <Disclosure id="mode" title={t.format("ui-section-mode")}>
-          <p className={styles.note}>
-            {t.format("ui-inspector-mode", { mode: model.mode.value })}{" "}
-            {t.format("ui-inspector-mode-note")}
-          </p>
+          {/* The mode switch (B05-T06; SDR-36): one undoable edit, which the app core says
+              with E-MODE and logs, so nothing is said here. */}
+          <div className={styles.row}>
+            <RadioGroup
+              label={t.format("ui-section-mode")}
+              value={model.mode.value}
+              isDisabled={!editable}
+              {...optional(
+                "description",
+                joined(
+                  t.format("ui-mode-effect", { mode: model.mode.value }),
+                  defaultNote(t, model.mode),
+                ),
+              )}
+              onChange={(value) => {
+                if (value !== model.mode.value) {
+                  write(model.mode, t.format("ui-section-mode"), value);
+                }
+              }}
+            >
+              {MODES.map((mode) => (
+                <Radio key={mode} value={mode}>
+                  {t.format(`ui-mode-${mode}`)}
+                </Radio>
+              ))}
+            </RadioGroup>
+            {resetButton(model.mode, t.format("ui-section-mode"))}
+          </div>
         </Disclosure>
       </DisclosureGroup>
     </div>

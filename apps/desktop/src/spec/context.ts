@@ -35,6 +35,11 @@ export class EditorBridge {
    */
   draft = (): string | null => this.text;
 
+  /** Whether the editor holds edits that are not applied to the session's `text`. */
+  hasUnapplied(text: string | null): boolean {
+    return this.text !== null && this.text !== (text ?? "");
+  }
+
   /** Called by the editor on every edit. */
   setDraft(text: string | null): void {
     if (text === this.text) return;
@@ -116,6 +121,8 @@ export function useSpecContext(): SpecContextValue | null {
 const NO_SPEC: SpecSnapshot = {
   text: null,
   revision: 0,
+  applied: null,
+  session: 0,
   checked: null,
   checking: false,
   effective: null,
