@@ -275,7 +275,7 @@ Gate B's date stays TODO(verify) until HP-09's lead time is known. The HP items 
 | C01 | 13 | T01–T12 | ≈ 3–4 session-days | Gate U (T13); HP-22; RFC-0004 accepted by the coordinator |
 | C02 | 11 | T01–T06, T08, T09 | ≈ 3 | Gate U (T10, T11); HP-22; RFC-0005. T07 deferred to D04 (OD-23, 2026-11-28) |
 | C03 | 9 | T01–T07 | ≈ 2 | Gate U (T08, T09); HP-19 (teacher pilot, C03 exit); HP-21 |
-| C04 | 10 | T01–T04, T06–T08 | ≈ 2 | HP-18 (OD-21, T05; OD-22); HP-20 (DAW check, C04 exit); Gate U (T09); HP-21 |
+| C04 | 11 | T01–T04, T06–T08, T11 | ≈ 2 | HP-18 (OD-21, T05; OD-22); HP-20 (DAW check, C04 exit); Gate U (T09); HP-21 |
 | C05 | 12 | T01–T10 | ≈ 3 | Gate U (T11); HP-27 (P05, T12) |
 | C06 | 13 | T04, T05 | ≈ 3–4 (agent parts of all 13) | Gate U; HP-05, HP-06 (budgets); HP-23 (signing, updater keys); HP-24 (co-design round 2); HP-25 (security review); HP-26 (matrix); HP-28 (`v1.0.0`); HP-29 (Gate C) |
 | **Total** | **68** | **46** | **≈ 16–18 session-days**, of which Lane R is about 12–14 | — |

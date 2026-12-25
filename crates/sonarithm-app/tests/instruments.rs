@@ -281,3 +281,48 @@ fn c04_t04_a_misspelled_preset_is_said_live_and_refused_in_an_export() {
     assert!(done.to_string().contains("Nothing was written."), "{done}");
     assert!(!wav.exists());
 }
+
+/// ADR-0014 amendment (2026-12-26), SDR-29: live playback plays a `SoundFont` track's
+/// glides with the mallet and says so once; an export is refused and writes nothing.
+#[test]
+fn sdr_29_soundfont_glides_are_said_live_and_refused_in_an_export() {
+    let mut h = Harness::new("instruments-glides");
+    write_sf2(h.dir.path(), "sine.sf2");
+    // Absolute, so the SoundFont itself is read and only the glides are in question.
+    let font = h.dir.path().join("sine.sf2");
+    let spec = json!({
+        "specVersion": "0.2",
+        "mode": "presentation",
+        "data": { "source": { "kind": "inline", "values": [
+            { "t": 0, "v": 1.0 }, { "t": 1, "v": 2.0 }, { "t": 2, "v": 1.5 }
+        ] } },
+        "substrate": { "time": { "field": "t" } },
+        "instruments": { "sine": { "kind": "soundfont", "path": font } },
+        "tracks": [ { "id": "line", "mark": "glide", "instrument": "sine",
+            "channels": { "pitch": { "field": "v" } } } ]
+    });
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec.to_string() } }));
+    let report = h.ok(&json!({ "command": "compile" }));
+    assert_eq!(report["ok"], true, "{report}");
+    let found = Harness::codes(&report);
+    assert_eq!(
+        found.iter().filter(|code| *code == "SNR-ENG-523").count(),
+        1,
+        "{report}"
+    );
+    let start = std::time::Instant::now();
+    while h.said("play the mallet preset live") == 0 && start.elapsed().as_secs() < 3 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(h.said("play the mallet preset live"), 1);
+    h.ok(&json!({ "command": "transport_play" }));
+
+    let wav = h.dir.path().join("song.wav");
+    let job = h.ok(&json!({ "command": "export_render", "args": { "options": { "path": wav } } }));
+    assert!(h.app.wait_for_jobs(std::time::Duration::from_secs(60)));
+    let done = h.ok(&json!({ "command": "job_status", "args": { "id": job["id"] } }));
+    assert_eq!(done["state"], "failed", "{done}");
+    assert!(done.to_string().contains("`line`"), "{done}");
+    assert!(done.to_string().contains("Nothing was written."), "{done}");
+    assert!(!wav.exists());
+}

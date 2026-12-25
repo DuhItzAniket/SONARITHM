@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use sonarithm_axonote::soundfont::{KIND, SoundFontProvider};
+use sonarithm_axonote::soundfont::{KIND, SoundFontProvider, glide_refusal};
 use sonarithm_core::engine::{PreparedInstrument, VoiceProvider};
 use sonarithm_core::{Diagnostic, Diagnostics, Sha256Digest, SpecPointer};
 use sonarithm_export::InstrumentFile;
@@ -79,6 +79,32 @@ impl PreparedInstruments {
             }
         }
         Err(Error::Instruments(diagnostics))
+    }
+}
+
+/// Refuses glides on the tracks a `SoundFont` plays: it cannot play them yet, and a plan
+/// plays them with the mallet. For renders only; live playback plays them that way, with
+/// the compile's warning (ADR-0014 amendment 2026-12-26).
+///
+/// # Errors
+///
+/// [`Error::InstrumentGlides`] with one `SNR-ENG-523` diagnostic per track.
+pub(crate) fn refuse_glides(compiled: &Compiled) -> Result<(), Error> {
+    let mut diagnostics = Diagnostics::new();
+    for track in &compiled.score().tracks {
+        let refusal = compiled
+            .instruments()
+            .iter()
+            .find(|info| info.kind == KIND && info.name == track.instrument.0)
+            .and_then(|info| glide_refusal(info, track));
+        if let Some(refusal) = refusal {
+            diagnostics.push(refusal);
+        }
+    }
+    if diagnostics.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::InstrumentGlides(diagnostics))
     }
 }
 

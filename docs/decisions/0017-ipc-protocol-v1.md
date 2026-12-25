@@ -113,6 +113,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-10 | No protocol change (C04-T04 app transport): `compile` prepares the spec's instruments, and its report may carry `SNR-APP-099` (a SoundFont not read in an unsaved session, naming its tracks) or `SNR-APP-100` (one that could not be prepared). Where the files are read from is in §7. Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | No protocol change: an export from an unsaved session whose spec names a SoundFont by a relative path fails (`EXPORT_FAILED`, asking the user to save the project first) instead of writing a file played by the mallet (§7; ADR-0014 amendment 2026-12-26). Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | No protocol change: `compile`'s report may carry `SNR-RENDER-001` as a warning (a track names an instrument that does not exist, so live playback plays the mallet), said once; an export of that Score fails (`EXPORT_FAILED`) and writes nothing. Approved by the coordinator under the owner's delegation |
+| 2026-12-26 | No protocol change: an export of a Score with glides on a SoundFont track fails (`EXPORT_FAILED`) and writes nothing. The `SNR-ENG-523` warning, already in `compile`'s report, is now also said once. Approved by the coordinator under the owner's delegation |
 
 #### Cursor
 

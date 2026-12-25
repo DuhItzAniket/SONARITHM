@@ -13,6 +13,11 @@
 //! with no v0.1 equivalent is left out and reported as [`Outcome::Unmapped`], with its JSON
 //! pointer in the Erie spec (04 §9: importers never drop a construct silently).
 //!
+//! **Show the report.** No command, binding or app screen calls this importer yet. One that
+//! does must show the report's warnings to the user, not only log them: an instrument
+//! SONARITHM lacks is replaced by the mallet, and the report is the only place that says so
+//! (`SNR-ENG-080`).
+//!
 //! | Erie | SONARITHM v0.1 |
 //! |---|---|
 //! | `title`, `description` | `name`, `description` |

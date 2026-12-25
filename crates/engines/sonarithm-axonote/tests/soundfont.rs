@@ -21,7 +21,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use sonarithm_axonote::codes;
 use sonarithm_axonote::sf2::sine_sf2;
-use sonarithm_axonote::soundfont::{Budgets, POLYPHONY};
+use sonarithm_axonote::soundfont::{Budgets, POLYPHONY, glide_refusal};
 use sonarithm_axonote::{Axonote, SoundFontProvider};
 use sonarithm_compiler::{Compiled, Compiler, Failure, Platform};
 use sonarithm_core::engine::{
@@ -329,6 +329,28 @@ fn sdr_29_glides_on_a_soundfont_track_warn() {
         .map(|d| d.code.as_str().to_owned())
         .collect();
     assert_eq!(found, [codes::SOUNDFONT_GLIDES.code]);
+}
+
+/// ADR-0014 amendment (2026-12-26): what a file render reports for the same track is an
+/// error that names the track and says what to do; a track of notes has none.
+#[test]
+fn sdr_29_glides_on_a_soundfont_track_are_refused_in_a_file() {
+    let glides = track(2, true);
+    let refusal = glide_refusal(&info(), &glides).unwrap();
+    assert_eq!(refusal.code.as_str(), codes::SOUNDFONT_GLIDES.code);
+    assert!(refusal.is_error());
+    for part in [
+        format!("`{}`", glides.id).as_str(),
+        "notes",
+        "built-in preset",
+    ] {
+        assert!(
+            refusal.message.contains(part),
+            "{part}: {}",
+            refusal.message
+        );
+    }
+    assert!(glide_refusal(&info(), &track(2, false)).is_none());
 }
 
 #[test]

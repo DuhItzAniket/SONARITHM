@@ -854,7 +854,15 @@ impl App {
                 let (excluded, series) = (self.excluded_tracks(), self.nav_series_track());
                 let (instruments, notices) = self.prepare_instruments(&compiled);
                 self.instruments = instruments;
-                self.say_instrument_notices(&notices);
+                // Glides on a SoundFont track also play the mallet live (`SNR-ENG-523`). The
+                // compile's own warning is in the report already, so it is only said.
+                let glides = report
+                    .diagnostics
+                    .iter()
+                    .filter(|d| d.code == sonarithm::SOUNDFONT_GLIDES.code)
+                    .cloned();
+                let said: Vec<DiagnosticInfo> = notices.iter().cloned().chain(glides).collect();
+                self.say_instrument_notices(&said);
                 report.diagnostics.extend(notices);
                 report.counts = count(&report.diagnostics);
                 self.compiled = Some(compiled);
@@ -1036,7 +1044,11 @@ impl App {
                         "Save the project, then export: its SoundFonts are read from the \
                          project's folder. Nothing was written."
                             .to_owned()
-                    } else if matches!(err, sonarithm::Error::UnknownInstruments(_)) {
+                    } else if matches!(
+                        err,
+                        sonarithm::Error::UnknownInstruments(_)
+                            | sonarithm::Error::InstrumentGlides(_)
+                    ) {
                         let reasons: Vec<String> = err
                             .diagnostics()
                             .iter()
