@@ -1429,6 +1429,10 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
   - **Fix status:** fixed by Firefox build 1575 and later on Playwright's main branch. 1.65.1 (2026-11-13) is the latest release and still ships build 1572.
 - **Not a cause:** SONARITHM's code. Page content cannot legitimately crash the browser, and the same page passes on 1.64.1.
 - **Workaround:** in these two tests, Firefox skips only the axe scan (removal tracked by #487). The test records a `fixme` annotation naming the upstream issue, so the report shows it. All the other steps still run in Firefox, and Chromium and WebKit still run the scan. Remove the skip when a Playwright release ships Firefox build 1575 or later.
+- **Second trigger (2026-12-25):** `kb_01_every_registered_command_runs_from_the_palette` crashed the same way on #528 (CI job 149177199601), with no axe scan, in `locator.allTextContents`.
+  - **Why:** in Playwright 1.65.1's source, `allTextContents` and `evaluateAll` resolve the whole locator in the page's world, including the palette's named `getByRole`. `count`, `textContent` and `getAttribute` resolve it in Playwright's own world.
+  - **Fix:** the test reads one element at a time with those three. It needs no Firefox skip. Not yet confirmed in Firefox: that needs the next CI run.
+  - **Upgrade:** 1.65.2 (2026-12-01) lists only dependency bumps, so it does not lift #487.
 - **Not reproduced locally:** Firefox does not launch on the Windows development machine. The evidence is CI job 139572491722 (1.65.1) against jobs 139562988096 and 139517563060 (1.64.1), and the upstream reproductions.
 - **Evidence level / confidence:** EV-C / Strong for the upstream match (same browser build, same axe-then-lookup trigger, same error). The crash's exact read inside axe was not traced in our tests.
 - **Affects:** `apps/desktop/e2e/audio.spec.ts` and `function.spec.ts` (two tests each, through `expectNoSeriousViolations` in `e2e/axe.ts`; the function tests met it on #498, CI run 45773586383); any later E2E test that runs axe after a named lookup in Firefox until the upgrade

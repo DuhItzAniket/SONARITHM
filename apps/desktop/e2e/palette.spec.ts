@@ -68,17 +68,21 @@ async function commandNames(
   page: Page,
 ): Promise<{ readonly id: string; readonly name: string }[]> {
   await openPalette(page);
-  // Read through locators, one item at a time: `evaluateAll` over the palette's items
-  // crashes Firefox's page (F-226). An item's text is its name and then its key binding,
-  // which is hidden from the accessible name, so the name is the text without it.
+  // Read one element at a time with `count`, `textContent` and `getAttribute`, which run in
+  // Playwright's own world. `evaluateAll` and `allTextContents` repeat the palette's named
+  // lookup in the page's world, and that crashes Playwright 1.65's Firefox (F-226, #487).
+  // An item's text is its name and then its key binding, which is hidden from the accessible
+  // name, so the name is the text without it.
   const items = palette(page).getByRole("menuitem");
   const names: { id: string; name: string }[] = [];
   for (let i = 0; i < (await items.count()); i++) {
     const item = items.nth(i);
     const text = (await item.textContent()) ?? "";
-    const hidden = (
-      await item.locator('[aria-hidden="true"]').allTextContents()
-    ).join("");
+    const hiddenParts = item.locator('[aria-hidden="true"]');
+    let hidden = "";
+    for (let j = 0; j < (await hiddenParts.count()); j++) {
+      hidden += (await hiddenParts.nth(j).textContent()) ?? "";
+    }
     names.push({
       id: (await item.getAttribute("data-key")) ?? "",
       name: (hidden !== "" && text.endsWith(hidden)
