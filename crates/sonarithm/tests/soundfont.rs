@@ -156,10 +156,13 @@ fn a_text_spec_with_a_base_folder_renders_as_the_file_does() {
     let expected = snr.render_wav(&file, &plain).unwrap();
     let text = Spec::from_json_str(SPEC).unwrap();
     let based = snr.compile(&text.clone().with_base_dir(&dir)).unwrap();
-    assert!(snr.render_wav(&based, &plain).unwrap() == expected);
+    // Compared first, so a failure does not print two whole WAV files.
+    let same = snr.render_wav(&based, &plain).unwrap() == expected;
+    assert!(same, "the based spec renders as the file does");
     let bare = snr.compile(&text).unwrap();
     let options = RenderOptions::default().with_instrument_dir(&dir);
-    assert!(snr.render_wav(&bare, &options).unwrap() == expected);
+    let same = snr.render_wav(&bare, &options).unwrap() == expected;
+    assert!(same, "the bare spec renders as the file does");
     let _ = std::fs::remove_dir_all(dir);
 }
 
