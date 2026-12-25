@@ -5,11 +5,13 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import type { ChartPointInfo } from "@sonarithm/ipc";
+import type { ChartPointInfo, CursorState } from "@sonarithm/ipc";
 import { SOURCE_LOCALE, createLocalizer } from "@sonarithm/i18n";
 
+import { cursorRow } from "../src/cursor/moves.ts";
 import {
   markKind,
+  movedSince,
   nextLowest,
   parseX,
   pointRows,
@@ -113,4 +115,39 @@ test("c02_t11 an overlay mark comes from the provenance class, not the confidenc
   // An estimate without a confidence is still an estimate (rule 7).
   assert.equal(markKind("cv_estimate"), "estimate");
   assert.equal(markKind("derived"), "estimate");
+});
+
+const report = (seq: number, row: number, dataset = "d1"): CursorState => ({
+  seq,
+  dataset,
+  row,
+  x: null,
+  node: null,
+  path: [],
+  excluded: [],
+  origin: "nav",
+  braille: null,
+});
+
+test("f246_a_view_takes_its_own_move_until_the_cursor_is_reported_there_or_later", () => {
+  // On its way: the report still says the row before.
+  assert.equal(cursorRow(report(4, 0), "d1", { row: 2, seq: null }), 2);
+  // Answered, its event not here yet.
+  assert.equal(cursorRow(report(4, 0), "d1", { row: 2, seq: 5 }), 2);
+  assert.equal(cursorRow(report(5, 2), "d1", { row: 2, seq: 5 }), 2);
+  // Moved elsewhere since: the view's own last row is not where the cursor is.
+  assert.equal(cursorRow(report(6, 3), "d1", { row: 2, seq: 5 }), 3);
+  assert.equal(cursorRow(report(6, 3, "d2"), "d1", { row: 2, seq: 5 }), null);
+  assert.equal(cursorRow(null, "d1", null), null);
+});
+
+test("f246_only_a_move_after_the_choice_replaces_it", () => {
+  assert.equal(movedSince(null, null), false);
+  assert.equal(movedSince(null, report(1, 0)), true);
+  // Not answered yet: whatever was reported came before it, or is judged once it is.
+  assert.equal(movedSince({ id: "rain#2", seq: null }, report(9, 0)), false);
+  assert.equal(movedSince({ id: "rain#2", seq: 5 }, report(5, 2)), false);
+  assert.equal(movedSince({ id: "rain#2", seq: 5 }, report(6, 3)), true);
+  // A choice of no point is still a choice.
+  assert.equal(movedSince({ id: null, seq: 6 }, report(6, 3)), false);
 });

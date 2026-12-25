@@ -148,3 +148,31 @@ test("b04_t06_t_10_the_table_and_the_plot_show_the_same_cursor", async ({
   await expect.poll(() => selectedRows(page)).toEqual([number]);
   expect(await seriousViolations(page)).toEqual([]);
 });
+
+test("b04_t06_f246_a_row_returned_to_after_the_cursor_moved_elsewhere_is_the_cursor_again", async ({
+  page,
+}) => {
+  await grid(page).getByRole("rowheader").first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(readout(page)).toContainText("Data row 2");
+  const next = async () => {
+    const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
+    await page.keyboard.press(`${mac ? "Meta" : "Control"}+Shift+P`);
+    const palette = page.getByRole("dialog", { name: "Command palette" });
+    await expect(palette).toBeVisible();
+    await page.keyboard.type("Next at this level");
+    await page.keyboard.press("Enter");
+    await expect(palette).toHaveCount(0);
+  };
+  // The explorer's "Next" from the palette, twice: the cursor goes two rows on, not back to
+  // the focused row in between.
+  await next();
+  await expect(readout(page)).toContainText("Data row 3");
+  await next();
+  await expect(readout(page)).toContainText("Data row 4");
+  expect(await focusedRow(page)).toBe("2");
+  // Another cell of the focused row: the screen reader reads that row, so it is the cursor.
+  await page.keyboard.press("ArrowRight");
+  await expect(readout(page)).toContainText("Data row 2");
+  await expect.poll(() => selectedRows(page)).toEqual(["2"]);
+});

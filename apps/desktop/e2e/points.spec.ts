@@ -266,3 +266,241 @@ test("c02_t11_the_points_palette_commands_move_the_focus_into_the_table", async 
     table.getByRole("rowheader", { name: "Series 1#2" }),
   ).toBeFocused();
 });
+
+/** The mock host's hooks to hold back its answers, as a busy app core would (F-246). */
+interface HoldMock {
+  hold(command: string): void;
+  release(command: string): void;
+  moveCursor(row: number, origin: "plot" | "nav"): unknown;
+}
+const hold = (page: Page, command: string) =>
+  page.evaluate((name) => {
+    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).hold(name);
+  }, command);
+const release = (page: Page, command: string) =>
+  page.evaluate((name) => {
+    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).release(name);
+  }, command);
+
+const points = (page: Page) =>
+  page.getByRole("grid", { name: "Points of Readings" });
+const header = (page: Page, id: string) =>
+  points(page).getByRole("rowheader", { name: id });
+const form = (page: Page) =>
+  page.getByRole("region", { name: "Selected point" });
+
+/** The form, the selected row and the overlay's ring all name point `id`, and no other. */
+async function expectChosen(page: Page, id: string): Promise<void> {
+  await expect(form(page)).toContainText(`${id}: `);
+  await expect(
+    points(page).getByRole("row", { selected: true }).getByRole("rowheader"),
+  ).toHaveText(id);
+  await expect(page.locator("[data-point][data-selected]")).toHaveAttribute(
+    "data-point",
+    id,
+  );
+}
+
+/** Opens the Points tab, its first row focused and the cursor there. */
+async function openPoints(page: Page): Promise<void> {
+  await run(page, "Points");
+  await expect(header(page, "Series 1#0")).toBeFocused();
+  await expectChosen(page, "Series 1#0");
+}
+
+async function press(page: Page, name: string): Promise<void> {
+  await page.getByRole("button", { name }).focus();
+  await page.keyboard.press("Enter");
+}
+
+test("c02_t11_f246_delete_and_correct_act_on_the_focused_point_before_the_cursor_reply", async ({
+  page,
+}) => {
+  await openPoints(page);
+  // The app core is slow to answer: the cursor it last reported is still the first point.
+  await hold(page, "cursor_set");
+  await header(page, "Series 1#3").focus();
+  await expectChosen(page, "Series 1#3");
+  await setField(page, "New value", "50");
+  await press(page, "Correct value");
+  await expect(polite(page)).toContainText("Series 1#3: 50, edited");
+  // By the arrows: the table renders only the rows in view, and the form is below it.
+  await header(page, "Series 1#3").focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(header(page, "Series 1#2")).toBeFocused();
+  await press(page, "Delete point");
+  await expect(polite(page)).toContainText(
+    "Series 1#2 deleted. Series 1#3 selected.",
+  );
+  await expect(header(page, "Series 1#0")).toHaveCount(1);
+  // The late replies change nothing: the point stays the one the focus is on.
+  await release(page, "cursor_set");
+  await expect.poll(() => cursorRowOf(page)).toBe(2);
+  await expectChosen(page, "Series 1#3");
+});
+
+const cursorRowOf = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        Reflect.get(window, "__SONARITHM_MOCK__") as {
+          cursor(): { row: number | null };
+        }
+      ).cursor().row,
+  );
+
+test("c02_t11_f246_a_late_points_command_never_takes_the_focus_from_another_row", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await page.keyboard.press(`${await primary(page)}+Shift+P`);
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await expect(palette).toBeVisible();
+  await page.keyboard.type("Points");
+  // Frames stop, so the command's move of the focus is still to come…
+  await page.evaluate(() => {
+    const real = window.requestAnimationFrame.bind(window);
+    const waiting: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (callback) => waiting.push(callback);
+    Reflect.set(window, "__releaseFrames", () => {
+      window.requestAnimationFrame = real;
+      for (const callback of waiting) real(callback);
+    });
+  });
+  await page.keyboard.press("Enter");
+  await expect(palette).toHaveCount(0);
+  // …when the person moves on to another row.
+  await header(page, "Series 1#2").focus();
+  await page.evaluate(async () => {
+    (Reflect.get(window, "__releaseFrames") as () => void)();
+    for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame);
+  });
+  await expect(header(page, "Series 1#2")).toBeFocused();
+  await expectChosen(page, "Series 1#2");
+  await press(page, "Delete point");
+  await expect(polite(page)).toContainText("Series 1#2 deleted.");
+});
+
+test("c02_t11_f246_points_that_load_late_never_take_the_focus_from_another_control", async ({
+  page,
+}) => {
+  await hold(page, "chart_points");
+  await run(page, "Points");
+  await expect(page.getByText("Loading points…")).toBeVisible();
+  const table = page.getByRole("tab", { name: "Table" });
+  await table.focus();
+  await release(page, "chart_points");
+  await expect(header(page, "Series 1#0")).toBeVisible();
+  await page.evaluate(async () => {
+    for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame);
+  });
+  await expect(points(page).locator(":focus")).toHaveCount(0);
+});
+
+test("c02_t11_f246_a_row_returned_to_after_the_cursor_moved_elsewhere_is_the_point_again", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await header(page, "Series 1#2").focus();
+  await expectChosen(page, "Series 1#2");
+  // The explorer's "Next", from the palette: the cursor goes on, the focus stays.
+  await run(page, "Next at this level");
+  await expectChosen(page, "Series 1#3");
+  await expect(header(page, "Series 1#2")).toBeFocused();
+  // Run again, it goes one further: the palette giving the focus back is not a move.
+  await run(page, "Next at this level");
+  await expectChosen(page, "Series 1#4");
+  // Another cell of the same row, which the screen reader reads: that row is the point.
+  await page.keyboard.press("ArrowRight");
+  await expectChosen(page, "Series 1#2");
+  await expect.poll(() => cursorRowOf(page)).toBe(2);
+
+  // And from outside the table, back to the row the cursor has left.
+  await page.getByRole("button", { name: "Delete point" }).focus();
+  await page.evaluate(() => {
+    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).moveCursor(
+      4,
+      "plot",
+    );
+  });
+  await expectChosen(page, "Series 1#4");
+  await header(page, "Series 1#2").focus();
+  await expectChosen(page, "Series 1#2");
+  await press(page, "Delete point");
+  await expect(polite(page)).toContainText(
+    "Series 1#2 deleted. Series 1#3 selected.",
+  );
+});
+
+test("c02_t11_f246_a_palette_closed_without_a_command_leaves_the_row_it_returns_to", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await header(page, "Series 1#2").focus();
+  await run(page, "Next at this level");
+  await expectChosen(page, "Series 1#3");
+  await page.keyboard.press(`${await primary(page)}+Shift+P`);
+  await expect(
+    page.getByRole("dialog", { name: "Command palette" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  // The screen reader reads the row the focus is back on, so that row is the point.
+  await expect(header(page, "Series 1#2")).toBeFocused();
+  await expectChosen(page, "Series 1#2");
+});
+
+test("c02_t11_f246_rows_numbered_anew_by_an_undo_keep_the_selected_point", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await header(page, "Series 1#2").focus();
+  await press(page, "Delete point");
+  await expect(header(page, "Series 1#3")).toBeFocused();
+  await expectChosen(page, "Series 1#3");
+  // The undo brings #2 back above it: the row number that was #3's is #2's again.
+  await page.getByRole("button", { name: "Delete point" }).focus();
+  await undoElsewhere(page);
+  await expect(page.getByText("6 of 6 points shown")).toBeVisible();
+  await expectChosen(page, "Series 1#3");
+  await press(page, "Delete point");
+  await expect(polite(page)).toContainText(
+    "Series 1#3 deleted. Series 1#4 selected.",
+  );
+  // The point that was brought back is still there, on the image too.
+  await expect(page.getByText("5 of 5 points shown")).toBeVisible();
+  await expect(page.locator('[data-point="Series 1#2"]')).toHaveCount(1);
+});
+
+test("c02_t11_f246_a_selected_point_that_is_gone_edits_no_other_point_and_says_so", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await setField(page, "x", "Jul");
+  await setField(page, "Value", "20");
+  await press(page, "Add point");
+  await header(page, "+e1").focus();
+  await expectChosen(page, "+e1");
+  const remove = page.getByRole("button", { name: "Delete point" });
+  await remove.focus();
+  await undoElsewhere(page);
+  const gone = "+e1 is no longer in the chart. Select a point in the table.";
+  await expect(form(page)).toContainText(gone);
+  // The focus stays where it was, and a press edits no other point: it says why.
+  await expect(remove).toBeFocused();
+  const edits = async () =>
+    (await commands(page)).filter((c) => c === "chart_point_edit").length;
+  const before = await edits();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: gone })).toHaveCount(
+    1,
+  );
+  await setField(page, "New value", "50");
+  await press(page, "Correct value");
+  expect(await edits()).toBe(before);
+  await expect(points(page).getByRole("row", { selected: true })).toHaveCount(
+    0,
+  );
+  // A row chosen again is a point to edit again.
+  await header(page, "Series 1#5").focus();
+  await expectChosen(page, "Series 1#5");
+});

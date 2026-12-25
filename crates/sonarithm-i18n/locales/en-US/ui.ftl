@@ -762,6 +762,8 @@ ui-points-overlay = { $name }, with { $count } points marked
 ui-points-mark = { $point }: { $value }
 ui-points-selected = Selected point
 ui-points-none-selected = Select a point in the table.
+# The selected point was deleted or undone elsewhere; $point is its ID, such as "+e1".
+ui-points-gone = { $point } is no longer in the chart. Select a point in the table.
 ui-points-new-value = New value
 ui-points-correct = Correct value
 ui-points-delete = Delete point
