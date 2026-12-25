@@ -132,13 +132,14 @@ fn bed() -> Graph {
     Graph::new(plan, GraphConfig::new(256))
 }
 
-/// The left channel of the bed's second second (48,000 frames, past the start-up ramp),
-/// with the same plan swapped in at its start or not: what a live window does (B06-T07).
+/// The left channel of 48,000 frames of the bed from 1.03 s, past the start-up ramp, with
+/// the same plan swapped in at the start or not: what a live window does (B06-T07). There
+/// the bed is 0.6 of a cycle in, so a voice restarted at phase 0 nearly cancels it.
 fn bed_after_a_second(swap: bool) -> Vec<f32> {
     let (mut control, mut audio) = realtime(bed());
     control.send(Command::Play);
     let mut out = vec![0.0; 2 * 480];
-    for _ in 0..100 {
+    for _ in 0..103 {
         audio.process(&mut out, None);
     }
     if swap {
@@ -155,9 +156,8 @@ fn bed_after_a_second(swap: bool) -> Vec<f32> {
 /// F-263, NFR-10: the start-up ramp belongs to an opening stream. A swap into a playing one
 /// must not take the whole mix 20 dB down again.
 #[test]
-#[ignore = "F-263: a plan swap restarts the start-up ramp"]
 fn nfr_10_a_plan_swap_keeps_the_master_level() {
-    // From 40 ms, past the swap's 20 ms fade, to 100 ms.
+    // From 40 ms, past the swap's crossfade, to 100 ms.
     let level = |heard: &[f32]| {
         let window = &heard[1_920..4_800];
         (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
@@ -185,6 +185,64 @@ fn a_plan_swap_does_not_restart_a_sounding_glide() {
         apart < 0.01 * peak,
         "the swap changed the bed by {apart}, against a peak of {peak}"
     );
+}
+
+/// F-263: a swap that arrives during another's crossfade waits for its end, so the gains of
+/// the graphs being mixed always add to 1.
+#[test]
+fn a_swap_during_a_swap_waits_for_the_crossfade() {
+    let (mut control, mut audio) = realtime(bed());
+    control.send(Command::Play);
+    let mut out = vec![0.0; 2 * 480];
+    for _ in 0..100 {
+        audio.process(&mut out, None);
+    }
+    control.swap(bed()).map_err(|_| "ring full").unwrap();
+    audio.process(&mut out, None);
+    assert_eq!(control.state().swaps, 1);
+    // 10 ms into the first swap, which takes 22 ms: the limiter's delay and the crossfade.
+    control.swap(bed()).map_err(|_| "ring full").unwrap();
+    for _ in 0..2 {
+        audio.process(&mut out, None);
+        assert_eq!(control.state().swaps, 1, "the first swap is still fading");
+    }
+    audio.process(&mut out, None);
+    let state = control.state();
+    assert_eq!(state.swaps, 2, "then the second one is taken");
+    assert!(state.graph.playing);
+    assert_eq!(state.graph.position, Frames(104 * 480));
+    for _ in 0..3 {
+        audio.process(&mut out, None);
+    }
+    control.collect();
+    assert_eq!(control.live_allocations(), 1, "both old graphs are gone");
+}
+
+/// F-263: only a sounding graph is faded over. Playback that starts right after a swap into
+/// a stopped transport is, sample for sample, what it is without the swap.
+#[test]
+fn a_swap_into_a_stopped_transport_changes_nothing() {
+    let play = |swap: bool| {
+        let (mut control, mut audio) = realtime(bed());
+        let mut out = vec![0.0; 2 * 64];
+        for _ in 0..100 {
+            audio.process(&mut out, None);
+        }
+        if swap {
+            control.swap(bed()).map_err(|_| "ring full").unwrap();
+        }
+        audio.process(&mut out, None);
+        control.send(Command::Play);
+        let mut heard = Vec::new();
+        for _ in 0..100 {
+            audio.process(&mut out, None);
+            heard.extend_from_slice(&out);
+        }
+        heard
+    };
+    let kept = play(false);
+    assert!(kept.iter().any(|s| s.abs() > 1e-3), "the bed is audible");
+    assert!(play(true) == kept);
 }
 
 #[test]

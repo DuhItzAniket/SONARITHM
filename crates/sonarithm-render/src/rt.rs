@@ -21,18 +21,23 @@ use std::time::Duration;
 
 use basedrop::{Collector, Handle, Owned};
 use rtrb::{Consumer, Producer, RingBuffer};
+use sonarithm_core::Seconds;
 use sonarithm_dsp::env::ramp_frames;
 use triple_buffer::{Input, Output, triple_buffer};
 
-use crate::graph::{Command, Graph, GraphStats, PAUSE_FADE};
+use crate::graph::{Command, Graph, GraphStats};
 
 /// Command ring capacity (06 §4).
 pub const COMMAND_CAPACITY: usize = 1024;
 /// Commands applied per block at most, so a burst cannot stall the audio thread
 /// (coding-standards §11.1, unbounded work).
 pub const MAX_COMMANDS_PER_BLOCK: usize = 64;
-/// Plan swaps waiting at most. A swap takes effect at the next block, so two are plenty.
+/// Plan swaps waiting at most. A swap takes effect at the next block, or once the swap
+/// before it has faded, so two are plenty.
 const SWAP_CAPACITY: usize = 2;
+/// The crossfade of a plan swap (06 §4). It starts when the new graph's first frame leaves its
+/// limiter, 2 ms after the swap.
+pub const SWAP_FADE: Seconds = Seconds(0.020);
 
 /// The engine state the audio thread publishes after every block (06 §4).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -69,10 +74,69 @@ pub struct Processor {
     swaps: Consumer<Owned<Graph>>,
     state: Input<EngineState>,
     graph: Owned<Graph>,
-    /// The graph being replaced, fading out, with the frames of fade left.
-    retiring: Option<(Owned<Graph>, u64)>,
+    /// The graph being replaced, until its swap is over.
+    retiring: Option<Retiring>,
     scratch: Vec<f32>,
     published: EngineState,
+}
+
+/// The graph a plan swap replaces, while it can still be heard.
+///
+/// Both graphs' outputs are limited to −1 dBTP, but their sum is not. So the gains of a
+/// crossfade always add to 1, frame by frame: a weighted mean of two signals within the
+/// ceiling stays within it (HS-02, F-263). Both graphs are planned at the stream's rate, so
+/// their limiters delay them equally and the same event lines up in both.
+struct Retiring {
+    graph: Owned<Graph>,
+    /// Frames mixed since the swap.
+    done: u64,
+    /// Frames before the new graph's first one leaves its limiter's delay line. Until then
+    /// it is silent, so this graph keeps full level: fading over silence would be a dip.
+    delay: u64,
+    /// Frames to mix before the graph is retired.
+    frames: u64,
+    /// Whether the graphs crossfade. A graph that made no sound at the swap has only its
+    /// limiter's delay line left, which ends before the new graph's first frame leaves its
+    /// own. Both then keep full level, so playback that starts right after a swap into a
+    /// stopped transport is not faded in.
+    crossfade: bool,
+}
+
+impl Retiring {
+    fn new(graph: Owned<Graph>) -> Self {
+        let crossfade = graph.sounding();
+        let delay = graph.latency() as u64;
+        let fade = if crossfade {
+            u64::from(ramp_frames(SWAP_FADE, graph.plan().sample_rate))
+        } else {
+            0
+        };
+        Self {
+            graph,
+            done: 0,
+            delay,
+            frames: delay + fade,
+            crossfade,
+        }
+    }
+
+    fn is_over(&self) -> bool {
+        self.done >= self.frames
+    }
+
+    /// The gains of the new graph and of this one at the next frame.
+    fn gains(&self) -> (f32, f32) {
+        if self.is_over() {
+            (1.0, 0.0)
+        } else if self.crossfade {
+            // Not over, so `frames` is more than `delay`.
+            let fade = (self.frames - self.delay) as f32;
+            let fade_in = self.done.saturating_sub(self.delay) as f32 / fade;
+            (fade_in, 1.0 - fade_in)
+        } else {
+            (1.0, 1.0)
+        }
+    }
 }
 
 /// Splits `graph` into its control and audio halves.
@@ -163,7 +227,8 @@ impl Controller {
     }
 
     /// Hands a new graph to the audio thread, which swaps it in at the next block with a
-    /// crossfade and keeps the transport state.
+    /// crossfade ([`SWAP_FADE`]) and keeps the transport state. A swap that arrives during
+    /// another's crossfade waits for its end.
     ///
     /// # Errors
     ///
@@ -227,13 +292,15 @@ impl Processor {
             };
             self.graph.apply(command);
         }
-        if let Ok(mut incoming) = self.swaps.pop() {
+        // One swap at a time, so there are never more than two graphs to weigh against each
+        // other: a swap that arrives during a crossfade waits in the ring.
+        if self.retiring.is_none()
+            && let Ok(mut incoming) = self.swaps.pop()
+        {
             incoming.adopt(&self.graph);
-            let mut outgoing = core::mem::replace(&mut self.graph, incoming);
-            outgoing.apply(Command::StopAll);
-            let fade = u64::from(ramp_frames(PAUSE_FADE, outgoing.plan().sample_rate));
-            // Dropping a still-retiring graph only queues it for the collector.
-            self.retiring = Some((outgoing, fade + 1));
+            // The old graph plays on under the crossfade, so the level holds.
+            let outgoing = core::mem::replace(&mut self.graph, incoming);
+            self.retiring = Some(Retiring::new(outgoing));
             self.published.swaps += 1;
         }
         self.graph.process(out);
@@ -244,23 +311,31 @@ impl Processor {
         self.state.write(self.published);
     }
 
-    /// Adds the fading-out graph of a plan swap, then retires it once its fade is over.
+    /// Mixes the graph a plan swap replaces under the new one in `out`, then retires it
+    /// once the swap is over: dropping it only queues it for the collector.
     fn mix_retiring(&mut self, out: &mut [f32]) {
-        let Some((graph, remaining)) = &mut self.retiring else {
+        let Some(retiring) = &mut self.retiring else {
             return;
         };
         for chunk in out.chunks_mut(self.scratch.len().max(2)) {
+            if retiring.is_over() {
+                break;
+            }
             let Some(scratch) = self.scratch.get_mut(..chunk.len()) else {
                 break;
             };
-            graph.process(scratch);
-            for (sample, extra) in chunk.iter_mut().zip(scratch.iter()) {
-                *sample += extra;
+            retiring.graph.process(scratch);
+            let (incoming, _) = chunk.as_chunks_mut::<2>();
+            let (outgoing, _) = scratch.as_chunks::<2>();
+            for (new, old) in incoming.iter_mut().zip(outgoing) {
+                let (fade_in, fade_out) = retiring.gains();
+                for (sample, extra) in new.iter_mut().zip(old) {
+                    *sample = *sample * fade_in + extra * fade_out;
+                }
+                retiring.done += 1;
             }
         }
-        let frames = (out.len() / 2) as u64;
-        *remaining = remaining.saturating_sub(frames);
-        if *remaining == 0 {
+        if retiring.is_over() {
             self.retiring = None;
         }
     }

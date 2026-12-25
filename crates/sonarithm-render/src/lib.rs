@@ -38,4 +38,4 @@ pub use plan::{
     Bus, EventKind, ExternalInstruments, ExternalTrack, GlideRef, Instrument, PlanConfig,
     PlanError, Planned, PlannedBreakpoint, PlannedEvent, RenderPlan, Tone, TrackPlan,
 };
-pub use rt::{Controller, EngineState, Processor, realtime};
+pub use rt::{Controller, EngineState, Processor, SWAP_FADE, realtime};

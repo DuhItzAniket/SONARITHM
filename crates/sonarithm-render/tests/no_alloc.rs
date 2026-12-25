@@ -109,6 +109,15 @@ fn a_scripted_session_never_allocates_on_the_audio_thread() {
         .unwrap();
     blocks(&mut audio, &mut out, 100, "plan swap");
     control.collect();
+    // Two more at once: the second waits for the first one's crossfade (F-263).
+    for _ in 0..2 {
+        control
+            .swap(graph(6.0))
+            .map_err(|_| "swap ring full")
+            .unwrap();
+    }
+    blocks(&mut audio, &mut out, 100, "a plan swap during a plan swap");
+    control.collect();
     control.send(Command::SetLoop(None));
     control.send(Command::Pause);
     blocks(&mut audio, &mut out, 20, "pause");
@@ -127,7 +136,7 @@ fn a_scripted_session_never_allocates_on_the_audio_thread() {
     // A block larger than the graph's maximum is processed in pieces.
     let mut large = vec![0.0; 2 * 4_096];
     blocks(&mut audio, &mut large, 5, "large block");
-    assert_eq!(control.state().swaps, 1);
+    assert_eq!(control.state().swaps, 3);
     control.collect();
     assert_eq!(
         control.live_allocations(),

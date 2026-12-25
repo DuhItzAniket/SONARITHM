@@ -21,6 +21,7 @@ Nothing below has been compiled or tested yet.
 | Decision | Why | Record |
 |---|---|---|
 | One earcon per insight in Monitoring | The soundscape carries the salience of events (SDR-35) | RFC-0009 §3 amendment 2026-12-26 |
+| A plan swap crossfades with gains that add to 1 | Without the start-up ramp, two limited graphs could add up to about +5 dB over the ceiling (HS-02) | [06 §4](../../architecture/06-audio-engine.md#4-real-time-communication), *Swap crossfade* |
 | Read the Score's earcons, not the mode | Only a live stream's compile has a soundscape, so the mode alone would have silenced file specs | The same amendment |
 
 ## Findings to log
@@ -31,6 +32,6 @@ Nothing below has been compiled or tested yet.
 ## Next steps
 
 - [ ] Build and test the branch, review the new `insights_*` snapshots, and add the golden case (ECHOMETRIC lane).
-- [ ] In the batch build, run the three ignored tests for F-262 and F-263, and set both findings to confirmed or withdrawn (ECHOMETRIC lane).
-- [ ] Decide who fixes F-263 and when (coordinator). F-262's fix waits for it on the branch `c05-f262-live-bed`.
+- [ ] In the batch build, first run the tests for F-262 and F-263 on the code before the fix, and set both findings to confirmed or withdrawn. If F-263 is not confirmed, take its fix out (ECHOMETRIC lane).
+- [ ] Hand sounding voices over in a plan swap, F-263's second half, on the branch `c05-f262-live-bed`: after this batch and before C05-T14 (approved by the coordinator, 2026-12-26). F-262's fix waits for it. If it misses v0.4.0, Monitoring ships without its soundscape, as the release notes now say.
 - [ ] C05-T14, insight cues of excluded series: approved 2026-12-26 and written into RFC-0009 and ADR-0017. Implement it on its own branch after this batch, before v0.4.0.

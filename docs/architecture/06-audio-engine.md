@@ -103,7 +103,16 @@ The contract has two halves (F-036):
 
 **Capacity overflow policy.** If the command ring is full, the control thread coalesces commands (latest seek wins). It never blocks the RT thread. Overflows are counted and logged off-thread.
 
-**Implemented in A05** (`sonarithm_render::rt`, A05-T05). `realtime(graph)` returns the two halves: a `Controller` (control thread) and a `Processor` (audio thread). The audio thread applies at most 64 commands per block. A plan swap travels as a `basedrop::Owned<Graph>`, not a `Shared<RenderPlan>`: the new graph arrives with its voice pools already allocated, adopts the transport and levels of the old one, and the old graph fades out over 20 ms before the audio thread hands it to the collector. Live events and the retired-resource ring are not needed yet; they arrive with the first live sources (B03, B06). **B06-T07:** `Player::swap(score)` plans a new Score on the control thread and hands the graph over this path while playing, so live monitoring replaces its Score about once a second without a seek; with two swaps already waiting it returns `PlayerError::SwapBusy` and the Score in use stays. Live streams still need no live-event ring: each new window arrives as a whole Score.
+**Implemented in A05** (`sonarithm_render::rt`, A05-T05). `realtime(graph)` returns the two halves: a `Controller` (control thread) and a `Processor` (audio thread). The audio thread applies at most 64 commands per block. A plan swap travels as a `basedrop::Owned<Graph>`, not a `Shared<RenderPlan>`: the new graph arrives with its voice pools already allocated, adopts the transport and levels of the old one, and the two crossfade over 20 ms before the audio thread hands the old one to the collector (*Swap crossfade*, below). Live events and the retired-resource ring are not needed yet; they arrive with the first live sources (B03, B06). **B06-T07:** `Player::swap(score)` plans a new Score on the control thread and hands the graph over this path while playing, so live monitoring replaces its Score about once a second without a seek; with two swaps already waiting it returns `PlayerError::SwapBusy` and the Score in use stays. Live streams still need no live-event ring: each new window arrives as a whole Score.
+
+**Swap crossfade (F-263, 2026-12-26).** A swap must hold the level, because live monitoring swaps about once a second.
+
+- **Start-up ramp.** The new graph takes over what is left of the old one's ramp. Before, each swap started a new ramp, so the mix fell 20 dB and took 500 ms to come back.
+- **Gains that add to 1.** The new graph's output fades in linearly over 20 ms while the old graph plays on and fades out by the same amount. Each graph is limited to −1 dBTP on its own, and a weighted mean of two signals within the ceiling stays within it (HS-02).
+- **Alignment.** Both graphs are planned at the stream's rate, so both limiters delay by the same 101 frames at 48 kHz, and an event that starts during the crossfade lines up in both. A new graph is silent for those 101 frames, so the crossfade starts after them and a swap takes 22 ms in all.
+- **One at a time.** A swap that arrives during a crossfade waits for its end.
+- **Silent transport.** A graph that makes no sound at the swap is not faded over, so playback that starts right after it keeps its full onset.
+- **Not yet:** a sounding voice still restarts at phase 0 in the new graph, so a held sound can dip or thin during the crossfade.
 
 ## 5. Scheduler and transport
 

@@ -609,6 +609,17 @@ impl Graph {
         self.stats
     }
 
+    /// Whether the graph may still make sound: it is playing, or a voice or an external
+    /// instrument's tail may still ring. RT-safe.
+    pub(crate) fn sounding(&self) -> bool {
+        self.playing
+            || self.cues.active() + self.earcons.active() > 0
+            || self
+                .tracks
+                .iter()
+                .any(|track| track.external.is_some() || track.pool.active() > 0)
+    }
+
     /// The score position in frames (fractional when the speed is not 1).
     fn position(&self) -> f64 {
         #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
@@ -622,7 +633,8 @@ impl Graph {
     }
 
     /// Takes over the transport and mixer state of `previous`, the graph this one replaces
-    /// in a plan swap: position, speed, loop, play state and levels. If `previous` was
+    /// in a plan swap: position, speed, loop, play state, levels and what is left of the
+    /// start-up ramp, which belongs to an opening stream (NFR-10, F-263). If `previous` was
     /// playing, the events sounding at the position restart with a fade-in. RT-safe.
     pub fn adopt(&mut self, previous: &Self) {
         let position = previous.position().min(self.length());
@@ -631,6 +643,7 @@ impl Graph {
         self.bus_gains = previous.bus_gains;
         self.master_gain = previous.master_gain;
         self.duck_gain = previous.duck_gain;
+        self.startup = previous.startup;
         self.age = previous.age;
         self.reanchor(position);
         self.playing = previous.playing;
