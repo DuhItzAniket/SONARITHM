@@ -276,7 +276,9 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 
 * After `dataset_relink_check`, a modal dialog opens. Its title and description are announced when it opens, and focus starts on **Cancel**:
   * title: "Relink `{name}`?";
-  * description: "This data could not be verified against the project: the project has no record of the file's contents to compare it with. It has {rows} rows now; the project recorded {recordedRows}. If you relink it, SONARITHM uses the file as it is now. Relinking changes the project: save it to keep the link, or close it without saving to undo." When `rows` differs from `recordedRows`, it adds: "The number of rows has changed.";
+  * description: "{lead} It has {rows} rows now; the project recorded {recordedRows}. If you relink it, SONARITHM uses the file as it is now. Relinking changes the project: save it to keep the link, or close it without saving to undo." When `rows` differs from `recordedRows`, it adds: "The number of rows has changed." `{lead}` says why, by `reason` (amended 2026-12-26, RFC-0008 §12):
+    * `{lead}` for `olderBuild`: "This data could not be verified against the project: the project has no record of the file's contents to compare it with.";
+    * `{lead}` for `changed`: "This file has changed since the project was saved.";
   * buttons: **Relink** (sends `dataset_relink`) and **Cancel**.
 * **Cancel** and Escape close the dialog, send nothing and announce nothing more. Focus returns to the action.
 * A refused check shows its `IpcError` message in the Status region, like other dataset errors, and opens no dialog.

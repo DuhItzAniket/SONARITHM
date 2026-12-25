@@ -133,7 +133,9 @@ The scheme is a number: `1` for the Arrow IPC scheme (the A04-T09 design, as cha
 - **The warning on open** (`SNR-APP-034`), for a scheme-1 link: "The linked data `{file}` was linked by an older SONARITHM build and cannot be verified against the project, so it is unavailable. Choose Check and relink this file to read it again." For a changed file the existing wording stays ("has changed since the project was saved"), followed by the same pointer to the action.
 - **Choosing the action:** the reader opens the file under RFC-0002 §4's safety rules and limits, but nothing else sees the data yet: it is not shown, analysed or compiled. A dialog then opens. Its title and description are announced when it opens, and focus starts on **Cancel**:
   - title: "Relink `{file}`?";
-  - description: "This data could not be verified against the project: the project has no record of the file's contents to compare it with. It has {rows} rows now; the project recorded {recordedRows}. If you relink it, SONARITHM uses the file as it is now. Relinking changes the project: save it to keep the link, or close it without saving to undo." When the row counts differ, the description adds: "The number of rows has changed." (wording amended, §11);
+  - description: "{lead} It has {rows} rows now; the project recorded {recordedRows}. If you relink it, SONARITHM uses the file as it is now. Relinking changes the project: save it to keep the link, or close it without saving to undo." When the row counts differ, the description adds: "The number of rows has changed." (wording amended, §11). `{lead}` depends on the reason (amendment 2, §12):
+    - `{lead}` for `olderBuild`: "This data could not be verified against the project: the project has no record of the file's contents to compare it with.";
+    - `{lead}` for `changed`: "This file has changed since the project was saved.";
   - buttons: **Relink** and **Cancel**.
 - **Accepting:**
   - the dataset becomes available;
@@ -254,6 +256,14 @@ Scheme-1 fingerprints are never recomputed. They depend on the arrow-ipc version
 - **Undo.** §6 said the relink is "one undoable edit, like other dataset changes". No dataset change is on the undo history: undo and redo restore the spec and corrections only, and `dataset_open` and `dataset_close` are not undoable either. Relinking follows them. The safety net is that relinking marks the project as having unsaved changes, so closing it without saving reverts the relink. The dialog's description and the announcement after relinking say so plainly (§6, wording above).
 - **Spelling.** `reason` is `olderBuild` or `changed`, not `older-build`, to match the protocol's camelCase values (ADR-0017, for example `jumpForward` and `oneSeries`).
 - **Contract.** ADR-0017 "Relinking linked data" holds the commands, replies, codes (`SNR-APP-095` for a dataset with nothing to relink) and the dialog's wording.
+
+### 12. Amendment 2 (2026-12-26): the relink dialog says why
+
+| Date | Change | Approved by |
+|---|---|---|
+| 2026-12-26 | The relink dialog's first sentence depends on `reason` | Coordinator, under the owner's delegation of contract approvals |
+
+§6 gave one description for both reasons, "the project has no record of the file's contents to compare it with". That is true for `olderBuild` only. For `changed` the project has a record, the size and SHA-256, and the file does not match it. The dialog now says that instead. The commands and replies do not change.
 
 ## Resolved questions
 
