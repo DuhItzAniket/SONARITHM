@@ -101,6 +101,86 @@ fn c04_t04_the_manifest_lists_the_soundfont() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// ADR-0014 amendment (2026-12-26): a spec from text has no folder, so its relative
+/// `SoundFont` is not read. The compile succeeds and lists it; no render plays the mallet
+/// in its place: a file, its stems and the in-memory WAV all fail with `SNR-RENDER-002`,
+/// naming the instrument and the path as the spec writes it, and write nothing.
+#[test]
+fn a_text_spec_without_a_folder_refuses_to_render_its_soundfont() {
+    let dir = project("no-folder");
+    let snr = Sonarithm::new();
+    let compiled = snr.compile(&Spec::from_json_str(SPEC).unwrap()).unwrap();
+    assert_eq!(prepare_instruments(&compiled).unwrap().unresolved, ["sine"]);
+    let out = dir.join("out.wav");
+    let plain = RenderOptions::default();
+    let stems = RenderOptions::default().with_stems();
+    let errors = [
+        snr.render_to_file(&compiled, &out, &plain).err(),
+        snr.render_to_file(&compiled, &out, &stems).err(),
+        snr.render_wav(&compiled, &plain).err(),
+    ];
+    for error in errors {
+        let error = error.unwrap_or_else(|| panic!("an unread SoundFont must not render"));
+        let text = error.to_string();
+        assert!(text.contains("`sine`"), "{text}");
+        assert!(text.contains("`sounds/sine.sf2`"), "{text}");
+        let diagnostics = error.diagnostics();
+        assert_eq!(diagnostics.len(), 1);
+        for diagnostic in &diagnostics {
+            assert_eq!(diagnostic.code.as_str(), "SNR-RENDER-002");
+            assert_eq!(
+                diagnostic.location.as_ref().map(ToString::to_string),
+                Some("/instruments/sine".to_owned())
+            );
+        }
+    }
+    let written: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .filter(|name| name.to_string_lossy().starts_with("out"))
+        .collect();
+    assert!(written.is_empty(), "nothing is written: {written:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The same text with a base folder plays the `SoundFont`, byte for byte as the spec file
+/// does. A render folder in the options works too.
+#[test]
+fn a_text_spec_with_a_base_folder_renders_as_the_file_does() {
+    let dir = project("base-folder");
+    let snr = Sonarithm::new();
+    let plain = RenderOptions::default();
+    let file = snr
+        .compile(&Spec::from_file(dir.join("song.spec.json")).unwrap())
+        .unwrap();
+    let expected = snr.render_wav(&file, &plain).unwrap();
+    let text = Spec::from_json_str(SPEC).unwrap();
+    let based = snr.compile(&text.clone().with_base_dir(&dir)).unwrap();
+    assert!(snr.render_wav(&based, &plain).unwrap() == expected);
+    let bare = snr.compile(&text).unwrap();
+    let options = RenderOptions::default().with_instrument_dir(&dir);
+    assert!(snr.render_wav(&bare, &options).unwrap() == expected);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// P8: a path that starts at a root is not absolute to Windows, so it can be unresolved
+/// there; the message then names the file alone. Where it is absolute, it is read, and its
+/// error names the file alone too.
+#[test]
+fn a_rooted_path_is_never_shown_in_the_error() {
+    let snr = Sonarithm::new();
+    for path in ["/home/someone/sine.sf2", "~/someone/sine.sf2"] {
+        let spec = Spec::from_json_str(SPEC.replace("sounds/sine.sf2", path)).unwrap();
+        let compiled = snr.compile(&spec).unwrap();
+        let Err(error) = snr.render_wav(&compiled, &RenderOptions::default()) else {
+            panic!("{path} must not render");
+        };
+        let text = error.to_string();
+        assert!(text.contains("`sine.sf2`"), "{text}");
+        assert!(!text.contains("someone"), "{text}");
+    }
+}
+
 /// A missing file is a render error naming the instrument, before any audio.
 #[test]
 fn a_missing_soundfont_is_an_error_before_audio() {

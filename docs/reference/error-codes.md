@@ -331,7 +331,8 @@ Owner: `sonarithm-render`.
 
 | Code | Severity | Meaning | How to fix | Rules |
 |---|---|---|---|---|
-| `SNR-RENDER-001` | warning | Unknown instrument preset | Use one of the presets mallet, sine, square, triangle, saw, clarinet-like or soft-pad. Until then the mallet preset, the default timbre, plays instead. SoundFont instruments defined in `instruments` play from C04-T04; until then they play the mallet preset too. | SDR-29 |
+| `SNR-RENDER-001` | warning | Unknown instrument preset | Use one of the presets mallet, sine, square, triangle, saw, clarinet-like or soft-pad. Until then the mallet preset, the default timbre, plays instead. | SDR-29 |
+| `SNR-RENDER-002` | error | An instrument file has no folder to be read from | Give the folder the instrument's `path` is relative to: `base_dir` in Python's `Spec.from_dict` and `Spec.from_json`, `Spec::with_base_dir` in Rust, or load the spec from its file. In the app, save the project. Nothing is read from the program's working folder, and no other instrument is played instead. | — |
 
 ## SNR-SPEC
 

@@ -195,3 +195,35 @@ fn c04_t04_a_missing_soundfont_is_reported_not_swallowed() {
         "the file alone, no folder: {message}"
     );
 }
+
+/// ADR-0014 amendment (2026-12-26): playback tells the user about the mallet, but a file
+/// cannot, so an unsaved session's export is refused and writes nothing. Saved, it exports.
+#[test]
+fn c04_t04_an_unsaved_session_exports_no_file_without_its_soundfont() {
+    let mut h = Harness::new("instruments-export");
+    let project = h.dir.path().join("work");
+    std::fs::create_dir_all(&project).unwrap();
+    write_sf2(&project, "sine.sf2");
+    h.compile("sine.sf2");
+    let wav = project.join("song.wav");
+    let export = json!({ "command": "export_render", "args": { "options": { "path": wav } } });
+    let finished = |h: &mut Harness| -> Value {
+        let job = h.ok(&export);
+        assert!(h.app.wait_for_jobs(std::time::Duration::from_secs(60)));
+        h.ok(&json!({ "command": "job_status", "args": { "id": job["id"] } }))
+    };
+    let refused = finished(&mut h);
+    assert_eq!(refused["state"], "failed", "{refused}");
+    assert!(
+        refused
+            .to_string()
+            .contains("Save the project, then export"),
+        "{refused}"
+    );
+    assert!(!wav.exists() && !project.join("song.render.json").exists());
+    h.ok(&json!({ "command": "project_save_as",
+        "args": { "path": project.join("song.sonarithm"), "embedData": true } }));
+    let done = finished(&mut h);
+    assert_eq!(done["state"], "finished", "{done}");
+    assert!(wav.is_file());
+}

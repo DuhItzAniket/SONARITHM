@@ -171,7 +171,10 @@ fn settings(
     });
     let mut export = ExportOptions::new(format);
     let base = options.instrument_dir.as_deref().or(compiled.base_dir());
-    let instruments = crate::instruments::prepare_instruments_in(compiled, base)?;
+    // Refused, never replaced: a file must not sound of an instrument its spec does not
+    // name (C04-T04, ADR-0014 amendment 2026-12-26).
+    let instruments =
+        crate::instruments::prepare_instruments_in(compiled, base)?.require_resolved(compiled)?;
     export.plan = PlanConfig::new(rate).with_instruments(instruments.table);
     export.block_size = block;
     export.normalization = normalization;
@@ -256,7 +259,8 @@ impl Sonarithm {
     /// # Errors
     ///
     /// [`Error::Render`] when the path has no supported extension or a file cannot be
-    /// written.
+    /// written; [`Error::Instruments`] when an instrument's path is relative and neither the
+    /// spec nor the options give a folder to read it from. Nothing is written then.
     pub fn render_to_file(
         &self,
         compiled: &Compiled,
@@ -309,7 +313,8 @@ impl Sonarithm {
     ///
     /// # Errors
     ///
-    /// [`Error::Render`] when the Score cannot be planned or measured.
+    /// [`Error::Render`] when the Score cannot be planned or measured, and
+    /// [`Error::Instruments`] as [`Sonarithm::render_to_file`].
     pub fn render_wav(
         &self,
         compiled: &Compiled,

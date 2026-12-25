@@ -11,9 +11,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use sonarithm_axonote::soundfont::{KIND, SoundFontProvider};
-use sonarithm_core::Sha256Digest;
 use sonarithm_core::engine::{PreparedInstrument, VoiceProvider};
+use sonarithm_core::{Diagnostic, Diagnostics, Sha256Digest, SpecPointer};
 use sonarithm_export::InstrumentFile;
+use sonarithm_render::codes::INSTRUMENT_NO_FOLDER;
 
 use crate::compiled::Compiled;
 use crate::error::Error;
@@ -28,8 +29,57 @@ pub struct PreparedInstruments {
     /// Each instrument's file with its relative path and SHA-256, for the manifest.
     pub files: Vec<InstrumentFile>,
     /// The instruments not read because their path is relative and there was no folder
-    /// to read it from (an unsaved app session); their tracks play the mallet. By name.
+    /// to read it from (a spec built from text, an unsaved app session). By name. A plan
+    /// made without them plays the mallet, so a host refuses them
+    /// ([`PreparedInstruments::require_resolved`]), as every render here does, or tells the
+    /// listener, as the app's live playback does (`SNR-APP-099`).
     pub unresolved: Vec<String>,
+}
+
+impl PreparedInstruments {
+    /// These instruments when every one was read: sound must never come from another
+    /// instrument than the spec names without the caller choosing that.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Instruments`] with one `SNR-RENDER-002` diagnostic per unresolved
+    /// instrument of `compiled`, naming it and its relative path as the spec writes it.
+    pub fn require_resolved(self, compiled: &Compiled) -> Result<Self, Error> {
+        if self.unresolved.is_empty() {
+            return Ok(self);
+        }
+        let mut diagnostics = Diagnostics::new();
+        for info in compiled.instruments() {
+            if self.unresolved.contains(&info.name) {
+                diagnostics.push(
+                    Diagnostic::new(
+                        &INSTRUMENT_NO_FOLDER,
+                        format!(
+                            "Instrument `{}` was not read: its path `{}` is relative, and the \
+                             spec has no folder to read it from. Give the spec a base folder, \
+                             or load it from its file.",
+                            info.name,
+                            written_path(&info.path)
+                        ),
+                    )
+                    .at(SpecPointer::root().key("instruments").key(&info.name)),
+                );
+            }
+        }
+        Err(Error::Instruments(diagnostics))
+    }
+}
+
+/// A path for a message: as written when it is relative, and its file name alone when it
+/// starts at a root, a drive or a home folder (ADR-0012). Windows does not count `/x` as
+/// absolute, so such a path can be unresolved there.
+fn written_path(path: &str) -> &str {
+    let rooted = path.starts_with(['/', '\\', '~']) || path.as_bytes().get(1) == Some(&b':');
+    if rooted {
+        path.rsplit(['/', '\\', ':']).next().unwrap_or(path)
+    } else {
+        path
+    }
 }
 
 /// Reads and prepares every instrument `compiled` names, relative to the spec's own
@@ -47,8 +97,8 @@ pub fn prepare_instruments(compiled: &Compiled) -> Result<PreparedInstruments, E
 /// `base` (C04-T04): the spec's folder for a spec file, the saved project's folder in the
 /// app. An absolute path is read as written: the spec's author chose it (it warns,
 /// `SNR-SPEC-052`). A relative path with no `base` is never read from the process's
-/// working directory: it is listed in [`PreparedInstruments::unresolved`] and its tracks
-/// play the mallet.
+/// working directory: it is listed in [`PreparedInstruments::unresolved`], which a host
+/// that makes sound must refuse or report.
 ///
 /// # Errors
 ///
