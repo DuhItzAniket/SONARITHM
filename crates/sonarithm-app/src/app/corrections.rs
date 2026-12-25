@@ -17,6 +17,7 @@ use sonarithm_spec::correction_file::{
     self, ChartImage, ChartRef, CorrectionFile, FileEdit, PointRef,
 };
 
+use super::points::{PointInfo, same_point};
 use super::{App, Open, Snapshot, summarize};
 use crate::codes;
 use crate::ipc::{CorrectionsState, ImportPreview, IpcError, Reply};
@@ -32,7 +33,10 @@ pub(super) struct ChartState {
     /// The edits that did not apply to the current extraction.
     pub(super) not_applied: Vec<String>,
     /// The chart's points after its corrections, in table order (C02-T11).
-    pub(super) points: Vec<super::points::PointInfo>,
+    pub(super) points: Points,
+    /// The points as the compiled Score read them, set by each compile: a correction does
+    /// not compile, so the Score's rows are these (F-246). `None` before the first compile.
+    pub(super) scored: Option<Points>,
     /// The chart's image for the correction view's overlay, encoded once (the bytes never
     /// change while the chart is open); `None` inside for a chart that is not a raster.
     pub(super) image: std::sync::OnceLock<Option<crate::ipc::ChartImageInfo>>,
@@ -50,7 +54,8 @@ impl ChartState {
             bytes: Some(Arc::new(bytes)),
             file: CorrectionFile::new(chart),
             not_applied: Vec::new(),
-            points: Vec::new(),
+            points: Arc::default(),
+            scored: None,
             image: std::sync::OnceLock::new(),
             next_edit: 1,
         }
@@ -58,7 +63,7 @@ impl ChartState {
 
     /// Keeps the points of the chart as just read (C02-T11).
     pub(super) fn set_points(&mut self, data: &sonarithm::ChartData) {
-        self.points = super::points::point_list(data);
+        self.points = Arc::new(super::points::point_list(data));
     }
 
     pub(super) fn has_content(&self) -> bool {
@@ -111,6 +116,41 @@ fn with_id(edit: &FileEdit, id: &str, point: Option<PointRef>) -> FileEdit {
         value["point"] = serde_json::to_value(point).unwrap_or_default();
     }
     serde_json::from_value(value).unwrap_or_else(|_| edit.clone())
+}
+
+/// A chart's points, shared: a compile keeps the list it read beside the current one.
+type Points = Arc<Vec<PointInfo>>;
+
+/// The row in `to` of the point on row `row` of `from`; the row itself while both are the same
+/// points, or when the chart has no list of its points (a reopened project's).
+fn row_across(from: &Points, to: &Points, row: u64) -> Option<u64> {
+    if Arc::ptr_eq(from, to) || from.is_empty() {
+        return Some(row);
+    }
+    let at = same_point(from, to, usize::try_from(row).ok()?)?;
+    u64::try_from(at).ok()
+}
+
+impl Open {
+    /// A compiled chart's points now, and as the Score read them.
+    fn lists(&self) -> Option<(&Points, &Points)> {
+        let chart = self.chart.as_ref()?;
+        Some((&chart.points, chart.scored.as_ref()?))
+    }
+
+    /// The row of the compiled Score that is the point on row `row` of the dataset now; `None`
+    /// for a point added since the compile.
+    pub(super) fn scored_row(&self, row: u64) -> Option<u64> {
+        self.lists()
+            .map_or(Some(row), |(now, scored)| row_across(now, scored, row))
+    }
+
+    /// The row of the dataset now that is the point on row `row` of the compiled Score; `None`
+    /// for a point deleted since the compile.
+    pub(super) fn row_now(&self, row: u64) -> Option<u64> {
+        self.lists()
+            .map_or(Some(row), |(now, scored)| row_across(scored, now, row))
+    }
 }
 
 impl App {
@@ -237,7 +277,7 @@ impl App {
         for diagnostic in &chart.report().diagnostics {
             diagnostics.push(diagnostic.clone());
         }
-        let points = super::points::point_list(chart.data());
+        let points = Arc::new(super::points::point_list(chart.data()));
         let bundle = chart.into_bundle();
         self.tiles
             .retain_generation(table_id, sonarithm_core::Generation(u64::MAX));
@@ -246,11 +286,13 @@ impl App {
             let name = open.summary.name.clone();
             open.summary = summarize(&id, &name, &bundle, &diagnostics);
             open.bundle = bundle;
+            let mut before = Arc::clone(&points);
             if let Some(chart) = open.chart.as_mut() {
                 chart.file = file;
                 chart.not_applied = not_applied;
-                chart.points = points;
+                before = std::mem::replace(&mut chart.points, Arc::clone(&points));
             }
+            self.follow_point(&id, &before, &points);
             // Every view of the points reads them again, whatever changed them: an edit,
             // an undo or redo, or an import (C02-T11).
             self.sink
@@ -574,7 +616,8 @@ pub(super) fn from_member(reserved: &BTreeMap<String, Vec<u8>>, id: &str) -> Opt
         bytes: None,
         file,
         not_applied: Vec::new(),
-        points: Vec::new(),
+        points: Arc::default(),
+        scored: None,
         image: std::sync::OnceLock::new(),
         next_edit: 1,
     })

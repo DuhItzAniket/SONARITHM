@@ -344,6 +344,8 @@ The form, the selected row, the ring on the image and what is said always name t
 
 While a correction is under way, a press of any of its buttons does nothing: no button is disabled under the focus, and a second Delete never deletes another point. The points are read again after every change, here or elsewhere (undo, redo, an import), so a row never names a point that is gone; an edit made on a value that has since changed is refused (`SNR-APP-098`). Each correction is named in the undo history in the interface's language ("Correct Series 1#3 to 50").
 
+After a correction, an undo or redo, or an import, the applied spec is compiled again if it reads the chart, so **Play** gives the corrected values. Nothing more is said when that succeeds. New warnings are said; a failure is said as an alert: "The corrections are kept, but the spec could not be compiled with them. Playback and exports still have the old values.", then its cause (ADR-0017 "Chart points and edits").
+
 A correction that does not apply, and any failure, is said once, as an alert. Points that could not be loaded say so, not that the dataset is not a chart. A reopened project shows its points read-only: the forms are not there until the chart file is opened again.
 
 ### 5.13 Opening a project, data or chart file (C01-T13, B05-T09)

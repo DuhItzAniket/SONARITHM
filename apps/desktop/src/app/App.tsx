@@ -15,6 +15,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -54,6 +55,13 @@ import { dropped, fileName, isImage, isProject } from "../open/model.ts";
 import { EditorBridge, SpecContext } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
+import type { Recompiler } from "../spec/recompile.ts";
+import {
+  readsDataset,
+  recompileSpeech,
+  specRecompiler,
+} from "../spec/recompile.ts";
+import type { Recompiled } from "../spec/store.ts";
 import { SpecStore } from "../spec/store.ts";
 import { FileMenu } from "../project/FileMenu.tsx";
 import { keepFocusOn } from "../project/focus.ts";
@@ -122,7 +130,16 @@ export function App({
       });
     }
   }, [client, gpuFallback, announcer, t]);
-  const transportView = useTransport(client);
+  // Play waits for a compile of corrected data (F-246), unless all audio was stopped
+  // meanwhile (A11Y-15).
+  const recompiler = useRef<Recompiler<Recompiled | null> | null>(null);
+  const stops = useRef(0);
+  const beforePlay = useCallback(async () => {
+    const before = stops.current;
+    await recompiler.current?.settle();
+    return stops.current === before;
+  }, []);
+  const transportView = useTransport(client, beforePlay);
   const registry = useCommands();
   useKeymap(registry);
   // The user's keys and the single-key switch (B03-T09; keyboard §13).
@@ -144,6 +161,7 @@ export function App({
   // Stop all audio from any scope, even in a dialog (A11Y-15, T-13): sonification,
   // earcons and self-voicing, through the app core's `stop_all` (B01-T08).
   useCommand("transport.stopAll", () => {
+    stops.current += 1;
     void client?.call({ command: "stop_all" }).catch(() => undefined);
   });
   // The dataset the Table tab shows: the first open one, until the project tree chooses
@@ -167,6 +185,26 @@ export function App({
       live = false;
     };
   }, [client, session]);
+  // A correction, its undo or an import changes a chart's rows: its new summary makes the
+  // plot and the table read them again, so the cursor's row is the same point in each view
+  // (F-246).
+  useEffect(() => {
+    if (client === null) return;
+    return client.subscribe("app", (event) => {
+      if (event.event !== "corrections_changed") return;
+      client.call({ command: "dataset_list" }).then(
+        (reply) => {
+          setDataset(
+            (shown) =>
+              reply.datasets.find(
+                (d) => d.id === shown?.id && d.id === event.dataset,
+              ) ?? shown,
+          );
+        },
+        () => undefined,
+      );
+    });
+  }, [client]);
   // The fields the inspector offers for a channel (B05-T02).
   const dataFields = useMemo(
     () => dataset?.fields.map((field) => field.name) ?? [],
@@ -249,6 +287,35 @@ export function App({
   useEffect(() => {
     void spec?.store.refresh().catch(() => undefined);
   }, [spec]);
+  // A chart's corrections changed (an edit, an undo or redo, an import): the applied spec is
+  // compiled again if it reads that dataset, so Play gives the corrected values; never the
+  // editor's unapplied draft. Nothing is said when it succeeds (F-246).
+  const loaded = useRef(false);
+  useLayoutEffect(() => {
+    loaded.current = transportView.state?.loaded === true;
+  });
+  useEffect(() => {
+    if (client === null || spec === null) return;
+    const { store } = spec;
+    const own = specRecompiler(store, (result) => {
+      const said = recompileSpeech(t, result, loaded.current);
+      if (said !== null) announcer.announce(said);
+    });
+    recompiler.current = own;
+    const unsubscribe = client.subscribe("app", (event) => {
+      if (
+        event.event === "corrections_changed" &&
+        readsDataset(store.snapshot().text, event.dataset)
+      ) {
+        own.request();
+      }
+    });
+    return () => {
+      unsubscribe();
+      own.cancel();
+      recompiler.current = null;
+    };
+  }, [client, spec, announcer, t]);
   const showSpec = () => {
     flushSync(() => {
       setWorkspaceTab("spec");
@@ -328,6 +395,7 @@ export function App({
     hasDraft: () =>
       spec?.bridge.hasUnapplied(spec.store.snapshot().text) ?? false,
     onReplaced: (next) => {
+      recompiler.current?.cancel();
       setSession((count) => count + 1);
       setDataset(null);
       setWorkspaceTab((tab) => (tab === "points" ? "plot" : tab));

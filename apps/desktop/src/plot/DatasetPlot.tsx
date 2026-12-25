@@ -81,6 +81,8 @@ export function DatasetPlot({
   const [fetched, setFetched] = useState<{
     readonly row: number;
     readonly point: PlotCursor;
+    /** The dataset it was read from: corrected since, the row may be another point. */
+    readonly from: DatasetSummary;
   } | null>(null);
 
   // The tile is as wide as the plot in device pixels, rounded so small resizes keep it.
@@ -152,7 +154,7 @@ export function DatasetPlot({
   useEffect(() => {
     if (axes === null || cursorRow === null || index >= 0 || tile === null)
       return;
-    if (fetched?.row === cursorRow) return;
+    if (fetched?.row === cursorRow && fetched.from === dataset) return;
     let live = true;
     client
       .binary({
@@ -171,21 +173,23 @@ export function DatasetPlot({
             view.columns.find((c) => c.name === axes.y.name),
             0,
           );
-          if (x !== null) setFetched({ row: cursorRow, point: { x, y } });
+          if (x !== null) {
+            setFetched({ row: cursorRow, point: { x, y }, from: dataset });
+          }
         },
         () => undefined,
       );
     return () => {
       live = false;
     };
-  }, [client, dataset.id, axes, cursorRow, index, tile, fetched?.row]);
+  }, [client, dataset, axes, cursorRow, index, tile, fetched]);
 
   const point: PlotCursor | null =
     cursorRow === null || tile === null
       ? null
       : index >= 0
         ? { x: tile.x[index] ?? 0, y: tile.y[index] ?? null }
-        : fetched?.row === cursorRow
+        : fetched?.row === cursorRow && fetched.from === dataset
           ? fetched.point
           : null;
 

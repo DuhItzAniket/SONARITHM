@@ -365,6 +365,36 @@ let mockNextEdit = 1;
 let mockImageSends = 0;
 // How to take back each edit, newest last, for an undo from elsewhere (the history).
 
+/**
+ * Changes the chart's points with `change` and keeps the cursor on its point, as the app
+ * core does (ADR-0017 "Cursor", F-246): by the point's ID; else the next point that is left,
+ * else the previous one, else no cursor. A `cursor` event with no origin says so.
+ */
+function changePoints(change: () => void): void {
+  const before = mockPoints.map((p) => p.id);
+  const old = cursor.dataset === dataset?.id ? cursor.row : null;
+  change();
+  if (dataset !== null) dataset = { ...dataset, rows: mockPoints.length };
+  emit({ event: "corrections_changed", dataset: dataset?.id ?? "d1" });
+  if (old === null || before[old] === undefined) return;
+  const rowOf = (id: string) => mockPoints.findIndex((p) => p.id === id);
+  const id = [...before.slice(old), ...before.slice(0, old).toReversed()].find(
+    (other) => rowOf(other) >= 0,
+  );
+  const row = id === undefined ? null : rowOf(id);
+  if (id === before[old] && row === old) return;
+  cursor = {
+    ...cursor,
+    seq: cursor.seq + 1,
+    dataset: row === null ? null : cursor.dataset,
+    row,
+    path: row === null ? [] : cursor.path,
+    origin: null,
+    braille: row === null ? null : brailleOf(row),
+  };
+  emit({ event: "cursor", ...cursor });
+}
+
 function correctionsReply() {
   return { reply: "corrections" as const, ...correctionsState() };
 }
@@ -386,6 +416,12 @@ function correctionsState() {
       chartSpec: null,
     },
   };
+}
+
+/** The value on row `i`: the point's for a chart, else a made-up temperature. */
+function valueOn(i: number): number {
+  const chart = dataset?.diagnostics.some((d) => d.code === "SNR-ENG-385");
+  return (chart === true ? mockPoints[i]?.y : null) ?? 15 + (i % 7);
 }
 
 /** A table page of the mock dataset, encoded as the app core does (ADR-0017 §6). */
@@ -414,7 +450,7 @@ function tablePage(args: {
       {
         name: "temperature",
         dataType: "f64",
-        values: index.map((i) => 15 + (i % 7)),
+        values: index.map(valueOn),
       },
       {
         name: "__snr_prov",
@@ -513,7 +549,7 @@ function viewTile(
     columns: [
       { name: "row", dataType: "i64", values: rows.map((r) => BigInt(r)) },
       { name: "x", dataType: "f64", values: rows.map((r) => r / 10) },
-      { name: "y", dataType: "f64", values: rows.map((r) => 15 + (r % 7)) },
+      { name: "y", dataType: "f64", values: rows.map(valueOn) },
     ],
   });
 }
@@ -645,7 +681,23 @@ function insightMove(direction: 1 | -1) {
 }
 
 /** The spec commands (B05-T03). */
-const spec = mockSpec(say);
+/** The points' values as the last compile read them, and as the last Play played them. */
+let scored: (number | null)[] = [];
+let played: (number | null)[] | null = null;
+const spec = mockSpec(say, () => {
+  scored = mockPoints.map((p) => p.y);
+  // As the app core: a new Score pauses playback and keeps the position.
+  if (transport.status === "playing") {
+    transport = { ...transport, status: "paused" };
+    emit({
+      event: "clock",
+      transport,
+      hostTimeS: null,
+      outputLatencyS: null,
+      seq: 1,
+    });
+  }
+});
 /** The export job and the save dialog (B05-T05). */
 const exporting = mockExport(emit);
 /** The project commands and their events (B05-T09). */
@@ -997,7 +1049,6 @@ const handlers: MockHandlers = {
       redo = () => {
         mockPoints.push({ ...added });
       };
-      redo();
     } else {
       const at = mockPoints.findIndex((p) => p.id === edit.point);
       const found = mockPoints[at];
@@ -1040,28 +1091,22 @@ const handlers: MockHandlers = {
         if (after === null) mockPoints.splice(now, 1);
         else mockPoints[now] = { ...after };
       };
-      redo();
     }
     mockEdits.push({ id });
     mockNextEdit += 1;
-    const changed = () => {
-      emit({ event: "corrections_changed", dataset: request.args.dataset });
-    };
     spec.recordCorrection({
       label: request.args.label ?? "Correct chart",
       undo: () => {
-        undo();
         mockEdits.pop();
-        changed();
+        changePoints(undo);
       },
       redo: () => {
-        redo();
         mockEdits.push({ id });
-        changed();
+        changePoints(redo);
       },
       state: correctionsState,
     });
-    changed();
+    changePoints(redo);
     return correctionsReply();
   },
   chart_raster_open: (request) => {
@@ -1328,8 +1373,10 @@ const handlers: MockHandlers = {
     return reply({ ...transport, device: request.args.id ?? "Speakers" });
   },
   transport_state: () => reply(transport),
-  transport_play: () =>
-    reply({ ...transport, status: "playing", device: "Mock output" }),
+  transport_play: () => {
+    played = scored;
+    return reply({ ...transport, status: "playing", device: "Mock output" });
+  },
   transport_pause: () =>
     reply(
       transport.status === "playing"
@@ -1511,6 +1558,10 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
    */
   undoCorrection() {
     void spec.handlers.history_undo?.({ command: "history_undo" });
+  },
+  /** The points' values the last Play had: those of the last compile (F-246). */
+  playedValues(): (number | null)[] | null {
+    return played;
   },
   /** How many `chart_points` pages carried the image. */
   imageSends(): number {

@@ -545,6 +545,16 @@ ui-spec-not-applied = Spec not applied: { $cause }
 ui-spec-applied-compile-failed = Spec applied, but it could not be compiled: { $cause }
 # A part of the app that loads on demand failed to load; $name is the part.
 ui-chunk-failed = { $name } could not load: { $cause } Close SONARITHM and start it again to retry.
+# A chart's corrections changed (an edit, an undo or redo, an import), so the applied spec was
+# compiled again with them. Said only for new warnings and failures; $detail and $cause are the
+# first diagnostic's code and message.
+ui-recompile-warnings =
+    { $count ->
+        [one] Compiled with the corrected chart: { $count } new warning. { $detail }
+       *[other] Compiled with the corrected chart: { $count } new warnings. First: { $detail }
+    }
+ui-recompile-failed = The corrections are kept, but the spec could not be compiled with them. Playback and exports still have the old values. { $cause }
+ui-recompile-failed-no-score = The corrections are kept, but the spec could not be compiled with them. There is nothing to play yet. { $cause }
 ui-spec-format-failed = Cannot format the spec: it is not valid JSON. Fix the syntax error first.
 ui-spec-formatted = Spec formatted.
 ui-spec-no-completions = No completions here.

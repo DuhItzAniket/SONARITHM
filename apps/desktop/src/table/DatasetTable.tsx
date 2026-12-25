@@ -130,6 +130,13 @@ export function DatasetTable({
   const container = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<FocusTarget | null>(null);
   const lastColumn = useRef(1);
+  // The window and the order last asked for: a dataset whose rows changed under the table (a
+  // chart's correction undone) is read again there, not from its start (F-246).
+  const asked = useRef<{
+    readonly dataset: string;
+    readonly start: number;
+    readonly order: DataSort | null;
+  } | null>(null);
   // Each load has a number, so a slow reply never replaces a newer one.
   const loadId = useRef(0);
   // Where the cursor is, so focus inside its row sends nothing, while a row returned to after
@@ -146,6 +153,7 @@ export function DatasetTable({
   const load = useCallback(
     async (start: number, order: DataSort | null): Promise<TableWindow> => {
       const id = ++loadId.current;
+      asked.current = { dataset: dataset.id, start, order };
       const buffer = await client.binary({
         command: "table_page",
         args: {
@@ -171,8 +179,13 @@ export function DatasetTable({
   );
 
   useEffect(() => {
-    void load(0, null).catch(() => undefined);
-  }, [load]);
+    const last = asked.current;
+    const same = last?.dataset === dataset.id ? last : null;
+    void load(
+      Math.min(same?.start ?? 0, lastWindowStart(dataset.rows)),
+      same?.order ?? null,
+    ).catch(() => undefined);
+  }, [load, dataset]);
 
   /** Loads the window starting at `start`, says its range, and focuses `target` in it. */
   const moveTo = useCallback(

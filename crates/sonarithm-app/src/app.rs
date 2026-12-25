@@ -942,6 +942,10 @@ impl App {
                 report.diagnostics.extend(notices);
                 report.counts = count(&report.diagnostics);
                 self.compiled = Some(compiled);
+                // The rows the Score's points are on, for charts corrected after this (F-246).
+                for chart in self.datasets.values_mut().filter_map(|o| o.chart.as_mut()) {
+                    chart.scored = Some(Arc::clone(&chart.points));
+                }
                 self.renumber_nav(&excluded, series.as_ref());
                 self.load_playback();
                 Ok(Reply::Compile(report))

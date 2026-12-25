@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { Client, RequestFor, TransportState } from "@sonarithm/ipc";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Actor, SnapshotFrom } from "xstate";
 import { createActor } from "xstate";
 
@@ -36,7 +42,18 @@ export interface TransportView {
  * The transport machine for one connection: it asks for the state at once, follows the
  * `clock` channel's anchors, and sends the user's intents (B01-T05).
  */
-export function useTransport(client: Client | null): TransportView {
+export function useTransport(
+  client: Client | null,
+  /**
+   * Runs before every Play: what Play must wait for (a compile of corrected data, F-246).
+   * `false` when playback must not start after all, since it was stopped meanwhile.
+   */
+  beforePlay?: () => Promise<boolean>,
+): TransportView {
+  const ready = useRef(beforePlay);
+  useLayoutEffect(() => {
+    ready.current = beforePlay;
+  });
   const actor = useRef<Actor<typeof transportMachine> | null>(null);
   const [snapshot, setSnapshot] = useState<SnapshotFrom<
     typeof transportMachine
@@ -48,11 +65,16 @@ export function useTransport(client: Client | null): TransportView {
     }
     const running = createActor(transportMachine, {
       input: {
-        send: async (intent) =>
+        send: async (intent) => {
+          const go =
+            intent.kind !== "play" || (await ready.current?.()) !== false;
           // Every transport command replies with the authoritative state (09 §2.1).
-          client.call(
-            requestFor(intent) as RequestFor<TransportCommand>,
-          ) as Promise<TransportState>,
+          return client.call(
+            requestFor(
+              go ? intent : { kind: "state" },
+            ) as RequestFor<TransportCommand>,
+          );
+        },
       },
     });
     const subscription = running.subscribe(setSnapshot);

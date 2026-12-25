@@ -74,6 +74,16 @@ export type ApplyOutcome =
   | { readonly kind: "appliedNotCompiled"; readonly error: IpcError }
   | { readonly kind: "notApplied"; readonly error: IpcError };
 
+/** What compiling the applied spec again did (F-246). */
+export type Recompiled =
+  | {
+      readonly kind: "compiled";
+      readonly report: CompileReport;
+      /** The last compile before it that made a Score; `null` when there was none. */
+      readonly before: CompileReport | null;
+    }
+  | { readonly kind: "failed"; readonly error: IpcError };
+
 /** What an undo or redo did, and which history it stepped. */
 export type HistoryOutcome =
   | {
@@ -124,6 +134,9 @@ export class SpecStore {
   private readonly listeners = new Set<() => void>();
   private validation = 0;
   private effectiveTicket = 0;
+  private compileTicket = 0;
+  /** The report of the last compile that made a Score. */
+  private made: CompileReport | null = null;
   private readonly client: Client;
 
   constructor(client: Client) {
@@ -152,6 +165,7 @@ export class SpecStore {
   async reload(): Promise<CompileReport | null> {
     const { text } = await this.client.call({ command: "spec_get" });
     this.validation += 1;
+    this.made = null;
     this.setText(text, {
       session: this.state.session + 1,
       applied: null,
@@ -167,9 +181,31 @@ export class SpecStore {
     return text === null ? null : this.compile(text);
   }
 
-  /** Compiles the session's spec, which is `text`; its diagnostics are the latest. */
+  /**
+   * {@link recompile}, with what a caller needs to say about it: the compile before it, or
+   * why it could not run. `null` without a spec.
+   */
+  async compileAgain(): Promise<Recompiled | null> {
+    const before = this.made;
+    try {
+      const report = await this.recompile();
+      return report === null ? null : { kind: "compiled", report, before };
+    } catch (error) {
+      return { kind: "failed", error: ipcError(error) };
+    }
+  }
+
+  /**
+   * Compiles the session's spec, which is `text`; its diagnostics are the latest, unless a
+   * newer compile has started or the spec has changed since.
+   */
   private async compile(text: string): Promise<CompileReport> {
+    const ticket = ++this.compileTicket;
+    const { revision } = this.state;
     const report = await this.client.call({ command: "compile" });
+    if (ticket !== this.compileTicket) return report;
+    if (report.ok) this.made = report;
+    if (revision !== this.state.revision) return report;
     this.validation += 1;
     this.update({
       checked: { text, diagnostics: report.diagnostics, counts: report.counts },
