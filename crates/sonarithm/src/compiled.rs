@@ -21,14 +21,34 @@ use crate::error::Error;
 pub struct Compiled {
     inner: sonarithm_compiler::Compiled,
     spec_name: String,
+    /// Where the spec's relative files are, for its `instruments` (C04-T04).
+    base_dir: Option<std::path::PathBuf>,
 }
 
 impl Compiled {
-    pub(crate) fn new(inner: sonarithm_compiler::Compiled, spec_name: &str) -> Self {
+    pub(crate) fn new(
+        inner: sonarithm_compiler::Compiled,
+        spec_name: &str,
+        base_dir: Option<&std::path::Path>,
+    ) -> Self {
         Self {
             inner,
             spec_name: spec_name.to_owned(),
+            base_dir: base_dir.map(std::path::Path::to_path_buf),
         }
+    }
+
+    /// The spec's `instruments` entries an engine plays (C04-T04), as checked at compile
+    /// time. [`prepare_instruments`](crate::prepare_instruments) reads their files.
+    #[must_use]
+    pub fn instruments(&self) -> &[sonarithm_core::engine::InstrumentInfo] {
+        &self.inner.instruments
+    }
+
+    /// The directory the spec's relative paths start from, when it has one.
+    #[must_use]
+    pub fn base_dir(&self) -> Option<&std::path::Path> {
+        self.base_dir.as_deref()
     }
 
     /// The Score.

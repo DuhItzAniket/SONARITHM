@@ -23,4 +23,4 @@ pub use audio::{
     write_audio_observed,
 };
 pub use export::{ExportFailure, ExportOptions, Exported, ManifestInputs, Normalization, export};
-pub use manifest::{DataSource, RenderManifest};
+pub use manifest::{DataSource, InstrumentFile, RenderManifest};

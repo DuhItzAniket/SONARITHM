@@ -1676,4 +1676,86 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** a read of `origin/main` (`app/functions.rs`, `app/profiles.rs::spec_quick`, `compiler/pipeline.rs::detector_id`, `sonarithm/src/function.rs::function_spec`); `crates/sonarithm-app/tests/functions.rs::a11y_28_quick_spec_on_a_function_has_its_critical_points`; `tests/profiles.rs::c03_t08c_quick_spec_on_data_is_unchanged`.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
+
+### F-280 · A shaper cannot see the spec, so AXONOTE is built for each spec and joins only compiles that use `music.quantize`
+
+- **Date:** 2026-12-06 · **Phase:** C04-T02 · **Type:** engineering (architecture) · **Status:** resolved in code; no contract change
+- **Statement:** `Shaper::shape(score, cx)` (ADR-0014) receives the Score and the compile context, but not the spec. The Quantize shaper needs the spec's scale and tuning. AXONOTE therefore holds them itself: `Axonote::for_spec(&json)` builds the engine for one spec, and the facade registers it only when `music.quantize` is present (`sonarithm_axonote::is_used_by`), as it does CURVASONA and ECHOMETRIC (F-197). If it were registered for every compile, the compiler would run and record a Quantize stage in every Presentation Score, which would change the hashes of Scores it does not touch (05 §4, #434).
+- **Reading:** the Score IR, the spec and the core traits stay unchanged. A future shaper that needs spec input faces the same choice: build per spec, or add a defaulted trait method that takes the whole spec, as `ContextProvider::context_tracks` already does (B03-T05). The second option is an ADR-0014 amendment.
+- **Also decided:** quantization moves only `Data` tracks' note and glide pitches, within the track's resolved range (05 §4.2 invariant 3). Context tracks keep their pitches, so the dynamic reference tone still marks the data's true extreme (SDR-17). This is a design choice, not evidence, and C04-T09's listening check (HP-21) can revisit it.
+- **Evidence:** `crates/engines/sonarithm-axonote/tests/quantize.rs` (`a_spec_without_music_registers_nothing`, `sdr_10_quantization_never_runs_in_analysis_mode`); `crates/sonarithm/tests/facade.rs` (`sdr_10_presentation_quantizes_through_the_facade`)
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 07 AXONOTE; 05 §2; ADR-0014 (no change)
+- **Papers:** none
+
+### F-281 · `just` tuning stays reserved: C04-T02 shipped no cited 5-limit ratio table
+
+- **Date:** 2026-12-06 · **Phase:** C04-T02 · **Type:** research gap · **Status:** open (RFC-0004 Q13)
+- **Statement:** RFC-0004 Q13 accepts `just` only with a cited ratio table. Several 5-limit tables are in use, and they differ in the tritone and the minor seventh. C04-T02 was done offline and verified no source, so it ships `12-TET` and custom cents only. The spec crate keeps refusing `just` with `SNR-SPEC-044`, and AXONOTE refuses it the same way (`ScaleError::InvalidTuning`). A user who wants just intonation can write its twelve cents as a custom tuning.
+- **Reading:** adding `just` later is a minor spec version with a cited table (TODO(verify)), not a change to the snapping code.
+- **Evidence:** `scales::tests::rfc_0004_refusals_match_the_spec_codes`
+- **Evidence level / confidence:** n/a (gap)
+- **Affects:** RFC-0004 §7 and Q13; C04-T09's tuning picker
+- **Papers:** none
+
+### F-282 · Stems sum to the master only if they share the master limiter's gain, and `limitedFrames == 0` does not prove the limiter left the audio alone
+
+- **Date:** 2026-12-06 · **Phase:** C04-T07 · **Type:** engineering (DSP, determinism) · **Status:** resolved in code (unbuilt at the time of writing; tests in `sonarithm-render` `offline.rs` and `sonarithm-export/tests/stems.rs`)
+- **Statement:** the master true-peak limiter is the only nonlinear stage between the buses and the file. Its output is the delayed input times one gain per frame, and that gain is computed from the summed, stereo-linked master. Two naive ways to make stems would not sum to the master:
+  - **Mute the other buses and render again.** Each such render runs its own limiter, with a different gain.
+  - **Skip the limiter for stems.** This also shifts the stems by the limiter's latency.
+  
+  Worse, "the limiter never engaged" is not the safe case it looks like. `engaged_frames` counts frames with a gain below 0.999. After any engagement, the one-pole release (100 ms) takes about a second to climb back to exactly 1.0, and those frames are not counted. A gain of 0.9999 on a 0.5 sample is an error of 5e-5, about −86 dBFS, which is outside the −90 dBFS golden tolerance.
+- **The fix:** stems are taken from the master render itself. `TruePeakLimiter::process_tapped` applies the master's delay and per-frame gain to a second stereo signal, the bus's part of the master, scaled by the same smoothed bus, master and duck gains. Stems also share the master's normalization gain. The sum then equals the master up to f32 rounding, whether or not the limiter engaged.
+- **The cost:** a stem played alone carries limiting that the master needed, so it can "pump" where the master was loud.
+- **Manifest:** listing stems needs manifest version 4. To avoid moving the 91 committed replication records and every existing manifest hash, a manifest now records the lowest version that can read it, as the Score IR does (RFC-0007 §4).
+- **Evidence:** `crates/sonarithm-dsp/src/limiter.rs` (`process`, `ENGAGED`, `RELEASE`); the tests `tapped_parts_sum_to_the_limited_master`, `stems_sum_to_the_master_under_limiting` and `fr_102_stems_sum_to_the_master`
+- **Evidence level / confidence:** EV-C / Strong by analysis; the tests confirm it once built
+- **Affects:** 06 §7; ADR-0013 (amendment 2026-12-06); `sonarithm-dsp`, `sonarithm-render`, `sonarithm-export`
+- **Papers:** none
+
+### F-283 · rustysynth allocates nothing on the real-time path, but computes with the `std` float functions
+
+- **Date:** 2026-12-07 · **Phase:** C04-T04 (spike) · **Type:** engineering (real-time safety, determinism) · **Status:** resolved by design (ADR-0013 and ADR-0014 amendments, 2026-12-07)
+- **Statement:**
+  - **Allocations.** rustysynth 1.3.8, release build, measured with `allocation-counter`, made 0 allocations in each of: `note_on` on 15 channels, pitch bend, the RPN-0 bend range, 200 render blocks while notes sounded, `note_off` with its release, 64 `note_on`s past its polyphony, and `note_off_all`. A control allocation inside the measured closure was counted, so the counter was live.
+  - **Source read.** It allocates only in its constructors: channels, the voice pool, and its block, reverb and chorus buffers.
+  - **Platform dependence.** It computes with `std` `powf`, `exp`, `sin`, `cos` and `log10` (11 call sites), whose last bits may differ between platforms.
+  - **Internal block.** It renders in internal blocks of 64 frames.
+- **Reading:** it can be the real-time SoundFont voice without a pre-render buffer. SoundFont audio is deterministic on one platform but only within the golden tolerance across platforms, so ADR-0013 now says so and the Score and manifest never depend on the synth. Note onsets fall on its 64-frame grid, which is fixed from the start of the stream, so the output does not depend on the render block size.
+- **Evidence:** the spike in the shared session notes (`c04-rustysynth-spike/src/main.rs`, a self-written looped-sine SF2); the rustysynth 1.3.8 source (`synthesizer.rs`, `voice.rs`, `voice_collection.rs`)
+- **Evidence level / confidence:** EV-C / Strong on Windows x86_64; other platforms TODO(verify) with the C04-T04 allocation test in CI
+- **Affects:** C04-T04; ADR-0013; ADR-0014; 06 §12
+- **Papers:** none
+
+### F-284 · A crafted SoundFont makes rustysynth read out of bounds while playing, so every region is checked before use
+
+- **Date:** 2026-12-07 · **Phase:** C04-T04 · **Type:** engineering (robustness, real-time safety, fuzzing) · **Status:** fixed in code; seeded fuzz re-run pending (unbuilt at the time of writing)
+- **Statement:**
+  - **Before the seed.** An unseeded 2-minute run of `sf2_prepare` (3.65 M runs) found nothing, because random bytes rarely pass the RIFF structure check.
+  - **After the seed.** With a valid SF2 seed, it panicked within about 13 s in rustysynth 1.3.8 `oscillator.rs:155`, an out-of-bounds index in the looping reader, while the target played the file.
+  - **The cause.** rustysynth checks none of a region's sample and loop points (after generator offsets) against the sample data. Its looping reader steps back by one loop length at most per sample. So a loop past the data, a start beyond the loop's end, or a loop shorter than the per-sample step at a high pitch reads past the data. The panic is in `render`, so it would happen on the audio thread.
+  - **No artifact.** libFuzzer wrote no crash artifact on Windows, because the panic aborted first. The corpus that reproduces it is kept in the shared session notes.
+- **The fix:** `prepare` now walks every region the chosen preset can play (`soundfont/regions.rs`) and refuses the file with `SNR-ENG-521` unless all of these hold:
+  - `0 ≤ start < end < len`;
+  - for a looping region: `0 ≤ start_loop`, `end_loop ≤ len` and `start < end_loop`;
+  - the loop is longer than the largest per-sample step plus one.
+
+  The largest step comes from the top of the region's key range, plus the ±2-semitone bend and its pitch-modulation depths, through its tunings and root key. It assumes the lowest output rate SoundFont voices play at, 22.05 kHz. Below that rate the voices are silent.
+- **Evidence:** `tests/soundfont.rs` (`f_284_*`); the seeded fuzz run and its corpus
+- **Evidence level / confidence:** EV-C / Strong for the cause (the code read matches the panic site); the fix TODO(verify) with a seeded fuzz run
+- **Affects:** C04-T04; 12 §6; the `sf2_prepare` fuzz target
+- **Papers:** none
+
+### F-285 · A Python dict spec with a relative SoundFont path rendered with the mallet, with no error and no trace in the manifest
+
+- **Date:** 2026-12-26 · **Phase:** C04-T04 · **Type:** engineering (provenance, silent fallback) · **Status:** fixed
+- **Statement:**
+  - **What happened.** A spec built from a dict or from text has no folder, so its relative SoundFont path was not read. The instrument was listed as `unresolved`, which the desktop app reports, but no other caller looked. Python's `render` and `wav`, and the Rust facade, played the mallet and returned normally.
+  - **No trace.** The manifest was version 3, with no instruments: the same as that of a spec that never named one.
+  - **The cause.** The rule was written for the app, where a warning is spoken. A library has no listener to tell, so there the same rule hid the change.
+- **The fix:** every render refuses an unresolved instrument (`SNR-RENDER-002`), and Python specs take `base_dir`
+- **Evidence:** `crates/sonarithm/tests/soundfont.rs`; `bindings/python/tests/test_sonarithm.py`
+- **Evidence level / confidence:** EV-C / Strong (reproduced before the fix, tested after it)
+- **Affects:** C04-T04; ADR-0014 amendment 2026-12-26
 - **Papers:** none

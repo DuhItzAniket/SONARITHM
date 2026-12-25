@@ -198,7 +198,7 @@ fn trend_and_cuts(values: &[f64]) -> (f64, Vec<usize>) {
     best.map_or((0.0, Vec::new()), |(_, slope, cuts)| (slope, cuts))
 }
 
-/// `values` less their straight trend, the slope [`trend_and_cuts`] chooses. A ramp becomes
+/// `values` less their straight trend, the slope `trend_and_cuts` chooses. A ramp becomes
 /// level; a level shift is kept.
 #[must_use]
 pub fn detrended(values: &[f64]) -> Vec<f64> {

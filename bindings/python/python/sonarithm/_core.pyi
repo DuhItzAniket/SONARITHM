@@ -26,7 +26,11 @@ class Dataset:
 @final
 class Spec:
     @staticmethod
-    def from_json(text: str, name: str | None = None) -> Spec: ...
+    def from_json(
+        text: str,
+        name: str | None = None,
+        base_dir: str | PathLike[str] | None = None,
+    ) -> Spec: ...
     @staticmethod
     def from_file(path: str | PathLike[str]) -> Spec: ...
     def to_json(self) -> str: ...
@@ -53,6 +57,7 @@ class Compiled:
         sample_rate: int | None = None,
         preserve_level: bool = False,
         cues: bool = True,
+        stems: bool = False,
     ) -> dict[str, Any]: ...
     def wav(self, *, sample_rate: int | None = None, preserve_level: bool = False) -> tuple[bytes, int]: ...
 

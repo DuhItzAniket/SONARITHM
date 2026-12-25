@@ -43,6 +43,13 @@ pub struct RenderOptions {
     pub normalization: Option<Normalization>,
     /// Whether to write the `WebVTT` cue sidecar (default yes).
     pub cues: bool,
+    /// Whether to write one stem per mix bus that has tracks, `<stem>.<bus>.<ext>`, beside
+    /// the master; they sum to it (C04-T07, 06 §7; default no).
+    pub stems: bool,
+    /// The folder relative instrument paths are read from; by default the spec's own
+    /// ([`Compiled::base_dir`]). The app sets the saved project's folder (C04-T04), so an
+    /// export reads the same files as playback.
+    pub instrument_dir: Option<PathBuf>,
 }
 
 impl Default for RenderOptions {
@@ -52,6 +59,8 @@ impl Default for RenderOptions {
             sample_rate: None,
             normalization: None,
             cues: true,
+            stems: false,
+            instrument_dir: None,
         }
     }
 }
@@ -61,6 +70,13 @@ impl RenderOptions {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Reads relative instrument paths from `dir` instead of the spec's folder (C04-T04).
+    #[must_use]
+    pub fn with_instrument_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.instrument_dir = Some(dir.into());
+        self
     }
 
     /// The same options with a format.
@@ -90,6 +106,13 @@ impl RenderOptions {
         self.cues = false;
         self
     }
+
+    /// The same options, also writing the stems (see [`RenderOptions::stems`]).
+    #[must_use]
+    pub fn with_stems(mut self) -> Self {
+        self.stems = true;
+        self
+    }
 }
 
 /// What [`Sonarithm::render_to_file`] wrote.
@@ -102,6 +125,8 @@ pub struct Rendered {
     pub manifest_path: PathBuf,
     /// The cue sidecar, `<stem>.cues.vtt`, when written.
     pub cues: Option<PathBuf>,
+    /// The stems, `<stem>.<bus>.<ext>`, in bus order, when asked for.
+    pub stems: Vec<PathBuf>,
     /// The manifest as written.
     pub manifest: RenderManifest,
     /// Render diagnostics, such as an unknown instrument replaced by the default.
@@ -111,6 +136,8 @@ pub struct Rendered {
 /// The settings a render uses: the options over the spec's `output` section.
 struct Settings {
     options: ExportOptions,
+    /// The instrument files the plan plays, for the manifest (C04-T04).
+    instruments: Vec<sonarithm_export::InstrumentFile>,
 }
 
 fn settings(
@@ -143,11 +170,20 @@ fn settings(
             .unwrap_or(sonarithm_spec::defaults::DEFAULT_TRUE_PEAK_DBTP),
     });
     let mut export = ExportOptions::new(format);
-    export.plan = PlanConfig::new(rate);
+    let base = options.instrument_dir.as_deref().or(compiled.base_dir());
+    // Refused, never replaced: a file must not sound of an instrument its spec does not
+    // name (C04-T04, ADR-0014 amendment 2026-12-26).
+    let instruments =
+        crate::instruments::prepare_instruments_in(compiled, base)?.require_resolved(compiled)?;
+    export.plan = PlanConfig::new(rate).with_instruments(instruments.table);
     export.block_size = block;
     export.normalization = normalization;
     export.cues = options.cues;
-    Ok(Settings { options: export })
+    export.stems = options.stems;
+    Ok(Settings {
+        options: export,
+        instruments: instruments.files,
+    })
 }
 
 /// The format a path asks for, or `explicit` when it agrees with the extension.
@@ -193,12 +229,16 @@ fn data_source(compiled: &Compiled) -> Option<DataSource> {
     Some(DataSource::new(kind, name))
 }
 
-fn manifest_inputs(compiled: &Compiled) -> ManifestInputs {
+fn manifest_inputs(
+    compiled: &Compiled,
+    instruments: &[sonarithm_export::InstrumentFile],
+) -> ManifestInputs {
     let mut inputs = ManifestInputs::default();
     inputs.spec = serde_json::from_str(compiled.canonical_spec()).ok();
     inputs.data_source = data_source(compiled);
     inputs.provenance = compiled.provenance().clone();
     inputs.experimental = compiled.experiments().to_vec();
+    inputs.instruments = instruments.to_vec();
     inputs
 }
 
@@ -219,7 +259,8 @@ impl Sonarithm {
     /// # Errors
     ///
     /// [`Error::Render`] when the path has no supported extension or a file cannot be
-    /// written.
+    /// written; [`Error::Instruments`] when an instrument's path is relative and neither the
+    /// spec nor the options give a folder to read it from. Nothing is written then.
     pub fn render_to_file(
         &self,
         compiled: &Compiled,
@@ -240,7 +281,7 @@ impl Sonarithm {
         let exported = sonarithm_export::export(
             compiled.score(),
             &settings.options,
-            &manifest_inputs(compiled),
+            &manifest_inputs(compiled, &settings.instruments),
             &directory,
             &stem,
         )
@@ -250,7 +291,14 @@ impl Sonarithm {
             .cues
             .as_ref()
             .map(|cues| directory.join(&cues.file));
+        let stems = exported
+            .manifest
+            .stems
+            .iter()
+            .map(|stem| directory.join(&stem.file))
+            .collect();
         Ok(Rendered {
+            stems,
             audio: directory.join(&exported.manifest.output.file),
             manifest_path: directory.join(format!("{stem}.render.json")),
             cues,
@@ -265,7 +313,8 @@ impl Sonarithm {
     ///
     /// # Errors
     ///
-    /// [`Error::Render`] when the Score cannot be planned or measured.
+    /// [`Error::Render`] when the Score cannot be planned or measured, and
+    /// [`Error::Instruments`] as [`Sonarithm::render_to_file`].
     pub fn render_wav(
         &self,
         compiled: &Compiled,

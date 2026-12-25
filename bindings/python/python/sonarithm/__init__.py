@@ -58,18 +58,33 @@ class Spec:
         self._inner = inner
 
     @classmethod
-    def from_dict(cls, value: Mapping[str, Any], *, name: str | None = None) -> Spec:
-        """A spec from a dict, such as one built in code."""
-        return cls(_core.Spec.from_json(json.dumps(value, allow_nan=False), name))
+    def from_dict(
+        cls,
+        value: Mapping[str, Any],
+        *,
+        name: str | None = None,
+        base_dir: PathLike | None = None,
+    ) -> Spec:
+        """A spec from a dict, such as one built in code.
+
+        ``base_dir`` is the folder its relative paths (``file`` sources and SoundFont
+        instruments) are read from, as ``from_file`` reads them from the spec's own folder.
+        Without it, rendering a spec that names a SoundFont by a relative path raises
+        ``SonarithmError`` (``SNR-RENDER-002``).
+        """
+        return cls.from_json(json.dumps(value, allow_nan=False), name=name, base_dir=base_dir)
 
     @classmethod
-    def from_json(cls, text: str, *, name: str | None = None) -> Spec:
-        """A spec from JSON text."""
-        return cls(_core.Spec.from_json(text, name))
+    def from_json(
+        cls, text: str, *, name: str | None = None, base_dir: PathLike | None = None
+    ) -> Spec:
+        """A spec from JSON text; ``name`` and ``base_dir`` as in ``from_dict``."""
+        folder = None if base_dir is None else os.fspath(base_dir)
+        return cls(_core.Spec.from_json(text, name, folder))
 
     @classmethod
     def from_file(cls, path: PathLike) -> Spec:
-        """Reads a spec file; its ``file`` sources resolve next to it."""
+        """Reads a spec file; its relative paths resolve next to it."""
         return cls(_core.Spec.from_file(os.fspath(path)))
 
     @property
@@ -147,16 +162,28 @@ class Compiled:
         sample_rate: int | None = None,
         preserve_level: bool = False,
         cues: bool = True,
+        stems: bool = False,
     ) -> dict[str, Any]:
         """Renders to ``path`` (``.wav`` or ``.flac``) with ``<stem>.render.json`` (the
         render manifest) and ``<stem>.cues.vtt`` next to it; returns the manifest.
 
+        With ``stems``, also writes one ``<stem>.<bus>.<ext>`` per mix bus that has tracks
+        (``data``, ``context``, ``earcon``, ``monitor``); the stems add up to the main file,
+        and the manifest lists them under ``stems``.
+
         The level is normalized to the spec's loudness target (-16 LUFS within -1 dBTP by
         default) unless ``preserve_level``. The same spec and seed always give the same
         bytes, here and in the ``sonarithm render`` command.
+
+        Raises ``SonarithmError``, and writes nothing, when a SoundFont instrument cannot be
+        read: another instrument is never played in its place.
         """
         return self._inner.render(
-            os.fspath(path), sample_rate=sample_rate, preserve_level=preserve_level, cues=cues
+            os.fspath(path),
+            sample_rate=sample_rate,
+            preserve_level=preserve_level,
+            cues=cues,
+            stems=stems,
         )
 
     def wav(self, *, sample_rate: int | None = None, preserve_level: bool = False) -> bytes:
@@ -189,11 +216,16 @@ class Compiled:
         )
         seconds = summary["duration_s"]
         if seconds <= _EMBED_SECONDS:
-            sound = base64.b64encode(self.wav()).decode("ascii")
-            audio = (
-                f'<audio controls preload="none" aria-label="Sonification, {seconds:.1f} seconds" '
-                f'src="data:audio/wav;base64,{sound}"></audio>'
-            )
+            try:
+                sound = base64.b64encode(self.wav()).decode("ascii")
+            except SonarithmError as problem:
+                # The description still shows; the reason replaces the player.
+                audio = f"<p>No audio: {html.escape(str(problem))}</p>"
+            else:
+                audio = (
+                    f'<audio controls preload="none" aria-label="Sonification, {seconds:.1f} seconds" '
+                    f'src="data:audio/wav;base64,{sound}"></audio>'
+                )
         else:
             audio = f"<p>{seconds:.1f} seconds: call <code>play()</code> to listen.</p>"
         return (
@@ -277,7 +309,8 @@ def dataset(data: Any, *, label: str = "data") -> Dataset:
 
 def compile(spec: Spec | Mapping[str, Any] | str, data: Mapping[str, Any] | None = None) -> Compiled:
     """Compiles a spec. ``data`` maps the IDs of ``{"kind": "dataset", "id": ...}``
-    sources to data; ``file`` and ``inline`` sources need none.
+    sources to data; ``file`` and ``inline`` sources need none. A dict or JSON text has no
+    folder for relative paths: pass ``Spec.from_dict(..., base_dir=...)`` for that.
 
     Raises ``SonarithmError`` with ``diagnostics`` when the spec or data has errors.
     """

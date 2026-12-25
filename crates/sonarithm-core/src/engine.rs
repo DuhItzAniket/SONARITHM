@@ -17,6 +17,7 @@ pub mod context;
 pub mod registry;
 #[cfg(test)]
 mod tests;
+pub mod voice;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -32,6 +33,9 @@ use crate::score::{EngineVersion, Mode, Score, ScoreTrack};
 
 pub use context::{Budget, BudgetExceeded, CancelToken, CompileContext, TrackRng};
 pub use registry::{Registrar, Registry, RegistryError};
+pub use voice::{
+    InstrumentInfo, InstrumentVoices, PrepareError, PreparedInstrument, VoiceProvider,
+};
 
 /// A mark kind (04 §5.3): what an encoder turns data into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

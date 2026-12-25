@@ -182,17 +182,25 @@ struct Spec {
 
 #[pymethods]
 impl Spec {
-    /// A spec from JSON text.
+    /// A spec from JSON text. Its relative paths are read from `base_dir`, as `from_file`
+    /// reads them from the spec's own folder.
     #[staticmethod]
-    #[pyo3(signature = (text, name = None))]
-    fn from_json(py: Python<'_>, text: String, name: Option<&str>) -> PyResult<Self> {
-        let spec = sonarithm::Spec::from_json_str(text).map_err(|err| facade_error(py, &err))?;
-        Ok(Self {
-            inner: match name {
-                Some(name) => spec.with_name(name),
-                None => spec,
-            },
-        })
+    #[pyo3(signature = (text, name = None, base_dir = None))]
+    fn from_json(
+        py: Python<'_>,
+        text: String,
+        name: Option<&str>,
+        base_dir: Option<PathBuf>,
+    ) -> PyResult<Self> {
+        let mut spec =
+            sonarithm::Spec::from_json_str(text).map_err(|err| facade_error(py, &err))?;
+        if let Some(name) = name {
+            spec = spec.with_name(name);
+        }
+        if let Some(dir) = base_dir {
+            spec = spec.with_base_dir(dir);
+        }
+        Ok(Self { inner: spec })
     }
 
     /// Reads a spec file; its `file` sources resolve next to it.
@@ -274,9 +282,10 @@ impl Compiled {
     }
 
     /// Renders to `path` (`.wav` or `.flac`) with `<stem>.render.json` and, unless
-    /// `cues` is false, `<stem>.cues.vtt`; returns the manifest as a dict. The GIL is
-    /// released while rendering.
-    #[pyo3(signature = (path, *, sample_rate = None, preserve_level = false, cues = true))]
+    /// `cues` is false, `<stem>.cues.vtt`; with `stems`, also one `<stem>.<bus>.<ext>` per
+    /// mix bus that has tracks, summing to the main file (C04-T07). Returns the manifest as
+    /// a dict. The GIL is released while rendering.
+    #[pyo3(signature = (path, *, sample_rate = None, preserve_level = false, cues = true, stems = false))]
     #[expect(
         clippy::needless_pass_by_value,
         reason = "PyO3 extracts arguments by value"
@@ -288,8 +297,12 @@ impl Compiled {
         sample_rate: Option<u32>,
         preserve_level: bool,
         cues: bool,
+        stems: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let options = render_options(sample_rate, preserve_level, cues);
+        let mut options = render_options(sample_rate, preserve_level, cues);
+        if stems {
+            options = options.with_stems();
+        }
         let rendered = py
             .detach(|| Sonarithm::new().render_to_file(&self.inner, &path, &options))
             .map_err(|err| facade_error(py, &err))?;

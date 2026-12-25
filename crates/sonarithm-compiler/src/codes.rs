@@ -196,6 +196,35 @@ pub const EXPERIMENT_ON: CodeInfo = CodeInfo {
     )
 };
 
+code!(
+    /// Two engines register a voice provider for the same `instruments` kind (C04-T04).
+    DUPLICATE_VOICE_PROVIDER,
+    "SNR-COMP-017",
+    "Two engines play the same instrument kind",
+    "An `instruments` kind belongs to one engine; register only one of them."
+);
+
+/// A defined instrument has the name of a built-in preset, so tracks naming it play the
+/// definition (RFC-0004).
+pub const INSTRUMENT_HIDES_PRESET: CodeInfo = CodeInfo {
+    severity: Severity::Info,
+    ..code_info(
+        "SNR-COMP-035",
+        "A defined instrument hides a built-in preset",
+        "Tracks that name this instrument play the definition in `instruments`, not the built-in preset of the same name. Rename the definition to keep both.",
+    )
+};
+
+/// No registered engine plays an `instruments` kind (C04-T04).
+pub const NO_VOICE_PROVIDER: CodeInfo = CodeInfo {
+    severity: Severity::Warning,
+    ..code_info(
+        "SNR-COMP-038",
+        "No engine plays this instrument kind",
+        "This build has no engine for the instrument's kind, so tracks that name it play the mallet preset (SDR-29). Use a build with AXONOTE, or name a built-in preset.",
+    )
+};
+
 const fn code_info(code: &'static str, summary: &'static str, help: &'static str) -> CodeInfo {
     CodeInfo {
         code,
@@ -219,6 +248,7 @@ pub const CODES: CodeTable = CodeTable {
         CONFLICTING_ENCODER,
         DUPLICATE_SHAPER,
         DUPLICATE_TEMPLATE,
+        DUPLICATE_VOICE_PROVIDER,
         INVARIANT_BROKEN,
         BUDGET_EXCEEDED,
         TRANSFORMS_NOT_APPLIED,
@@ -231,8 +261,10 @@ pub const CODES: CodeTable = CodeTable {
         UNBOUND_SLOT,
         TEMPLATE_BINDING,
         TEMPLATE_SECTIONS,
+        INSTRUMENT_HIDES_PRESET,
         CORRECTION_NOT_APPLIED,
         EXPERIMENT_ON,
+        NO_VOICE_PROVIDER,
     ],
 };
 

@@ -161,6 +161,52 @@ fn rt_voice_steals_never_allocate_on_the_audio_thread() {
     blocks(&mut audio, &mut out, 100, "seek inside a crossfade");
 }
 
+/// C04-T07: a stem graph taps its bus and runs the tapped limiter with preallocated
+/// buffers only; the stem path shares `Graph::process` with playback.
+#[test]
+fn rt_stem_tap_never_allocates_on_the_audio_thread() {
+    let plan = RenderPlan::build(
+        &benchmark_score(4.0, BENCHMARK_SEED),
+        &PlanConfig::new(SampleRate::HZ_48000),
+    )
+    .unwrap()
+    .plan;
+    for bus in Bus::ALL {
+        let config = GraphConfig::new(256).with_stem(bus);
+        let (mut control, mut audio) = realtime(Graph::new(plan.clone(), config));
+        let mut out = vec![0.0; 512];
+        control.send(Command::Play);
+        blocks(&mut audio, &mut out, 200, bus.name());
+    }
+}
+
+/// C04-T03: the clarinet-like and soft-pad presets play from the preallocated voice pools
+/// like every other preset.
+#[test]
+fn rt_new_presets_never_allocate_on_the_audio_thread() {
+    use sonarithm_render::EventKind;
+    for instrument in [Instrument::ClarinetLike, Instrument::SoftPad] {
+        let mut plan = RenderPlan::build(
+            &benchmark_score(4.0, BENCHMARK_SEED),
+            &PlanConfig::new(SampleRate::HZ_48000),
+        )
+        .unwrap()
+        .plan;
+        for track in &mut plan.tracks {
+            track.instrument = instrument;
+            for event in &mut track.events {
+                if let EventKind::Tone(tone) = &mut event.kind {
+                    tone.instrument = instrument;
+                }
+            }
+        }
+        let (mut control, mut audio) = realtime(Graph::new(plan, GraphConfig::new(256)));
+        let mut out = vec![0.0; 512];
+        control.send(Command::Play);
+        blocks(&mut audio, &mut out, 200, instrument.name());
+    }
+}
+
 #[test]
 fn rt_audification_never_allocates_on_the_audio_thread() {
     use sonarithm_core::score::{Audify, Score, ScoreEvent, ScoreHeader, ScoreTrack};
@@ -192,6 +238,147 @@ fn rt_audification_never_allocates_on_the_audio_thread() {
     blocks(&mut audio, &mut out, 50, "audify seek");
     control.send(Command::SetSpeed(1.5));
     blocks(&mut audio, &mut out, 50, "audify speed");
+}
+
+/// C04-T04, AGENTS rule 2: an external instrument's voices are built in `Graph::new`, off
+/// the audio thread; note on and off, the slot table, release, reset on seek, loop and
+/// Stop, Pause, a plan swap and skipped notes allocate nothing on it. The instrument here
+/// is a fixed-slot sine, so any allocation counted is the graph's.
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one scripted session covers every transport command"
+)]
+fn rt_external_instruments_never_allocate_on_the_audio_thread() {
+    use std::collections::BTreeMap;
+
+    use sonarithm_core::engine::{InstrumentVoices, PreparedInstrument};
+    use sonarithm_core::score::{Note, Score, ScoreEvent, ScoreHeader, ScoreTrack};
+    use sonarithm_core::{Cents, EngineId, InstrumentRef, Mode, SpecVersion, TrackId, TrackRole};
+
+    /// A sine per slot: phase, step and gain, preallocated.
+    struct SineVoices {
+        rate: f64,
+        slots: Vec<(bool, f64, f64, f32)>,
+    }
+
+    impl InstrumentVoices for SineVoices {
+        fn note_on(&mut self, slot: usize, frequency: f64, gain: f32, _pan: f32) {
+            if let Some(entry) = self.slots.get_mut(slot) {
+                *entry = (
+                    true,
+                    0.0,
+                    std::f64::consts::TAU * frequency / self.rate,
+                    gain,
+                );
+            }
+        }
+        fn set_frequency(&mut self, slot: usize, frequency: f64) {
+            if let Some(entry) = self.slots.get_mut(slot) {
+                entry.2 = std::f64::consts::TAU * frequency / self.rate;
+            }
+        }
+        fn note_off(&mut self, slot: usize) {
+            if let Some(entry) = self.slots.get_mut(slot) {
+                entry.0 = false;
+            }
+        }
+        fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                for (on, phase, step, gain) in &mut self.slots {
+                    if *on {
+                        #[expect(clippy::cast_possible_truncation, reason = "samples are f32")]
+                        let v = sonarithm_core::math::sin(*phase) as f32 * *gain;
+                        *l += v;
+                        *r += v;
+                        *phase += *step;
+                    }
+                }
+            }
+        }
+        fn reset(&mut self) {
+            self.slots.iter_mut().for_each(|entry| entry.0 = false);
+        }
+    }
+
+    #[derive(Debug)]
+    struct Fake;
+
+    impl PreparedInstrument for Fake {
+        #[expect(
+            clippy::unnecessary_literal_bound,
+            reason = "the trait returns a name borrowed from the instrument"
+        )]
+        fn name(&self) -> &str {
+            "fake"
+        }
+        fn polyphony(&self) -> usize {
+            3
+        }
+        fn voices(&self, sample_rate: u32) -> Box<dyn InstrumentVoices> {
+            Box::new(SineVoices {
+                rate: f64::from(sample_rate),
+                slots: vec![(false, 0.0, 0.0, 0.0); 3],
+            })
+        }
+    }
+
+    // A note every 50 ms lasting 200 ms: four overlap, so with three slots some are
+    // skipped.
+    let mut header = ScoreHeader::new(SpecVersion::V0_1, Mode::Analysis, 3);
+    header.duration = Seconds(4.0);
+    let mut score = Score::new(header);
+    let mut track = ScoreTrack::new(
+        TrackId::new("lead"),
+        TrackRole::Data,
+        EngineId::from_static("axonote"),
+        InstrumentRef("fake".to_owned()),
+    );
+    for k in 0..76_u32 {
+        let t = Seconds(0.05 * f64::from(k));
+        let note = Note::new(t, Seconds(0.2), Cents(f64::from(k % 12) * 100.0));
+        track.events.push(ScoreEvent::Note(note));
+    }
+    score.tracks.push(track);
+    let instruments: BTreeMap<String, Arc<dyn PreparedInstrument>> = BTreeMap::from([(
+        "fake".to_owned(),
+        Arc::new(Fake) as Arc<dyn PreparedInstrument>,
+    )]);
+    let config = PlanConfig::new(SampleRate::HZ_48000).with_instruments(instruments);
+    let plan = RenderPlan::build(&score, &config).unwrap().plan;
+    assert!(plan.tracks[0].external.is_some());
+
+    let (mut control, mut audio) = realtime(Graph::new(plan.clone(), GraphConfig::new(256)));
+    let mut out = vec![0.0; 512];
+    control.send(Command::Play);
+    blocks(&mut audio, &mut out, 200, "external play");
+    control.send(Command::Seek(Frames(96_000)));
+    blocks(&mut audio, &mut out, 50, "external seek");
+    control.send(Command::SetLoop(Some(LoopRange {
+        start: Frames(48_000),
+        end: Frames(60_000),
+    })));
+    blocks(&mut audio, &mut out, 200, "external loop wraps");
+    control.send(Command::SetLoop(None));
+    control.send(Command::SetSpeed(1.5));
+    control.send(Command::Pause);
+    blocks(&mut audio, &mut out, 20, "external pause");
+    control.send(Command::Play);
+    blocks(&mut audio, &mut out, 50, "external resume");
+    control
+        .swap(Graph::new(plan, GraphConfig::new(256)))
+        .map_err(|_| "swap ring full")
+        .unwrap();
+    blocks(&mut audio, &mut out, 100, "external plan swap");
+    control.collect();
+    control.send(Command::Stop);
+    blocks(&mut audio, &mut out, 20, "external stop");
+    control.send(Command::Play);
+    blocks(&mut audio, &mut out, 20, "external play again");
+    control.send(Command::StopAll);
+    blocks(&mut audio, &mut out, 20, "external stop all");
+    let stats = control.state().graph;
+    assert!(stats.skipped > 0, "{stats:?}");
 }
 
 /// Control: the checker is live, so an allocation inside a measured block fails the check.
