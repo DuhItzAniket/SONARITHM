@@ -292,6 +292,8 @@ function modeName(text: string | null): string | null {
  * change from any edit (ADR-0017 "Mode changes").
  */
 export function mockSpec(say?: (text: string) => void): MockSpec {
+  /** The instrument warning last said. */
+  let instrumentNotice = "";
   const start: unknown = Reflect.get(window, "__SONARITHM_MOCK_SPEC__");
   let text: string | null = typeof start === "string" ? start : null;
   /** Every change of the session's text, so a changed mode is said as the app core does. */
@@ -397,6 +399,13 @@ export function mockSpec(say?: (text: string) => void): MockSpec {
               : `Assumed default ${String(i)}.`,
           pointer: null,
         });
+      }
+      // The app core says its instrument warnings itself, and again only when they change.
+      const notice =
+        diagnostics.find((d) => d.code === "SNR-APP-099")?.message ?? "";
+      if (notice !== instrumentNotice) {
+        instrumentNotice = notice;
+        if (notice !== "") say?.(notice);
       }
       const ok =
         text !== null && !diagnostics.some((d) => d.severity === "error");

@@ -263,6 +263,19 @@ def test_a_soundfont_without_a_folder_is_refused_not_replaced(tmp_path):
     assert "Pitch follows v" in page, "the description still shows"
 
 
+def test_a_misspelled_preset_is_refused_with_the_closest_name(tmp_path):
+    track = dict(TEMPS["tracks"][0], instrument="sqaure")
+    compiled = snr.compile(dict(TEMPS, tracks=[track]))
+    for sound in (lambda: compiled.render(tmp_path / "temps.wav"), compiled.wav):
+        with pytest.raises(snr.SonarithmError, match="`sqaure`.*`square`") as caught:
+            sound()
+        assert codes(caught.value.diagnostics) == ["SNR-RENDER-001"]
+        assert caught.value.diagnostics[0]["severity"] == "error"
+    assert not list(tmp_path.iterdir()), "nothing is written"
+    page = compiled._repr_html_()
+    assert "<audio" not in page and "SNR-RENDER-001" in page
+
+
 def test_a_base_dir_plays_the_soundfont_as_from_file_does(tmp_path):
     (tmp_path / "sounds").mkdir()
     (tmp_path / "sounds" / "sine.sf2").write_bytes(SINE_SF2.read_bytes())

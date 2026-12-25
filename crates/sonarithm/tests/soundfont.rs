@@ -197,3 +197,61 @@ fn a_missing_soundfont_is_an_error_before_audio() {
     assert!(error.to_string().contains("`sine`"), "{error}");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// ADR-0014 amendment (2026-12-26), SDR-29: a `SoundFont` cannot play glides yet, so no
+/// render plays the mallet in their place: a file, its stems and the in-memory WAV all fail
+/// with `SNR-ENG-523` as an error, and write nothing. The compile only warns, and live
+/// playback still prepares the instrument and plays. Notes render.
+#[test]
+fn sdr_29_glides_on_a_soundfont_are_refused_in_a_file() {
+    let dir = project("glides");
+    let snr = Sonarithm::new();
+    let glide = SPEC.replace(r#""mark": "tone""#, r#""mark": "glide""#);
+    let spec = Spec::from_json_str(glide).unwrap().with_base_dir(&dir);
+    let compiled = snr.compile(&spec).unwrap();
+    let warned = compiled
+        .diagnostics()
+        .iter()
+        .any(|d| d.code.as_str() == "SNR-ENG-523" && !d.is_error());
+    assert!(warned, "the compile warns");
+    let out = dir.join("out.wav");
+    let plain = RenderOptions::default();
+    let stems = RenderOptions::default().with_stems();
+    for error in [
+        snr.render_to_file(&compiled, &out, &plain).err(),
+        snr.render_to_file(&compiled, &out, &stems).err(),
+        snr.render_wav(&compiled, &plain).err(),
+    ] {
+        let error = error.unwrap_or_else(|| panic!("the mallet must not play the glides"));
+        assert!(
+            matches!(error, sonarithm::Error::InstrumentGlides(_)),
+            "{error}"
+        );
+        let text = error.to_string();
+        for part in ["`v`", "`sine`", "notes", "built-in preset"] {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        let codes: Vec<(String, bool)> = error
+            .diagnostics()
+            .iter()
+            .map(|d| (d.code.as_str().to_owned(), d.is_error()))
+            .collect();
+        assert_eq!(codes, [("SNR-ENG-523".to_owned(), true)]);
+    }
+    let written = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter(|entry| {
+            let name = entry.as_ref().unwrap().file_name();
+            name.to_string_lossy().starts_with("out")
+        })
+        .count();
+    assert_eq!(written, 0, "nothing is written");
+    // Live playback: prepared, and planned with the mallet.
+    let prepared = prepare_instruments(&compiled)
+        .and_then(|prepared| prepared.require_resolved(&compiled))
+        .unwrap();
+    let config =
+        PlanConfig::new(sonarithm_core::SampleRate::HZ_48000).with_instruments(prepared.table);
+    assert!(RenderPlan::build(compiled.score(), &config).is_ok());
+    let _ = std::fs::remove_dir_all(dir);
+}

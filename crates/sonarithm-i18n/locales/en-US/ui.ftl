@@ -257,6 +257,9 @@ ui-width-pixels = { $value } pixels
 ui-tab-announcements = Announcements
 ui-tab-diagnostics = Diagnostics
 ui-tab-streams = Streams
+# Two announcements spoken together, when the first ends its own sentence (announce-join
+# adds the stop otherwise).
+ui-announcements-join = { $first } { $rest }
 ui-no-announcements = No announcements yet.
 ui-no-diagnostics = No diagnostics.
 ui-inspector-empty = Nothing is selected.
@@ -762,6 +765,8 @@ ui-points-overlay = { $name }, with { $count } points marked
 ui-points-mark = { $point }: { $value }
 ui-points-selected = Selected point
 ui-points-none-selected = Select a point in the table.
+# The selected point was deleted or undone elsewhere; $point is its ID, such as "+e1".
+ui-points-gone = { $point } is no longer in the chart. Select a point in the table.
 ui-points-new-value = New value
 ui-points-correct = Correct value
 ui-points-delete = Delete point

@@ -159,3 +159,79 @@ fn library_presets_plan_and_an_unread_soundfont_is_refused_by_name() {
         ]
     );
 }
+
+/// ADR-0014 amendment (2026-12-26), SNR-RENDER-001: a misspelled preset compiles, but no
+/// render plays the mallet for it. Every place a spec can name an instrument is checked:
+/// a track, a `timbre` value and the reference tone.
+#[test]
+fn a_name_that_does_not_exist_is_refused_with_the_closest_ones() {
+    // With navigation, AUDAXIS builds the reference tone.
+    let snr = Sonarithm::builder()
+        .with_default_engines()
+        .with_navigation()
+        .build()
+        .unwrap();
+    let spec = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut value = serde_json::json!({
+            "specVersion": "0.1",
+            "data": { "source": { "kind": "inline", "values": [
+                { "t": 0, "v": 1.0 }, { "t": 1, "v": 2.0 }, { "t": 2, "v": 1.5 }
+            ] } },
+            "substrate": { "time": { "field": "t" } },
+            "tracks": [ { "id": "v", "mark": "tone",
+                "channels": { "pitch": { "field": "v" } } } ]
+        });
+        change(&mut value);
+        snr.compile(&Spec::from_value(&value)).unwrap()
+    };
+    let options = sonarithm::RenderOptions::default();
+    let dir = std::env::temp_dir().join(format!("sonarithm-unknown-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let track = spec(&|value| value["tracks"][0]["instrument"] = "sqaure".into());
+    let timbre = spec(&|value| {
+        value["tracks"][0]["channels"]["timbre"] = serde_json::json!({ "value": "sqaure" });
+    });
+    let reference = spec(&|value| {
+        value["context"] =
+            serde_json::json!({ "reference": { "kind": "dynamic-extreme", "timbre": "sqaure" } });
+    });
+    for (what, compiled) in [
+        ("track", &track),
+        ("timbre", &timbre),
+        ("reference", &reference),
+    ] {
+        for error in [
+            snr.render_wav(compiled, &options).err(),
+            snr.render_to_file(compiled, dir.join("out.wav"), &options)
+                .err(),
+            snr.render_to_file(compiled, dir.join("out.wav"), &options.clone().with_stems())
+                .err(),
+        ] {
+            let error = error.unwrap_or_else(|| panic!("{what}: the mallet must not play"));
+            assert!(
+                matches!(error, sonarithm::Error::UnknownInstruments(_)),
+                "{what}: {error}"
+            );
+            let text = error.to_string();
+            assert!(text.contains("`sqaure`"), "{what}: {text}");
+            assert!(
+                text.contains("The closest name is `square`."),
+                "{what}: {text}"
+            );
+            let codes: Vec<(String, bool)> = error
+                .diagnostics()
+                .iter()
+                .map(|d| (d.code.as_str().to_owned(), d.is_error()))
+                .collect();
+            assert_eq!(codes, [("SNR-RENDER-001".to_owned(), true)], "{what}");
+        }
+    }
+    assert_eq!(
+        std::fs::read_dir(&dir).unwrap().count(),
+        0,
+        "nothing is written"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -26,16 +26,25 @@ import {
   Switch,
   TextField,
 } from "@sonarithm/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type { Announcer } from "../announcer/announcer.ts";
+import { FocusReturn } from "../cursor/moves.ts";
+import { useCursorMoves } from "../cursor/useCursorMoves.ts";
 import { useLocalizer } from "../i18n.ts";
 import styles from "./points.module.css";
-import type { Column } from "./model.ts";
+import type { Choice, Column } from "./model.ts";
 import {
   COLUMNS,
   NOT_A_CHART,
   markKind,
+  movedSince,
   nextLowest,
   parseX,
   pointRows,
@@ -127,8 +136,10 @@ function fileName(path: string): string {
  *   and whether it is in its series' lowest-confidence stretch. Enter on a header sorts;
  *   sorting by provenance puts the least certain points first. The focused row is the shared
  *   cursor: focusing it plays the point's cue, and the screen reader reads the row.
- * - **The selected point** (the cursor's) can be given a new value or deleted, and a point
- *   added to a series. Each change is one undoable correction, and the corrected point is
+ * - **The selected point** is the one last focused or clicked here, at once, or the one the
+ *   cursor was moved to elsewhere since; the form, the selected row and the overlay's ring
+ *   all show it, and only it is edited (F-246). It can be given a new value or deleted, and
+ *   a point added to a series. Each change is one undoable correction, and the corrected point is
  *   said from the new reading, "Rain#4: 64, edited".
  * - **The correction file** exports and imports, with a preview of what an import does.
  */
@@ -189,7 +200,27 @@ export function PointsView({
   const container = useRef<HTMLDivElement>(null);
   // The table's box: its rows' focus moves the cursor, and the cursor scrolls it.
   const tableBox = useRef<HTMLDivElement>(null);
-  const sentRow = useRef<number | null>(null);
+  const { row: cursorAt, move: moveCursor } = useCursorMoves(
+    client,
+    dataset.id,
+    cursor,
+  );
+  const [focusReturn] = useState(() => new FocusReturn());
+  // The point chosen here or, once adopted below, by a cursor move elsewhere.
+  const [choice, setChoice] = useState<Choice | null>(null);
+  // The last report that someone moved the cursor. Rust's own reports (no origin) follow the
+  // data under the cursor: they choose no point.
+  const [moved, setMoved] = useState(cursor);
+  if (
+    cursor !== null &&
+    cursor.seq !== moved?.seq &&
+    (moved === null || cursor.origin !== null)
+  ) {
+    setMoved(cursor);
+  }
+  // Whether the corrections changed since the points were read: a row number of the cursor's
+  // may not be the row of the same point here.
+  const [stale, setStale] = useState(false);
   const loadId = useRef(0);
 
   const message = (error: unknown) =>
@@ -201,16 +232,21 @@ export function PointsView({
     if (reading.image !== undefined) setImage(reading.image);
     setEditable(reading.editable);
     setTotal(reading.total);
+    setStale(false);
     setPoints(reading.points);
   }, []);
 
-  // Reads the points again and shows them; a newer load replaces an older one.
-  const load = useCallback(async (): Promise<readonly ChartPointInfo[]> => {
-    const id = ++loadId.current;
-    const reading = await readPoints(client, dataset.id, false);
-    show(reading, id);
-    return reading.points;
-  }, [client, dataset.id, show]);
+  // Reads the points again and shows them; a newer load replaces an older one. `then` runs
+  // with the new points in the same render, so nothing is shown between the two.
+  const load = useCallback(
+    async (then?: (after: readonly ChartPointInfo[]) => void) => {
+      const id = ++loadId.current;
+      const reading = await readPoints(client, dataset.id, false);
+      show(reading, id);
+      then?.(reading.points);
+    },
+    [client, dataset.id, show],
+  );
 
   // The view is keyed by the dataset (App), so its state starts empty for each one.
   useEffect(() => {
@@ -239,10 +275,10 @@ export function PointsView({
       client.subscribe("app", (event) => {
         if (
           event.event === "corrections_changed" &&
-          event.dataset === dataset.id &&
-          !busy.current
+          event.dataset === dataset.id
         ) {
-          load().catch(() => undefined);
+          setStale(true);
+          if (!busy.current) load().catch(() => undefined);
         }
       }),
     [client, dataset.id, load],
@@ -268,32 +304,51 @@ export function PointsView({
     });
   }, [focusRequest, points, sort, announcer, t]);
 
-  const cursorRow =
-    cursor !== null && cursor.dataset === dataset.id ? cursor.row : null;
-  const selected =
-    points?.find((p) => cursorRow !== null && p.row === cursorRow) ?? null;
+  // A cursor moved elsewhere since the last choice chooses its point, by ID, once the points
+  // here are the ones its row number counts. Until then no point is selected: an edit never
+  // falls on a guess (F-246).
+  const elsewhere = movedSince(choice, moved);
+  if (elsewhere && moved !== null && points !== null && !stale) {
+    const at = moved.dataset === dataset.id ? moved.row : null;
+    setChoice({
+      id: points.find((p) => p.row === at)?.id ?? null,
+      seq: moved.seq,
+    });
+  }
+  const selected = elsewhere
+    ? null
+    : (points?.find((p) => p.id === choice?.id) ?? null);
 
-  const moveCursor = useCallback(
-    (row: number, origin: CursorOrigin) => {
-      sentRow.current = row;
-      void client
-        .call({
-          command: "cursor_set",
-          args: { dataset: dataset.id, row, origin },
-        })
-        .catch(() => undefined);
+  // The newest report, for a move the app core refused: the choice made here still stands.
+  const seen = useRef(0);
+  useLayoutEffect(() => {
+    seen.current = cursor?.seq ?? 0;
+  }, [cursor]);
+  // Chooses `point` at once, and moves the cursor there.
+  const choose = useCallback(
+    (point: ChartPointInfo, origin: CursorOrigin) => {
+      const made: Choice = { id: point.id, seq: null };
+      setChoice(made);
+      void moveCursor(point.row, origin).then((seq) => {
+        setChoice((now) =>
+          now === made ? { id: point.id, seq: seq ?? seen.current } : now,
+        );
+      });
     },
-    [client, dataset.id],
+    [moveCursor],
   );
 
   // Focuses point `id`'s row header (or the first row's), once the table renders it: the
   // virtualized table may need a frame or two after a scroll. A palette command that
   // switches to this tab moves the focus here, never leaving it on the page (the
-  // cross-lane review of C02-T11).
+  // cross-lane review of C02-T11). `from` had the focus when the command ran: once the person
+  // has moved it anywhere else, the command is too late and leaves it there (F-246).
   const focusRow = useCallback(
-    (id: string | null) => {
+    (id: string | null, from: Element | null) => {
       let tries = 0;
       const attempt = () => {
+        const now = document.activeElement;
+        if (now !== from && now !== null && now !== document.body) return;
         const box = tableBox.current;
         if (box === null || points === null) return;
         const order = sortPoints(points, sort);
@@ -314,18 +369,29 @@ export function PointsView({
 
   // "Points" from the palette: the selected point's row, else the first.
   const lastFocus = useRef(tableFocusRequest);
+  // Where the focus was when it was asked for: the points may still be loading.
+  const askedFrom = useRef<{ readonly element: Element | null } | null>(null);
   useEffect(() => {
-    if (tableFocusRequest === lastFocus.current || points === null) return;
+    if (tableFocusRequest === lastFocus.current) return;
+    askedFrom.current ??= { element: document.activeElement };
+    if (points === null) return;
+    const from = askedFrom.current.element;
+    askedFrom.current = null;
     lastFocus.current = tableFocusRequest;
-    focusRow(selected?.id ?? null);
+    focusRow(selected?.id ?? null, from);
   }, [tableFocusRequest, points, selected, focusRow]);
 
   // "Next point of lowest confidence": the next point in a stretch after the cursor.
   const lastRequest = useRef(nextLowestRequest);
+  const lowestFrom = useRef<{ readonly element: Element | null } | null>(null);
   useEffect(() => {
-    if (nextLowestRequest === lastRequest.current || points === null) return;
+    if (nextLowestRequest === lastRequest.current) return;
+    lowestFrom.current ??= { element: document.activeElement };
+    if (points === null) return;
+    const from = lowestFrom.current.element;
+    lowestFrom.current = null;
     lastRequest.current = nextLowestRequest;
-    const next = nextLowest(points, cursorRow);
+    const next = nextLowest(points, cursorAt());
     if (next === null) {
       announcer.announce({
         text: t.format("ui-points-no-lowest"),
@@ -333,18 +399,11 @@ export function PointsView({
       });
       return;
     }
-    // Said by the app core, as a move on the plot is.
-    moveCursor(next.row, "plot");
-    focusRow(next.id);
-  }, [
-    nextLowestRequest,
-    points,
-    cursorRow,
-    moveCursor,
-    announcer,
-    t,
-    focusRow,
-  ]);
+    // Said by the app core, as a move on the plot is. Its row taking the focus chooses the
+    // point, or the app core's report does if the row is still out of view.
+    void moveCursor(next.row, "plot");
+    focusRow(next.id, from);
+  }, [nextLowestRequest, points, cursorAt, moveCursor, announcer, t, focusRow]);
 
   // A cursor moved from elsewhere (the plot, "Next point of lowest confidence") scrolls its
   // row into view, so the virtualized table renders it; scrolling never moves the focus.
@@ -389,9 +448,10 @@ export function PointsView({
     }
   }, [selected, points, sort, cursor?.seq, cursor?.origin]);
 
-  // The focused row is the cursor: its cue plays, and the screen reader reads the row.
-  // A row taking the focus moves the cursor there (a listener, as the dataset table's).
-  useEffect(() => {
+  // The focused row is the selected point and the cursor: its cue plays, and the screen
+  // reader reads the row (a listener, as the dataset table's). A layout effect, so the
+  // listener never knows less than the row it hears from.
+  useLayoutEffect(() => {
     const element = tableBox.current;
     if (element === null) return;
     const onFocusIn = (event: FocusEvent) => {
@@ -404,15 +464,27 @@ export function PointsView({
         points === null || !Number.isInteger(index)
           ? undefined
           : sortPoints(points, sort)[index];
-      if (point !== undefined && point.row !== sentRow.current) {
-        moveCursor(point.row, "table");
+      if (point === undefined) return;
+      const givenBack = focusReturn.came(point.id);
+      if (givenBack || cursorAt() === point.row) {
+        // The cursor stays, but the screen reader has read this row: it is the point.
+        setChoice((now) =>
+          now?.id === point.id ? now : { id: point.id, seq: cursor?.seq ?? 0 },
+        );
+      } else {
+        choose(point, "table");
       }
     };
+    const onFocusOut = (event: FocusEvent) => {
+      focusReturn.left(event.relatedTarget);
+    };
     element.addEventListener("focusin", onFocusIn);
+    element.addEventListener("focusout", onFocusOut);
     return () => {
       element.removeEventListener("focusin", onFocusIn);
+      element.removeEventListener("focusout", onFocusOut);
     };
-  }, [points, sort, moveCursor]);
+  }, [points, sort, cursor, cursorAt, choose, focusReturn]);
 
   const pointName = (edit: PointEdit) =>
     edit.op === "add" ? edit.series : edit.point;
@@ -467,21 +539,22 @@ export function PointsView({
         args: { dataset: dataset.id, edit, label },
       })
       .then(async (state: CorrectionsState) => {
-        const after = await load();
-        setFailure(null);
         // The edit just made is the document's last; it may not have applied.
         const document = JSON.parse(state.text) as {
           readonly edits?: readonly { readonly id?: string }[];
         };
         const newest = document.edits?.at(-1)?.id;
-        if (newest !== undefined && state.notApplied.includes(newest)) {
-          setFailure(
-            t.format("ui-points-not-applied", { point: pointName(edit) }),
-          );
-        } else {
-          const text = said(after);
-          if (text !== null) announcer.announce({ text, assertive: false });
-        }
+        await load((after) => {
+          setFailure(null);
+          if (newest !== undefined && state.notApplied.includes(newest)) {
+            setFailure(
+              t.format("ui-points-not-applied", { point: pointName(edit) }),
+            );
+          } else {
+            const text = said(after);
+            if (text !== null) announcer.announce({ text, assertive: false });
+          }
+        });
       })
       .catch((error: unknown) => {
         refocus.current = null;
@@ -516,6 +589,11 @@ export function PointsView({
 
   const sorted = sortPoints(points, sort);
   const series = [...new Set(points.map((p) => p.series))];
+  // What stands for the selected point when there is none to edit.
+  const noPoint =
+    typeof choice?.id !== "string" || elsewhere
+      ? t.format("ui-points-none-selected")
+      : t.format("ui-points-gone", { point: choice.id });
   const overlay: OverlayPoint[] = points.flatMap((p) =>
     p.at === null
       ? []
@@ -543,7 +621,7 @@ export function PointsView({
           selected={selected?.id ?? null}
           onSelect={(id) => {
             const point = points.find((p) => p.id === id);
-            if (point !== undefined) moveCursor(point.row, "plot");
+            if (point !== undefined) choose(point, "plot");
           }}
         />
       )}
@@ -591,15 +669,19 @@ export function PointsView({
             className={styles.section}
           >
             <h3 className={styles.heading}>{t.format("ui-points-selected")}</h3>
-            {selected === null ? (
-              <p className={styles.status}>
-                {t.format("ui-points-none-selected")}
-              </p>
+            {/* The form stays when its point is gone, so the focus in it is never dropped to
+                the page; a press then edits nothing and says why. */}
+            {typeof choice?.id !== "string" ? (
+              <p className={styles.status}>{noPoint}</p>
             ) : (
               <form
                 className={styles.row}
                 onSubmit={(event) => {
                   event.preventDefault();
+                  if (selected === null) {
+                    setFailure(noPoint);
+                    return;
+                  }
                   if (!Number.isFinite(newValue) || busy.current) return;
                   const y = newValue;
                   const id = selected.id;
@@ -621,7 +703,9 @@ export function PointsView({
                 }}
               >
                 <p className={styles.current}>
-                  {`${selected.id}: ${xText(t, selected.x)}, ${yText(t, selected.y)}`}
+                  {selected === null
+                    ? noPoint
+                    : `${selected.id}: ${xText(t, selected.x)}, ${yText(t, selected.y)}`}
                 </p>
                 <NumberField
                   label={t.format("ui-points-new-value")}
@@ -631,6 +715,10 @@ export function PointsView({
                 <Button type="submit">{t.format("ui-points-correct")}</Button>
                 <Button
                   onPress={() => {
+                    if (selected === null) {
+                      setFailure(noPoint);
+                      return;
+                    }
                     if (busy.current) return;
                     const id = selected.id;
                     // The next row in the table's order, else the previous one.
@@ -640,11 +728,13 @@ export function PointsView({
                     correct(
                       { op: "delete", point: id, was: selected.y },
                       t.format("ui-points-undo-delete", { point: id }),
-                      () => {
-                        if (neighbour === undefined) {
+                      (after) => {
+                        const next = after.find((p) => p.id === neighbour?.id);
+                        if (next === undefined) {
                           return t.format("ui-points-deleted", { point: id });
                         }
-                        refocus.current = { id: neighbour.id, deleted: id };
+                        choose(next, "table");
+                        refocus.current = { id: next.id, deleted: id };
                         setFocusRequest((n) => n + 1);
                         return null;
                       },

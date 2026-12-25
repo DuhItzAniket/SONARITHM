@@ -50,6 +50,16 @@ pub enum Error {
     /// diagnostic per instrument).
     #[error("{}", every_message(.0))]
     Instruments(Diagnostics),
+    /// Tracks name instruments that do not exist, so the render refuses instead of playing
+    /// the mallet (`SNR-RENDER-001`, one diagnostic per track and name, with the closest
+    /// names that exist).
+    #[error("{}", every_message(.0))]
+    UnknownInstruments(Diagnostics),
+    /// Tracks played by a `SoundFont` have glides, which it cannot play yet, so a render to
+    /// a file refuses instead of playing the mallet (`SNR-ENG-523`, one diagnostic per
+    /// track).
+    #[error("{}", every_message(.0))]
+    InstrumentGlides(Diagnostics),
     /// A chart file could not be extracted: PLOTSONA's diagnostic (`SNR-ENG-3xx`).
     #[error("the chart cannot be read: {0}")]
     Chart(Box<Diagnostic>),
@@ -60,12 +70,15 @@ pub enum Error {
 
 impl Error {
     /// The diagnostics behind this error: every diagnostic of a spec or compile failure,
-    /// one per instrument that cannot be read, the data layer's diagnostic for a data error,
-    /// the chart's for a chart, and none otherwise.
+    /// one per instrument that cannot be read, does not exist or cannot play its track, the
+    /// data layer's diagnostic for a data error, the chart's for a chart, and none otherwise.
     #[must_use]
     pub fn diagnostics(&self) -> Diagnostics {
         match self {
-            Self::Spec(diagnostics) | Self::Instruments(diagnostics) => diagnostics.clone(),
+            Self::Spec(diagnostics)
+            | Self::Instruments(diagnostics)
+            | Self::UnknownInstruments(diagnostics)
+            | Self::InstrumentGlides(diagnostics) => diagnostics.clone(),
             Self::Data(err) => {
                 let mut one = Diagnostics::new();
                 one.push(err.to_diagnostic());

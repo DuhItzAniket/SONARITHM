@@ -1575,6 +1575,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** `apps/desktop/src/e2e/`; testing-strategy (what the mock host can and cannot show)
 - **Papers:** none yet
 
+### F-233 · One "latest wins" rule for all polite announcements lost results and warnings, not only stale cursor moves
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** accessibility · **Status:** new
+- **Statement:** The live-region announcer replaced any polite text that had waited less than 50 ms. That is right for cursor moves (A11Y-17), but the app core and the UI each announce their own part of one action, often within that time. On the real build, "Spec applied … with 1 warning" replaced the app core's sentence that a track plays the mallet. The browser tests hid the loss: with it fixed, one expected only "New project" where "first.sonarithm saved." had been lost, and others expected exactly one of two texts.
+- **Fix:** the announcer now follows the app core's queue policy (08 §4 "What waits"): only passing texts are replaced; messages that wait together are spoken as one text.
+- **Evidence:** `apps/desktop/test/announcer.test.ts`; `apps/desktop/e2e/frame.spec.ts` (`a11y_17_a_warning_the_app_core_says_is_heard_with_the_result_that_follows`), which fails with the old rule.
+- **Evidence level / confidence:** EV-B / Strong for what the live region is given; what screen readers speak of it is unchecked (HP-07)
+- **Open:** the native route's `MostRecent`, and self-voicing, where a move cuts off a status that is being spoken.
+- **Affects:** 08 §4; keyboard §9.1; B07 screen-reader checks
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)
@@ -1680,6 +1691,23 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `apps/desktop/src/commands/CommandPalette.tsx` (`RunWhenGone`); `e2e/palette-focus.spec.ts`, which now also holds Enter for 100 ms: 3 of 3 runs fail on the old code in Chromium, and 4 of 4 pass on the new code in Chromium and in WebKit; React Aria's `FocusScope`, `useSelectableCollection` and `useSelectableItem` sources.
 - **Evidence level / confidence:** EV-C / Strong for the cause in Chromium. That CI's Firefox failed for the same reason is inferred, since Firefox does not start on this PC: the symptom, the code path and the failure on an early round agree. CI's next Firefox run is the check.
 - **Affects:** B02-T07, #528
+- **Papers:** none
+
+### F-246 · The correction view could delete or correct another point than the one the person was on, because it took its target from a row number reported by the app core
+
+- **Date:** 2026-12-26 · **Phase:** C02-T11 (maintenance, #528) · **Type:** engineering (defect; accessibility, data integrity) · **Status:** resolved on `next-batch`; on `main` since #528, in no release
+- **Statement:** the Points tab kept no selection of its own. The form, the selected row and the edits all used the point on the row of the last `cursor` report. That row could be another point than the one the person had just heard, in four ways:
+  - **A late focus (the flaky test).** The palette's "Points" focuses a row some frames later, or once the points have loaded. If the person had moved to another row by then, it took the focus, and the cursor, back to the first row.
+  - **A report on its way.** Between focusing a row and the app core's report, Delete and Correct used the row before.
+  - **A row returned to.** The table remembered only the last row it had sent itself. After the cursor had moved elsewhere, moving within that row, or back to it, sent nothing: the screen reader read one point and the form held another. This needs no race. "Next at this level" run from the palette on the Points tab, then an arrow key within the row, does it every time.
+  - **Rows numbered anew.** The cursor is a row number. After Delete, then Undo from outside the table, the same number is the point that came back, not the one selected.
+- **The fix:** the view holds its own selection, by point ID. A focused row or a clicked mark is the selection at once; a cursor move made elsewhere replaces it only if the app core numbered that move (`seq`) after it. Reports with no origin, which follow the data, select nothing. A selected point that is gone is not replaced: a press edits nothing and says why. A command that would focus a row late gives up once the focus has moved on.
+- **Also:** the dataset table had the third fault, with no edit at stake: the cursor stayed on another row than the one being read. Both tables now share the code. Correcting it naively broke something else: a palette that closes focuses its row again, which would have pulled the cursor back between two runs of "Next at this level". A dialog giving the focus back is therefore not a cursor move.
+- **Evidence:** `apps/desktop/e2e/points.spec.ts` and `cursor.spec.ts`, tests named `f246`: one per cause, with the mock host's replies or the page's frames held back, not repeated. All eight fail on the old code. The two flaky tests, 40 runs each in WebKit with one worker: 4 of 80 failed before, 0 of 80 after (another session had counted 7 of 80).
+- **Lesson:** an edit should name its target by identity, from what the person was last told, never from a position reported back. The edit's guard (`was`, `SNR-APP-098`) could not catch this: the wrong point's value was read from the same wrong point.
+- **Still open:** after a correction the app core keeps the cursor's row number, so the readout and the explorer can stand on a neighbouring point until the next move. The Points tab is no longer affected.
+- **Evidence level / confidence:** EV-C / Strong: every cause is reproduced and fixed under a test. That the late focus caused the flaky failures is inferred from the match (always the first point) and from their absence after the fix.
+- **Affects:** C02-T11, B04-T06, T-17; keyboard §5.6 and §5.12
 - **Papers:** none
 
 ### F-270 · The spec editor lost typed letters when React was slower than the typing
