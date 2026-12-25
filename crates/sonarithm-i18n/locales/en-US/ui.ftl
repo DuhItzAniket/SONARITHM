@@ -896,3 +896,69 @@ ui-open-opened =
        *[other] { $name } opened: { $rows } rows.
     }
 ui-open-template-failed = { $name } opened, but its chart spec could not be applied. The Spec tab shows why.
+
+## Projects (B05-T09; ADR-0017, RFC-0002, RFC-0008). $name is a project's name or a file's
+## name, never a path.
+
+# The File menu, first in the top bar.
+ui-file-menu = File
+ui-file-recent = Open recent
+ui-file-recent-none = No recent projects
+# Two recent projects share a file name, so each says which it is.
+ui-file-recent-same = { $name }, { $index } of { $total }
+
+ui-project-untitled = Untitled project
+ui-project-unsaved = Unsaved changes
+ui-project-saved = Saved
+# A new project that nothing has changed: there is nothing to save yet.
+ui-project-unchanged = No changes yet
+ui-project-window-title = { $name } - SONARITHM
+ui-project-window-title-unsaved = { $name }, unsaved changes - SONARITHM
+
+ui-project-new-done = New project
+ui-project-opened = { $name } opened.
+ui-project-opened-unavailable =
+    { $count ->
+        [one] { $name } opened. One linked data file is unavailable.
+       *[other] { $name } opened. { $count } linked data files are unavailable.
+    }
+ui-project-save-done = { $name } saved.
+ui-project-save-done-draft = { $name } saved, without the edits in the Spec tab that are not applied.
+ui-project-failed = The project was not saved. { $cause }
+ui-project-open-failed = The project was not opened. { $cause }
+ui-project-no-spec = This project has no spec yet, so it cannot be saved. Quick spec in the command palette makes one.
+
+# Save as: what happens to the data, in plain words.
+ui-project-save-as-title = Save the project as
+ui-project-data = Data in the project
+ui-project-embed = Include the data
+ui-project-embed-note = The data is copied into the project file. Anyone you give the file to can read it.
+ui-project-link = Link to the data files
+ui-project-link-note = The project keeps only where the files are, starting from its own folder, so it can hold folder names. It needs those files to stay where they are, unchanged. Anyone you give it to needs them too.
+ui-project-path = File
+ui-project-path-hint = The full path of the project file. It ends in .sonarithm.
+ui-project-choose = Choose where to save…
+ui-project-save = Save
+ui-project-exists = { $name } already exists. Replace it?
+ui-project-replace = Replace
+
+# The unsaved-changes question. Cancel is the default and changes nothing.
+ui-project-ask-title = Save the changes to { $name }?
+ui-project-ask-body = If you don't save, the changes are lost.
+ui-project-ask-draft = The Spec tab also has edits that are not applied. Saving does not include them, so they are lost either way.
+ui-project-ask-draft-only = The Spec tab has edits that are not applied. They are lost if you go on.
+ui-project-ask-draft-title = Discard the edits in the Spec tab?
+ui-project-ask-no-spec-title = Discard the changes to { $name }?
+ui-project-dont-save = Don't save
+ui-project-discard = Discard
+
+# Work left by a session that did not close properly.
+ui-recovery-title = Recovered work
+ui-recovery-offer = SONARITHM did not close properly last time. Work from { $time } can be recovered. Its last changes may be missing.
+ui-recovery-recover = Recover
+ui-recovery-discard = Discard it
+ui-recovery-discard-title = Discard the recovered work?
+ui-recovery-discard-body = It is deleted and cannot be brought back.
+ui-recovery-recovered = The work is recovered. Save it to keep it.
+ui-recovery-discarded = The recovered work is deleted.
+ui-recovery-failed = The work could not be recovered. { $cause }
