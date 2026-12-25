@@ -60,17 +60,45 @@ function complete(context: CompletionContext): CompletionResult | null {
   };
 }
 
+/** What a story's play function may do to the mounted editor, as the app does. */
+interface Controls {
+  /** Edits the text to each of `texts` in turn, in one React batch. */
+  edit(...texts: readonly string[]): void;
+  /** Replaces the text from outside (undo, the inspector). */
+  load(text: string): void;
+}
+let controls: Controls | null = null;
+
 /**
  * The editor as the Spec tab uses it, with a button after it so Tab has somewhere to go.
  * Primary+I opens completion here, as the app's dispatcher does (keyboard §5.9).
  */
 function SpecEditor({
   withDiagnostics,
+  echoDelay = 0,
 }: {
   readonly withDiagnostics: boolean;
+  /** Milliseconds before a typed text comes back as `value`, as on a busy machine. */
+  readonly echoDelay?: number;
 }) {
   const handle = useRef<CodeEditorHandle>(null);
   const [text, setText] = useState(SPEC);
+  const [revision, setRevision] = useState(0);
+  const load = (next: string) => {
+    setText(next);
+    setRevision((count) => count + 1);
+  };
+  useEffect(() => {
+    controls = {
+      edit: (...texts) => {
+        for (const next of texts) handle.current?.replaceAll(next);
+      },
+      load,
+    };
+    return () => {
+      controls = null;
+    };
+  }, []);
   const [steps, setSteps] = useState<readonly string[]>([]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -101,7 +129,16 @@ function SpecEditor({
         label={t.format("ui-spec-editor")}
         descriptionId="summary"
         value={text}
-        onChange={setText}
+        revision={revision}
+        onChange={
+          echoDelay === 0
+            ? setText
+            : (typed) => {
+                setTimeout(() => {
+                  setText(typed);
+                }, echoDelay);
+              }
+        }
         diagnostics={withDiagnostics ? DIAGNOSTICS : []}
         completion={complete}
         handle={handle}
@@ -113,7 +150,13 @@ function SpecEditor({
         }}
       />
       <output data-testid="history">{steps.join(" ")}</output>
-      <Button>{t.format("ui-spec-load-current")}</Button>
+      <Button
+        onPress={() => {
+          load(SPEC);
+        }}
+      >
+        {t.format("ui-spec-load-current")}
+      </Button>
     </div>
   );
 }
@@ -204,6 +247,62 @@ export const TextUndo: StoryObj<typeof meta> = {
     await userEvent.keyboard("{Control>}z{/Control}");
     window.removeEventListener("keydown", listen);
     await expect(reachedPage).toBe(true);
+  },
+};
+
+/**
+ * Text typed while React is still handing back an earlier text stays (F-270), and so does its
+ * undo history. A text from outside still replaces it.
+ */
+export const TypingWhileBusy: StoryObj<typeof meta> = {
+  args: { withDiagnostics: false, echoDelay: 40 },
+  play: async ({ canvasElement }) => {
+    const editor = textbox(canvasElement);
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Control>}{End}{/Control}");
+    // Each text comes back about 40 ms after its key, with later keys typed by then.
+    const quick = userEvent.setup({ delay: 5 });
+    await quick.keyboard("abcdefghijklmnopqrstuvwxyz");
+    await new Promise((done) => setTimeout(done, 200));
+    await expect(editor.textContent).toContain("}abcdefghijklmnopqrstuvwxyz");
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await expect(editor.textContent).not.toContain("}abc");
+    await expect(
+      within(canvasElement).getByTestId("history"),
+    ).toHaveTextContent(t.format("ui-undo-text"));
+    await new Promise((done) => setTimeout(done, 100));
+    await userEvent.keyboard("zz");
+    await new Promise((done) => setTimeout(done, 100));
+    await expect(editor.textContent).toContain("}zz");
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: t.format("ui-spec-load-current"),
+      }),
+    );
+    await waitFor(() => expect(editor.textContent).not.toContain("}zz"));
+  },
+};
+
+/**
+ * A text from outside always shows, also one the editor held for a moment itself (F-270):
+ * typed and deleted within one React batch, it never came back as `value`, so an editor
+ * that guesses whose text it is by comparing takes the outside change for its own.
+ */
+export const OutsideTextOnceTyped: StoryObj<typeof meta> = {
+  args: { withDiagnostics: false },
+  play: async ({ canvasElement }) => {
+    const editor = textbox(canvasElement);
+    const other = `${SPEC} `;
+    const shown = () => editor.textContent;
+    controls?.load(other);
+    await waitFor(() => expect(shown()).toBe(other.replaceAll("\n", "")));
+    controls?.load(SPEC);
+    await waitFor(() => expect(shown()).toBe(SPEC.replaceAll("\n", "")));
+    // Typed and deleted at once: React sees only the last text, which it already has.
+    controls?.edit(other, SPEC);
+    await new Promise((done) => setTimeout(done, 50));
+    controls?.load(other);
+    await waitFor(() => expect(shown()).toBe(other.replaceAll("\n", "")));
   },
 };
 

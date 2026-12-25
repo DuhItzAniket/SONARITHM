@@ -1644,6 +1644,21 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** B02-T07, #528
 - **Papers:** none
 
+### F-270 · The spec editor lost typed letters when React was slower than the typing
+
+- **Date:** 2026-12-25 · **Phase:** B05-T03 · **Type:** engineering (defect) · **Status:** fixed
+- **Statement:** `CodeEditor` wrote its `value` back into the document whenever the two differed. Under load React hands back an older text after the next key was typed, so the editor replaced the newer document with the older one. The letters typed in between were lost, and so was the undo history, which a text from outside resets.
+- **How it showed:** the `Completion` story failed once on #528 (CI job 160225170336, one theme of four): after typing `"n`, the document held `""`. The same job had passed before.
+- **Reproduced:** a story whose parent hands each text back 40 ms late, typed at 5 ms a key, fails with the old editor and passes with the new one.
+- **First fix (c930842a), replaced:** the editor remembered the texts it had reported and ignored one that came back. It guessed whose text it was by comparing, and a text can come from both sides. Typed and deleted within one React batch, a text never comes back, so it stayed on the list; when an undo or the inspector then set that same text, the editor took it for its own and went on showing the old one, with the session on another. The B05-T03 review found and reproduced this before the code was released.
+- **Fix:** the owner says whose text it is. `CodeEditor` takes a `revision`, which the Spec tab raises only when it follows a change of the session, and the editor writes `value` to the document only then. Whatever else comes back is its own text, perhaps late, and is left alone.
+- **Found with it:** text typed between Apply and the app core's answer was reported as "changed outside the editor", because the applied text came back to a draft that had moved on. The store now says which text the editor's own Apply set, and that text becomes the base.
+- **Evidence:** the stories `TypingWhileBusy` and `OutsideTextOnceTyped` (the second fails on c930842a), and `b05_t03_typing_before_apply_is_answered_is_not_an_outside_change` in `apps/desktop/e2e/spec.spec.ts` (fails on c930842a).
+- **Lesson:** a story that fails once in CI can be showing a real race. The earlier fix for this story (#505) made it wait for the typed text, which treated the symptom.
+- **Evidence level / confidence:** EV-C / Strong for the race, which the story reproduces; the CI failure itself is matched by its symptom, not traced.
+- **Affects:** `packages/ui/src/editor/CodeEditor.tsx`, and the Spec tab that uses it. No release has shipped the editor.
+- **Papers:** none yet
+
 ### F-252 · Raising the workspace `rust-version` made cargo re-pick dependency edges among versions already locked
 
 - **Date:** 2026-12-07 · **Phase:** maintenance (RUSTSEC-2026-0628, ADR-0034) · **Type:** engineering (supply chain, reproducibility) · **Status:** new

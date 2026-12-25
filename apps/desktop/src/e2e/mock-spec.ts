@@ -20,7 +20,7 @@ import { applyPatch, at, setPatch } from "../inspector/model.ts";
  *
  * A test sets `window.__SONARITHM_MOCK_SPEC__ = "<text>"` before the page loads to start
  * with a spec. At any time it may set `window.__SONARITHM_MOCK_COMPILE_MS__` to delay each
- * compile, and `window.__SONARITHM_MOCK_VALIDATE_FAILURES__` to a count of `spec_validate`
+ * compile, `window.__SONARITHM_MOCK_SPEC_SET_MS__` to delay each `spec_set`, and `window.__SONARITHM_MOCK_VALIDATE_FAILURES__` to a count of `spec_validate`
  * calls that fail as a broken transport would.
  */
 export interface MockSpec {
@@ -313,7 +313,11 @@ export function mockSpec(say?: (text: string) => void): MockSpec {
 
   const handlers: MockHandlers = {
     spec_get: () => ({ reply: "spec" as const, text, undoToken: null }),
-    spec_set: (request) => {
+    spec_set: async (request) => {
+      const delay = knob("__SONARITHM_MOCK_SPEC_SET_MS__");
+      if (delay > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
       const syntax = syntaxError(request.args.text);
       if (syntax !== null) {
         throw new IpcFailure({
