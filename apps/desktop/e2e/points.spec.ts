@@ -577,3 +577,185 @@ test("c02_t11_f246_the_table_and_the_plot_read_the_rows_again_after_an_undo_else
     "0.1",
   );
 });
+
+// A correction compiles the applied spec again (F-246; ADR-0017 "Chart points and edits").
+
+/** A spec that reads the mock chart. */
+const CHART_SPEC = JSON.stringify(
+  {
+    specVersion: "0.4",
+    data: { source: { kind: "dataset", id: "mock-1" } },
+    tracks: [
+      {
+        id: "line",
+        mark: "glide",
+        channels: { pitch: { field: "temperature" } },
+      },
+    ],
+  },
+  null,
+  2,
+);
+
+/** Starts again with `text` as the session's spec and a Score of it loaded. */
+async function openWithSpec(page: Page, text = CHART_SPEC) {
+  await page.addInitScript((spec) => {
+    Reflect.set(window, "__SONARITHM_MOCK_SPEC__", spec);
+  }, text);
+  await page.reload();
+  await expect(
+    page.getByRole("application", { name: /^Chart explorer/ }),
+  ).toBeVisible();
+  await openPoints(page);
+  await page.evaluate(() => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        loadScore(durationS: number): void;
+      }
+    ).loadScore(4);
+  });
+}
+
+const compiles = async (page: Page) =>
+  (await commands(page)).filter((c) => c === "compile").length;
+const playedValues = (page: Page) =>
+  page.evaluate(() =>
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        playedValues(): (number | null)[] | null;
+      }
+    ).playedValues(),
+  );
+const status = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        Reflect.get(window, "__SONARITHM_MOCK__") as {
+          transport(): { status: string };
+        }
+      ).transport().status,
+  );
+/** Longer than corrections must rest before the compile. */
+const QUIET = 1_000;
+
+async function correct(page: Page, id: string, value: string) {
+  // Rows off the screen are not rendered, and the form may have scrolled the table away.
+  await points(page).evaluate((grid) => {
+    grid.scrollIntoView();
+  });
+  await header(page, id).focus();
+  await expectChosen(page, id);
+  await setField(page, "New value", value);
+  await press(page, "Correct value");
+  await expect(polite(page)).toContainText(`${id}: ${value}, edited`);
+}
+
+test("c02_t11_f246_play_right_after_a_correction_has_the_new_value_and_keeps_playing", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  await correct(page, "Series 1#3", "50");
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect.poll(() => playedValues(page)).toContain(50);
+  expect(await compiles(page)).toBe(1);
+  // No compile comes late and pauses what has just started.
+  await page.waitForTimeout(QUIET);
+  expect(await status(page)).toBe("playing");
+  expect(await compiles(page)).toBe(1);
+  // A success is not said: the correction is still the last thing said.
+  await expect(polite(page)).toHaveText("Series 1#3: 50, edited");
+});
+
+test("c02_t11_f246_stop_all_audio_wins_over_a_play_that_waits_for_the_compile", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  await correct(page, "Series 1#3", "50");
+  await page.evaluate(() => {
+    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).hold("compile");
+  });
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  // Play now waits for the held compile.
+  await page.waitForTimeout(200);
+  expect(await commands(page)).not.toContain("transport_play");
+  await run(page, "Stop all audio");
+  await expect.poll(() => commands(page)).toContain("stop_all");
+  await page.evaluate(() => {
+    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).release("compile");
+  });
+  await expect.poll(() => compiles(page)).toBe(1);
+  await page.waitForTimeout(300);
+  expect(await commands(page)).not.toContain("transport_play");
+  expect(await status(page)).not.toBe("playing");
+});
+
+test("c02_t11_f246_a_burst_of_undos_compiles_once", async ({ page }) => {
+  await openWithSpec(page);
+  await correct(page, "Series 1#1", "50");
+  await correct(page, "Series 1#2", "51");
+  await correct(page, "Series 1#3", "52");
+  await expect.poll(() => compiles(page)).toBeGreaterThan(0);
+  await page.waitForTimeout(QUIET);
+  const before = await compiles(page);
+  await undoElsewhere(page);
+  await undoElsewhere(page);
+  await undoElsewhere(page);
+  await expect.poll(() => compiles(page)).toBe(before + 1);
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(before + 1);
+});
+
+test("c02_t11_f246_the_compile_leaves_an_unapplied_draft_alone", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  await page.getByRole("tab", { name: "Spec" }).click();
+  const editor = page.getByRole("textbox", { name: "Spec (JSON)" });
+  await editor.focus();
+  await page.keyboard.press(`${await primary(page)}+End`);
+  await page.keyboard.type("draft");
+  await expect(editor).toContainText("draft");
+  const draft = await editor.textContent();
+  await page.getByRole("tab", { name: "Points" }).click();
+  await correct(page, "Series 1#3", "50");
+  await expect.poll(() => compiles(page)).toBe(1);
+  expect(await commands(page)).not.toContain("spec_set");
+  await page.getByRole("tab", { name: "Spec" }).click();
+  expect(await editor.textContent()).toBe(draft);
+  await expect(
+    page.getByRole("button", { name: "Load the current spec" }),
+  ).toHaveCount(0);
+});
+
+test("c02_t11_f246_a_compile_that_fails_is_said_and_listed_and_the_correction_stays", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  await page.evaluate(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILE_ERROR__", 1);
+  });
+  await correct(page, "Series 1#3", "50");
+  await expect(
+    page.locator('[data-announcer] [aria-live="assertive"]'),
+  ).toHaveText(
+    "The corrections are kept, but the spec could not be compiled with them. Playback and exports still have the old values. SNR-SPEC-032: The log scale has a value that is not above zero.",
+  );
+  await expect(
+    points(page).getByRole("row", { name: /Series 1#3/ }),
+  ).toContainText("50");
+  await page.getByRole("tab", { name: "Diagnostics" }).click();
+  await expect(page.getByText("SNR-SPEC-032").first()).toBeVisible();
+  // Play still works, with the values from before.
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect.poll(() => status(page)).toBe("playing");
+  expect(await playedValues(page)).not.toContain(50);
+});
+
+test("c02_t11_f246_a_spec_of_other_data_is_not_compiled_again", async ({
+  page,
+}) => {
+  await openWithSpec(page, CHART_SPEC.replace("mock-1", "d9"));
+  await correct(page, "Series 1#3", "50");
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(0);
+});

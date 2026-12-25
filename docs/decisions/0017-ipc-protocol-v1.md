@@ -140,7 +140,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 
 Each change sends a `cursor` event with `origin: null`; so does a move to a neighbour that now has the same row number. It is not announced: the view that made the correction says the result. A `cursor` event never moves the keyboard focus (B04-T06).
 
-**Between a correction and the next compile (2026-12-26, F-246).** A correction does not compile, so the navigation tree still counts the rows of the Score before it. Rust matches the two by the point's ID: `node`, `x`, `path` and the cue are those of the point on `row`. A point added since the compile has no `node`. An explorer move onto a point deleted since gives a `row` of `null`, and a braille routing key onto one leaves the cursor where it is. Until the compile, playback and announcements give the values from before the correction. This clarifies behaviour; no message changes.
+**Between a correction and the next compile (2026-12-26, F-246).** A correction does not compile, so the navigation tree still counts the rows of the Score before it. Rust matches the two by the point's ID: `node`, `x`, `path` and the cue are those of the point on `row`. A point added since the compile has no `node`. An explorer move onto a point deleted since gives a `row` of `null`, and a braille routing key onto one leaves the cursor where it is. Until the compile, playback and announcements give the values from before the correction. The UI compiles soon after every correction (Chart points and edits, below), so this lasts only until then, or for as long as that compile fails. This clarifies behaviour; no message changes.
 
 #### Functions
 
@@ -374,6 +374,15 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
   * **Errors:** a point the dataset does not have is `SNR-APP-097`; a point whose value is no longer `was` is `SNR-APP-098`; a read-only document is `SNR-APP-085`.
 * **Export and import** are `corrections_export` and `corrections_import`, as before; their paths are typed and checked like every typed path, and errors name the file alone (rule 9).
   * **Never replaced unasked** (amended after the cross-lane review of C02-T11, additive): `corrections_export` gains `overwrite` (default `true`, so existing callers keep their behaviour). The UI sends `false`; an existing file is then refused with `SNR-APP-023` ("corrections.json already exists.") and left as it was. The UI asks in an alert dialog, "corrections.json already exists. Replace it?", with Cancel as the default, as the audio export asks (ADR-0033 amendment), and sends `true` only on Replace.
+
+**A correction compiles the applied spec again (decided by the coordinator under the owner's delegation, 2026-12-26; F-246).** Otherwise Play gives the old value and nothing says so. The app core does not compile by itself: at `corrections_changed` the UI sends `compile`, if the session's spec reads that dataset (`data.source` is `{ "kind": "dataset", "id": … }`). No command or event is added.
+
+* **The applied spec,** never the spec editor's unapplied draft, which stays as it is.
+* **Once per burst:** the compile waits until corrections have rested for 600 ms, longer than the usual half second before a held key repeats. Two of these compiles never overlap, and a result that something newer has replaced is neither shown nor said.
+* **Play does not wait out the 600 ms:** it runs the waiting compile at once and starts after it, with the corrected values. "Stop all audio" in between wins: playback then does not start (A11Y-15).
+* **Playback** is as after any compile: it pauses and keeps its position, and live monitoring ends.
+* **What is said:** nothing when it succeeds. New warnings (by code and place, against the last compile that made a Score) are said politely. A failure is said assertively, with its first cause and that playback and exports still have the old values. Both are in the Diagnostics tab when the editor holds the applied text.
+* **A spec that no longer fits the data** fails to compile; the correction stays.
 
 **Not here.** An overlay for vector charts (SVG, PDF, Office) would draw the file itself in the webview; that needs its own review (CSP, scripts in SVG) and is a plan follow-up of C02-T11. Retyping a point (`retype`) and edits of several points at once are not commands yet.
 

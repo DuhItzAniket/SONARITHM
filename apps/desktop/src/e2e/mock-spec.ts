@@ -21,7 +21,8 @@ import { applyPatch, at, setPatch } from "../inspector/model.ts";
  * A test sets `window.__SONARITHM_MOCK_SPEC__ = "<text>"` before the page loads to start
  * with a spec. At any time it may set `window.__SONARITHM_MOCK_COMPILE_MS__` to delay each
  * compile, `window.__SONARITHM_MOCK_COMPILE_NOTES__` to add that many diagnostics to each
- * compile, the last a warning, `window.__SONARITHM_MOCK_SPEC_SET_MS__` to delay each `spec_set`, and `window.__SONARITHM_MOCK_VALIDATE_FAILURES__` to a count of `spec_validate`
+ * compile, the last a warning, `window.__SONARITHM_MOCK_COMPILE_ERROR__` to 1 to make each
+ * compile fail on the data, though the spec is valid, `window.__SONARITHM_MOCK_SPEC_SET_MS__` to delay each `spec_set`, and `window.__SONARITHM_MOCK_VALIDATE_FAILURES__` to a count of `spec_validate`
  * calls that fail as a broken transport would.
  */
 export interface MockSpec {
@@ -291,7 +292,11 @@ function modeName(text: string | null): string | null {
  * The mock spec session. `say`, when given, hears what the app core announces: a mode
  * change from any edit (ADR-0017 "Mode changes").
  */
-export function mockSpec(say?: (text: string) => void): MockSpec {
+export function mockSpec(
+  say?: (text: string) => void,
+  /** Called when a compile has made a Score, which replaces the one played. */
+  compiled?: () => void,
+): MockSpec {
   const start: unknown = Reflect.get(window, "__SONARITHM_MOCK_SPEC__");
   let text: string | null = typeof start === "string" ? start : null;
   /** Every change of the session's text, so a changed mode is said as the app core does. */
@@ -384,6 +389,15 @@ export function mockSpec(say?: (text: string) => void): MockSpec {
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
       const diagnostics = text === null ? [] : validate(text);
+      if (knob("__SONARITHM_MOCK_COMPILE_ERROR__") > 0) {
+        diagnostics.push(
+          diagnostic(
+            "SNR-SPEC-032",
+            "The log scale has a value that is not above zero.",
+            "/tracks/0/channels/pitch/scale",
+          ),
+        );
+      }
       // What only a compile finds, among as many notes as a real spec gets.
       const notes = knob("__SONARITHM_MOCK_COMPILE_NOTES__");
       for (let i = 1; i <= notes; i++) {
@@ -400,6 +414,7 @@ export function mockSpec(say?: (text: string) => void): MockSpec {
       }
       const ok =
         text !== null && !diagnostics.some((d) => d.severity === "error");
+      if (ok) compiled?.();
       return {
         reply: "compile" as const,
         ok,

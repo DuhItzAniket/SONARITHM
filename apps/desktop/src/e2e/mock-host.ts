@@ -676,7 +676,23 @@ function insightMove(direction: 1 | -1) {
 }
 
 /** The spec commands (B05-T03). */
-const spec = mockSpec(say);
+/** The points' values as the last compile read them, and as the last Play played them. */
+let scored: (number | null)[] = [];
+let played: (number | null)[] | null = null;
+const spec = mockSpec(say, () => {
+  scored = mockPoints.map((p) => p.y);
+  // As the app core: a new Score pauses playback and keeps the position.
+  if (transport.status === "playing") {
+    transport = { ...transport, status: "paused" };
+    emit({
+      event: "clock",
+      transport,
+      hostTimeS: null,
+      outputLatencyS: null,
+      seq: 1,
+    });
+  }
+});
 /** The export job and the save dialog (B05-T05). */
 const exporting = mockExport(emit);
 /** The project commands and their events (B05-T09). */
@@ -1352,8 +1368,10 @@ const handlers: MockHandlers = {
     return reply({ ...transport, device: request.args.id ?? "Speakers" });
   },
   transport_state: () => reply(transport),
-  transport_play: () =>
-    reply({ ...transport, status: "playing", device: "Mock output" }),
+  transport_play: () => {
+    played = scored;
+    return reply({ ...transport, status: "playing", device: "Mock output" });
+  },
   transport_pause: () =>
     reply(
       transport.status === "playing"
@@ -1523,6 +1541,10 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
    */
   undoCorrection() {
     void spec.handlers.history_undo?.({ command: "history_undo" });
+  },
+  /** The points' values the last Play had: those of the last compile (F-246). */
+  playedValues(): (number | null)[] | null {
+    return played;
   },
   /** How many `chart_points` pages carried the image. */
   imageSends(): number {
