@@ -146,7 +146,7 @@ pub trait AudioBackend {
 | FLAC | flacenc | 48 kHz, 24-bit | Pure Rust |
 | MIDI (SMF) | midly via the AXONOTE Sink | Type 1, one track per Score track | Notes from `Note` events; glides as pitch-bend (±2 semitones per channel) or as quantized notes, user's choice |
 | Render manifest | serde_json | `<name>.render.json` | Required. See below |
-| Cue sidecar | WebVTT | `<name>.cues.vtt` | Speech and insight cues with timestamps. Gives Deaf/HoH users and players a text track (A11Y-24) |
+| Cue sidecar | WebVTT | `<name>.cues.vtt` | Speech and insight cues with timestamps. Gives Deaf/HoH users and players a text track (A11Y-24). An insight that a speech event already says is captioned once ([RFC-0009 §3](../rfcs/0009-echometric-insights-in-the-score.md)) |
 | Stems | Per-bus WAV/FLAC | off | One file per bus that has tracks: data, context, earcons, monitor (Presentation workflows). As built in C04-T07, see below |
 | MP3, Opus, Vorbis | Optional features | off | MP3 via LAME is **LGPL** and never on by default |
 
