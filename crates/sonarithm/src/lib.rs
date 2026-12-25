@@ -66,6 +66,7 @@ mod chart;
 mod compiled;
 mod error;
 mod function;
+mod instruments;
 mod quick;
 mod render;
 mod spec;
@@ -80,6 +81,7 @@ pub use function::{
     CriticalPoint, ExpressionCheck, FUNCTION_DURATION_S, Function, check_expression,
     function_analysis, function_spec, read_function, read_function_with_ids,
 };
+pub use instruments::{PreparedInstruments, prepare_instruments};
 pub use quick::{QUICK_DATASET, Quick};
 pub use render::{
     AudioFormat, Normalization, RenderManifest, RenderOptions, Rendered, WavEncoding,

@@ -35,6 +35,7 @@ pub(crate) const WASM_CRATES: &[&str] = &[
     "sonarithm-sonotrace",
     "sonarithm-plotsona",
     "sonarithm-curvasona",
+    "sonarithm-axonote",
 ];
 
 /// Crates in [`WASM_CRATES`] that build for wasm32 without their default features, because

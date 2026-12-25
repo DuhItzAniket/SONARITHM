@@ -12,8 +12,10 @@ pub const UNKNOWN_INSTRUMENT: CodeInfo = CodeInfo {
     code: "SNR-RENDER-001",
     severity: Severity::Warning,
     summary: "Unknown instrument preset",
-    help: "Use one of the presets mallet, sine, square, triangle or saw. Until then the mallet \
-           preset, the default timbre, plays instead.",
+    help: "Use one of the presets mallet, sine, square, triangle, saw, clarinet-like or \
+           soft-pad. Until then the mallet preset, the default timbre, plays instead. \
+           SoundFont instruments defined in `instruments` play from C04-T04; until then they \
+           play the mallet preset too.",
     rules: &["SDR-29"],
     status: CodeStatus::Active,
 };

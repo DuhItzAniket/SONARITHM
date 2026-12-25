@@ -147,16 +147,25 @@ class Compiled:
         sample_rate: int | None = None,
         preserve_level: bool = False,
         cues: bool = True,
+        stems: bool = False,
     ) -> dict[str, Any]:
         """Renders to ``path`` (``.wav`` or ``.flac``) with ``<stem>.render.json`` (the
         render manifest) and ``<stem>.cues.vtt`` next to it; returns the manifest.
+
+        With ``stems``, also writes one ``<stem>.<bus>.<ext>`` per mix bus that has tracks
+        (``data``, ``context``, ``earcon``, ``monitor``); the stems add up to the main file,
+        and the manifest lists them under ``stems``.
 
         The level is normalized to the spec's loudness target (-16 LUFS within -1 dBTP by
         default) unless ``preserve_level``. The same spec and seed always give the same
         bytes, here and in the ``sonarithm render`` command.
         """
         return self._inner.render(
-            os.fspath(path), sample_rate=sample_rate, preserve_level=preserve_level, cues=cues
+            os.fspath(path),
+            sample_rate=sample_rate,
+            preserve_level=preserve_level,
+            cues=cues,
+            stems=stems,
         )
 
     def wav(self, *, sample_rate: int | None = None, preserve_level: bool = False) -> bytes:

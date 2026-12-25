@@ -47,6 +47,23 @@ struct Case {
     reference: Option<Reference>,
     /// Why the reference last changed.
     reason: String,
+    /// A looped-sine `SoundFont` written in code (C04-T04), played by the tracks that name
+    /// it. No file is committed (OD-22). Its audio is platform-dependent in the low bits
+    /// (ADR-0013 amendment 2026-12-07), so other platforms check it within the tolerances.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sine_soundfont: Option<SineSoundFont>,
+}
+
+/// The generated `SoundFont` of a case.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SineSoundFont {
+    /// The instrument name the Score's tracks use.
+    name: String,
+    /// The sine's frequency at key 69.
+    frequency_hz: f64,
+    /// Whole periods in the loop.
+    periods: u32,
 }
 
 /// Where the Score comes from.
@@ -147,7 +164,21 @@ fn score(dir: &Path, case: &Case) -> Result<Score> {
 
 fn render(dir: &Path, case: &Case, block: usize) -> Result<Render> {
     let rate = SampleRate::new(case.sample_rate).context("the sample rate is zero")?;
-    let plan = RenderPlan::build(&score(dir, case)?, &PlanConfig::new(rate))
+    let mut config = PlanConfig::new(rate);
+    if let Some(font) = &case.sine_soundfont {
+        use sonarithm_core::engine::{InstrumentInfo, VoiceProvider};
+        let bytes =
+            sonarithm_axonote::sf2::sine_sf2(case.sample_rate, font.frequency_hz, font.periods);
+        let info = InstrumentInfo::new(font.name.clone(), "soundfont", "generated.sf2");
+        let prepared = sonarithm_axonote::SoundFontProvider::new()
+            .prepare(&info, &bytes)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        config = config.with_instruments(std::collections::BTreeMap::from([(
+            font.name.clone(),
+            prepared,
+        )]));
+    }
+    let plan = RenderPlan::build(&score(dir, case)?, &config)
         .map_err(|e| anyhow::anyhow!("{e}"))?
         .plan;
     let samples = OfflineRender::new(plan, block).render_all();

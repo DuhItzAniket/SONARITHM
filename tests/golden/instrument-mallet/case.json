@@ -1,0 +1,30 @@
+{
+  "description": "Instrument library (C04-T03, FR-071): one phrase played by the default mallet (SDR-29). Nine notes from 165 Hz to 1.3 kHz (inside SDR-08's range), a 20 ms note at the ramp floor (SDR-22), brightness 0.2 and 0.8, and a 1 s held note.",
+  "source": {
+    "kind": "score"
+  },
+  "sampleRate": 48000,
+  "blockSize": 256,
+  "tolerances": {
+    "nullResidualDbfs": -90.0,
+    "lufsDelta": 0.1,
+    "centroidRelative": 0.01
+  },
+  "reference": {
+    "platform": "windows-x86_64",
+    "sha256": "sha256:c4840f28a58f5acef25620293c3da62ae06d6a904265731cee1e6e35d330f63c",
+    "frames": 240000,
+    "integratedLufs": -32.912,
+    "truePeakDbtp": -17.642,
+    "peakDbfs": -17.651,
+    "rmsDbfs": -34.482,
+    "centroidHz": [
+      372.4,
+      987.5,
+      1585.6,
+      768.6,
+      573.7
+    ]
+  },
+  "reason": "First reference (C04-T03): the instrument library preset"
+}

@@ -33,6 +33,7 @@ pub fn registry_diagnostic(error: &RegistryError) -> Diagnostic {
         RegistryError::DuplicateAnalyzer { .. } => &codes::DUPLICATE_ANALYZER,
         RegistryError::DuplicateShaper { .. } => &codes::DUPLICATE_SHAPER,
         RegistryError::DuplicateTemplate { .. } => &codes::DUPLICATE_TEMPLATE,
+        RegistryError::DuplicateVoiceProvider { .. } => &codes::DUPLICATE_VOICE_PROVIDER,
         _ => &codes::CONFLICTING_ENCODER,
     };
     Diagnostic::new(code, format!("{error}."))

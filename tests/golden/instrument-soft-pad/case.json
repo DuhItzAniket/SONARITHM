@@ -1,0 +1,30 @@
+{
+  "description": "Instrument library (C04-T03, FR-071): one phrase played by the soft pad with its doubled ramps and dark low-pass (C04-T03 proposal, INFER, until HP-21). Nine notes from 165 Hz to 1.3 kHz (inside SDR-08's range), a 20 ms note at the ramp floor (SDR-22), brightness 0.2 and 0.8, and a 1 s held note.",
+  "source": {
+    "kind": "score"
+  },
+  "sampleRate": 48000,
+  "blockSize": 256,
+  "tolerances": {
+    "nullResidualDbfs": -90.0,
+    "lufsDelta": 0.1,
+    "centroidRelative": 0.01
+  },
+  "reference": {
+    "platform": "windows-x86_64",
+    "sha256": "sha256:27833517ea7dfca81b4ac1d7d38e0666191e57df7769337313d4e51115f598df",
+    "frames": 240000,
+    "integratedLufs": -26.572,
+    "truePeakDbtp": -16.686,
+    "peakDbfs": -16.694,
+    "rmsDbfs": -28.46,
+    "centroidHz": [
+      243.8,
+      623.7,
+      1019.0,
+      480.3,
+      374.9
+    ]
+  },
+  "reason": "First reference (C04-T03): the instrument library preset"
+}

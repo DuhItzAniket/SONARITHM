@@ -100,7 +100,7 @@ impl<B: AudioBackend> Player<B> {
         let (controller, stream) = start(
             &mut backend,
             &score,
-            plan_config,
+            plan_config.clone(),
             &stream_config,
             block,
             None,
@@ -134,7 +134,7 @@ impl<B: AudioBackend> Player<B> {
             .as_ref()
             .and_then(|stream| SampleRate::new(stream.sample_rate()))
             .unwrap_or(self.plan_config.sample_rate);
-        let plan = RenderPlan::build(&score, &self.plan_config.at_rate(rate))?.plan;
+        let plan = RenderPlan::build(&score, &self.plan_config.clone().at_rate(rate))?.plan;
         let graph = Graph::new(plan, GraphConfig::new(self.block));
         self.controller
             .swap(graph)
@@ -232,7 +232,7 @@ impl<B: AudioBackend> Player<B> {
         let (controller, stream) = start(
             &mut self.backend,
             &self.score,
-            self.plan_config,
+            self.plan_config.clone(),
             &config,
             self.block,
             resume_at,

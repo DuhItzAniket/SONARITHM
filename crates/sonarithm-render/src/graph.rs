@@ -16,7 +16,27 @@
 //! **Sample-accurate dispatch.** Each block is split at every event onset inside it, and
 //! each event starts at its exact sample. The output is therefore the same for any block
 //! size.
+//!
+//! **External instruments (C04-T04).** A track with an
+//! [`ExternalTrack`](crate::plan::ExternalTrack) gets the
+//! instrument's [`InstrumentVoices`] in [`Graph::new`], with a table of its slots. Its notes
+//! start in the lowest free slot at their onset and are released at their end, both
+//! sample-accurately and both on the transport's score position (like dispatch), so a note
+//! that ends where the next starts frees its slot first at any speed. The external voices
+//! render in pieces split at every onset and every release, so each note on and off reaches
+//! them at the same device frame for any block size. An instrument whose output does not depend on how its render calls are cut
+//! then sounds the same for any block size. rustysynth qualifies: it renders lazily in
+//! 64-frame blocks counted from its creation (or last reset), so an event between two
+//! calls takes effect at the same internal block boundary however the calls are cut.
+//! A note with every slot busy is skipped and counted in [`GraphStats::skipped`]; the
+//! compiler already limits a track to the instrument's polyphony, so this is a safety net.
+//! A seek, a loop wrap, Pause, Stop and "stop all audio" release the voices
+//! ([`InstrumentVoices::note_off`]), so their tails ring out as the instrument's envelopes
+//! shape them and nothing clicks (SDR-22); the graph never calls
+//! [`InstrumentVoices::reset`]. Notes that began before a new position are not resumed,
+//! unlike built-in voices. A plan swap starts with fresh voices.
 
+use sonarithm_core::engine::InstrumentVoices;
 use sonarithm_core::{Db, Frames, Hz, Pan, SampleRate, Seconds};
 use sonarithm_dsp::env::{MIN_RAMP, note_ramp, ramp_frames};
 use sonarithm_dsp::smooth::SMOOTHING_TIME;
@@ -144,7 +164,11 @@ pub struct GraphStats {
     pub stolen: u64,
     /// Cues faded out early because [`CUE_SOUNDING`] were already sounding (B03-T09).
     pub cue_fades: u64,
-    /// Voices sounding at the end of the block.
+    /// Notes of external instruments not started because every slot of their track was
+    /// busy (C04-T04). The compiler's polyphony check keeps this at zero for compiled
+    /// Scores.
+    pub skipped: u64,
+    /// Voices sounding at the end of the block, external notes held included.
     pub active_voices: u32,
     /// Peak absolute sample of the last block, left and right.
     pub peak: [f32; 2],
@@ -169,6 +193,12 @@ pub struct GraphConfig {
     /// Whether the master starts at [`STARTUP_LEVEL`] and rises to its level over
     /// [`STARTUP_TIME`], so a stream never opens at full scale (06 §10, NFR-10).
     pub startup_ramp: bool,
+    /// The one bus whose part of the master the graph outputs instead of the master, for
+    /// stem export (C04-T07, 06 §7). The master is still mixed and limited as usual, and
+    /// the stem takes the same bus gain, master gain, duck and limiter gain per frame
+    /// ([`TruePeakLimiter::process_tapped`]), so the stems of every bus sum to the master's
+    /// output. `None` (the default) outputs the master.
+    pub stem: Option<Bus>,
 }
 
 impl GraphConfig {
@@ -179,7 +209,15 @@ impl GraphConfig {
         Self {
             max_block: max_block.max(1),
             startup_ramp: true,
+            stem: None,
         }
+    }
+
+    /// The same settings, outputting `bus`'s part of the master (see [`GraphConfig::stem`]).
+    #[must_use]
+    pub fn with_stem(mut self, bus: Bus) -> Self {
+        self.stem = Some(bus);
+        self
     }
 
     /// An offline render: as [`GraphConfig::new`] but without the start-up ramp, so a file
@@ -238,6 +276,127 @@ struct TrackState {
     pool: VoicePool,
     /// The fading output of voices stolen from `pool` (#443).
     residual: Residual,
+    /// The track's external instrument, if it has one (C04-T04).
+    external: Option<ExternalVoices>,
+}
+
+/// A track's external voices and their slot table (C04-T04). Built off the audio thread;
+/// on it, only the table's entries change.
+struct ExternalVoices {
+    voices: Box<dyn InstrumentVoices>,
+    /// The score frame at which each slot's note is released, or `None` for a free slot.
+    /// Its length is the instrument's polyphony.
+    slots: Box<[Option<u64>]>,
+}
+
+/// The transport at the first frame of a render piece: enough to compute the score
+/// position of each later frame exactly as [`Graph::position`] will.
+#[derive(Clone, Copy)]
+struct Clock {
+    anchor: f64,
+    since: u64,
+    speed: f64,
+    playing: bool,
+}
+
+impl Clock {
+    /// The score position `frames` device frames after the piece's first frame.
+    fn at(self, frames: usize) -> f64 {
+        let since = if self.playing {
+            self.since + frames as u64
+        } else {
+            self.since
+        };
+        #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
+        let since = since as f64;
+        self.anchor + since * self.speed
+    }
+
+    /// Device frames from `position` until score frame `end` (at least 1), as
+    /// [`Graph::frames_to_boundary`] counts them; `usize::MAX` when stopped.
+    fn frames_until(self, end: u64, position: f64) -> usize {
+        if !self.playing {
+            return usize::MAX;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "a non-negative, finite frame distance, saturating"
+        )]
+        let frames = ((end as f64 - position) / self.speed).ceil().max(1.0) as usize;
+        frames
+    }
+}
+
+impl ExternalVoices {
+    /// Starts a note that ends at score frame `end` in the lowest free slot. `false`, and
+    /// nothing starts, when every slot is busy.
+    fn note_on(&mut self, tone: &Tone, track_gain: f32, end: u64) -> bool {
+        let Some((slot, entry)) = self
+            .slots
+            .iter_mut()
+            .enumerate()
+            .find(|(_, entry)| entry.is_none())
+        else {
+            return false;
+        };
+        *entry = Some(end);
+        #[expect(clippy::cast_possible_truncation, reason = "pan is in [−1, 1]")]
+        let pan = tone.position.0 as f32;
+        self.voices
+            .note_on(slot, tone.frequency.0, tone.gain * track_gain, pan);
+        true
+    }
+
+    /// Releases every note whose end is at or before the score `position`.
+    fn release_due(&mut self, position: f64) {
+        for (slot, entry) in self.slots.iter_mut().enumerate() {
+            #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
+            if entry.is_some_and(|end| end as f64 <= position) {
+                *entry = None;
+                self.voices.note_off(slot);
+            }
+        }
+    }
+
+    /// Releases every note now (Pause): their release tails still sound.
+    fn release_all(&mut self) {
+        for (slot, entry) in self.slots.iter_mut().enumerate() {
+            if entry.take().is_some() {
+                self.voices.note_off(slot);
+            }
+        }
+    }
+
+    /// Notes held.
+    fn held(&self) -> usize {
+        self.slots.iter().filter(|entry| entry.is_some()).count()
+    }
+
+    /// Adds the voices' output for the frames of `left` and `right`, whose first frame is
+    /// at `clock`, releasing each note at the first frame whose position reaches its end.
+    /// Bounded: each piece is at least one frame.
+    fn render(&mut self, left: &mut [f32], right: &mut [f32], clock: Clock) {
+        let frames = left.len().min(right.len());
+        let mut done = 0;
+        while done < frames {
+            let position = clock.at(done);
+            self.release_due(position);
+            let next = self
+                .slots
+                .iter()
+                .flatten()
+                .map(|&end| clock.frames_until(end, position))
+                .min()
+                .unwrap_or(usize::MAX);
+            let stop = done.saturating_add(next).min(frames);
+            if let (Some(l), Some(r)) = (left.get_mut(done..stop), right.get_mut(done..stop)) {
+                self.voices.render(l, r);
+            }
+            done = stop;
+        }
+    }
 }
 
 /// What is left of stolen voices' output, fading linearly to zero over [`MIN_RAMP`]
@@ -309,6 +468,10 @@ pub struct Graph {
     master_gain: LinearSmoother,
     duck_gain: LinearSmoother,
     startup: Option<StartupRamp>,
+    /// The bus whose part of the master is output instead of the master (stem export).
+    stem: Option<Bus>,
+    /// That bus's part of the master, `max_block` long; empty without a stem.
+    tap: Stereo,
     limiter: TruePeakLimiter,
     meter: MeterWindow,
     playing: bool,
@@ -337,6 +500,10 @@ impl Graph {
                 next: 0,
                 pool: VoicePool::new(track.voices),
                 residual: Residual::default(),
+                external: track.external.as_ref().map(|external| ExternalVoices {
+                    voices: external.instrument.voices(rate.get()),
+                    slots: vec![None; external.instrument.polyphony()].into_boxed_slice(),
+                }),
             })
             .collect();
         let level = |bus: Bus| {
@@ -359,6 +526,7 @@ impl Graph {
                 events: Vec::new(),
                 breakpoints: Vec::new(),
                 buffers: Vec::new(),
+                external: None,
             },
             cues: VoicePool::new(CUE_SLOTS),
             earcon_track: TrackPlan {
@@ -373,6 +541,7 @@ impl Graph {
                 events: Vec::new(),
                 breakpoints: Vec::new(),
                 buffers: Vec::new(),
+                external: None,
             },
             earcons: VoicePool::new(EARCON_VOICES),
             buses: [stereo(), stereo(), stereo(), stereo()],
@@ -383,6 +552,12 @@ impl Graph {
             master_gain: LinearSmoother::new(1.0, SMOOTHING_TIME, rate),
             duck_gain: LinearSmoother::new(1.0, SMOOTHING_TIME, rate),
             startup: config.startup_ramp.then(|| StartupRamp::new(rate)),
+            stem: config.stem,
+            tap: if config.stem.is_some() {
+                stereo()
+            } else {
+                [Vec::new(), Vec::new()]
+            },
             limiter: TruePeakLimiter::new(rate),
             meter: MeterWindow::new(rate),
             plan,
@@ -517,7 +692,19 @@ impl Graph {
     fn halt(&mut self) {
         let frames = ramp_frames(PAUSE_FADE, self.rate);
         self.fade_all(frames);
+        for external in self.tracks.iter_mut().filter_map(|t| t.external.as_mut()) {
+            external.release_all();
+        }
         self.playing = false;
+    }
+
+    /// Releases every external note (C04-T04) on a seek or loop wrap, so release tails
+    /// ring out as the instrument's envelopes shape them instead of stopping at once, which
+    /// would click (SDR-22). A note that began before the target is not resumed.
+    fn release_external(&mut self) {
+        for external in self.tracks.iter_mut().filter_map(|t| t.external.as_mut()) {
+            external.release_all();
+        }
     }
 
     fn fade_all(&mut self, frames: u32) {
@@ -532,6 +719,7 @@ impl Graph {
     fn seek(&mut self, frame: u64) {
         let frame = frame.min(self.plan.length.0);
         self.fade_all(ramp_frames(SEEK_FADE, self.rate));
+        self.release_external();
         #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
         self.reanchor(frame as f64);
         if self.playing {
@@ -558,7 +746,10 @@ impl Graph {
                 if event.start < earliest {
                     break;
                 }
-                if event.end() > target {
+                // External notes are not resumed part-way (C04-T04).
+                let external = state.external.is_some()
+                    && matches!(event.kind, EventKind::Tone(tone) if tone.external);
+                if event.end() > target && !external {
                     #[expect(
                         clippy::cast_possible_truncation,
                         clippy::cast_sign_loss,
@@ -607,6 +798,8 @@ impl Graph {
                 brightness: 0.5,
                 instrument: cue.instrument,
                 ramp,
+                position: cue.pan,
+                external: false,
             }),
         };
         // At most CUE_SOUNDING cues sound: the oldest one still sounding fades out over the
@@ -689,7 +882,14 @@ impl Graph {
         for chunk in frames.chunks_mut(self.max_block) {
             self.process_block(chunk, &mut peak);
         }
+        let held: usize = self
+            .tracks
+            .iter()
+            .filter_map(|t| t.external.as_ref())
+            .map(ExternalVoices::held)
+            .sum();
         let active: usize = self.tracks.iter().map(|t| t.pool.active()).sum::<usize>()
+            + held
             + self.cues.active()
             + self.earcons.active();
         self.stats.peak = peak;
@@ -762,6 +962,19 @@ impl Graph {
                 if event.start as f64 > position {
                     break;
                 }
+                if let (Some(external), EventKind::Tone(tone)) = (&mut state.external, &event.kind)
+                    && tone.external
+                {
+                    // C04-T04: notes due to end here free their slots first.
+                    external.release_due(position);
+                    if external.note_on(tone, track.gain, event.end()) {
+                        self.stats.dispatched += 1;
+                    } else {
+                        self.stats.skipped += 1;
+                    }
+                    state.next += 1;
+                    continue;
+                }
                 let (voice, stolen) = state.pool.allocate();
                 if stolen {
                     state.residual.add(voice.last_output(), self.declick);
@@ -817,6 +1030,12 @@ impl Graph {
     }
 
     fn render_voices(&mut self, from: usize, to: usize) {
+        let clock = Clock {
+            anchor: self.anchor,
+            since: self.since_anchor,
+            speed: self.speed,
+            playing: self.playing,
+        };
         for (state, track) in self.tracks.iter_mut().zip(&self.plan.tracks) {
             let Some([left, right]) = self.buses.get_mut(track.bus.index()) else {
                 continue;
@@ -829,6 +1048,10 @@ impl Graph {
                 voice.render(left, right, track, self.rate, &mut self.scratch);
             }
             state.residual.render(left, right);
+            // External voices add into the same bus, before its gain, so stems take them too.
+            if let Some(external) = &mut state.external {
+                external.render(left, right, clock);
+            }
         }
         // Live cues play on the data bus (06 §3), live earcons on the earcon bus.
         let [[left, right], _, [earcon_left, earcon_right], _] = &mut self.buses;
@@ -855,16 +1078,41 @@ impl Graph {
 
     fn mix(&mut self, out: &mut [[f32; 2]], peak: &mut [f32; 2]) {
         let [master_left, master_right] = &mut self.master;
+        let [tap_left, tap_right] = &mut self.tap;
         for (left, right) in master_left.iter_mut().zip(master_right.iter_mut()) {
             *left = 0.0;
             *right = 0.0;
         }
-        for ([left, right], gain) in self.buses.iter().zip(&mut self.bus_gains) {
+        for ((bus_id, [left, right]), gain) in Bus::ALL
+            .into_iter()
+            .zip(self.buses.iter())
+            .zip(&mut self.bus_gains)
+        {
             let bus = left.iter().zip(right.iter()).take(out.len());
-            for ((ml, mr), (l, r)) in master_left.iter_mut().zip(master_right.iter_mut()).zip(bus) {
-                let g = gain.next_value();
-                *ml += l * g;
-                *mr += r * g;
+            if self.stem == Some(bus_id) {
+                // Stem export (C04-T07): this bus's part of the master, scaled by the same
+                // smoothed gain as the master's sum.
+                let tap = tap_left.iter_mut().zip(tap_right.iter_mut());
+                for (((ml, mr), (tl, tr)), (l, r)) in master_left
+                    .iter_mut()
+                    .zip(master_right.iter_mut())
+                    .zip(tap)
+                    .zip(bus)
+                {
+                    let g = gain.next_value();
+                    *ml += l * g;
+                    *mr += r * g;
+                    *tl = l * g;
+                    *tr = r * g;
+                }
+            } else {
+                for ((ml, mr), (l, r)) in
+                    master_left.iter_mut().zip(master_right.iter_mut()).zip(bus)
+                {
+                    let g = gain.next_value();
+                    *ml += l * g;
+                    *mr += r * g;
+                }
             }
         }
         let frames = out.len();
@@ -874,20 +1122,54 @@ impl Graph {
         ) else {
             return;
         };
-        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-            let mut g = self.master_gain.next_value() * self.duck_gain.next_value();
-            if let Some(ramp) = &mut self.startup {
-                g *= ramp.next_gain();
+        let stem = match (
+            self.stem.is_some(),
+            tap_left.get_mut(..frames),
+            tap_right.get_mut(..frames),
+        ) {
+            (true, Some(tl), Some(tr)) => Some((tl, tr)),
+            _ => None,
+        };
+        if let Some((tap_left, tap_right)) = stem {
+            for (((l, r), tl), tr) in left
+                .iter_mut()
+                .zip(right.iter_mut())
+                .zip(tap_left.iter_mut())
+                .zip(tap_right.iter_mut())
+            {
+                let mut g = self.master_gain.next_value() * self.duck_gain.next_value();
+                if let Some(ramp) = &mut self.startup {
+                    g *= ramp.next_gain();
+                }
+                *l *= g;
+                *r *= g;
+                *tl *= g;
+                *tr *= g;
             }
-            *l *= g;
-            *r *= g;
-        }
-        // Hearing safety: a true-peak limiter at −1 dBTP on the master (06 §10).
-        self.limiter.process(left, right);
-        for (frame, (l, r)) in out.iter_mut().zip(left.iter().zip(right.iter())) {
-            *frame = [*l, *r];
-            peak[0] = peak[0].max(l.abs());
-            peak[1] = peak[1].max(r.abs());
+            // The master's limiter gain, applied to the stem too.
+            self.limiter
+                .process_tapped(left, right, tap_left, tap_right);
+            for (frame, (l, r)) in out.iter_mut().zip(tap_left.iter().zip(tap_right.iter())) {
+                *frame = [*l, *r];
+                peak[0] = peak[0].max(l.abs());
+                peak[1] = peak[1].max(r.abs());
+            }
+        } else {
+            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+                let mut g = self.master_gain.next_value() * self.duck_gain.next_value();
+                if let Some(ramp) = &mut self.startup {
+                    g *= ramp.next_gain();
+                }
+                *l *= g;
+                *r *= g;
+            }
+            // Hearing safety: a true-peak limiter at −1 dBTP on the master (06 §10).
+            self.limiter.process(left, right);
+            for (frame, (l, r)) in out.iter_mut().zip(left.iter().zip(right.iter())) {
+                *frame = [*l, *r];
+                peak[0] = peak[0].max(l.abs());
+                peak[1] = peak[1].max(r.abs());
+            }
         }
     }
 }

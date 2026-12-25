@@ -40,6 +40,19 @@ const MALLET_SUSTAIN: f64 = 0.3;
 /// A05 provisional value).
 const SQUARE_COMFORT_CUTOFF: f64 = 8_000.0;
 
+/// The clarinet-like preset's low-pass: from 1.4 to 8 times the fundamental over the
+/// brightness range, never above 4 kHz (C04-T03 proposal, INFER, TODO(verify) with HP-21).
+const CLARINET_CUTOFF: (f64, f64, f64) = (0.5, 2.5, 4_000.0);
+
+/// The soft pad's low-pass: from 1 to 4 times the fundamental, never above 2 kHz, so the
+/// sustained pad stays dark (sound-design §11; C04-T03 proposal, INFER, TODO(verify) with
+/// HP-21).
+const PAD_CUTOFF: (f64, f64, f64) = (0.0, 2.0, 2_000.0);
+
+/// The soft pad's onset and release, as multiples of the note's SDR-22 ramp (C04-T03
+/// proposal, INFER, TODO(verify) with HP-21).
+const PAD_RAMP_FACTOR: u32 = 2;
+
 /// The highest partial frequency kept, as a fraction of the sample rate.
 const PARTIAL_LIMIT: f64 = 0.45;
 
@@ -76,10 +89,16 @@ fn brightness_cutoff(
     instrument: Instrument,
     rate: SampleRate,
 ) -> Hz {
-    let mut cutoff = frequency * sonarithm_core::math::exp2(1.0 + 4.0 * brightness.clamp(0.0, 1.0));
-    if instrument == Instrument::Square {
-        cutoff = cutoff.min(SQUARE_COMFORT_CUTOFF);
-    }
+    let brightness = brightness.clamp(0.0, 1.0);
+    let mapped = |(offset, span, cap): (f64, f64, f64)| {
+        (frequency * sonarithm_core::math::exp2(offset + span * brightness)).min(cap)
+    };
+    let cutoff = match instrument {
+        Instrument::ClarinetLike => mapped(CLARINET_CUTOFF),
+        Instrument::SoftPad => mapped(PAD_CUTOFF),
+        Instrument::Square => mapped((1.0, 4.0, SQUARE_COMFORT_CUTOFF)),
+        _ => frequency * sonarithm_core::math::exp2(1.0 + 4.0 * brightness),
+    };
     Hz(cutoff.min(PARTIAL_LIMIT * f64::from(rate.get())))
 }
 
@@ -132,12 +151,14 @@ impl Source {
 
     fn new(instrument: Instrument) -> Self {
         let wave = |waveform| Self::Wave(Oscillator::new(waveform));
+        // Exhaustive, so a new preset cannot fall back to the mallet unnoticed (C04-T03). The
+        // click's source is `Source::click`; it never comes here.
         match instrument {
             Instrument::Sine => wave(Waveform::Sine),
-            Instrument::Square => wave(Waveform::Square),
-            Instrument::Triangle => wave(Waveform::Triangle),
+            Instrument::Square | Instrument::ClarinetLike => wave(Waveform::Square),
+            Instrument::Triangle | Instrument::SoftPad => wave(Waveform::Triangle),
             Instrument::Saw => wave(Waveform::Saw),
-            _ => Self::Mallet {
+            Instrument::Mallet | Instrument::Click => Self::Mallet {
                 phase: 0.0,
                 increment: 0.0,
                 brightness: 0.5,
@@ -739,6 +760,9 @@ fn envelope(
             sustain: MALLET_SUSTAIN,
             ..ramped(ramp, rate)
         },
+        (EventKind::Tone(_), Instrument::SoftPad) => {
+            ramped(ramp.saturating_mul(PAD_RAMP_FACTOR), rate)
+        }
         _ => ramped(ramp, rate),
     };
     if resumed {
@@ -852,6 +876,8 @@ mod tests {
             brightness: 0.5,
             instrument: Instrument::Sine,
             ramp: 240,
+            position: Pan::CENTRE,
+            external: false,
         };
         let event = PlannedEvent {
             start: 0,
@@ -871,6 +897,7 @@ mod tests {
             events: vec![event],
             breakpoints: Vec::new(),
             buffers: Vec::new(),
+            external: None,
         };
         (track, event)
     }
@@ -958,5 +985,93 @@ mod tests {
             "released to silence by the last frame"
         );
         assert!(left[4_800..].iter().all(|s| *s == 0.0));
+    }
+
+    /// Renders one 0.1 s tone of `instrument` at 440 Hz and returns its left channel.
+    fn render_tone(instrument: Instrument, brightness: f32) -> Vec<f32> {
+        let (mut track, mut event) = tone_track();
+        if let EventKind::Tone(tone) = &mut event.kind {
+            tone.instrument = instrument;
+            tone.brightness = brightness;
+        }
+        track.instrument = instrument;
+        track.events = vec![event];
+        let mut voice = Voice::default();
+        voice.start(
+            &event,
+            &track,
+            SampleRate::HZ_48000,
+            Start {
+                offset: 0,
+                speed: 1.0,
+                age: 0,
+                noise_seed: 0,
+            },
+        );
+        let (mut left, mut right) = (vec![0.0; 5_000], vec![0.0; 5_000]);
+        voice.render(
+            &mut left,
+            &mut right,
+            &track,
+            SampleRate::HZ_48000,
+            &mut vec![0.0; 256],
+        );
+        left
+    }
+
+    /// SDR-22 (MUST): every preset's tone ramps in and out over at least the minimum ramp,
+    /// and the soft pad's ramps are longer than the note's (C04-T03 proposal).
+    #[test]
+    fn sdr_22_every_preset_ramps_in_and_out() {
+        let ramp = 240;
+        let rate = SampleRate::HZ_48000;
+        let (_, event) = tone_track();
+        for instrument in Instrument::ALL {
+            let params = envelope(event.kind, instrument, ramp, rate, false);
+            assert!(params.attack.0 >= MIN_RAMP.0, "{instrument:?} attack");
+            assert!(params.release.0 >= MIN_RAMP.0, "{instrument:?} release");
+        }
+        let pad = envelope(event.kind, Instrument::SoftPad, ramp, rate, false);
+        let plain = envelope(event.kind, Instrument::Sine, ramp, rate, false);
+        assert!(pad.attack.0 > plain.attack.0 && pad.release.0 > plain.release.0);
+    }
+
+    /// SDR-29: the BLV square keeps its comfort low-pass at 8 kHz; the clarinet-like and
+    /// soft-pad presets are darker still (sound-design §11; C04-T03 proposals).
+    #[test]
+    fn sdr_29_blv_square_and_new_presets_keep_their_low_pass_caps() {
+        let rate = SampleRate::HZ_48000;
+        let square = brightness_cutoff(4_000.0, 1.0, Instrument::Square, rate);
+        assert!(square.0 <= SQUARE_COMFORT_CUTOFF);
+        let clarinet = brightness_cutoff(4_000.0, 1.0, Instrument::ClarinetLike, rate);
+        assert!(clarinet.0 <= CLARINET_CUTOFF.2);
+        let pad = brightness_cutoff(4_000.0, 1.0, Instrument::SoftPad, rate);
+        assert!(pad.0 <= PAD_CUTOFF.2);
+        for brightness in [0.0, 0.5, 1.0] {
+            let at = |instrument| brightness_cutoff(220.0, brightness, instrument, rate).0;
+            assert!(at(Instrument::SoftPad) < at(Instrument::ClarinetLike));
+            assert!(at(Instrument::ClarinetLike) < at(Instrument::Square));
+        }
+    }
+
+    /// C04-T03: each new preset sounds, with its own waveform and filter (not the mallet's
+    /// fallback), and ends silent.
+    #[test]
+    fn the_new_presets_sound_and_differ_from_the_mallet() {
+        let mallet = render_tone(Instrument::Mallet, 0.5);
+        for instrument in [Instrument::ClarinetLike, Instrument::SoftPad] {
+            let samples = render_tone(instrument, 0.5);
+            assert!(
+                samples.iter().any(|s| s.abs() > 0.05),
+                "{instrument:?} is silent"
+            );
+            assert!(samples.iter().all(|s| s.is_finite()));
+            assert_ne!(samples, mallet, "{instrument:?} fell back to the mallet");
+            assert!(samples[4_800..].iter().all(|s| *s == 0.0));
+        }
+        assert_ne!(
+            render_tone(Instrument::ClarinetLike, 0.5),
+            render_tone(Instrument::Square, 0.5)
+        );
     }
 }
