@@ -372,11 +372,12 @@ impl Shared {
         let Some(mut project) = pending else {
             return true;
         };
-        // Embedded data needs no folder to be relative to.
-        let anchor = saves.root.join(format!("{SAVE}0.{EXTENSION}"));
-        let written = project::fill_fingerprints(&mut project)
-            .and_then(|()| project::write(&project, &anchor, true))
-            .is_ok_and(|bytes| saves.write(&bytes).is_ok());
+        // The links of unavailable data start from the folder the autosave lies in.
+        let written = saves.claim().is_ok_and(|dir| {
+            project::fill_fingerprints(&mut project)
+                .and_then(|()| project::write(&project, &save_path(&dir, 0), true))
+                .is_ok_and(|bytes| saves.write(&bytes).is_ok())
+        });
         let mut state = locked(&self.state);
         state.last = Some(Instant::now());
         if !written && state.pending.is_none() {

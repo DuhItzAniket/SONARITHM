@@ -432,6 +432,134 @@ fn b05_t09_autosaves_of_older_versions_are_offered_too() {
     assert!(next.offered().is_empty());
 }
 
+/// The first dataset's manifest entry in the project file at `path`.
+fn first_entry(path: &Path) -> Value {
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let manifest: Value =
+        serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+    manifest["datasets"][0].clone()
+}
+
+/// A project in `<dir>/old` linked to `<dir>/raw/temps.csv`, which has gone since; returns
+/// the project's file and the data's.
+fn with_missing_data(dir: &Path) -> (PathBuf, PathBuf) {
+    for folder in ["old", "raw", "new"] {
+        std::fs::create_dir_all(dir.join(folder)).unwrap();
+    }
+    let data = csv(&dir.join("raw"), "temps.csv");
+    let file = dir.join("old").join("p.sonarithm");
+    let mut copy = Running::start(dir);
+    copy.open(&data);
+    copy.set_spec("first");
+    copy.save_as(&file, false);
+    copy.app.shutdown();
+    assert_eq!(first_entry(&file)["link"], "../raw/temps.csv");
+    std::fs::rename(&data, dir.join("raw").join("away.csv")).unwrap();
+    (file, data)
+}
+
+#[test]
+fn b05_t09_the_link_of_missing_data_still_leads_to_it_from_another_folder() {
+    let dir = TempDir::new("ui-relocated");
+    let (file, data) = with_missing_data(dir.path());
+    let mut copy = Running::start(dir.path());
+    let opened = copy.ok("project_open", json!({ "path": file }));
+    assert_eq!(opened["datasets"][0]["available"], false);
+    // Two levels down, so that the recorded link would lead nowhere.
+    let deeper = dir.path().join("new").join("deeper");
+    std::fs::create_dir_all(&deeper).unwrap();
+    let moved = deeper.join("p.sonarithm");
+    let saved = copy.save_as(&moved, false);
+    assert_eq!(saved["diagnostics"], json!([]), "nothing is lost");
+    assert_eq!(first_entry(&moved)["link"], "../../raw/temps.csv");
+    // The old project is as it was.
+    assert_eq!(first_entry(&file)["link"], "../raw/temps.csv");
+    // The file comes back unchanged: both open with it.
+    std::fs::rename(dir.path().join("raw").join("away.csv"), &data).unwrap();
+    for path in [&moved, &file] {
+        let opened = copy.ok("project_open", json!({ "path": path }));
+        assert_eq!(opened["datasets"][0]["available"], true);
+        assert_eq!(opened["datasets"][0]["linked"], true);
+    }
+}
+
+#[test]
+fn b05_t09_missing_data_is_relinked_after_a_save_elsewhere_and_a_recovery() {
+    let dir = TempDir::new("ui-relocated-relink");
+    let (file, data) = with_missing_data(dir.path());
+    let mut copy = Running::start(dir.path());
+    copy.ok("project_open", json!({ "path": file }));
+    copy.save_as(&dir.path().join("p.sonarithm"), false);
+    copy.set_spec("second");
+    assert!(copy.app.autosave_now());
+    // Back with other values, so that it opens nowhere by itself.
+    std::fs::write(&data, "day,temp\n1,1\n2,2\n3,3\n").unwrap();
+    let check = copy.ok("dataset_relink_check", json!({ "id": "d1" }));
+    assert_eq!(check["rows"], 3);
+    copy.crash();
+
+    let mut next = Running::start(dir.path());
+    let id = next.offered()[0]["id"].clone();
+    let recovered = next.recover(&id);
+    assert_eq!(recovered["datasets"][0]["available"], false);
+    let check = next.ok("dataset_relink_check", json!({ "id": "d1" }));
+    assert_eq!(check["rows"], 3, "the recovered link leads to the file");
+    let relinked = next.ok("dataset_relink", json!({ "id": "d1" }));
+    assert_eq!(relinked["project"]["datasets"][0]["available"], true);
+}
+
+#[test]
+fn b05_t09_a_link_that_cannot_be_written_is_left_out_and_named() {
+    let dir = TempDir::new("ui-unlinkable");
+    let (file, _) = with_missing_data(dir.path());
+    // Stands for a file on another drive: no relative path leads to it either.
+    let link = "Q:/private/temps.csv";
+    let crafted = dir.path().join("old").join("crafted.sonarithm");
+    with_link(&file, &crafted, link);
+    let mut copy = Running::start(dir.path());
+    copy.ok("project_open", json!({ "path": crafted }));
+    let moved = dir.path().join("new").join("p.sonarithm");
+    let saved = copy.save_as(&moved, false);
+    let warnings = saved["diagnostics"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0]["code"], "SNR-APP-034");
+    let message = warnings[0]["message"].as_str().unwrap();
+    assert!(message.contains("`temps.csv`"), "{message}");
+    assert!(!message.contains("private"), "file names only: {message}");
+    let entry = first_entry(&moved);
+    assert_eq!(entry["storage"], "linked");
+    assert_eq!(entry["link"], Value::Null);
+    assert_eq!(entry["name"], "temps.csv");
+    // It opens, with the data unavailable, and can be saved again.
+    let opened = copy.ok("project_open", json!({ "path": moved }));
+    assert_eq!(opened["datasets"][0]["available"], false);
+    copy.set_spec("second");
+    copy.save().unwrap();
+}
+
+/// A copy of the project file `from` at `to` whose first dataset has `link`.
+fn with_link(from: &Path, to: &Path, link: &str) {
+    use std::io::{Read as _, Write as _};
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(from).unwrap()).unwrap();
+    let mut out = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    for index in 0..archive.len() {
+        let mut member = archive.by_index(index).unwrap();
+        let name = member.name().to_owned();
+        let mut bytes = Vec::new();
+        member.read_to_end(&mut bytes).unwrap();
+        if name == "manifest.json" {
+            let mut manifest: Value = serde_json::from_slice(&bytes).unwrap();
+            manifest["datasets"][0]["link"] = json!(link);
+            bytes = serde_json::to_vec(&manifest).unwrap();
+        }
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        out.start_file(name, options).unwrap();
+        out.write_all(&bytes).unwrap();
+    }
+    out.finish().unwrap();
+}
+
 /// How many autosaves lie in every session's folder.
 fn on_disk(dir: &Path) -> usize {
     let Ok(sessions) = std::fs::read_dir(dir.join("data").join("autosave")) else {

@@ -8,7 +8,7 @@ Branch `b05-project-ui`, with the spec editor's fixes merged from `b05-on-next` 
 - App core: `project_get`, `project_data_choice`, `project_changed`, `overwrite` on `project_save_as`, `SNR-APP-101`, and the new fields of `ProjectSummary`.
 - `crates/sonarithm-app/src/autosave.rs`: a folder and a lock for each session, the newest autosave of each crashed one, and the thread that writes them.
 - Host: `close_requested`, `close_window`, the 5 s rule and the window's title.
-- Tests: `crates/sonarithm-app/tests/project_ui.rs` (14), one each in `settings.rs` and `app/projects.rs`, five in `src-tauri/src/close.rs`; `contract.rs` and `projects.rs` follow the new recovery rules.
+- Tests: `crates/sonarithm-app/tests/project_ui.rs` (14), one each in `settings.rs` and `app/projects.rs`, two in `project.rs`, five in `src-tauri/src/close.rs`; `contract.rs` and `projects.rs` follow the new recovery rules.
 
 ## Decided while writing
 
@@ -24,7 +24,7 @@ Branch `b05-project-ui`, with the spec editor's fixes merged from `b05-on-next` 
 
 - Save as recorded a data choice for a project without data, so data opened later would have been stored unasked. A test covers it.
 - A Save as that failed had already renamed an untitled project. It changes nothing now.
-- **Not fixed:** a linked dataset that is unavailable keeps its link as written, relative to the project's old folder. Save as to another folder therefore breaks it for good.
+- A linked dataset that is unavailable kept its link as written, relative to the project's old folder, so Save as to another folder broke it for good. The link is now written again from the new folder, in autosaves too; one that cannot be (another drive) is left out and the file named (RFC-0002 §15).
 
 ## Next steps
 

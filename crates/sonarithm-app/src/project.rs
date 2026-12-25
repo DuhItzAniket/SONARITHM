@@ -224,6 +224,9 @@ pub struct ProjectDataset {
     pub linked: bool,
     /// The link as recorded, kept for linked data that is unavailable.
     pub link: Option<String>,
+    /// The canonical folder `link` starts from: the one of the file it was read from, which
+    /// need not be the folder the project is saved to next.
+    pub link_folder: Option<PathBuf>,
     /// The fingerprint the manifest records (A04-T09).
     pub fingerprint: String,
     /// The scheme of `fingerprint` (RFC-0008 §6): this build's
@@ -254,6 +257,7 @@ impl ProjectDataset {
             origin: None,
             linked: false,
             link: None,
+            link_folder: None,
             fingerprint,
             fingerprint_scheme: FINGERPRINT_SCHEME,
             file: None,
@@ -394,6 +398,59 @@ fn relative(from_dir: &Path, to: &Path) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
+/// `folder` in the canonical form links are computed in; as it is when it does not exist.
+fn canonical_folder(folder: &Path) -> PathBuf {
+    std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
+}
+
+/// Whether `link` has the form a project may record: relative, with `/` separators.
+fn is_relative_link(link: &str) -> bool {
+    !link.is_empty()
+        && !link.starts_with('/')
+        && !link.contains('\\')
+        && !link.contains(':')
+        && !link.contains('\0')
+}
+
+/// The link from `folder` (canonical) to the file the unavailable `dataset`'s link names,
+/// which need not exist; `None` when no relative path leads there (RFC-0002 §15). From the
+/// folder the link was read in, it is the link as recorded.
+fn link_from(folder: &Path, dataset: &ProjectDataset) -> Option<String> {
+    let link = dataset.link.as_deref()?;
+    let from = match &dataset.link_folder {
+        Some(from) if from != folder => from,
+        _ => return Some(link.to_owned()),
+    };
+    if !is_relative_link(link) {
+        return None;
+    }
+    let mut target = from.clone();
+    for part in link.split('/') {
+        match part {
+            "" | "." => {}
+            // At the root it stays there, as the OS does.
+            ".." => {
+                target.pop();
+            }
+            part => target.push(part),
+        }
+    }
+    relative(folder, &target)
+}
+
+/// The names of the unavailable linked datasets whose link cannot be written from
+/// `target`'s folder: [`write()`] records them without one, so they stay unavailable.
+pub(crate) fn lost_links<'a>(project: &'a Project, target: &Path) -> Vec<&'a str> {
+    let folder = canonical_folder(target.parent().unwrap_or_else(|| Path::new("")));
+    project
+        .datasets
+        .iter()
+        .filter(|dataset| dataset.linked && dataset.table.is_none() && dataset.link.is_some())
+        .filter(|dataset| link_from(&folder, dataset).is_none())
+        .map(|dataset| file_name(&dataset.name))
+        .collect()
+}
+
 /// Whether a spec's `file` source names an absolute path (RFC-0002 §4).
 fn has_absolute_file_source(spec: &str) -> bool {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(spec) else {
@@ -411,7 +468,8 @@ fn has_absolute_file_source(spec: &str) -> bool {
 
 /// The bundle bytes of `project`, to be saved at `target` (whose folder anchors links).
 /// With `embed_all`, every dataset is embedded; otherwise each is stored as its `linked`
-/// says (RFC-0002 §15).
+/// says (RFC-0002 §15). Unavailable linked data stays linked either way; its link is
+/// written from the new folder, or left out where none can lead there.
 ///
 /// # Errors
 ///
@@ -419,14 +477,14 @@ fn has_absolute_file_source(spec: &str) -> bool {
 /// `SNR-APP-010`-class write errors as `SNR-APP-022`, and an unavailable dataset as
 /// `SNR-APP-034`.
 pub fn write(project: &Project, target: &Path, embed_all: bool) -> Result<Vec<u8>, IpcError> {
-    let folder = target.parent().unwrap_or_else(|| Path::new(""));
+    let folder = canonical_folder(target.parent().unwrap_or_else(|| Path::new("")));
     let mut members: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let specs = spec_members(project, &mut members)?;
     let datasets = project
         .datasets
         .iter()
         .filter(|dataset| dataset.kept.is_none())
-        .map(|dataset| dataset_member(dataset, folder, embed_all, &mut members))
+        .map(|dataset| dataset_member(dataset, &folder, embed_all, &mut members))
         .collect::<Result<Vec<_>, _>>()?;
     let kept: Vec<&serde_json::Value> = project
         .datasets
@@ -545,7 +603,7 @@ fn dataset_member(
         let link = match (&dataset.origin, &dataset.table) {
             // Each dataset keeps its own storage (RFC-0002 §15) unless all are embedded.
             (Some(origin), Some(_)) if dataset.linked && !embed_all => {
-                Some(relative(folder, origin).ok_or_else(|| {
+                Some(Some(relative(folder, origin).ok_or_else(|| {
                     IpcError::new(
                         &codes::PROJECT_PATH,
                         format!(
@@ -554,10 +612,10 @@ fn dataset_member(
                             dataset.name
                         ),
                     )
-                })?)
+                })?))
             }
-            // Unavailable linked data keeps its link and is never embedded (RFC-0002 §4).
-            (_, None) if dataset.linked => dataset.link.clone(),
+            // Unavailable linked data stays linked and is never embedded (RFC-0002 §4).
+            (_, None) if dataset.linked => Some(link_from(folder, dataset)),
             _ => None,
         };
         if let Some(link) = link {
@@ -566,7 +624,7 @@ fn dataset_member(
                 name: dataset.name.clone(),
                 storage: Storage::Linked,
                 path: None,
-                link: Some(link),
+                link,
                 function: None,
                 fingerprint: dataset.fingerprint.clone(),
                 fingerprint_scheme: dataset.fingerprint_scheme,
@@ -830,6 +888,7 @@ pub fn open(path: &Path, table_ids: &mut dyn FnMut() -> u32) -> Result<Opened, I
             origin: None,
             linked: false,
             link: None,
+            link_folder: None,
             fingerprint: value["fingerprint"].as_str().unwrap_or_default().to_owned(),
             fingerprint_scheme: value["fingerprintScheme"]
                 .as_u64()
@@ -1005,6 +1064,7 @@ fn embedded(
         origin: None,
         linked: false,
         link: None,
+        link_folder: None,
         fingerprint,
         fingerprint_scheme: FINGERPRINT_SCHEME,
         file: None,
@@ -1047,6 +1107,7 @@ fn function_dataset(
             origin: None,
             linked: false,
             link: None,
+            link_folder: None,
             fingerprint: entry.fingerprint.clone(),
             fingerprint_scheme: entry.fingerprint_scheme,
             file: None,
@@ -1075,6 +1136,7 @@ fn function_dataset(
         origin: None,
         linked: false,
         link: None,
+        link_folder: None,
         fingerprint,
         fingerprint_scheme: FINGERPRINT_SCHEME,
         file: None,
@@ -1155,6 +1217,7 @@ fn linked_dataset(
         origin: None,
         linked: true,
         link: entry.link.clone(),
+        link_folder: Some(canonical_folder(folder)),
         fingerprint: entry.fingerprint.clone(),
         fingerprint_scheme: entry.fingerprint_scheme,
         file: recorded.clone(),
@@ -1296,12 +1359,7 @@ fn file_name(name: &str) -> &str {
 /// a regular file); `Err` says why not, in words that follow the file name.
 fn resolve_link(folder: &Path, link: Option<&str>) -> Result<PathBuf, String> {
     let link = link.ok_or("has no link")?;
-    let relative_only = !link.is_empty()
-        && !link.starts_with('/')
-        && !link.contains('\\')
-        && !link.contains(':')
-        && !link.contains('\0');
-    if !relative_only {
+    if !is_relative_link(link) {
         return Err("has a link that is not relative".to_owned());
     }
     let mut target = folder.to_path_buf();
@@ -1509,6 +1567,65 @@ mod tests {
         assert_eq!(
             relative(base, Path::new("/home/u/projects/p/a.csv")).as_deref(),
             Some("a.csv")
+        );
+    }
+
+    fn unavailable(link: &str, folder: &Path) -> ProjectDataset {
+        ProjectDataset {
+            id: "d1".to_owned(),
+            name: "a.csv".to_owned(),
+            table: None,
+            origin: None,
+            linked: true,
+            link: Some(link.to_owned()),
+            link_folder: Some(folder.to_path_buf()),
+            fingerprint: String::new(),
+            fingerprint_scheme: FINGERPRINT_SCHEME,
+            file: None,
+            rows: 1,
+            function: None,
+            kept: None,
+        }
+    }
+
+    #[test]
+    fn b05_t09_a_link_is_written_again_from_another_folder() {
+        let from = Path::new("/home/u/projects/p");
+        let link = |link: &str, to: &str| link_from(Path::new(to), &unavailable(link, from));
+        let expected = |link: &str| Some(link.to_owned());
+        assert_eq!(link("a.csv", "/home/u"), expected("projects/p/a.csv"));
+        assert_eq!(
+            link("../raw/a.csv", "/home/u/projects/p/copy"),
+            expected("../../raw/a.csv")
+        );
+        // The same folder keeps it as recorded, whatever it is.
+        assert_eq!(link("./a.csv", "/home/u/projects/p"), expected("./a.csv"));
+        // Above the root is the root.
+        assert_eq!(
+            link("../../../../../../a.csv", "/home"),
+            expected("../a.csv")
+        );
+        // Never made into a path of its own.
+        assert_eq!(link("/etc/a.csv", "/home/u"), None);
+        assert_eq!(link("C:/a.csv", "/home/u"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn b05_t09_no_link_leads_to_another_drive() {
+        let dataset = unavailable("raw/a.csv", Path::new(r"\\?\C:\projects"));
+        assert_eq!(link_from(Path::new(r"\\?\D:\backup"), &dataset), None);
+        assert_eq!(
+            link_from(Path::new(r"\\?\C:\backup"), &dataset).as_deref(),
+            Some("../projects/raw/a.csv")
+        );
+        let project = Project {
+            datasets: vec![dataset],
+            ..Project::default()
+        };
+        assert_eq!(
+            lost_links(&project, Path::new(r"\\?\D:\backup\p.sonarithm")),
+            ["a.csv"]
         );
     }
 

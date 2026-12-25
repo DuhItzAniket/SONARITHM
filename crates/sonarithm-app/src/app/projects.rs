@@ -217,6 +217,7 @@ impl App {
                 origin: open.origin.clone(),
                 linked: stored(open) == Stored::Linked,
                 link: None,
+                link_folder: None,
                 fingerprint: String::new(),
                 fingerprint_scheme: sonarithm_data::FINGERPRINT_SCHEME,
                 file: open.file.clone(),
@@ -458,13 +459,25 @@ impl App {
         } else {
             project::save_new(&project, path, false)?;
         }
+        let lost: Vec<IpcError> = project::lost_links(&project, path)
+            .into_iter()
+            .map(|name| {
+                IpcError::new(
+                    &codes::LINKED_DATA,
+                    format!(
+                        "The project's folder cannot link to `{name}`, which may be on another \
+                         drive, so the saved project has no link to it and it stays unavailable."
+                    ),
+                )
+            })
+            .collect();
         for open in self.datasets.values_mut() {
             open.stored = stored.get(&open.summary.id).copied();
         }
         self.project.name = project.name;
         self.project.path = Some(path.to_path_buf());
         self.project.unsaved = false;
-        self.project.warnings.clear();
+        self.project.warnings = lost;
         self.autosaves.discard();
         self.remember(path);
         Ok(())

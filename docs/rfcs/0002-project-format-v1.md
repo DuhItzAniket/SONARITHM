@@ -283,6 +283,7 @@ No data member is written: the definition is the dataset. The manifest stays can
 - **The choice for new data** is the project's: none yet, embed, or link. Save as sets it when the project has data, and so does the first Save that has to ask. A project just opened has the choice its data shows: embed when all of it is embedded, link when all of it is linked, and none when it has no data or both kinds. Function datasets (§12) and entries of an unknown storage say nothing about it.
 - **With no choice, data is never copied or linked silently:** the save is refused with `SNR-APP-101` until the user has chosen.
 - Save as applies its choice to every dataset. Data that came from no file cannot be linked and is embedded, and the dialog says so. A recovered project has no choice yet: its autosave embedded everything, but the user did not decide that.
+- **A link of unavailable data follows the project.** Saved to another folder, an autosave included, the link is written again from the new folder to the same file, which need not exist. Where no relative path leads there (another drive), the entry is written without `link`, never with one that points elsewhere, and the save warns with `SNR-APP-034`, naming the file. A reader has always treated a linked entry without `link` as unavailable. Relinking follows the link from the folder it was read in, so it works after such a save, and after a recovery.
 
 **Autosaves.** §8 kept one rotation for all sessions, and a save or a clean exit emptied it, so someone who had not yet answered the recovery offer lost the recovered work without being told.
 
@@ -294,7 +295,7 @@ No data member is written: the definition is the dataset. The manifest stays can
 - A crash can still lose the changes of the last 30 s.
 - A session without a spec has no autosave, since a project needs one.
 
-**Tests** (`crates/sonarithm-app/tests/project_ui.rs`): Save after "include the data" still embeds; a mixed project keeps each dataset as it was; a project without data asks once before it copies any; an unanswered recovery offer survives a save and a clean exit; a second copy of the app is not offered the first one's autosaves; the timer writes the last change and nothing more; `overwrite: false` never replaces a file.
+**Tests** (`crates/sonarithm-app/tests/project_ui.rs`): Save after "include the data" still embeds; a mixed project keeps each dataset as it was; a project without data asks once before it copies any; an unanswered recovery offer survives a save and a clean exit; a second copy of the app is not offered the first one's autosaves; the timer writes the last change and nothing more; `overwrite: false` never replaces a file; the link of unavailable data still leads to its file after Save as to another folder, and a link that cannot be written is named.
 
 ## Drawbacks
 
