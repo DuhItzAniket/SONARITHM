@@ -248,12 +248,37 @@ test("apply resets the text history as soon as the spec is set, before the compi
     }),
   );
   const store = new SpecStore(client);
-  const outcome = store.apply(SPEC, () => order.push("reset"));
+  const outcome = store.applyDraft(SPEC, () => order.push("reset"));
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(order, ["reset"]);
   release();
   assert.equal((await outcome).kind, "applied");
   assert.deepEqual(order, ["reset", "compiled"]);
+});
+
+test("only the editor's own Apply gives it a new base, in the same update as the text", async () => {
+  const client = await connect(
+    createMockTransport({
+      spec_set: (request) => ({
+        reply: "spec" as const,
+        text: request.args.text,
+        undoToken: 1,
+      }),
+    }),
+  );
+  const store = new SpecStore(client);
+  const seen: (string | null)[][] = [];
+  store.subscribe(() => {
+    const { text, applied } = store.snapshot();
+    seen.push([text, applied?.text ?? null]);
+  });
+  await store.applyDraft(SPEC, () => undefined);
+  assert.deepEqual(seen[0], [SPEC, SPEC]);
+  // A chart's template replaces the spec from outside: the editor keeps its base.
+  const template = `${SPEC} `;
+  await store.apply(template);
+  assert.equal(store.snapshot().text, template);
+  assert.equal(store.snapshot().applied?.text, SPEC);
 });
 
 test("commands queued for an editor that fails to load each say it is not available", () => {
