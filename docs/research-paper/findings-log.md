@@ -1589,6 +1589,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** #518, C02-T08, C02-T10
 - **Papers:** none
 
+### F-245 · React Aria gives the focus back to a tab or a row some milliseconds after its own restore, so a command that waits for it can still lose the focus
+
+- **Date:** 2026-12-25 · **Phase:** B02 code (maintenance, #528) · **Type:** engineering (accessibility) · **Status:** resolved
+- **Statement:** when a dialog closes, React Aria 3.53 restores the focus in the next animation frame, and only if it is still on the page's body. For an opener in a collection (a tab, a table or menu row), that restore only sets the collection's state; the element takes the focus later, in a React effect, without checking whether the focus has moved on. A palette command run in between has its focus taken back.
+  - **First fix (f1d986d8):** it waited for the focus to return to the opener. It read the opener in a layout effect, which StrictMode runs twice in development. When React Aria is in its keyboard mode, the palette's field has the focus by the second run, so the "opener" was the palette's own field, and the wait ended at once.
+  - **How it showed:** Playwright presses Enter for 0 ms, which kept Chromium and WebKit out of that mode. CI's Firefox failed. Holding Enter for 60 ms, as a person does, reproduced the failure in Chromium in every round after the first. Without StrictMode, as shipped, it did not occur.
+  - **The fix:** the palette gives the focus back itself, in a microtask after its content unmounts, then runs the command. Both happen before any frame, so React Aria finds the focus off the body and restores nothing. Nothing waits.
+- **Evidence:** `apps/desktop/src/commands/CommandPalette.tsx` (`RunWhenGone`); `e2e/palette-focus.spec.ts`, which now also holds Enter for 100 ms: 3 of 3 runs fail on the old code in Chromium, and 4 of 4 pass on the new code in Chromium and in WebKit; React Aria's `FocusScope`, `useSelectableCollection` and `useSelectableItem` sources.
+- **Evidence level / confidence:** EV-C / Strong for the cause in Chromium. That CI's Firefox failed for the same reason is inferred, since Firefox does not start on this PC: the symptom, the code path and the failure on an early round agree. CI's next Firefox run is the check.
+- **Affects:** B02-T07, #528
+- **Papers:** none
+
 ### F-252 · Raising the workspace `rust-version` made cargo re-pick dependency edges among versions already locked
 
 - **Date:** 2026-12-07 · **Phase:** maintenance (RUSTSEC-2026-0628, ADR-0034) · **Type:** engineering (supply chain, reproducibility) · **Status:** new
