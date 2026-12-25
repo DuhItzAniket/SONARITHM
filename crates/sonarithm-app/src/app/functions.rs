@@ -146,6 +146,7 @@ impl App {
                 summary: summary.clone(),
                 bundle: function.into_bundle(),
                 origin: None,
+                stored: None,
                 chart: None,
                 function: Some(source),
                 function_info: Some(info.clone()),

@@ -108,6 +108,7 @@ impl App {
                 summary: summary.clone(),
                 bundle: read.loaded.bundle,
                 origin: Some(read.origin),
+                stored: Some(super::Stored::Linked),
                 chart: None,
                 function: None,
                 function_info: None,

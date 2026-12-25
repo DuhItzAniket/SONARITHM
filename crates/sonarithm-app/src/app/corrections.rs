@@ -61,7 +61,7 @@ impl ChartState {
         self.points = super::points::point_list(data);
     }
 
-    fn has_content(&self) -> bool {
+    pub(super) fn has_content(&self) -> bool {
         !self.file.edits.is_empty() || self.file.calibration.is_some()
     }
 }

@@ -611,6 +611,53 @@ pub(crate) fn write_atomically(
     write_atomically_with(target, bytes, fault, || Ok(()))
 }
 
+/// Why [`write_new_atomically`] wrote nothing.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum WriteNew {
+    /// There is a file at the target already.
+    Exists,
+    /// The file system's error, in words.
+    Failed(String),
+}
+
+/// Writes `bytes` to `target` only if no file is there. The operating system creates the
+/// target in one step that fails when it exists; the flushed temporary file then takes its
+/// place, so the whole content appears at once.
+pub(crate) fn write_new_atomically(target: &Path, bytes: &[u8]) -> Result<(), WriteNew> {
+    let (mut exists, mut created) = (false, false);
+    let result = write_atomically_with(target, bytes, None, || {
+        match std::fs::File::create_new(target).map(drop) {
+            Ok(()) => {
+                created = true;
+                Ok(())
+            }
+            Err(err) => {
+                exists = err.kind() == std::io::ErrorKind::AlreadyExists;
+                Err(err.to_string())
+            }
+        }
+    });
+    result.map_err(|detail| {
+        let _ = std::fs::remove_file(temp_path(target));
+        // Our own empty file goes too; one that someone has filled meanwhile stays.
+        if created && std::fs::metadata(target).is_ok_and(|m| m.len() == 0) {
+            let _ = std::fs::remove_file(target);
+        }
+        if exists {
+            WriteNew::Exists
+        } else {
+            WriteNew::Failed(detail)
+        }
+    })
+}
+
+/// The temporary file beside `target`.
+fn temp_path(target: &Path) -> PathBuf {
+    let mut temp = target.as_os_str().to_owned();
+    temp.push(".tmp");
+    PathBuf::from(temp)
+}
+
 fn write_atomically_with(
     target: &Path,
     bytes: &[u8],
@@ -618,9 +665,7 @@ fn write_atomically_with(
     before_rename: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
     let io = |err: std::io::Error| err.to_string();
-    let mut temp = target.as_os_str().to_owned();
-    temp.push(".tmp");
-    let temp = PathBuf::from(temp);
+    let temp = temp_path(target);
     {
         let mut file = std::fs::File::create(&temp).map_err(io)?;
         if fault == Some(Fault::PartialTemp) {
@@ -765,6 +810,27 @@ mod tests {
         let text = serde_json::to_string(&settings).unwrap_or_default();
         let back: Settings = serde_json::from_str(&text).unwrap_or_default();
         assert_eq!(back, settings);
+    }
+
+    /// B05-T09: the write itself refuses, so a file that appears after every check is not
+    /// replaced either.
+    #[test]
+    fn b05_t09_a_new_file_is_only_ever_created() {
+        let dir = TempDir::new("write-new");
+        let target = dir.path().join("p.sonarithm");
+        assert_eq!(write_new_atomically(&target, b"mine"), Ok(()));
+        assert_eq!(std::fs::read(&target).ok(), Some(b"mine".to_vec()));
+        assert_eq!(
+            write_new_atomically(&target, b"other"),
+            Err(WriteNew::Exists)
+        );
+        assert_eq!(std::fs::read(&target).ok(), Some(b"mine".to_vec()));
+        assert!(!temp_path(&target).exists(), "no temporary file is left");
+        let nowhere = dir.path().join("missing").join("p.sonarithm");
+        assert!(matches!(
+            write_new_atomically(&nowhere, b"mine"),
+            Err(WriteNew::Failed(_))
+        ));
     }
 
     #[test]

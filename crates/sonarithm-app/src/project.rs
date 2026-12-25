@@ -219,7 +219,8 @@ pub struct ProjectDataset {
     pub table: Option<Table>,
     /// The canonical file it came from, when it came from one: the target of a link.
     pub origin: Option<PathBuf>,
-    /// Whether the project links it rather than embedding it.
+    /// Whether the project links it rather than embedding it. Data with no `origin` that is
+    /// loaded is embedded all the same.
     pub linked: bool,
     /// The link as recorded, kept for linked data that is unavailable.
     pub link: Option<String>,
@@ -409,8 +410,8 @@ fn has_absolute_file_source(spec: &str) -> bool {
 }
 
 /// The bundle bytes of `project`, to be saved at `target` (whose folder anchors links).
-/// With `embed_all`, every dataset is embedded; otherwise datasets that came from a file
-/// are linked.
+/// With `embed_all`, every dataset is embedded; otherwise each is stored as its `linked`
+/// says (RFC-0002 §15).
 ///
 /// # Errors
 ///
@@ -542,8 +543,8 @@ fn dataset_member(
             });
         }
         let link = match (&dataset.origin, &dataset.table) {
-            // Data from a file is linked unless the user embeds everything.
-            (Some(origin), Some(_)) if !embed_all => {
+            // Each dataset keeps its own storage (RFC-0002 §15) unless all are embedded.
+            (Some(origin), Some(_)) if dataset.linked && !embed_all => {
                 Some(relative(folder, origin).ok_or_else(|| {
                     IpcError::new(
                         &codes::PROJECT_PATH,
@@ -645,6 +646,53 @@ fn zip_members(manifest: &str, members: &BTreeMap<String, Vec<u8>>) -> Result<Ve
 /// As [`write()`], and `SNR-APP-022` when the file cannot be written.
 pub fn save(project: &Project, target: &Path, embed_all: bool) -> Result<(), IpcError> {
     save_with_fault(project, target, embed_all, None)
+}
+
+/// [`save`] to a file that must not exist yet: the write itself creates it, so a file that
+/// appears at the last moment is never replaced (ADR-0017 "Project state, saving and
+/// closing").
+///
+/// # Errors
+///
+/// As [`save`], and `SNR-APP-023` when there is a file at `target`, which stays as it is.
+pub fn save_new(project: &Project, target: &Path, embed_all: bool) -> Result<(), IpcError> {
+    let exists = || {
+        IpcError::new(
+            &codes::EXPORT_EXISTS,
+            format!("{} already exists.", file_name(&target.to_string_lossy())),
+        )
+    };
+    // Spares packing a large project for nothing; the write below is what decides.
+    if target.exists() {
+        return Err(exists());
+    }
+    let bytes = write(project, target, embed_all)?;
+    crate::settings::write_new_atomically(target, &bytes).map_err(|err| match err {
+        crate::settings::WriteNew::Exists => exists(),
+        crate::settings::WriteNew::Failed(detail) => IpcError::new(
+            &codes::EXPORT_FAILED,
+            format!("The project could not be saved: {detail}."),
+        ),
+    })
+}
+
+/// Computes the fingerprints a snapshot of the session left empty, since reading every
+/// value of large data takes too long for each change.
+///
+/// # Errors
+///
+/// The data reader's diagnostic for a table that cannot be fingerprinted.
+pub(crate) fn fill_fingerprints(project: &mut Project) -> Result<(), IpcError> {
+    for dataset in &mut project.datasets {
+        if let Some(table) = &dataset.table
+            && dataset.fingerprint.is_empty()
+        {
+            dataset.fingerprint = table_fingerprint(table)
+                .map_err(|err| IpcError::from_diagnostic(&err.to_diagnostic()))?
+                .to_string();
+        }
+    }
+    Ok(())
 }
 
 /// [`save`], interrupted at `fault` (fault-injection tests of crash safety).
@@ -1422,119 +1470,7 @@ fn strip_unknown(value: &mut serde_json::Value) {
     }
 }
 
-/// Autosaves of unsaved work (RFC-0002 §8).
-#[derive(Debug)]
-pub struct Autosaves {
-    dir: PathBuf,
-    budget: u64,
-}
-
-/// One autosave on disk.
-#[derive(Clone, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct Autosave {
-    /// Its number; higher is newer.
-    pub id: u64,
-    /// The file system's modification time, seconds since 1970.
-    pub modified_s: f64,
-}
-
-/// The most autosaves kept.
-pub const AUTOSAVES_KEPT: usize = 5;
-
-/// The autosave folder's size budget. TODO(verify): B05-T07's soak sets it (RFC-0002 §8).
-pub const AUTOSAVE_BUDGET: u64 = 2 << 30;
-
-impl Autosaves {
-    /// The autosaves in `dir` (the app-data folder's `autosave/`).
-    #[must_use]
-    pub fn new(dir: PathBuf) -> Self {
-        Self {
-            dir,
-            budget: AUTOSAVE_BUDGET,
-        }
-    }
-
-    /// The same with another size budget (tests).
-    #[must_use]
-    pub fn with_budget(mut self, budget: u64) -> Self {
-        self.budget = budget;
-        self
-    }
-
-    fn path(&self, id: u64) -> PathBuf {
-        self.dir.join(format!("autosave-{id}.{EXTENSION}"))
-    }
-
-    /// The autosaves on disk, newest first.
-    #[must_use]
-    pub fn list(&self) -> Vec<Autosave> {
-        let Ok(entries) = std::fs::read_dir(&self.dir) else {
-            return Vec::new();
-        };
-        let mut found: Vec<Autosave> = entries
-            .filter_map(Result::ok)
-            .filter_map(|entry| {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let id = name
-                    .strip_prefix("autosave-")?
-                    .strip_suffix(&format!(".{EXTENSION}"))?
-                    .parse()
-                    .ok()?;
-                let modified_s = entry
-                    .metadata()
-                    .ok()?
-                    .modified()
-                    .ok()?
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .ok()?
-                    .as_secs_f64();
-                Some(Autosave { id, modified_s })
-            })
-            .collect();
-        found.sort_by_key(|a| std::cmp::Reverse(a.id));
-        found
-    }
-
-    /// Writes a new autosave and prunes to [`AUTOSAVES_KEPT`] and the size budget.
-    ///
-    /// # Errors
-    ///
-    /// The file system's error, in words.
-    pub fn write(&self, bytes: &[u8]) -> Result<u64, String> {
-        std::fs::create_dir_all(&self.dir).map_err(|err| err.to_string())?;
-        let id = self.list().first().map_or(1, |newest| newest.id + 1);
-        crate::settings::write_atomically(&self.path(id), bytes, None)?;
-        let mut kept = 0_usize;
-        let mut size = 0_u64;
-        for autosave in self.list() {
-            let path = self.path(autosave.id);
-            let len = std::fs::metadata(&path).map_or(0, |m| m.len());
-            // The newest always stays, even alone over the budget.
-            if autosave.id != id && (kept >= AUTOSAVES_KEPT || size + len > self.budget) {
-                let _ = std::fs::remove_file(path);
-            } else {
-                kept += 1;
-                size += len;
-            }
-        }
-        Ok(id)
-    }
-
-    /// The path of autosave `id`, if it exists.
-    #[must_use]
-    pub fn get(&self, id: u64) -> Option<PathBuf> {
-        let path = self.path(id);
-        path.is_file().then_some(path)
-    }
-
-    /// Deletes every autosave.
-    pub fn discard(&self) {
-        for autosave in self.list() {
-            let _ = std::fs::remove_file(self.path(autosave.id));
-        }
-    }
-}
+pub use crate::autosave::{AUTOSAVE_BUDGET, AUTOSAVES_KEPT, Autosave, Autosaves, Earlier};
 
 #[cfg(test)]
 mod tests {

@@ -35,6 +35,7 @@
 #![deny(missing_docs)]
 
 mod app;
+mod autosave;
 pub mod codes;
 mod events;
 mod history;

@@ -280,7 +280,7 @@ No data member is written: the definition is the dataset. The manifest stays can
 **Storage.** §9 let `project_save` link whatever came from a file, so a project saved with its data lost it at the next Save. Now:
 
 - The app remembers how each dataset is stored: as the project had it when opened, or as the last save wrote it. **Save keeps each one as it is.** A project may hold both kinds, since `storage` has always been per dataset; only the writer treated it as one choice.
-- **The choice for new data** is the project's: none yet, embed, or link. Save as sets it, and so does the first Save that has to ask. A project just opened has the choice its data shows: embed when all of it is embedded, link when all of it is linked, and none when it has no data or both kinds. Function datasets (§12) and entries of an unknown storage say nothing about it.
+- **The choice for new data** is the project's: none yet, embed, or link. Save as sets it when the project has data, and so does the first Save that has to ask. A project just opened has the choice its data shows: embed when all of it is embedded, link when all of it is linked, and none when it has no data or both kinds. Function datasets (§12) and entries of an unknown storage say nothing about it.
 - **With no choice, data is never copied or linked silently:** the save is refused with `SNR-APP-101` until the user has chosen.
 - Save as applies its choice to every dataset. Data that came from no file cannot be linked and is embedded, and the dialog says so. A recovered project has no choice yet: its autosave embedded everything, but the user did not decide that.
 
