@@ -119,8 +119,7 @@ fn describe<'a>(
 ) -> UnknownInstrument {
     let known: BTreeSet<&str> = Instrument::ALL
         .into_iter()
-        .filter(|instrument| *instrument != Instrument::Click)
-        .map(Instrument::name)
+        .filter_map(|preset| (preset != Instrument::Click).then_some(preset.name()))
         .chain(defined)
         .collect();
     let mut ranked: Vec<(usize, &str)> = known
@@ -225,11 +224,8 @@ mod tests {
             "Track `v` names the instrument `theremin`, which does not exist. The instruments \
              are `clarinet-like`, `mallet`, `saw`, `sine`, `soft-pad`, `square`, `triangle`."
         );
-        assert!(
-            describe(&TrackId::new("v"), "", std::iter::empty())
-                .closest
-                .is_empty()
-        );
+        let unnamed = describe(&TrackId::new("v"), "", std::iter::empty());
+        assert!(unnamed.closest.is_empty(), "{:?}", unnamed.closest);
     }
 
     #[test]

@@ -292,7 +292,7 @@ Owner: `sonarithm-axonote`. Numbers SNR-ENG-500 to SNR-ENG-599.
 | `SNR-ENG-520` | error | Too many notes at once for MIDI-channel playback | A SoundFont instrument plays at most 15 notes at once on one track, and live MIDI output at most 15 across the Score, so every pitch keeps a MIDI channel of its own and stays continuous (SDR-10). Shorten the notes, slow the pace, or use a built-in preset for this track. | SDR-10 |
 | `SNR-ENG-521` | error | The SoundFont file cannot be read | The file is not a SoundFont 2 (SF2) file, or it is damaged or truncated. Compressed SoundFont 3 (SF3) files are not supported. Check the instrument's `path`, or export the SoundFont again as SF2. | — |
 | `SNR-ENG-522` | error | The SoundFont file is too large | The file is larger, or has more presets, instruments, zones or samples, than SONARITHM loads. The message names the limit. Use a smaller SoundFont, or one with only the presets you need. | — |
-| `SNR-ENG-523` | warning | Glides on a SoundFont track play the mallet preset | SoundFont voices play the track's notes; its glides play the mallet preset until SoundFont glides arrive. Use notes instead of glides on this track to hear the SoundFont throughout. | SDR-29 |
+| `SNR-ENG-523` | warning | A SoundFont track has glides, which a SoundFont cannot play yet | SoundFont voices play notes only. Live playback plays the track's glides with the mallet preset. A render to a file is refused with this code as an error, because a file never holds another instrument than the spec names. Use notes on this track (`"mark": "tone"`), or a built-in preset. | SDR-29 |
 | `SNR-ENG-524` | error | The SoundFont has no preset at this bank and program | Set the instrument's `bank` and `program` to a preset the file has; the message lists the first few. Both default to 0. | — |
 | `SNR-ENG-540` | warning | Live MIDI output released a note early | One MIDI port has 15 channels for notes, one per sounding note so each pitch stays continuous (SDR-10). More notes sounded at once, so the oldest was released. Slow the stream's pace or shorten its notes. | SDR-10 |
 
@@ -332,7 +332,7 @@ Owner: `sonarithm-render`.
 
 | Code | Severity | Meaning | How to fix | Rules |
 |---|---|---|---|---|
-| `SNR-RENDER-001` | warning | Unknown instrument preset | Use one of the presets mallet, sine, square, triangle, saw, clarinet-like or soft-pad. Until then the mallet preset, the default timbre, plays instead. | SDR-29 |
+| `SNR-RENDER-001` | warning | Unknown instrument preset | Use one of the presets mallet, sine, square, triangle, saw, clarinet-like or soft-pad, or a name the spec defines in `instruments`. A render refuses an unknown name and writes nothing; live playback in the app plays the mallet, the default timbre, and says so. | SDR-29 |
 | `SNR-RENDER-002` | error | An instrument file has no folder to be read from | Give the folder the instrument's `path` is relative to: `base_dir` in Python's `Spec.from_dict` and `Spec.from_json`, `Spec::with_base_dir` in Rust, or load the spec from its file. In the app, save the project. Nothing is read from the program's working folder, and no other instrument is played instead. | — |
 
 ## SNR-SPEC

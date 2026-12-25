@@ -220,9 +220,8 @@ fn an_instrument_sonarithm_lacks_is_replaced_and_reported() {
         erie["tone"]["type"] = json!(name);
         let (spec, report) = one_spec(&erie);
         assert_eq!(spec["tracks"][0]["instrument"], json!("mallet"), "{name}");
-        let [entry] = report.entries() else {
-            panic!("one entry for {name}: {report:?}");
-        };
+        assert_eq!(report.entries().len(), 1, "{name}: {report:?}");
+        let entry = &report.entries()[0];
         assert_eq!(entry.pointer, "/tone/type");
         assert_eq!(entry.outcome, Outcome::Unmapped);
         assert!(entry.note.contains(&format!("`{name}`")), "{}", entry.note);
@@ -288,7 +287,7 @@ fn samples_for_an_instrument_are_reported_as_not_imported() {
             .entries()
             .iter()
             .find(|entry| entry.pointer == pointer)
-            .unwrap_or_else(|| panic!("no entry at {pointer}: {:?}", import.report))
+            .expect(pointer)
             .clone();
         assert_eq!(entry.outcome, Outcome::Unmapped);
         entry.note
