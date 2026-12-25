@@ -1046,6 +1046,22 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-263 · Every live window takes the whole mix 20 dB down for half a second, and restarts every sounding voice
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (render, live playback) · **Status:** new; found by reading, not yet reproduced by a run
+- **Statement:** live playback swaps in a new graph about once a second, and the new graph does not continue the old one's sound.
+  - **The level:** `Player::swap` builds the graph with the start-up ramp on, and `Graph::adopt` does not carry the old graph's ramp over. So the master starts again at −20 dB and rises for 500 ms at each window, data included.
+  - **The voices:** the old graph fades out over 20 ms while each event sounding at the playhead starts again in the new one, with a 5 ms fade-in and from phase 0. A glide restarts, a mallet note is struck again, and an earcon plays again from its beginning.
+- **What follows once the ramp is fixed:** at 5 ms into a swap the new voice is at full level and the old one still at 85 %. In phase they sum to 1.85 times the level (+5.4 dB); in opposite phase they nearly cancel. Each graph has its own limiter and the sum has none, so near full scale the sum could pass the −1 dBTP ceiling (HS-02).
+- **What holds:** every voice starts from and ends at silence, so there is no step, and `no_alloc.rs` already covers a swap without allocation.
+- **Why the tests pass:** they check that a swap keeps the position and the play state, not what is heard.
+- **Consequence for F-262:** its fix would make the monitoring bed audible, dipping and restarting every second, against sound-design §10.2. It waits for this one.
+- **Proposed fix:** carry the ramp over in `adopt`; then hand the sounding voices to the new graph instead of restarting them.
+- **Evidence:** `crates/sonarithm-render/src/graph.rs` (`adopt`, `resume`), `rt.rs` (`Processor::process`), `voice.rs` (`Voice::start`), `crates/sonarithm-audio/src/player.rs` (`swap`); the ignored tests `nfr_10_a_plan_swap_keeps_the_master_level` and `a_plan_swap_does_not_restart_a_sounding_glide`
+- **Evidence level / confidence:** EV-C / Moderate (read, not run)
+- **Affects:** B06-T07, SDR-23, SDR-35, NFR-10
+- **Papers:** none
+
 ### F-262 · The monitoring soundscape is silent in a real compile, because it is built before the Score has a duration
 
 - **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** engineering (compiler) · **Status:** new; found by reading, not yet reproduced by a run

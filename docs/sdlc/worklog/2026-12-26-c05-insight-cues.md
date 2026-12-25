@@ -26,9 +26,11 @@ Nothing below has been compiled or tested yet.
 ## Findings to log
 
 - [F-262](../../research-paper/findings-log.md): the monitoring soundscape is silent in a real compile.
+- [F-263](../../research-paper/findings-log.md): every live window takes the whole mix 20 dB down for half a second and restarts every sounding voice. Found while checking what F-262's fix would make audible.
 
 ## Next steps
 
 - [ ] Build and test the branch, review the new `insights_*` snapshots, and add the golden case (ECHOMETRIC lane).
-- [ ] Decide F-262's fix (coordinator).
-- [ ] Decide the proposal for insight cues of excluded series (coordinator).
+- [ ] In the batch build, run the three ignored tests for F-262 and F-263, and set both findings to confirmed or withdrawn (ECHOMETRIC lane).
+- [ ] Decide who fixes F-263 and when (coordinator). F-262's fix waits for it on the branch `c05-f262-live-bed`.
+- [ ] C05-T14, insight cues of excluded series: approved 2026-12-26 and written into RFC-0009 and ADR-0017. Implement it on its own branch after this batch, before v0.4.0.
