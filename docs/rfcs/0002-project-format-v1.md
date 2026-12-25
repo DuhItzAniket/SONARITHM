@@ -96,7 +96,7 @@ IDs in paths match `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`. Dataset IDs are the IDs s
 | `format` | string | Always `sonarithm-project` |
 | `formatVersion` | string `MAJOR.MINOR` | `1.0` for this RFC |
 | `generator` | object | The writing software's name and version, for bug reports. Not used to decide anything |
-| `name` | string | Display name, 1–200 characters |
+| `name` | string | Display name, 1–200 characters. A name taken from the project's file follows the file on Save as (§15) |
 | `specs` | array | Each spec member, in the order the user sees them |
 | `activeSpec` | string | The ID of the spec that opens first; must be in `specs` |
 | `datasets` | array | Each dataset. `name` is the original file name only (no directories). `storage` is `embedded` (with `path`) or `linked` (with `link`). `fingerprint` is the `sonarithm_data` table fingerprint of the primary table (A04-T09). `rows` is informational |
@@ -276,6 +276,7 @@ No data member is written: the definition is the dataset. The manifest stays can
 | Date | Change | Approved |
 |---|---|---|
 | 2026-12-26 | Behaviour only; `formatVersion` stays 1.2. Save keeps how each dataset is stored; no data is copied or linked without a choice; autosaves of an earlier session are kept until the user answers; a timer writes the last changes. Replaces §8's second, third and fourth points, and §9's note on `project_save` | Coordinator, under the owner's delegation of contract approvals (B05-T09) |
+| 2026-12-26 | Behaviour only; `formatVersion` stays 1.2. The name of a project follows its file on Save as, unless it is the project's own ("Name" below). Written down: Save as does not copy SoundFonts | Coordinator, under the owner's delegation (B05-T09) |
 
 **Storage.** §9 let `project_save` link whatever came from a file, so a project saved with its data lost it at the next Save. Now:
 
@@ -284,6 +285,10 @@ No data member is written: the definition is the dataset. The manifest stays can
 - **With no choice, data is never copied or linked silently:** the save is refused with `SNR-APP-101` until the user has chosen.
 - Save as applies its choice to every dataset. Data that came from no file cannot be linked and is embedded, and the dialog says so. A recovered project has no choice yet: its autosave embedded everything, but the user did not decide that.
 - **A link of unavailable data follows the project.** Saved to another folder, an autosave included, the link is written again from the new folder to the same file, which need not exist. Where no relative path leads there (another drive), the entry is written without `link`, never with one that points elsewhere, and the save warns with `SNR-APP-034`, naming the file. A reader has always treated a linked entry without `link` as unavailable. Relinking follows the link from the folder it was read in, so it works after such a save, and after a recovery.
+
+**Name.** A name that is "Untitled", or that equals the name of the project's old file without its extension, came from no one's choice, so on Save as it becomes the new file's name without its extension. Any other name, such as one another program wrote, is the project's own and is kept. Before, only an untitled project took a name, so a copy carried the old file's name, which was shown, spoken and shared with it. The desktop app shows and says the open file's name.
+
+**Known limit: SoundFonts.** A spec may name a SoundFont by a path relative to the project's folder. Save as neither copies that file nor rewrites the path, so in another folder the SoundFont is not found, its tracks play the mallet and the compile reports `SNR-APP-100`. The desktop app compiles after Save as, so this is said at once. The user can copy the SoundFont beside the new project.
 
 **Autosaves.** §8 kept one rotation for all sessions, and a save or a clean exit emptied it, so someone who had not yet answered the recovery offer lost the recovered work without being told.
 
