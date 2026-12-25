@@ -1746,3 +1746,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong for the cause (the code read matches the panic site); the fix TODO(verify) with a seeded fuzz run
 - **Affects:** C04-T04; 12 §6; the `sf2_prepare` fuzz target
 - **Papers:** none
+
+### F-285 · A Python dict spec with a relative SoundFont path rendered with the mallet, with no error and no trace in the manifest
+
+- **Date:** 2026-12-26 · **Phase:** C04-T04 · **Type:** engineering (provenance, silent fallback) · **Status:** fixed
+- **Statement:**
+  - **What happened.** A spec built from a dict or from text has no folder, so its relative SoundFont path was not read. The instrument was listed as `unresolved`, which the desktop app reports, but no other caller looked. Python's `render` and `wav`, and the Rust facade, played the mallet and returned normally.
+  - **No trace.** The manifest was version 3, with no instruments: the same as that of a spec that never named one.
+  - **The cause.** The rule was written for the app, where a warning is spoken. A library has no listener to tell, so there the same rule hid the change.
+- **The fix:** every render refuses an unresolved instrument (`SNR-RENDER-002`), and Python specs take `base_dir`
+- **Evidence:** `crates/sonarithm/tests/soundfont.rs`; `bindings/python/tests/test_sonarithm.py`
+- **Evidence level / confidence:** EV-C / Strong (reproduced before the fix, tested after it)
+- **Affects:** C04-T04; ADR-0014 amendment 2026-12-26
+- **Papers:** none

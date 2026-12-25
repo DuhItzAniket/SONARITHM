@@ -31,6 +31,17 @@ Data can be a pyarrow table, a polars or pandas DataFrame, any object with the A
 PyCapsule interface, a dict of columns, a list of records, a 1-D NumPy array, or a path to a
 CSV, JSON, Parquet, Arrow or spreadsheet file. pyarrow, pandas and polars are optional.
 
+A track can play your own SoundFont, named in the spec's `instruments` by a path relative to
+the spec. `Spec.from_file` reads it next to the file. A dict has no folder, so pass one:
+
+```python
+spec = snr.Spec.from_dict(song, base_dir="my-project")  # reads my-project/sounds/piano.sf2
+```
+
+Without `base_dir` the spec still compiles, but `render`, `wav` and `play` raise
+`SonarithmError` (`SNR-RENDER-002`) and name the SoundFont. SONARITHM never plays another
+instrument in its place.
+
 Status: alpha (`0.1.0a0`). Real-time playback outside notebooks arrives with the desktop
 application. Licence: MIT OR Apache-2.0. Documentation and source:
 <https://github.com/DuhItzAniket/SONARITHM>.

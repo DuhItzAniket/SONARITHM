@@ -45,6 +45,11 @@ pub enum Error {
     /// Rendering failed: an unsupported output path, or a file that cannot be written.
     #[error("the render failed: {0}")]
     Render(String),
+    /// Instruments the render would play have a relative path and no folder to read it
+    /// from, so the render refuses instead of playing another sound (`SNR-RENDER-002`, one
+    /// diagnostic per instrument).
+    #[error("{}", every_message(.0))]
+    Instruments(Diagnostics),
     /// A chart file could not be extracted: PLOTSONA's diagnostic (`SNR-ENG-3xx`).
     #[error("the chart cannot be read: {0}")]
     Chart(Box<Diagnostic>),
@@ -55,11 +60,12 @@ pub enum Error {
 
 impl Error {
     /// The diagnostics behind this error: every diagnostic of a spec or compile failure,
-    /// the data layer's diagnostic for a data error, and none otherwise.
+    /// one per instrument that cannot be read, the data layer's diagnostic for a data error,
+    /// the chart's for a chart, and none otherwise.
     #[must_use]
     pub fn diagnostics(&self) -> Diagnostics {
         match self {
-            Self::Spec(diagnostics) => diagnostics.clone(),
+            Self::Spec(diagnostics) | Self::Instruments(diagnostics) => diagnostics.clone(),
             Self::Data(err) => {
                 let mut one = Diagnostics::new();
                 one.push(err.to_diagnostic());
@@ -83,6 +89,12 @@ fn summary(diagnostics: &Diagnostics) -> String {
         [only] => format!("the spec has 1 error: {only}"),
         [first, ..] => format!("the spec has {} errors; the first: {first}", errors.len()),
     }
+}
+
+/// Every message, one after another: each names its own instrument.
+fn every_message(diagnostics: &Diagnostics) -> String {
+    let messages: Vec<String> = diagnostics.iter().map(ToString::to_string).collect();
+    messages.join(" ")
 }
 
 /// The last path component of `path`, for messages (P8).

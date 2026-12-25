@@ -1027,7 +1027,8 @@ impl App {
             options = options.with_normalization(Normalization::Preserve);
         }
         // The same folder playback reads instruments from, so the export plays the same
-        // files (C04-T04); unsaved, relative instrument paths are not read.
+        // files (C04-T04). Unsaved, there is no folder, so the export is refused rather
+        // than written with the mallet (ADR-0014 amendment 2026-12-26).
         if let Some(dir) = self.instrument_dir() {
             options = options.with_instrument_dir(dir);
         }
@@ -1040,10 +1041,14 @@ impl App {
             let rendered = snr
                 .render_to_file(&compiled, &path, &options)
                 .map_err(|err| {
-                    Failure::Failed(IpcError::new(
-                        &codes::EXPORT_FAILED,
-                        scrub(&format!("The export failed: {err}."), &folder),
-                    ))
+                    let message = if matches!(err, sonarithm::Error::Instruments(_)) {
+                        "Save the project, then export: its SoundFonts are read from the \
+                         project's folder. Nothing was written."
+                            .to_owned()
+                    } else {
+                        scrub(&format!("The export failed: {err}."), &folder)
+                    };
+                    Failure::Failed(IpcError::new(&codes::EXPORT_FAILED, message))
                 })?;
             context.progress(1.0);
             if context.cancelled() {

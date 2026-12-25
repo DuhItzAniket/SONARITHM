@@ -182,17 +182,25 @@ struct Spec {
 
 #[pymethods]
 impl Spec {
-    /// A spec from JSON text.
+    /// A spec from JSON text. Its relative paths are read from `base_dir`, as `from_file`
+    /// reads them from the spec's own folder.
     #[staticmethod]
-    #[pyo3(signature = (text, name = None))]
-    fn from_json(py: Python<'_>, text: String, name: Option<&str>) -> PyResult<Self> {
-        let spec = sonarithm::Spec::from_json_str(text).map_err(|err| facade_error(py, &err))?;
-        Ok(Self {
-            inner: match name {
-                Some(name) => spec.with_name(name),
-                None => spec,
-            },
-        })
+    #[pyo3(signature = (text, name = None, base_dir = None))]
+    fn from_json(
+        py: Python<'_>,
+        text: String,
+        name: Option<&str>,
+        base_dir: Option<PathBuf>,
+    ) -> PyResult<Self> {
+        let mut spec =
+            sonarithm::Spec::from_json_str(text).map_err(|err| facade_error(py, &err))?;
+        if let Some(name) = name {
+            spec = spec.with_name(name);
+        }
+        if let Some(dir) = base_dir {
+            spec = spec.with_base_dir(dir);
+        }
+        Ok(Self { inner: spec })
     }
 
     /// Reads a spec file; its `file` sources resolve next to it.

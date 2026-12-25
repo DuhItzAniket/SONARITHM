@@ -108,7 +108,7 @@ fn sdr_29_default_instrument_unchanged_with_instruments() {
 /// in `instruments` must be read before rendering (C04-T04): in a folder where its file
 /// does not exist, preparing and rendering refuse with its name. A spec with no folder
 /// reads nothing relative, never from the working directory (2026-12-10): the instrument
-/// is unresolved. A plan made without the prepared table plays the mallet with
+/// is unresolved, and a render refuses it (2026-12-26). A plan made without the prepared table plays the mallet with
 /// `SNR-RENDER-001` (OD-22: nothing is bundled).
 #[test]
 fn library_presets_plan_and_an_unread_soundfont_is_refused_by_name() {
@@ -130,10 +130,15 @@ fn library_presets_plan_and_an_unread_soundfont_is_refused_by_name() {
         )
         .is_err()
     );
-    // No folder: nothing relative is read, and the instrument is listed, not refused.
+    // No folder: nothing relative is read. Preparing lists the instrument, for a host that
+    // tells the listener; a render refuses it.
     let unread = sonarithm::prepare_instruments(&compiled).unwrap();
     assert_eq!(unread.unresolved, ["piano"]);
     assert!(unread.table.is_empty());
+    assert!(matches!(
+        snr.render_wav(&compiled, &sonarithm::RenderOptions::default()),
+        Err(sonarithm::Error::Instruments(_))
+    ));
     let plan = sonarithm_render::RenderPlan::build(
         compiled.score(),
         &sonarithm_render::PlanConfig::new(sonarithm_core::SampleRate::HZ_48000),
