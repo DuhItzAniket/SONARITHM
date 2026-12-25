@@ -179,7 +179,7 @@ The chart is the baseline v1 and is re-baselined at Gate A. Stage A's code was c
 | B04 | 8 | T03 | ≈ 2 | Gate U; HP-02, HP-03 (real webviews) |
 | B05 | 8 | T01, T04 | ≈ 2–3 | Gate U; HP-14; the project-format RFC |
 | B06 | 7 | all but T06 | ≈ 2 | Gate U for T06 only |
-| B07 | 10 | none | ≈ 2–3 | HP-06 ([#187](https://github.com/DuhItzAniket/SONARITHM/issues/187)), HP-09 (co-design route), HP-10 (matrix), HP-12 (signing), HP-13 (JOSS), HP-14, HP-15, HP-17 |
+| B07 | 11 | none | ≈ 2–3 | HP-06 ([#187](https://github.com/DuhItzAniket/SONARITHM/issues/187)), HP-09 (co-design route), HP-10 (matrix), HP-12 (signing), HP-13 (JOSS), HP-14, HP-15, HP-17 |
 | **Total** | **67** | **23** | **≈ 15–19 session-days**, about two calendar weeks with two sessions and the dependency chain | — |
 
 **What sets Gate B's date: the human-paced items, not the engineering.**
