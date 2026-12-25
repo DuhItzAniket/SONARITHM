@@ -17,6 +17,7 @@ mod channels;
 mod commands;
 mod drop;
 mod gpu;
+mod memory;
 mod navigation;
 mod platform;
 mod smoke;

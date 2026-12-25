@@ -265,10 +265,41 @@ interface Edit {
   readonly correction?: MockCorrection;
 }
 
-/** The mock spec session. */
-export function mockSpec(): MockSpec {
+/** What the app core says (terse) when an edit changes the spec's mode (B05-T06). */
+const MODE_SPEECH: Readonly<Record<string, string>> = {
+  analysis: "Analysis mode.",
+  presentation: "Presentation mode.",
+  monitoring: "Monitoring mode.",
+};
+
+/** A spec text's mode: analysis when absent; `null` without a spec object. */
+function modeName(text: string | null): string | null {
+  if (text === null) return null;
+  try {
+    const spec: unknown = JSON.parse(text);
+    if (!isObject(spec)) return null;
+    return typeof spec.mode === "string" ? spec.mode : "analysis";
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The mock spec session. `say`, when given, hears what the app core announces: a mode
+ * change from any edit (ADR-0017 "Mode changes").
+ */
+export function mockSpec(say?: (text: string) => void): MockSpec {
   const start: unknown = Reflect.get(window, "__SONARITHM_MOCK_SPEC__");
   let text: string | null = typeof start === "string" ? start : null;
+  /** Every change of the session's text, so a changed mode is said as the app core does. */
+  const change = (next: string | null) => {
+    const before = modeName(text);
+    text = next;
+    const after = modeName(text);
+    if (before !== null && after !== null && before !== after) {
+      say?.(MODE_SPEECH[after] ?? after);
+    }
+  };
   const done: Edit[] = [];
   const undone: Edit[] = [];
   let token = 0;
@@ -276,7 +307,7 @@ export function mockSpec(): MockSpec {
   const record = (label: string, next: string): number => {
     done.push({ label, before: text, after: next });
     undone.length = 0;
-    text = next;
+    change(next);
     return ++token;
   };
 
@@ -376,7 +407,7 @@ export function mockSpec(): MockSpec {
       const edit = done.pop();
       if (edit !== undefined) {
         undone.push(edit);
-        if (edit.correction === undefined) text = edit.before;
+        if (edit.correction === undefined) change(edit.before);
         else edit.correction.undo();
       }
       return {
@@ -393,7 +424,7 @@ export function mockSpec(): MockSpec {
       const edit = undone.pop();
       if (edit !== undefined) {
         done.push(edit);
-        if (edit.correction === undefined) text = edit.after;
+        if (edit.correction === undefined) change(edit.after);
         else edit.correction.redo();
       }
       return {

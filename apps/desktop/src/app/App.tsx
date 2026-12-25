@@ -48,6 +48,7 @@ import { OpenFileDialog } from "../open/OpenFileDialog.tsx";
 import { dropped, fileName, isImage, isProject } from "../open/model.ts";
 import { EditorBridge, SpecContext } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
+import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
 import { SpecStore } from "../spec/store.ts";
 import { PointsView } from "../points/PointsView.tsx";
 import { SUMMARY_CODE } from "../points/model.ts";
@@ -518,6 +519,7 @@ export function App({
         status={
           <>
             <CursorReadout cursor={cursor} />
+            <ModeStatus className={styles.status ?? ""} />
             {gpuFallback && (
               <p className={styles.status}>{t.format("ui-gpu-fallback")}</p>
             )}
@@ -570,6 +572,7 @@ export function App({
         onQueryMenu={openQueryMenu}
       />
       <SpecCommands announcer={announcer} showSpec={showSpec} />
+      <ModeCommands announcer={announcer} />
       <FunctionCommands
         client={client}
         announcer={announcer}

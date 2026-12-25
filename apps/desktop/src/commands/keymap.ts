@@ -501,6 +501,26 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     scope: "global",
     keys: [],
   },
+  // The mode switch (B05-T06; SDR-36): one undoable spec edit each, said by the app core
+  // with E-MODE. Unbound; the palette and the Inspector's Mode section reach them.
+  {
+    id: "spec.modeAnalysis",
+    name: "command-spec-mode-analysis",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "spec.modePresentation",
+    name: "command-spec-mode-presentation",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "spec.modeMonitoring",
+    name: "command-spec-mode-monitoring",
+    scope: "global",
+    keys: [],
+  },
   {
     id: "spec.apply",
     name: "command-spec-apply",

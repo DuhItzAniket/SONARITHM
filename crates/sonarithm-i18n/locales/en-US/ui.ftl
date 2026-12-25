@@ -567,6 +567,9 @@ ui-redo-correction = Redid correction: { $label }
 ui-nothing-to-undo = Nothing to undo.
 ui-nothing-to-redo = Nothing to redo.
 command-spec-edit = Edit the spec
+command-spec-mode-analysis = Analysis mode
+command-spec-mode-presentation = Presentation mode
+command-spec-mode-monitoring = Monitoring mode
 command-spec-apply = Apply the spec
 command-spec-next-diagnostic = Go to the next diagnostic
 command-spec-previous-diagnostic = Go to the previous diagnostic
@@ -661,13 +664,24 @@ ui-inspector-pace-value =
         [one] { $value } point per second
        *[other] { $value } points per second
     }
-ui-inspector-mode =
+# The mode switch (B05-T06; SDR-36, sound-design §2): the Inspector's radio group, its
+# effect text (the group's description), the Status region's line and the palette commands.
+ui-mode-analysis = Analysis
+ui-mode-presentation = Presentation
+ui-mode-monitoring = Monitoring
+ui-mode-effect =
     { $mode ->
-        [presentation] Presentation mode.
-        [monitoring] Monitoring mode.
-       *[analysis] Analysis mode.
+        [presentation] Presentation: for an audience. Musical settings may change how values sound.
+        [monitoring] Monitoring: for background awareness of live data.
+       *[analysis] Analysis: pitch is continuous, for reading exact values.
     }
-ui-inspector-mode-note = Change the mode in the Spec tab for now.
+ui-status-mode =
+    { $mode ->
+        [presentation] Presentation mode
+        [monitoring] Monitoring mode
+       *[analysis] Analysis mode
+    }
+ui-mode-no-spec = There is no spec to set the mode of. Open a dataset or write a spec first.
 
 ## The export dialog (B05-T05; FR-100, FR-101; A11Y-17, A11Y-24). The result is said once,
 ## with its length, sample rate and loudness; progress is shown, never spoken step by step.

@@ -639,7 +639,7 @@ function insightMove(direction: 1 | -1) {
 }
 
 /** The spec commands (B05-T03). */
-const spec = mockSpec();
+const spec = mockSpec(say);
 /** The export job and the save dialog (B05-T05). */
 const exporting = mockExport(emit);
 

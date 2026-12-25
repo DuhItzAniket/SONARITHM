@@ -223,6 +223,14 @@ No event is added. A `cursor` event follows only under the rules above (Cursor).
 * `channels` gives each channel's limits from the validator's own table (`sonarithm_spec::validate::channel_limits`): `{ channel, units, plain, min, max, minExclusive, integer }`, in the base unit (Hz, s, dB or plain), so the inspector states a range ("20 to 20000 Hz") without copying it.
 * `concepts` is NUMISONA's concept table, by name: `{ id, polarity, autoPolarity, flagged, rules }`, where `polarity` is the table's direction (`positive`, `negative`, `avoid`, `unknown`) and `autoPolarity` what `polarity: "auto"` gives (`positive` or `negative`).
 
+#### Mode changes
+
+> Amended 2026-12-06, B05-T06: mode-change announcements added, approved by the coordinator, additive. No command or type is added; `PROTOCOL_VERSION` stays 1 (§5).
+
+* The mode is the spec's `mode` (absent means `analysis`, SDR-36), so changing it is an ordinary, undoable spec edit: the desktop UI sends `spec_apply` with `[{ op: "add", path: "/mode", value }]` and the label "Set Mode".
+* Whenever an edit changes the session spec's mode (`spec_apply`, `spec_set`, `history_undo`, `history_redo`), the app core sends a status announcement with `E-MODE` on the `announcements` channel, so it is spoken, shown and logged like the modality toggles. Setting the first spec, or an edit that leaves the mode as it was, says nothing.
+* Speech is the terse or the verbose form, by the effective verbosity; the display, which the log keeps, is always the verbose form (`announce-mode-changed`, `announce-mode-changed-verbose`). The verbose presentation form says pitch is quantized only when the spec sets `music.quantize`, the only case in which the compiler quantizes (C04-T02); otherwise it claims nothing about quantization.
+
 #### Export overwrite
 
 > Amended 2026-12-06, B05-T05: `ExportRequest.overwrite` and `SNR-APP-023` added, approved by the coordinator, additive (ADR-0033 amendment). `PROTOCOL_VERSION` stays 1 (§5).
