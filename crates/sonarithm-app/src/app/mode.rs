@@ -115,7 +115,8 @@ mod tests {
         let localizer = Localizer::new("en-US").unwrap();
         let analysis = mode(r#"{"tracks":[]}"#);
         let plain = mode(r#"{"mode":"presentation"}"#);
-        let quantized = mode(r#"{"mode":"presentation","music":{"quantize":{"scale":"major"}}}"#);
+        let quantized =
+            mode(r#"{"mode":"presentation","music":{"quantize":{"scale":"C major pentatonic"}}}"#);
 
         let said = mode_announcement(&localizer, Verbosity::Terse, analysis, plain).unwrap();
         assert_eq!(said.earcon, Some(EarconId::Mode));
@@ -153,7 +154,7 @@ mod tests {
     #[test]
     fn sdr_36_quantize_counts_only_when_set() {
         let set = spec_mode(Some(
-            r#"{"mode":"presentation","music":{"quantize":{"scale":"major"}}}"#,
+            r#"{"mode":"presentation","music":{"quantize":{"scale":"C major pentatonic"}}}"#,
         ))
         .unwrap();
         assert_eq!(set.mode, "presentation");

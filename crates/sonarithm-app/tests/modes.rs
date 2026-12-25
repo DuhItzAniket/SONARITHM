@@ -168,7 +168,7 @@ fn sdr_36_presentation_claims_quantized_pitch_only_when_the_spec_asks_for_it() {
     let before = h.announcements(before + 1).len();
     h.ok(&json!({ "command": "spec_apply", "args": {
         "patch": [
-            { "op": "add", "path": "/music", "value": { "quantize": { "scale": "major" } } },
+            { "op": "add", "path": "/music", "value": { "quantize": { "scale": "C major pentatonic" } } },
             { "op": "add", "path": "/mode", "value": "presentation" }
         ],
         "label": "Set mode" } }));
