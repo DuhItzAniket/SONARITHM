@@ -13,12 +13,16 @@
     reason = "integration test; clippy treats its helpers as non-test code"
 )]
 
+use std::path::Path;
+
 use serde_json::{Value, json};
 use sonarithm_audaxis::Audaxis;
 use sonarithm_compiler::{Compiled, Compiler, Platform};
 use sonarithm_core::engine::CancelToken;
 use sonarithm_core::nav::NavKind;
-use sonarithm_core::score::{EarconKind, MarkerKind, ScoreEvent, ScoreTrack, TrackRole};
+use sonarithm_core::score::{
+    EarconKind, EngineVersion, MarkerKind, ScoreEvent, ScoreTrack, TrackRole,
+};
 use sonarithm_data::DataBundle;
 use sonarithm_echometric::Echometric;
 use sonarithm_echometric::insights::{INSIGHT_TRACK, cue_log, cues};
@@ -95,7 +99,7 @@ fn a11y_23_every_insight_has_a_marker_and_a_node_linked_to_its_rows() {
     let compiled = compile(&two_series(&json!({ "detect": ["extrema", "outliers"] })));
     let markers = &compiled.score.markers;
     assert_eq!(markers.len(), compiled.annotations.len());
-    assert!(!markers.is_empty());
+    assert_ne!(markers.as_slice(), []);
     assert!(markers.windows(2).all(|w| w[0].t.0 <= w[1].t.0), "sorted");
     for annotation in &compiled.annotations {
         let marker = markers
@@ -170,7 +174,7 @@ fn rfc_0009_speech_and_none_cues() {
         &json!({ "detect": ["outliers"], "cue": "none" }),
     ));
     assert!(insight_track(&quiet).is_none());
-    assert!(!quiet.score.markers.is_empty());
+    assert_ne!(quiet.score.markers, [] as [sonarithm_core::Marker; 0]);
 }
 
 /// RFC-0009 §3 amendment 2026-12-26: Monitoring mode alone silences nothing. A compile
@@ -191,7 +195,7 @@ fn rfc_0009_no_detectors_no_markers() {
     let mut spec = two_series(&json!({}));
     spec.as_object_mut().unwrap().remove("analysis");
     let compiled = compile(&spec);
-    assert!(compiled.score.markers.is_empty());
+    assert_eq!(compiled.score.markers, [] as [sonarithm_core::Marker; 0]);
     assert!(insight_track(&compiled).is_none());
 }
 
@@ -215,4 +219,30 @@ fn rfc_0009_markers_and_cues_per_detector() {
             serde_json::to_string_pretty(&snapshot).unwrap()
         );
     }
+}
+
+/// The `insight-cues` golden case (`cargo xtask golden`) renders this Score: two series with
+/// a landmark earcon on each turn, and one earcon where a turn and the outlier share a row.
+/// Engine versions are written as `*`. Set `UPDATE_GOLDEN_SCORE=1` to rewrite it, then
+/// update the reference.
+#[test]
+fn insight_golden_score_is_current() {
+    let mut score = compile(&two_series(&json!({ "detect": ["extrema", "outliers"] }))).score;
+    for version in score.header.engines.values_mut() {
+        *version = EngineVersion("*".to_owned());
+    }
+    let text = serde_json::to_string_pretty(&score).unwrap() + "\n";
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/golden/insight-cues");
+    let path = dir.join("score.json");
+    if std::env::var_os("UPDATE_GOLDEN_SCORE").is_some() {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, &text).unwrap();
+    }
+    let stored = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert_eq!(
+        stored, text,
+        "run with UPDATE_GOLDEN_SCORE=1, then `cargo xtask golden --update`"
+    );
 }

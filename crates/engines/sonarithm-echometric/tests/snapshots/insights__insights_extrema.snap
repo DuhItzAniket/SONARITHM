@@ -1,0 +1,340 @@
+---
+source: crates/engines/sonarithm-echometric/tests/insights.rs
+expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
+---
+{
+  "cues": [
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 0,
+        "table": 0
+      },
+      "t": 0.0,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 2,
+        "table": 0
+      },
+      "t": 0.5,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 3,
+        "table": 0
+      },
+      "t": 0.75,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 5,
+        "table": 0
+      },
+      "t": 1.25,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 6,
+        "table": 0
+      },
+      "t": 1.5,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 8,
+        "table": 0
+      },
+      "t": 2.0,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 9,
+        "table": 0
+      },
+      "t": 2.25,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 11,
+        "table": 0
+      },
+      "t": 2.75,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 12,
+        "table": 0
+      },
+      "t": 3.0,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 13,
+        "table": 0
+      },
+      "t": 3.25,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 14,
+        "table": 0
+      },
+      "t": 3.5,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 15,
+        "table": 0
+      },
+      "t": 3.75,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 17,
+        "table": 0
+      },
+      "t": 4.25,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 18,
+        "table": 0
+      },
+      "t": 4.5,
+      "type": "earcon"
+    }
+  ],
+  "markers": [
+    {
+      "kind": "insight",
+      "label": "minimum",
+      "src": {
+        "end": 1,
+        "generation": 0,
+        "start": 0,
+        "table": 0
+      },
+      "t": 0.0
+    },
+    {
+      "kind": "insight",
+      "label": "minimum",
+      "src": {
+        "end": 1,
+        "generation": 0,
+        "start": 0,
+        "table": 0
+      },
+      "t": 0.0
+    },
+    {
+      "kind": "insight",
+      "label": "maximum",
+      "src": {
+        "end": 3,
+        "generation": 0,
+        "start": 2,
+        "table": 0
+      },
+      "t": 0.5
+    },
+    {
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "end": 4,
+        "generation": 0,
+        "start": 3,
+        "table": 0
+      },
+      "t": 0.75
+    },
+    {
+      "kind": "insight",
+      "label": "local maximum",
+      "src": {
+        "end": 6,
+        "generation": 0,
+        "start": 5,
+        "table": 0
+      },
+      "t": 1.25
+    },
+    {
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "end": 7,
+        "generation": 0,
+        "start": 6,
+        "table": 0
+      },
+      "t": 1.5
+    },
+    {
+      "kind": "insight",
+      "label": "local maximum",
+      "src": {
+        "end": 9,
+        "generation": 0,
+        "start": 8,
+        "table": 0
+      },
+      "t": 2.0
+    },
+    {
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "end": 10,
+        "generation": 0,
+        "start": 9,
+        "table": 0
+      },
+      "t": 2.25
+    },
+    {
+      "kind": "insight",
+      "label": "local maximum",
+      "src": {
+        "end": 12,
+        "generation": 0,
+        "start": 11,
+        "table": 0
+      },
+      "t": 2.75
+    },
+    {
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "end": 13,
+        "generation": 0,
+        "start": 12,
+        "table": 0
+      },
+      "t": 3.0
+    },
+    {
+      "kind": "insight",
+      "label": "maximum",
+      "src": {
+        "end": 13,
+        "generation": 0,
+        "start": 12,
+        "table": 0
+      },
+      "t": 3.0
+    },
+    {
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "end": 14,
+        "generation": 0,
+        "start": 13,
+        "table": 0
+      },
+      "t": 3.25
+    },
+    {
+      "kind": "insight",
+      "label": "local maximum",
+      "src": {
+        "end": 15,
+        "generation": 0,
+        "start": 14,
+        "table": 0
+      },
+      "t": 3.5
+    },
+    {
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "end": 16,
+        "generation": 0,
+        "start": 15,
+        "table": 0
+      },
+      "t": 3.75
+    },
+    {
+      "kind": "insight",
+      "label": "local maximum",
+      "src": {
+        "end": 18,
+        "generation": 0,
+        "start": 17,
+        "table": 0
+      },
+      "t": 4.25
+    },
+    {
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "end": 19,
+        "generation": 0,
+        "start": 18,
+        "table": 0
+      },
+      "t": 4.5
+    }
+  ]
+}
