@@ -1,0 +1,28 @@
+/* SPDX-FileCopyrightText: 2026 SONARITHM contributors */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+
+/* The project dialogs and the Project region's heading (B05-T09). */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: min(36rem, 90vw);
+}
+
+.text {
+  margin: 0;
+  max-inline-size: 36rem;
+  color: var(--text-1);
+  font-size: var(--type-13-size);
+  line-height: var(--type-13-line);
+}
+
+/* A failure is a message in words with a marker, never colour alone (DL-X08). */
+.failure {
+  margin: 0;
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--focus-ring-width) solid var(--signal-error);
+  color: var(--text-1);
+  font-size: var(--type-13-size);
+  line-height: var(--type-13-line);
+}
