@@ -205,7 +205,9 @@ export function mockProject(session: MockSession): MockProject {
         "The project could not be saved: there is not enough space on the disk.",
       );
     }
-    if (name === "Untitled") name = stem(target);
+    if (name === "Untitled" || (file !== null && name === stem(file))) {
+      name = stem(target);
+    }
     file = target;
     unsaved = false;
     diagnostics = [];

@@ -18,7 +18,11 @@ import { PROJECT_EXTENSION, fileName, isProject } from "../open/model.ts";
 /** The name the app core gives a project that has none yet; it is shown translated. */
 const UNTITLED = "Untitled";
 
-/** The project's name as shown and said. */
+/**
+ * The project's name as shown and said: its file's, so that two files never sound the same,
+ * as after copying one in the system's file manager. The name kept in the file is for a
+ * project that has none, such as recovered work.
+ */
 export function projectName(
   t: Localizer,
   project: Pick<ProjectSummary, "name" | "fileName"> | null,
@@ -29,7 +33,9 @@ export function projectName(
   ) {
     return t.format("ui-project-untitled");
   }
-  return project.name;
+  return project.fileName === null
+    ? project.name
+    : project.fileName.replace(/\.sonarithm$/i, "");
 }
 
 /**

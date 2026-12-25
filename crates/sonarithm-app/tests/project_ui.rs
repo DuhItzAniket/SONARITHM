@@ -540,6 +540,20 @@ fn b05_t09_a_link_that_cannot_be_written_is_left_out_and_named() {
     copy.save().unwrap();
 }
 
+#[test]
+fn b05_t09_a_copy_saved_elsewhere_does_not_carry_the_old_files_name() {
+    let dir = TempDir::new("ui-name");
+    let mut copy = Running::start(dir.path());
+    copy.set_spec("one");
+    let first = copy.save_as(&dir.path().join("private.sonarithm"), true);
+    assert_eq!(first["name"], "private");
+    let shared = dir.path().join("shared.sonarithm");
+    assert_eq!(copy.save_as(&shared, true)["name"], "shared");
+    let mut other = Running::start(dir.path());
+    let opened = other.ok("project_open", json!({ "path": shared }));
+    assert_eq!(opened["name"], "shared", "in the file too");
+}
+
 /// A copy of the project file `from` at `to` whose first dataset has `link`.
 fn with_link(from: &Path, to: &Path, link: &str) {
     use std::io::{Read as _, Write as _};

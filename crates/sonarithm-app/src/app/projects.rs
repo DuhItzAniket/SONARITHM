@@ -22,6 +22,12 @@ use crate::project::{self, EXTENSION, Project, ProjectDataset};
 /// The name of a project that has none yet.
 const UNTITLED: &str = "Untitled";
 
+/// The name a project takes from its file.
+fn stem(path: &Path) -> Option<String> {
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+}
+
 /// The most projects the recent list keeps.
 const RECENT_KEPT: usize = 10;
 
@@ -449,11 +455,14 @@ impl App {
                 .copied()
                 .unwrap_or(Stored::Embedded)
         })?;
-        // The first file gives an untitled project its name.
-        if project.name == UNTITLED
-            && let Some(stem) = path.file_stem()
+        // A name taken from a file follows the file: the first one names an untitled project,
+        // and a copy saved elsewhere does not carry the old file's name. Any other name, as
+        // from another program, is the project's own.
+        let old = self.project.path.as_deref().and_then(stem);
+        if (project.name == UNTITLED || Some(&project.name) == old.as_ref())
+            && let Some(new) = stem(path)
         {
-            project.name = stem.to_string_lossy().into_owned();
+            project.name = new;
         }
         project::fill_fingerprints(&mut project)?;
         if overwrite {
