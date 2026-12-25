@@ -51,7 +51,7 @@ While a dialog or menu is open, only overlay commands and `transport.stopAll` ru
 | 4 | Inspector (right) | Last focused control; first time, the first section header |
 | 5 | Status (bottom) | Latest announcement in the log |
 
-F6 moves forward, Shift+F6 backward, wrapping. The order is the same at every breakpoint; in the Narrow layout, F6 also brings the target region into view ([design language §4.3](design-language.md)). Collapsed regions stay in the cycle as an "Expand" control. Each region is also a landmark, so screen-reader landmark navigation works in browse mode.
+F6 moves forward, Shift+F6 backward, wrapping. The order is the same at every breakpoint; in the Narrow layout, F6 also brings the target region into view ([design language §4.3](design-language.md)). The File menu (B05-T09) is before the transport in the top bar's Tab order, but the first F6 still lands on Play; with nothing to play it lands on the File menu. Collapsed regions stay in the cycle as an "Expand" control. Each region is also a landmark, so screen-reader landmark navigation works in browse mode.
 
 ## 4. The NavTree and movement verbs
 

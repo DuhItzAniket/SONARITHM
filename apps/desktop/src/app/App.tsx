@@ -50,6 +50,7 @@ import { EditorBridge, SpecContext } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
 import { SpecStore } from "../spec/store.ts";
+import { FileMenu } from "../project/FileMenu.tsx";
 import { PointsView } from "../points/PointsView.tsx";
 import { SUMMARY_CODE } from "../points/model.ts";
 import { useTransport } from "../transport/useTransport.ts";
@@ -402,7 +403,16 @@ export function App({
     <SpecContext value={spec}>
       <Frame
         startIn={start.state === "ready" ? "project" : null}
-        top={<TransportBar transport={transportView} announcer={announcer} />}
+        top={
+          <>
+            {/* Open recent joins it with the project commands (B05-T09). */}
+            <FileMenu recent={null} onOpenRecent={() => undefined} />
+            {/* The File menu comes first, but F6 lands on Play (keyboard §3). */}
+            <div data-lands-first="">
+              <TransportBar transport={transportView} announcer={announcer} />
+            </div>
+          </>
+        }
         project={
           <p className={styles.status}>{t.format("ui-workspace-empty")}</p>
         }

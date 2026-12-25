@@ -10,6 +10,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Added
 
+- The File menu (B05-T09), first in the top bar: the file commands with their current keys. F6 still lands on Play once there is something to play.
 - Open data and charts in the desktop app (C01-T13): "Open a data or chart file…" (Ctrl+O, Cmd+O) takes a path or your system's own open dialog, and a file dropped on the window opens too. A chart's extraction summary is said once and kept in the announcement history, and the chart opens in the explorer with its chart-type spec, which Undo takes back. Only file names are shown or said. A project is not opened there yet: use Project → Open.
 - The correction view (C02-T11): a Points tab for a dataset read from a chart lists its points with their provenance and confidence, marks them on the image of a PNG or JPEG chart, and corrects, adds and deletes them by keyboard, each as one undoable correction said from the new reading ("Series 1#3: 50, edited"). "Next point of lowest confidence" goes to the stretch announcements name. The correction file exports and imports, with a preview.
 - The mode switch (B05-T06): the Inspector's Mode section chooses Analysis, Presentation or Monitoring, and the palette has a command for each. A change is one undoable spec edit, said with the mode earcon and logged, whatever made it (the inspector, the palette, the spec editor or undo); the Status region always shows the mode.
