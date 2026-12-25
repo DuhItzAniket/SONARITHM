@@ -76,7 +76,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
-- Live playback no longer drops 20 dB and swells back about once a second, each time a new window of the stream arrives. The old and new windows crossfade, and stay within the −1 dBTP limit together (F-263).
+- Live playback no longer drops 20 dB and swells back about once a second, each time a new window of the stream arrives. The old and new windows crossfade, and stay within the −1 dBTP limit together. A sound that both windows hold goes on instead of starting again (F-263).
 - Opening a crafted `.xls`, `.xlsb` or `.ods` spreadsheet can no longer exhaust memory or stop the import with a panic in the spreadsheet reader: calamine is updated to 0.39.0, which fixes RUSTSEC-2026-0628 (ADR-0034).
 - The help text of 28 diagnostic codes, and two more messages, no longer contain a run of spaces in the middle of a sentence. The code registry now refuses a code text with a tab, a line break or a run of spaces, and a catalogue test does the same for the Fluent messages.
 - Projects saved before the arrow 60.2 upgrade open again (#476). An embedded dataset whose stored data matches the project's checksum but whose fingerprint was computed by another build now opens with a warning (`SNR-APP-093`), and saving the project records the new fingerprint; before, the whole project was refused as damaged. A linked file still has to be opened again, since a project does not record a checksum for it (RFC-0002 §13).

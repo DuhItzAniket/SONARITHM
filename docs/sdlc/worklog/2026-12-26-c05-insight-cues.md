@@ -33,5 +33,5 @@ Nothing below has been compiled or tested yet.
 
 - [ ] Build and test the branch, review the new `insights_*` snapshots, and add the golden case (ECHOMETRIC lane).
 - [ ] In the batch build, first run the tests for F-262 and F-263 on the code before the fix, and set both findings to confirmed or withdrawn. If F-263 is not confirmed, take its fix out (ECHOMETRIC lane).
-- [ ] Hand sounding voices over in a plan swap, F-263's second half, on the branch `c05-f262-live-bed`: after this batch and before C05-T14 (approved by the coordinator, 2026-12-26). F-262's fix waits for it. If it misses v0.4.0, Monitoring ships without its soundscape, as the release notes now say.
+- [ ] Build and merge the branch `c05-f262-live-bed` after this batch and before C05-T14 (approved by the coordinator, 2026-12-26): sounding voices are handed over in a plan swap (F-263's second half), then F-262's fix. Check PB-03 with the voice benchmark, because a voice now also holds its event.
 - [ ] C05-T14, insight cues of excluded series: approved 2026-12-26 and written into RFC-0009 and ADR-0017. Implement it on its own branch after this batch, before v0.4.0.
