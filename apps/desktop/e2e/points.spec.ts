@@ -504,3 +504,76 @@ test("c02_t11_f246_a_selected_point_that_is_gone_edits_no_other_point_and_says_s
   await header(page, "Series 1#5").focus();
   await expectChosen(page, "Series 1#5");
 });
+
+/** The Status region's readout: the cursor's row, as the app core reports it. */
+const readout = (page: Page) => page.locator("[data-cursor-readout] p");
+
+test("c02_t11_f246_the_readout_follows_the_point_through_a_delete_and_an_undo", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await header(page, "Series 1#1").focus();
+  await expect(readout(page)).toHaveText("Data row 2");
+  await press(page, "Delete point");
+  await expect(header(page, "Series 1#2")).toBeFocused();
+  await expectChosen(page, "Series 1#2");
+  await expect(readout(page)).toHaveText("Data row 2");
+  await page.getByRole("button", { name: "Delete point" }).focus();
+  await undoElsewhere(page);
+  await expect(readout(page)).toHaveText("Data row 3");
+  await expectChosen(page, "Series 1#2");
+  // The cursor followed its point; it did not move, so the delete is still the last thing said.
+  await expect(polite(page)).toHaveText(
+    "Series 1#1 deleted. Series 1#2 selected.",
+  );
+});
+
+test("c02_t11_f246_the_table_and_the_plot_read_the_rows_again_after_an_undo_elsewhere", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await header(page, "Series 1#2").focus();
+  await press(page, "Delete point");
+  await expectChosen(page, "Series 1#3");
+  // The table shows the cursor's row: Series 1#3, whose value is 45.
+  await page.getByRole("tab", { name: "Table" }).click();
+  const rows = page.getByRole("grid", { name: "Rows of Readings" });
+  const cursorRow = rows.getByRole("row", { selected: true });
+  await expect(cursorRow.getByRole("rowheader")).toHaveText("3");
+  await expect(cursorRow).toContainText("45");
+  // The undo puts a row back above it: the row number changes, the point does not.
+  await undoElsewhere(page);
+  await expect(cursorRow.getByRole("rowheader")).toHaveText("4");
+  await expect(cursorRow).toContainText("45");
+  await expect(page.getByText("Rows 1 to 6 of 6")).toBeVisible();
+
+  // The plot asks for its rows again too.
+  await page.getByRole("tab", { name: "Plot" }).click();
+  await expect(page.locator("[data-plot-cursor]")).toHaveAttribute(
+    "data-cursor-x",
+    "0.3",
+  );
+  const tiles = () =>
+    page.evaluate(
+      () =>
+        (
+          Reflect.get(window, "__SONARITHM_MOCK__") as {
+            viewRanges(): unknown[];
+          }
+        ).viewRanges().length,
+    );
+  const before = await tiles();
+  await page.getByRole("tab", { name: "Points" }).click();
+  await header(page, "Series 1#0").focus();
+  await press(page, "Delete point");
+  await expectChosen(page, "Series 1#1");
+  await page.getByRole("tab", { name: "Plot" }).click();
+  await expect.poll(tiles).toBeGreaterThan(before);
+  const shown = await tiles();
+  await undoElsewhere(page);
+  await expect.poll(tiles).toBeGreaterThan(shown);
+  await expect(page.locator("[data-plot-cursor]")).toHaveAttribute(
+    "data-cursor-x",
+    "0.1",
+  );
+});

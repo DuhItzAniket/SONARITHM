@@ -35,10 +35,21 @@ use crate::ipc::{
 /// What a verb changed, worked out while the tree is borrowed.
 struct Step {
     outcome: Outcome,
-    row: Option<CursorAt>,
+    row: RowStep,
     excluded_changed: bool,
     announcement: Option<sonarithm_audaxis::announce::Announcement>,
     highlight: Option<NavSpan>,
+}
+
+/// Where a verb takes the cursor's row.
+enum RowStep {
+    /// An axis, an insight or a filter: the row stays.
+    Keep,
+    /// A point of the compiled Score, or the one a series or a segment stands for.
+    To(CursorAt),
+    /// A point deleted since the Score was compiled: it has no row, so there is none, rather
+    /// than a neighbour's (F-246).
+    Gone,
 }
 
 impl App {
@@ -74,15 +85,19 @@ impl App {
         let before: BTreeSet<NavNodeId> = cursor.excluded().collect();
         let outcome = cursor.apply(tree, &verb);
         let excluded: BTreeSet<NavNodeId> = cursor.excluded().collect();
-        let row = row_after(tree, &cursor).and_then(|(table, row)| {
-            self.datasets
-                .values()
-                .find(|open| open.bundle.primary().map(sonarithm_data::Table::id) == Some(table))
-                .map(|open| CursorAt {
-                    dataset: open.summary.id.clone(),
-                    row,
-                })
-        });
+        let row = row_after(tree, &cursor)
+            .and_then(|(table, row)| {
+                let open = self.datasets.values().find(|open| {
+                    open.bundle.primary().map(sonarithm_data::Table::id) == Some(table)
+                })?;
+                Some(open.row_now(row).map_or(RowStep::Gone, |row| {
+                    RowStep::To(CursorAt {
+                        dataset: open.summary.id.clone(),
+                        row,
+                    })
+                }))
+            })
+            .unwrap_or(RowStep::Keep);
         let mut memory = self.cursor.memory.clone();
         let announcement = self.localizer.as_ref().and_then(|localizer| {
             let mut composer = Composer::with_memory(localizer, settings, memory.clone());
@@ -146,8 +161,10 @@ impl App {
 
     /// Stores the row, reloads playback after a toggle, announces and replies.
     fn finish_move(&mut self, step: Step) -> Reply {
-        if let Some(at) = step.row {
-            self.cursor.at = Some(at);
+        match step.row {
+            RowStep::Keep => {}
+            RowStep::To(at) => self.cursor.at = Some(at),
+            RowStep::Gone => self.cursor.at = None,
         }
         // Loading the filtered Score pauses playback, which never continues on its own
         // (A11Y-15): the listener resumes it.

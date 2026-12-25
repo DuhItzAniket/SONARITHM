@@ -135,10 +135,12 @@ The app core computes it on the control thread when it builds the anchor, never 
 **The data changes under it.** After every command, Rust checks the cursor against the open datasets:
 
 * a closed dataset, or a project opened or started (which replaces every dataset, even one with the same ID), clears it;
-* a dataset that lost rows (corrections, undo) clamps it to its last row;
+* a chart's corrections (an edit, an undo or redo, an import) keep it on its point, by the point's stable ID, whatever row that is now. A point that is gone gives way to the next point in the table that is left, else to the previous one, else to no cursor;
 * a compile that makes its row a point adds `node`, `x` and the path.
 
-Each change sends a `cursor` event with `origin: null`. A `cursor` event never moves the keyboard focus (B04-T06).
+Each change sends a `cursor` event with `origin: null`; so does a move to a neighbour that now has the same row number. It is not announced: the view that made the correction says the result. A `cursor` event never moves the keyboard focus (B04-T06).
+
+**Between a correction and the next compile (2026-12-26, F-246).** A correction does not compile, so the navigation tree still counts the rows of the Score before it. Rust matches the two by the point's ID: `node`, `x`, `path` and the cue are those of the point on `row`. A point added since the compile has no `node`. An explorer move onto a point deleted since gives a `row` of `null`, and a braille routing key onto one leaves the cursor where it is. Until the compile, playback and announcements give the values from before the correction. This clarifies behaviour; no message changes.
 
 #### Functions
 

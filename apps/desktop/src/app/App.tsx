@@ -162,6 +162,26 @@ export function App({
       live = false;
     };
   }, [client, session]);
+  // A correction, its undo or an import changes a chart's rows: its new summary makes the
+  // plot and the table read them again, so the cursor's row is the same point in each view
+  // (F-246).
+  useEffect(() => {
+    if (client === null) return;
+    return client.subscribe("app", (event) => {
+      if (event.event !== "corrections_changed") return;
+      client.call({ command: "dataset_list" }).then(
+        (reply) => {
+          setDataset(
+            (shown) =>
+              reply.datasets.find(
+                (d) => d.id === shown?.id && d.id === event.dataset,
+              ) ?? shown,
+          );
+        },
+        () => undefined,
+      );
+    });
+  }, [client]);
   // The fields the inspector offers for a channel (B05-T02).
   const dataFields = useMemo(
     () => dataset?.fields.map((field) => field.name) ?? [],

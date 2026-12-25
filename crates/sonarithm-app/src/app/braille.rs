@@ -88,15 +88,10 @@ impl App {
         let NavKind::Point(point) = &tree.node(point)?.kind else {
             return None;
         };
-        let dataset = self
-            .datasets
-            .values()
-            .find(|open| {
-                open.bundle.primary().map(sonarithm_data::Table::id) == Some(point.row.table)
-            })?
-            .summary
-            .id
-            .clone();
-        Some((dataset, point.row.row))
+        let open = self.datasets.values().find(|open| {
+            open.bundle.primary().map(sonarithm_data::Table::id) == Some(point.row.table)
+        })?;
+        // A point deleted since the compile has no row to go to: the cursor stays.
+        Some((open.summary.id.clone(), open.row_now(point.row.row)?))
     }
 }

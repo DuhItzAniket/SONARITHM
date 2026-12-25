@@ -7,8 +7,8 @@
 //! table, the plot and the explorer (B03-T09's `nav_move` and `nav_where`, in `nav.rs`)
 //! all read and move this one. Every change,
 //! whatever its source, goes out as a `cursor` event, so each view follows it. When the data
-//! under it changes, the cursor follows: a closed or replaced dataset clears it, and a
-//! dataset that lost rows (corrections, undo) clamps it to its last row.
+//! under it changes, the cursor follows: a closed or replaced dataset clears it, and a chart's
+//! corrections keep it on its point by the point's ID, whatever row that is now (F-246).
 
 use std::collections::BTreeSet;
 
@@ -17,6 +17,7 @@ use sonarithm_audaxis::nav::Cursor;
 use sonarithm_core::TableId;
 use sonarithm_core::nav::{NavKind, NavNodeId, NavTree, XValue};
 
+use super::points::{Follow, PointInfo, follow};
 use super::{App, unknown_dataset};
 use crate::codes;
 use crate::ipc::{
@@ -145,6 +146,51 @@ impl App {
         self.send_cursor(None, false);
     }
 
+    /// Keeps the cursor on its point when the corrections of `dataset` change its points from
+    /// `before` to `after` (an edit, an undo or redo, an import): the same point by its ID, on
+    /// its row now; else the next point in the table that is left, else the previous one; no
+    /// cursor when none is left (ADR-0017 "Cursor", F-246). [`App::sync_cursor`] then tells the
+    /// views. Nothing is announced: the view that made the correction says it.
+    pub(super) fn follow_point(
+        &mut self,
+        dataset: &str,
+        before: &[PointInfo],
+        after: &[PointInfo],
+    ) {
+        let Some(at) = self.cursor.at.as_mut().filter(|at| at.dataset == dataset) else {
+            return;
+        };
+        let Some(moved) = usize::try_from(at.row)
+            .ok()
+            .and_then(|row| follow(before, after, row))
+        else {
+            return;
+        };
+        let row_of = |row: usize| u64::try_from(row).unwrap_or(u64::MAX);
+        match moved {
+            // The explorer's node is the same point's in the compiled Score.
+            Follow::Same(row) => {
+                at.row = row_of(row);
+                return;
+            }
+            Follow::Neighbour(row) => at.row = row_of(row),
+            Follow::Nothing => self.cursor.at = None,
+        }
+        // Another point, perhaps on the same row number: the views are told all the same.
+        self.cursor.sent = None;
+        // An explorer on an axis, a series or an insight stays there.
+        let on_point = self.cursor.nav.as_ref().is_none_or(|nav| {
+            self.compiled
+                .as_ref()
+                .and_then(sonarithm::Compiled::nav)
+                .and_then(|tree| tree.node(nav.node()))
+                .is_none_or(|node| matches!(node.kind, NavKind::Point(_)))
+        });
+        if on_point {
+            self.place_nav();
+        }
+    }
+
     /// Clears the cursor: the session's datasets were replaced (a project opened or a new
     /// one started), so a row of the old data means nothing.
     pub(super) fn clear_cursor(&mut self) {
@@ -168,7 +214,9 @@ impl App {
             .find(|o| o.summary.id == at.dataset)?;
         let table = open.bundle.primary().map(sonarithm_data::Table::id)?;
         let tree = self.compiled.as_ref()?.nav()?;
-        point_of(tree, table, at.row, prefer, &self.cursor.excluded)
+        // The tree counts the rows the Score was compiled from.
+        let row = open.scored_row(at.row)?;
+        point_of(tree, table, row, prefer, &self.cursor.excluded)
     }
 
     /// Sends the cursor as an event when `always`, or when what it shows changed.
@@ -196,7 +244,7 @@ impl App {
     /// from the dataset to it and the excluded series.
     fn cursor_state(&self) -> CursorState {
         let mut state = CursorState::default();
-        let tree = self.compiled.as_ref().and_then(|compiled| compiled.nav());
+        let tree = self.compiled.as_ref().and_then(sonarithm::Compiled::nav);
         // An explorer cursor can be on the root or a group before any row, and a filter
         // can exclude a series before any row.
         let explored = self.cursor.nav.is_some() || !self.cursor.excluded.is_empty();
