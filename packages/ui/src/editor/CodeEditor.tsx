@@ -37,7 +37,12 @@ import {
   search,
 } from "@codemirror/search";
 import type { Extension } from "@codemirror/state";
-import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
+import {
+  Annotation,
+  Compartment,
+  EditorSelection,
+  EditorState,
+} from "@codemirror/state";
 import type { KeyBinding } from "@codemirror/view";
 import {
   drawSelection,
@@ -217,6 +222,10 @@ export function CodeEditor({
   useEffect(() => {
     latest.current = { onChange, onTextHistory, completion };
   });
+  // The texts reported through `onChange` that React has not handed back yet, oldest first,
+  // and the `value` of the last render.
+  const reported = useRef<string[]>([]);
+  const applied = useRef(value);
   const historyCompartment = useRef(new Compartment());
   const completionCompartment = useRef(new Compartment());
   const labelCompartment = useRef(new Compartment());
@@ -276,7 +285,12 @@ export function CodeEditor({
       ),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
-          latest.current.onChange?.(update.state.doc.toString());
+          const text = update.state.doc.toString();
+          const outside = update.transactions.some(
+            (transaction) => transaction.annotation(fromOutside) === true,
+          );
+          if (!outside) reported.current.push(text);
+          latest.current.onChange?.(text);
         }
       }),
       ...(nonce === undefined ? [] : [EditorView.cspNonce.of(nonce)]),
@@ -310,17 +324,33 @@ export function CodeEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A new text from outside replaces the document and starts a fresh undo history.
+  // A new text from outside replaces the document and starts a fresh undo history. A text the
+  // editor reported itself is not from outside, even when the document has moved on: under
+  // load, React hands one back after the next key was typed, and writing it to the document
+  // would lose that key and the undo history (F-270). Runs after every render, so that a
+  // report React never handed back (it batched two) is forgotten once the two agree.
   useEffect(() => {
     const current = view.current;
-    if (current === null || current.state.doc.toString() === value) {
+    if (current === null) return;
+    const changed = applied.current !== value;
+    applied.current = value;
+    if (current.state.doc.toString() === value) {
+      reported.current = [];
       return;
     }
+    if (!changed) return;
+    const own = reported.current.indexOf(value);
+    if (own >= 0) {
+      reported.current.splice(0, own + 1);
+      return;
+    }
+    reported.current = [];
     current.dispatch({
       changes: { from: 0, to: current.state.doc.length, insert: value },
+      annotations: fromOutside.of(true),
     });
     resetHistory(current, historyCompartment.current);
-  }, [value]);
+  });
 
   useEffect(() => {
     const current = view.current;
@@ -411,6 +441,9 @@ export function CodeEditor({
     />
   );
 }
+
+/** Marks the change that puts a text from outside into the document. */
+const fromOutside = Annotation.define<boolean>();
 
 function resetHistory(view: EditorView, compartment: Compartment): void {
   view.dispatch({ effects: compartment.reconfigure([]) });

@@ -66,8 +66,11 @@ function complete(context: CompletionContext): CompletionResult | null {
  */
 function SpecEditor({
   withDiagnostics,
+  echoDelay = 0,
 }: {
   readonly withDiagnostics: boolean;
+  /** Milliseconds before a typed text comes back as `value`, as on a busy machine. */
+  readonly echoDelay?: number;
 }) {
   const handle = useRef<CodeEditorHandle>(null);
   const [text, setText] = useState(SPEC);
@@ -101,7 +104,15 @@ function SpecEditor({
         label={t.format("ui-spec-editor")}
         descriptionId="summary"
         value={text}
-        onChange={setText}
+        onChange={
+          echoDelay === 0
+            ? setText
+            : (typed) => {
+                setTimeout(() => {
+                  setText(typed);
+                }, echoDelay);
+              }
+        }
         diagnostics={withDiagnostics ? DIAGNOSTICS : []}
         completion={complete}
         handle={handle}
@@ -113,7 +124,13 @@ function SpecEditor({
         }}
       />
       <output data-testid="history">{steps.join(" ")}</output>
-      <Button>{t.format("ui-spec-load-current")}</Button>
+      <Button
+        onPress={() => {
+          setText(SPEC);
+        }}
+      >
+        {t.format("ui-spec-load-current")}
+      </Button>
     </div>
   );
 }
@@ -204,6 +221,39 @@ export const TextUndo: StoryObj<typeof meta> = {
     await userEvent.keyboard("{Control>}z{/Control}");
     window.removeEventListener("keydown", listen);
     await expect(reachedPage).toBe(true);
+  },
+};
+
+/**
+ * Text typed while React is still handing back an earlier text stays (F-270), and so does its
+ * undo history. A text from outside still replaces it.
+ */
+export const TypingWhileBusy: StoryObj<typeof meta> = {
+  args: { withDiagnostics: false, echoDelay: 40 },
+  play: async ({ canvasElement }) => {
+    const editor = textbox(canvasElement);
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Control>}{End}{/Control}");
+    // Each text comes back about 40 ms after its key, with later keys typed by then.
+    const quick = userEvent.setup({ delay: 5 });
+    await quick.keyboard("abcdefghijklmnopqrstuvwxyz");
+    await new Promise((done) => setTimeout(done, 200));
+    await expect(editor.textContent).toContain("}abcdefghijklmnopqrstuvwxyz");
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await expect(editor.textContent).not.toContain("}abc");
+    await expect(
+      within(canvasElement).getByTestId("history"),
+    ).toHaveTextContent(t.format("ui-undo-text"));
+    await new Promise((done) => setTimeout(done, 100));
+    await userEvent.keyboard("zz");
+    await new Promise((done) => setTimeout(done, 100));
+    await expect(editor.textContent).toContain("}zz");
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: t.format("ui-spec-load-current"),
+      }),
+    );
+    await waitFor(() => expect(editor.textContent).not.toContain("}zz"));
   },
 };
 
