@@ -171,6 +171,12 @@ impl Sonarithm {
             .filter(|value| sonarithm_axonote::is_used_by(value))
             .map(Axonote::for_spec);
         let mut engines: Vec<&dyn Engine<DataBundle>> = vec![&platform];
+        // Before ECHOMETRIC, whose insight cues leave out the insights the monitoring
+        // soundscape already sounds (RFC-0009 §3 amendment 2026-12-26). In the other order
+        // both would sound, but nothing would be silent.
+        if let Some(sonotrace) = stream {
+            engines.push(sonotrace);
+        }
         if let Some(numisona) = &self.numisona {
             engines.push(numisona);
             engines.push(&plotsona);
@@ -187,9 +193,6 @@ impl Sonarithm {
         }
         if let Some(audaxis) = &self.audaxis {
             engines.push(audaxis);
-        }
-        if let Some(sonotrace) = stream {
-            engines.push(sonotrace);
         }
         let compiler = Compiler::new(&engines).map_err(|diagnostic| {
             let mut one = sonarithm_core::Diagnostics::new();

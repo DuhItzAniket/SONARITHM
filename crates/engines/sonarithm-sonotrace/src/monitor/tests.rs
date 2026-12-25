@@ -145,6 +145,26 @@ fn sdr_35_only_configured_alarms_sound_urgent() {
     assert_eq!(configured[1].salience, Salience::Medium);
 }
 
+/// A11Y-08, A11Y-24 (RFC-0009 §3 amendment 2026-12-26): an event's earcon carries the
+/// event's first row, which leads to the insight marker whose label is its text.
+#[test]
+fn a11y_24_an_event_earcon_names_its_row() {
+    let score = score_with_rows(Mode::Monitoring);
+    let found = events(&score, &[annotation("outliers", 3)], &[]);
+    let soundscape = soundscape(&ENGINE, Seconds(10.0), &found);
+    let [ScoreEvent::Earcon(earcon)] = soundscape.earcons.events.as_slice() else {
+        unreachable!("one earcon: {:?}", soundscape.earcons.events)
+    };
+    assert_eq!(
+        earcon.src,
+        Some(RowRef {
+            table: TableId(1),
+            generation: Generation(0),
+            row: 3,
+        })
+    );
+}
+
 fn provide(mode: Mode, monitor: &serde_json::Value) -> (Vec<ScoreTrack>, CompileContext) {
     let spec = json!({
         "specVersion": "0.1",

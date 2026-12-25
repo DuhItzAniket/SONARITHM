@@ -126,6 +126,16 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
 - **Merging:** cues within 150 ms of each other merge, as RFC-0007 §2 amendment 1 does (ED-02, INFER). The merged cue plays at the first onset, its `src` spans every merged insight's rows, and the text log names every one, so none disappears from the insight list.
 - **Earcon kind:** one kind, `E-LANDMARK`, for every insight type. Distinct earcons per insight type would be new earcon kinds and an IR version bump (RFC-0007 §4). They wait for HP-21's listening check and a later RFC.
 
+**Amendment (2026-12-26, approved by the coordinator under the owner's delegation): one earcon per insight in Monitoring, and one caption per spoken label.**
+
+1. **Monitoring.** In `mode: "monitoring"`, the track adds no earcon for an insight that the Score already sounds as `E-STREAM` or `E-ALARM`. SONOTRACE's soundscape carries the salience of events (SDR-35), and two earcons at once mask each other.
+   - **How it is decided:** from the Score. An insight counts as sounded when an `E-STREAM` or `E-ALARM` earcon's `src` is the insight's first row. ECHOMETRIC does not depend on SONOTRACE, and does not assume from the mode that a soundscape is there: only a live stream's compile has one.
+   - **What the soundscape leaves out keeps its landmark.** SONOTRACE sounds an annotation of any detector, but only when a *note* plays the annotation's first row. Insights on glides, on audifications and on rows no note plays keep `E-LANDMARK`, so nothing becomes silent. Cues merge after the sounded insights are taken out.
+   - **Order:** the host registers SONOTRACE before ECHOMETRIC, so its earcons are in the Score when ECHOMETRIC reads it. In the other order both would sound.
+   - **Text equivalents (A11Y-08, A11Y-24):** SONOTRACE's earcon now carries the event's first row in `src`, which leads to the insight's marker and its label.
+   - **Unchanged:** markers, navigation, captions, `"cue": "speech"` and every other mode.
+2. **Captions.** The WebVTT sidecar writes every marker and every speech event, so `"cue": "speech"` captioned each insight twice. A marker is now left out when a speech event says it: the event starts at the first insight's time and its text is exactly the labels of the insights from there on, joined by `, `. A merged spoken cue is one caption that names every insight. With `"earcon"` and `"none"` every marker keeps its own caption.
+
 ### 4. Navigation
 
 - AUDAXIS already makes an insight group per analyzer and an insight node per annotation (`InsightGroupNode`, `InsightNode`, ADR-0017 "Navigation"). The only change is how a node finds its series: by the annotation's `field` (§1 amendment).
@@ -138,6 +148,12 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
 - A spec without ECHOMETRIC detectors compiles to a byte-identical Score.
 
 *Implementation note (2026-12-10, C05-T04).* The compiler appends the markers right after encoding, before the context providers, so the `echometric.insights` provider reads them from the Score. Today no shaper moves time (AUDAXIS's `Spatial` keeps pan in range, and AXONOTE's `Quantize` moves pitch), so the markers are the same as "after the shapers". A shaper that moves time must move the markers too, as `Score::offset` does. As for `curvasona.cues`, the cue track's role is `earcon` or `speech`, so speech reaches the announcer.
+
+**Known limit (2026-12-26): audification with a filter or out of time order.** An `Audify` event records its first and last rows, not the rows between them that it plays. Proposed as task C05-T13.
+
+- **A filter that leaves gaps in the rows:** when no other track plays the rows, its insights get no marker, so the listener gets no cue and no caption for them. The insights are still in the navigation tree and in `Compiled::annotations`.
+- **Rows whose table order is not their time order:** the markers exist, but are timed by table order, so a cue can sound at the wrong moment.
+- **Not affected:** notes and glides, and audifications of a whole table in time order.
 
 ## Drawbacks
 

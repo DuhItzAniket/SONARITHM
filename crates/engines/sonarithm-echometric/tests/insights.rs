@@ -173,6 +173,18 @@ fn rfc_0009_speech_and_none_cues() {
     assert!(!quiet.score.markers.is_empty());
 }
 
+/// RFC-0009 §3 amendment 2026-12-26: Monitoring mode alone silences nothing. A compile
+/// with no monitoring soundscape keeps every landmark earcon.
+#[test]
+fn rfc_0009_monitoring_without_a_soundscape_keeps_its_landmarks() {
+    let mut spec = two_series(&json!({ "detect": ["extrema", "outliers"] }));
+    let analysis = compile(&spec);
+    spec["mode"] = json!("monitoring");
+    let monitoring = compile(&spec);
+    let track = insight_track(&monitoring).expect("the landmarks stay");
+    assert_eq!(track.events, insight_track(&analysis).unwrap().events);
+}
+
 /// RFC-0009 §5: a spec without ECHOMETRIC detectors gets no markers and no insight track.
 #[test]
 fn rfc_0009_no_detectors_no_markers() {

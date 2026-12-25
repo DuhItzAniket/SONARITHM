@@ -12,16 +12,25 @@
 //! earcon's catalogue message, and the labels of every insight it stands for in
 //! [`cue_log`] (A11Y-24).
 //!
+//! In Monitoring mode an insight that the Score already sounds as an `E-STREAM` or
+//! `E-ALARM` earcon gets no second earcon here (RFC-0009 §3 amendment 2026-12-26, SDR-35):
+//! the soundscape carries the salience of events, and two earcons at once mask each other.
+//! That is read from the Score's own earcons, never assumed from the mode, so an insight
+//! the soundscape does not sound keeps its landmark.
+//!
 //! **Defaults and evidence.** One earcon for every insight type, and the 150 ms merge
 //! window, follow RFC-0009 §3 and RFC-0007 §2 amendment 1 (ED-02). Both are proposals
 //! without study evidence (INFER), experimental until the listening check (HP-21).
+
+use std::collections::BTreeSet;
 
 use serde_json::Value;
 use sonarithm_core::engine::{
     Annotation, CompileContext, CompileError, ContextProvider, SpecFragment,
 };
 use sonarithm_core::score::{
-    Earcon, EarconKind, InstrumentRef, MarkerKind, Score, ScoreEvent, ScoreTrack, Speech, TrackRole,
+    Earcon, EarconKind, InstrumentRef, Marker, MarkerKind, Mode, Score, ScoreEvent, ScoreTrack,
+    Speech, TrackRole,
 };
 use sonarithm_core::{RowRef, Seconds, TrackId};
 use sonarithm_data::DataBundle;
@@ -80,17 +89,63 @@ fn delivery(spec: &Value) -> Option<Delivery> {
 /// [`MERGE_WINDOW`] merged into the first one's cue.
 #[must_use]
 pub fn cues(score: &Score) -> Vec<Cue> {
-    let mut merged: Vec<Cue> = Vec::new();
-    for marker in score
+    merged(insights(score))
+}
+
+/// The cues that play as `E-LANDMARK` earcons: [`cues`], without the insights a Monitoring
+/// Score already sounds with an `E-STREAM` or `E-ALARM` earcon for the same row (RFC-0009 §3
+/// amendment 2026-12-26, SDR-35).
+#[must_use]
+pub fn landmark_cues(score: &Score) -> Vec<Cue> {
+    let sounded = sounded_rows(score);
+    merged(
+        insights(score)
+            .filter(|marker| first_row(marker).is_none_or(|row| !sounded.contains(&row))),
+    )
+}
+
+/// The rows whose event the Score's soundscape sounds: none outside Monitoring mode.
+fn sounded_rows(score: &Score) -> BTreeSet<RowRef> {
+    if score.header.mode != Mode::Monitoring {
+        return BTreeSet::new();
+    }
+    score
+        .tracks
+        .iter()
+        .flat_map(|track| &track.events)
+        .filter_map(|event| match event {
+            ScoreEvent::Earcon(earcon)
+                if matches!(earcon.kind, EarconKind::Stream | EarconKind::Alarm) =>
+            {
+                earcon.src
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The Score's insight markers, in time order.
+fn insights(score: &Score) -> impl Iterator<Item = &Marker> {
+    score
         .markers
         .iter()
-        .filter(|m| m.kind == MarkerKind::Insight)
-    {
-        let row = marker.src.map(|range| RowRef {
-            table: range.table,
-            generation: range.generation,
-            row: range.start,
-        });
+        .filter(|marker| marker.kind == MarkerKind::Insight)
+}
+
+/// The first row a marker is about.
+fn first_row(marker: &Marker) -> Option<RowRef> {
+    marker.src.map(|range| RowRef {
+        table: range.table,
+        generation: range.generation,
+        row: range.start,
+    })
+}
+
+/// One cue per run of markers closer than [`MERGE_WINDOW`] to the run's first.
+fn merged<'a>(markers: impl Iterator<Item = &'a Marker>) -> Vec<Cue> {
+    let mut merged: Vec<Cue> = Vec::new();
+    for marker in markers {
+        let row = first_row(marker);
         match merged.last_mut() {
             Some(last) if marker.t.0 - last.t.0 < MERGE_WINDOW.0 => {
                 last.labels.push(marker.label.clone());
@@ -131,7 +186,10 @@ impl ContextProvider<DataBundle> for InsightCues {
         let Some(delivery) = delivery(&spec) else {
             return Ok(Vec::new());
         };
-        let found = cues(score);
+        let found = match delivery {
+            Delivery::Earcon => landmark_cues(score),
+            Delivery::Speech => cues(score),
+        };
         if found.is_empty() {
             return Ok(Vec::new());
         }
@@ -169,7 +227,7 @@ impl ContextProvider<DataBundle> for InsightCues {
 mod tests {
     use serde_json::json;
     use sonarithm_core::ids::{Generation, RowRange, TableId};
-    use sonarithm_core::score::{Marker, MarkerKind, Mode, Score, ScoreHeader, SpecVersion};
+    use sonarithm_core::score::{ScoreHeader, SpecVersion};
 
     use super::*;
 
@@ -205,6 +263,53 @@ mod tests {
             cue_log(&found),
             ["1.000 s: maximum, change point", "2.000 s: outlier"]
         );
+    }
+
+    /// A soundscape's earcon of `kind` for the insight `index` of [`score`].
+    fn event_earcon(kind: EarconKind, t: f64, index: u64) -> ScoreEvent {
+        let mut earcon = Earcon::new(Seconds(t), kind);
+        earcon.src = Some(RowRef {
+            table: TableId(1),
+            generation: Generation(0),
+            row: index * 10,
+        });
+        ScoreEvent::Earcon(earcon)
+    }
+
+    /// SDR-35, RFC-0009 §3 amendment 2026-12-26: in Monitoring, an insight the soundscape
+    /// sounds as `E-STREAM` or `E-ALARM` gets no landmark; every other insight keeps it, a
+    /// merged cue keeps the insights still unsounded, and the text log names them all.
+    #[test]
+    fn sdr_35_monitoring_sounds_each_insight_once() {
+        let mut score = score(&[
+            (1.0, "outlier"),
+            (2.0, "maximum"),
+            (3.0, "change point"),
+            (3.1, "minimum"),
+        ]);
+        score.header.mode = Mode::Monitoring;
+        assert_eq!(landmark_cues(&score), cues(&score), "no soundscape");
+
+        let mut events = ScoreTrack::new(
+            TrackId::new("events"),
+            TrackRole::Earcon,
+            ENGINE,
+            InstrumentRef("sine".to_owned()),
+        );
+        events.events = vec![
+            event_earcon(EarconKind::Stream, 1.0, 0),
+            event_earcon(EarconKind::Alarm, 3.0, 2),
+        ];
+        score.tracks.push(events);
+        let landmarks = landmark_cues(&score);
+        let labels: Vec<&[String]> = landmarks.iter().map(|c| c.labels.as_slice()).collect();
+        assert_eq!(labels, [["maximum"], ["minimum"]]);
+        assert_eq!(landmarks[1].t, Seconds(3.1));
+        assert_eq!(cues(&score).len(), 3, "the text still names every insight");
+
+        // Outside Monitoring the rule does not apply.
+        score.header.mode = Mode::Analysis;
+        assert_eq!(landmark_cues(&score), cues(&score));
     }
 
     /// RFC-0009 §3: `analysis.cue` chooses earcons (the default) or speech, and only when
