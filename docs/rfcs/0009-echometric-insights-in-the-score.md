@@ -137,7 +137,7 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
 - No spec key.
 - A spec without ECHOMETRIC detectors compiles to a byte-identical Score.
 
-*Implementation note (2026-12-10, C05-T04).* The compiler appends the markers right after encoding, before the context providers, so the `echometric.insights` provider reads them from the Score. Today no shaper moves time (only AUDAXIS's `Spatial` shaper exists), so the markers are the same as "after the shapers". A shaper that moves time must move the markers too, as `Score::offset` does. As for `curvasona.cues`, the cue track's role is `earcon` or `speech`, so speech reaches the announcer.
+*Implementation note (2026-12-10, C05-T04).* The compiler appends the markers right after encoding, before the context providers, so the `echometric.insights` provider reads them from the Score. Today no shaper moves time (AUDAXIS's `Spatial` keeps pan in range, and AXONOTE's `Quantize` moves pitch), so the markers are the same as "after the shapers". A shaper that moves time must move the markers too, as `Score::offset` does. As for `curvasona.cues`, the cue track's role is `earcon` or `speech`, so speech reaches the announcer.
 
 ## Drawbacks
 
