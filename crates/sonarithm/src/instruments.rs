@@ -27,25 +27,51 @@ pub struct PreparedInstruments {
     pub table: BTreeMap<String, Arc<dyn PreparedInstrument>>,
     /// Each instrument's file with its relative path and SHA-256, for the manifest.
     pub files: Vec<InstrumentFile>,
+    /// The instruments not read because their path is relative and there was no folder
+    /// to read it from (an unsaved app session); their tracks play the mallet. By name.
+    pub unresolved: Vec<String>,
 }
 
-/// Reads and prepares every instrument `compiled` names. A compile without `instruments`
-/// returns an empty set and reads nothing.
+/// Reads and prepares every instrument `compiled` names, relative to the spec's own
+/// folder ([`Compiled::base_dir`]). A compile without `instruments` returns an empty set
+/// and reads nothing.
+///
+/// # Errors
+///
+/// As [`prepare_instruments_in`].
+pub fn prepare_instruments(compiled: &Compiled) -> Result<PreparedInstruments, Error> {
+    prepare_instruments_in(compiled, compiled.base_dir())
+}
+
+/// Reads and prepares every instrument `compiled` names, with relative paths read from
+/// `base` (C04-T04): the spec's folder for a spec file, the saved project's folder in the
+/// app. An absolute path is read as written: the spec's author chose it (it warns,
+/// `SNR-SPEC-052`). A relative path with no `base` is never read from the process's
+/// working directory: it is listed in [`PreparedInstruments::unresolved`] and its tracks
+/// play the mallet.
 ///
 /// # Errors
 ///
 /// [`Error::Render`] when a file cannot be read, or its provider refuses it (with the
-/// provider's code, such as `SNR-ENG-521`).
-pub fn prepare_instruments(compiled: &Compiled) -> Result<PreparedInstruments, Error> {
+/// provider's code, such as `SNR-ENG-521`). Messages name the file alone (ADR-0012).
+pub fn prepare_instruments_in(
+    compiled: &Compiled,
+    base: Option<&Path>,
+) -> Result<PreparedInstruments, Error> {
     let mut prepared = PreparedInstruments::default();
     let provider = SoundFontProvider::new();
     for info in compiled.instruments() {
         if info.kind != KIND {
             continue;
         }
-        let path = match compiled.base_dir() {
-            Some(dir) => dir.join(&info.path),
-            None => Path::new(&info.path).to_path_buf(),
+        let written = Path::new(&info.path);
+        let path = if written.is_absolute() {
+            written.to_path_buf()
+        } else if let Some(dir) = base {
+            dir.join(written)
+        } else {
+            prepared.unresolved.push(info.name.clone());
+            continue;
         };
         let bytes = std::fs::read(&path).map_err(|err| {
             Error::Render(format!(

@@ -552,6 +552,30 @@ pub const POINT_CHANGED: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// A `SoundFont` named by a relative path is not read in an unsaved session: there is no
+/// project folder to read it from, and the app never reads from its working directory
+/// (C04-T04).
+pub const INSTRUMENT_UNSAVED: CodeInfo = CodeInfo {
+    code: "SNR-APP-099",
+    severity: Severity::Warning,
+    summary: "A SoundFont is not played until the project is saved",
+    help: "Save the project: a relative instrument path is read from the project's folder. \
+           Until then the track plays the mallet.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// An instrument file could not be read or prepared for playback (C04-T04).
+pub const INSTRUMENT_UNPREPARED: CodeInfo = CodeInfo {
+    code: "SNR-APP-100",
+    severity: Severity::Warning,
+    summary: "An instrument could not be prepared",
+    help: "Check that the file is there and is a SoundFont the message does not refuse. \
+           Until then its tracks play the mallet.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every `SNR-APP` code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::App,
@@ -607,6 +631,8 @@ pub const CODES: CodeTable = CodeTable {
         RASTER_SESSION,
         UNKNOWN_POINT,
         POINT_CHANGED,
+        INSTRUMENT_UNSAVED,
+        INSTRUMENT_UNPREPARED,
     ],
 };
 

@@ -507,3 +507,32 @@ fn sdr_10_presentation_quantizes_through_the_facade() {
     let plain = Sonarithm::new().compile(&temps()).unwrap();
     assert!(!plain.summary().engines.contains_key("axonote"));
 }
+
+/// The compiler's pass order (05 §2, ADR-0032): the shapers, the `instruments` check, then
+/// the lint pass on the finished Score. A quantized Presentation compile with loudness
+/// carrying data gets both reports, quantization first, and the lint pass leaves no trace
+/// in the Score.
+#[test]
+fn quantization_and_the_lint_pass_both_report_and_lint_comes_last() {
+    let spec = TEMPS
+        .replacen(
+            r#""specVersion": "0.1","#,
+            r#""specVersion": "0.2", "mode": "presentation", "music": { "quantize": { "scale": "C major" } },"#,
+            1,
+        )
+        .replacen(
+            r#""pitch": { "field": "temp" }"#,
+            r#""pitch": { "field": "temp" }, "loudness": { "field": "temp" }"#,
+            1,
+        );
+    let compiled = Sonarithm::new()
+        .compile(&Spec::from_json_str(&spec).unwrap())
+        .unwrap();
+    let codes = codes(compiled.diagnostics());
+    let at = |code: &str| codes.iter().position(|c| c == code);
+    let quantized = at("SNR-ENG-501").unwrap();
+    let linted = at("SNR-LINT-003").unwrap();
+    assert!(quantized < linted, "{codes:?}");
+    let engines = compiled.summary().engines;
+    assert!(engines.contains_key("axonote") && !engines.contains_key("echometric"));
+}

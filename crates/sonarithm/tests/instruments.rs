@@ -105,21 +105,35 @@ fn sdr_29_default_instrument_unchanged_with_instruments() {
 }
 
 /// The library presets plan without the unknown-instrument warning. A `SoundFont` named
-/// in `instruments` must be read before rendering (C04-T04): here its file does not
-/// exist, so rendering refuses with its name, and a plan made without the prepared table
-/// plays the mallet with `SNR-RENDER-001` (OD-22: nothing is bundled).
+/// in `instruments` must be read before rendering (C04-T04): in a folder where its file
+/// does not exist, preparing and rendering refuse with its name. A spec with no folder
+/// reads nothing relative, never from the working directory (2026-12-10): the instrument
+/// is unresolved. A plan made without the prepared table plays the mallet with
+/// `SNR-RENDER-001` (OD-22: nothing is bundled).
 #[test]
 fn library_presets_plan_and_an_unread_soundfont_is_refused_by_name() {
     let snr = Sonarithm::new();
     let compiled = snr.compile(&Spec::from_json_str(SPEC).unwrap()).unwrap();
-    let Err(error) = sonarithm::prepare_instruments(&compiled) else {
-        panic!("sounds/piano.sf2 does not exist");
+    let folder = std::env::temp_dir();
+    let Err(error) = sonarithm::prepare_instruments_in(&compiled, Some(&folder)) else {
+        panic!("sounds/piano.sf2 does not exist there");
     };
     assert!(error.to_string().contains("`piano`"), "{error}");
     assert!(
-        snr.render_wav(&compiled, &sonarithm::RenderOptions::default())
-            .is_err()
+        !error.to_string().contains(&*folder.to_string_lossy()),
+        "the file alone, no folder: {error}"
     );
+    assert!(
+        snr.render_wav(
+            &compiled,
+            &sonarithm::RenderOptions::default().with_instrument_dir(&folder)
+        )
+        .is_err()
+    );
+    // No folder: nothing relative is read, and the instrument is listed, not refused.
+    let unread = sonarithm::prepare_instruments(&compiled).unwrap();
+    assert_eq!(unread.unresolved, ["piano"]);
+    assert!(unread.table.is_empty());
     let plan = sonarithm_render::RenderPlan::build(
         compiled.score(),
         &sonarithm_render::PlanConfig::new(sonarithm_core::SampleRate::HZ_48000),

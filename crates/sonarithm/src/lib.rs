@@ -81,7 +81,7 @@ pub use function::{
     CriticalPoint, ExpressionCheck, FUNCTION_DURATION_S, Function, check_expression,
     function_analysis, function_spec, read_function, read_function_with_ids,
 };
-pub use instruments::{PreparedInstruments, prepare_instruments};
+pub use instruments::{PreparedInstruments, prepare_instruments, prepare_instruments_in};
 pub use quick::{QUICK_DATASET, Quick};
 pub use render::{
     AudioFormat, Normalization, RenderManifest, RenderOptions, Rendered, WavEncoding,
