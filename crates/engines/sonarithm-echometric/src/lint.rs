@@ -1,0 +1,325 @@
+// SPDX-FileCopyrightText: 2026 SONARITHM contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The perceptual lint (C05-T07, [ADR-0032](../../../../docs/decisions/0032-the-lint-pass.md)):
+//! rules that read the finished compile and say where a mapping works against the listener.
+//! They moved here from NUMISONA's encoder, which reported them while it encoded
+//! (`SNR-ENG-012`, `049`, `051`, `052`, `053` and `054`, now retired), with the same meaning
+//! and severity. NUMISONA still computes everything that changes the Score, so Scores do not
+//! change; only where the diagnostics come from does.
+//!
+//! Each rule is reported at its effective level ([`LintConfig::level`]). A rule that is off,
+//! or suppressed for a track, is reported once per rule and scope as information instead
+//! (RFC-0004 §4).
+//!
+//! Two rules stay where they are for now: SDR-14's flagged concept (`SNR-ENG-021`) needs the
+//! profile-resolved polarity and the concept votes that exist only inside NUMISONA, and
+//! SDR-17's static reference (`SNR-ENG-104`) needs the reference's own configuration, which
+//! AUDAXIS reads (ADR-0032 amendment).
+
+use std::collections::BTreeSet;
+
+use sonarithm_core::codes::CodeInfo;
+use sonarithm_core::diagnostic::{Diagnostic, SpecPointer};
+use sonarithm_core::engine::{CompileContext, CompileError};
+use sonarithm_core::ids::{RuleId, TrackId};
+use sonarithm_core::lint::{LintConfig, LintInput, LintLevel, Linter, TrackFacts};
+use sonarithm_core::score::{Mode, Score, ScoreEvent, ScoreTrack, TrackRole};
+
+use crate::codes;
+use crate::detect::{Series, extrema};
+
+/// Tones faster than this per second are linted (SDR-19).
+pub const MAX_POINTS_PER_SECOND: f64 = 8.0;
+
+/// More trend reversals than the studied stimuli had are linted (SDR-21).
+pub const STUDIED_REVERSALS: usize = 3;
+
+/// ECHOMETRIC's linter.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PerceptualLint;
+
+/// One finding of a rule, before its level and suppressions apply.
+struct Finding {
+    code: &'static CodeInfo,
+    rule: &'static str,
+    track: Option<TrackId>,
+    message: String,
+    at: SpecPointer,
+}
+
+impl Linter for PerceptualLint {
+    fn lint(&self, input: &LintInput<'_>, cx: &mut CompileContext) -> Result<(), CompileError> {
+        let mut findings = Vec::new();
+        for facts in input.tracks {
+            let track = input.score.tracks.iter().find(|t| t.id == facts.id);
+            pace(facts, track, &mut findings);
+            volatility(input, facts, track, &mut findings);
+            loudness(facts, &mut findings);
+            // AUDAXIS's spatial shaper ran before the lint pass and reports a track whose
+            // pan alone varies (`SNR-ENG-100`, A11Y-14, at the track): it is not said twice.
+            let reported = cx.diagnostics().iter().any(|d| {
+                d.rules.iter().any(|r| r.as_str() == "A11Y-14")
+                    && d.location.as_ref() == Some(&facts.at)
+            });
+            spatial(input.score, facts, reported, &mut findings);
+            timbres(input, facts, track, &mut findings);
+        }
+        report(input.config, findings, cx);
+        cx.check_cancelled()
+    }
+}
+
+/// Reports each finding at its rule's level; an off or suppressed rule once per rule and
+/// scope, as information.
+fn report(config: &LintConfig, findings: Vec<Finding>, cx: &mut CompileContext) {
+    let mut quiet: BTreeSet<(String, Option<TrackId>)> = BTreeSet::new();
+    for finding in findings {
+        let rule = RuleId::from_static(finding.rule);
+        let default = match finding.code.severity {
+            sonarithm_core::diagnostic::Severity::Info => LintLevel::Info,
+            sonarithm_core::diagnostic::Severity::Warning => LintLevel::Warning,
+            sonarithm_core::diagnostic::Severity::Error => LintLevel::Error,
+        };
+        let level = config.level(&rule, default, false);
+        let suppression = config.suppression(&rule, finding.track.as_ref());
+        let Some(severity) = level.severity().filter(|_| suppression.is_none()) else {
+            let scope = suppression.and_then(|s| s.track.clone());
+            if quiet.insert((finding.rule.to_owned(), scope.clone())) {
+                let why = match suppression {
+                    Some(s) => format!("suppressed ({})", s.reason),
+                    None => "turned off".to_owned(),
+                };
+                let scope =
+                    scope.map_or_else(|| "the spec".to_owned(), |track| format!("track `{track}`"));
+                let mut diagnostic = Diagnostic::new(
+                    &codes::LINT_RULE_QUIET,
+                    format!("Lint rule {} is {why} for {scope}.", finding.rule),
+                );
+                diagnostic.rules = vec![rule];
+                cx.report(diagnostic);
+            }
+            continue;
+        };
+        let mut diagnostic = Diagnostic::new(finding.code, finding.message).at(finding.at);
+        diagnostic.severity = severity;
+        cx.report(diagnostic);
+    }
+}
+
+/// A data track's notes in onset order.
+fn notes(track: Option<&ScoreTrack>) -> Vec<&sonarithm_core::score::Note> {
+    let mut notes: Vec<_> = track
+        .filter(|t| t.role == TrackRole::Data)
+        .into_iter()
+        .flat_map(|t| &t.events)
+        .filter_map(|event| match event {
+            ScoreEvent::Note(note) => Some(note),
+            _ => None,
+        })
+        .collect();
+    notes.sort_by(|a, b| a.t.0.total_cmp(&b.t.0));
+    notes
+}
+
+/// SDR-19: discrete tones faster than about 8 per second (was `SNR-ENG-049`).
+fn pace(facts: &TrackFacts, track: Option<&ScoreTrack>, out: &mut Vec<Finding>) {
+    let notes = notes(track);
+    let (Some(first), Some(last)) = (notes.first(), notes.last()) else {
+        return;
+    };
+    let span = last.t.0 - first.t.0;
+    if notes.len() < 2 || span <= 0.0 {
+        return;
+    }
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "note counts stay far below 2^52"
+    )]
+    let rate = (notes.len() - 1) as f64 / span;
+    if rate > MAX_POINTS_PER_SECOND {
+        out.push(Finding {
+            code: &codes::LINT_PACE,
+            rule: "SDR-19",
+            track: Some(facts.id.clone()),
+            message: format!(
+                "Track `{}`: the tones come at {rate:.1} per second, above the about 8 per second where estimates degrade (SDR-19). Slow the pace, or use `glide` (SDR-20).",
+                facts.id
+            ),
+            at: SpecPointer::root().key("substrate").key("time").key("pace"),
+        });
+    }
+}
+
+/// SDR-21: the pitch field reverses direction more often than the studied stimuli did (was
+/// `SNR-ENG-012`). By default the reversals are counted as NUMISONA counted them, as sign
+/// changes between successive non-zero steps of the values the notes play, so the move
+/// changes no finding. With `lint.experimental`, they are counted with `extrema`'s
+/// hysteresis instead, which ignores wiggles inside its band. The study's 0 to 3 reversals
+/// were designed trend reversals, not noise (F-110), but no evidence sets the band's size,
+/// so that count is INFER (rule 5; F-084).
+fn volatility(
+    input: &LintInput<'_>,
+    facts: &TrackFacts,
+    track: Option<&ScoreTrack>,
+    out: &mut Vec<Finding>,
+) {
+    let Some(field) = facts.field_of("pitch") else {
+        return;
+    };
+    let Some(values) = input.field(field).map(|f| &f.values) else {
+        return;
+    };
+    let played = notes(track).into_iter().filter_map(|note| {
+        let row = note.src?.row;
+        let value = values.get(usize::try_from(row).ok()?).copied().flatten()?;
+        Some((row, Some(value)))
+    });
+    let series = Series::new(played);
+    let reversals = if input.config.experimental {
+        extrema::turns(&series, extrema::HYSTERESIS).len()
+    } else {
+        sign_changes(series.values())
+    };
+    if reversals > STUDIED_REVERSALS {
+        let onsets = notes(track);
+        let span = match (onsets.first(), onsets.last()) {
+            (Some(first), Some(last)) => last.t.0 - first.t.0,
+            _ => 0.0,
+        };
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "reversal counts stay far below 2^52"
+        )]
+        let rate = if span > 0.0 {
+            reversals as f64 / span
+        } else {
+            0.0
+        };
+        out.push(Finding {
+            code: &codes::LINT_VOLATILE,
+            rule: "SDR-21",
+            track: Some(facts.id.clone()),
+            message: format!(
+                "Track `{}`: field `{field}` reverses direction {reversals} times ({rate:.1} per second), more than the up to {STUDIED_REVERSALS} reversals studied; trend reversals hurt estimates more than density does (SDR-21). Add a `smooth` transform or slow the pace if the trend matters.",
+                facts.id
+            ),
+            at: facts.at.key("channels").key("pitch").key("field"),
+        });
+    }
+}
+
+/// SDR-23: loudness carries a field (was `SNR-ENG-051`).
+fn loudness(facts: &TrackFacts, out: &mut Vec<Finding>) {
+    if let Some(field) = facts.field_of("loudness") {
+        out.push(Finding {
+            code: &codes::LINT_LOUDNESS,
+            rule: "SDR-23",
+            track: Some(facts.id.clone()),
+            message: format!(
+                "Track `{}`: loudness carries field `{field}`. Loudness distorts pitch judgments and must never be the primary channel for precise values (SDR-23).",
+                facts.id
+            ),
+            at: facts.at.key("channels").key("loudness"),
+        });
+    }
+}
+
+/// A11Y-14 and SDR-27: pan must not be the only carrier of a field (was `SNR-ENG-052`), and
+/// in Analysis mode it should not repeat the pitch field (was `SNR-ENG-053`).
+fn spatial(score: &Score, facts: &TrackFacts, reported: bool, out: &mut Vec<Finding>) {
+    let Some(pan) = facts.field_of("pan") else {
+        return;
+    };
+    let at = facts.at.key("channels").key("pan");
+    let carried = facts
+        .channels
+        .iter()
+        .any(|(channel, field)| channel != "pan" && field == pan);
+    if !carried && !reported {
+        out.push(Finding {
+            code: &codes::LINT_PAN_ONLY,
+            rule: "A11Y-14",
+            track: Some(facts.id.clone()),
+            message: format!(
+                "Track `{}`: field `{pan}` is carried by pan alone, which mono output, NVDA sound split and one-sided hearing lose (A11Y-14). Map it to another channel as well.",
+                facts.id
+            ),
+            at: at.clone(),
+        });
+    }
+    if score.header.mode == Mode::Analysis && facts.field_of("pitch") == Some(pan) {
+        out.push(Finding {
+            code: &codes::LINT_PAN_REPEATS_PITCH,
+            rule: "SDR-27",
+            track: Some(facts.id.clone()),
+            message: format!(
+                "Track `{}`: field `{pan}` drives both pitch and pan. Analysis mode avoids redundant spatial encodings, which hurt the reproduction of simple functions (SDR-27).",
+                facts.id
+            ),
+            at,
+        });
+    }
+}
+
+/// A11Y-14 and SDR-25: the categories the track plays outnumber the distinct timbres its
+/// notes have, so timbres repeat (was `SNR-ENG-054`). Both are counted over the notes the
+/// track plays, so a filter that keeps a few categories is not reported.
+fn timbres(
+    input: &LintInput<'_>,
+    facts: &TrackFacts,
+    track: Option<&ScoreTrack>,
+    out: &mut Vec<Finding>,
+) {
+    let Some(field) = facts.field_of("timbre") else {
+        return;
+    };
+    let Some(labels) = input.field(field).and_then(|f| f.labels.as_ref()) else {
+        return;
+    };
+    let played = notes(track);
+    let categories = played
+        .iter()
+        .filter_map(|note| {
+            let row = usize::try_from(note.src?.row).ok()?;
+            labels.get(row)?.as_deref()
+        })
+        .collect::<BTreeSet<&str>>()
+        .len();
+    // A note without a preset plays the track's own instrument: that is a timbre too.
+    let own = track.map_or("", |t| t.instrument.0.as_str());
+    let timbres: BTreeSet<&str> = played
+        .iter()
+        .map(|note| note.timbre.preset.as_ref().map_or(own, |p| p.0.as_str()))
+        .collect();
+    if !timbres.is_empty() && categories > timbres.len() {
+        out.push(Finding {
+            code: &codes::LINT_TIMBRES_REPEAT,
+            rule: "A11Y-14",
+            track: Some(facts.id.clone()),
+            message: format!(
+                "Track `{}`: field `{field}` has {categories} categories but only {} timbres exist, so timbres repeat. Timbre must not be the only carrier of a category (A11Y-14); split the track or speak the categories.",
+                facts.id,
+                timbres.len()
+            ),
+            at: facts.at.key("channels").key("timbre"),
+        });
+    }
+}
+
+/// The number of trend reversals in `values`: sign changes between successive non-zero
+/// steps (NUMISONA's count for SDR-21 before C05-T07, F-084).
+fn sign_changes(values: &[f64]) -> usize {
+    let mut direction = std::cmp::Ordering::Equal;
+    let mut count = 0;
+    for pair in values.windows(2) {
+        let step = pair[1].total_cmp(&pair[0]);
+        if step != std::cmp::Ordering::Equal {
+            if direction != std::cmp::Ordering::Equal && step != direction {
+                count += 1;
+            }
+            direction = step;
+        }
+    }
+    count
+}

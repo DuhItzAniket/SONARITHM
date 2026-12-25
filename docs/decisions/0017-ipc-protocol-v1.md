@@ -109,6 +109,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-11-28 | `function_info { dataset }` added (#498 review): the function behind any open dataset by its ID, replying `function_details { dataset, function? }`, so the Inspector shows a second function, or one reopened from a project, and not only the last `function_open`. Approved by the coordinator, additive |
 | 2026-11-28 | `TransportState.liveBand` and `LiveBand` added (B06-T06): the live playhead's band, so the UI's seeks stay where the app core keeps the playhead; approved by the coordinator under the owner's delegation; additive. The injectable `StreamConnector` in `AppConfig` is an app-core API for tests, not part of the protocol |
 | 2026-12-06 | B06-T06 review, three additions: `transport_seek_by { deltaS }`, a seek from the app core's true position, with every seek clamped to the Score and the live band; `stream_set { id, paused, hidden }`, both flags in one call, so resuming a hidden stream never shows its notices for a moment; `StreamOfferInfo.host`, the host of a network file path, read from its text, for the consent prompt. `stream_offer` no longer touches the filesystem; a file is resolved in `stream_connect` (§7). Approved by the coordinator under the owner's delegation; additive |
+| 2026-12-06 | `NavQuery` gains `mean`, `median`, `mode`, `standardDeviation`, `sum` and `count` (C05-T06): ECHOMETRIC's statistics over the cursor's series, worded by AUDAXIS as a response announcement; the reply is unchanged. Approved by the coordinator under the owner's delegation, 2026-12-06; additive |
 
 #### Cursor
 
@@ -167,6 +168,12 @@ No event is added. A `cursor` event follows only under the rules above (Cursor).
 * `nav_move { verb }` applies a verb (keyboard-and-navigation §4.2) and replies `nav`. `verb` is tagged by `verb`: `next`, `previous`, `jumpForward`, `jumpBack`, `first`, `last`, `into`, `out`, `activate`, `nextSeries`, `previousSeries`, `maximum`, `minimum`, `nextInsight`, `previousInsight`, `{ verb: "landmark", landmark }` (`xAxis`, `yAxis`, `insights`, `filters`, `dataset`), `{ verb: "goTo", x }` (`{ number }` or `{ category }`) and `{ verb: "findValue", value }`. It sends a `cursor` event with origin `nav` for every verb, also one that kept the cursor.
 * `nav_where` announces "where am I" (keyboard §6, A11Y-07) and replies `announce`. The cursor does not move, and no `cursor` event is sent.
 * `nav_query { query }` answers a question of the query menu about the cursor's series (keyboard §7), as a response announcement, and replies `announce`. `query` is tagged by `query`: `summary`, `minimum`, `maximum`, `range` or `{ query: "valueAt", x }` (the B03 subset; the statistics join with ECHOMETRIC). The targets are found on a copy of the cursor, so it does not move, and no `cursor` event is sent. Added 2026-11-01, additive.
+  - **Statistics (2026-12-06, C05-T06):** `query` may also be `mean`, `median`, `mode`, `standardDeviation`, `sum` or `count`.
+    - **Scope:** the series the cursor is in. Each of its points gives its row, its value and whether it is an estimate (03 §4).
+    - **Computation:** ECHOMETRIC computes the statistic (`sonarithm::query::answer`, IEEE sums in row order), citing the median's middle rows and the mode's ties.
+    - **Mode:** only a nominal or ordinal field has one. A quantitative, temporal or untyped field is continuous, and its mode is "not meaningful for continuous values"; discrete values that never repeat have none either.
+    - **Wording:** AUDAXIS words the answer in the series' units, with how many of the values are estimates when any are. A count says how many rows are missing, also when all of them are.
+    - **The reply is unchanged** (`announce`), and the cursor does not move.
 * Each fails with `SNR-APP-090` when no compiled Score has a navigation tree.
 
 **`NavResult`.** `{ cursor, outcome, edge, reason, included, earcon, highlight, cue, announced }`:

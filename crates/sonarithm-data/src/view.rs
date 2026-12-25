@@ -291,6 +291,60 @@ fn values(column: &ArrayRef, rows: &[u64]) -> PageValues {
     }
 }
 
+/// A field's numbers by table row, `None` where a row has no finite value, or `None` when
+/// the field is absent or not numeric or temporal (the lint pass's facts, ADR-0032).
+#[must_use]
+pub fn field_numbers(table: &Table, field: &str) -> Option<Vec<Option<f64>>> {
+    let values = axis_values(table, field).ok()?;
+    Some(
+        (0..values.len())
+            .map(|row| {
+                (values.is_valid(row))
+                    .then(|| values.value(row))
+                    .filter(|v| v.is_finite())
+            })
+            .collect(),
+    )
+}
+
+/// A categorical field's labels by table row (text, a dictionary of text, or booleans),
+/// `None` where missing; `None` for other fields (the lint pass's facts, ADR-0032).
+#[must_use]
+pub fn category_labels(table: &Table, field: &str) -> Option<Vec<Option<String>>> {
+    let column = table.column(field).ok()?;
+    let rows: Vec<u64> = (0..u64::try_from(column.len()).unwrap_or(0)).collect();
+    match column.data_type() {
+        DataType::Boolean => Some(
+            column
+                .as_boolean()
+                .iter()
+                .map(|b| b.map(|b| b.to_string()))
+                .collect(),
+        ),
+        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View | DataType::Dictionary(_, _) => {
+            match text(&column, &rows) {
+                PageValues::Text(values) => Some(values),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// How many distinct values a categorical field has, missing values aside; `None` for other
+/// fields (the lint pass's facts, ADR-0032).
+#[must_use]
+pub fn category_count(table: &Table, field: &str) -> Option<usize> {
+    let labels = category_labels(table, field)?;
+    Some(
+        labels
+            .into_iter()
+            .flatten()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+    )
+}
+
 /// Text columns, dictionaries of text (provenance) and anything else, as text.
 fn text(column: &ArrayRef, rows: &[u64]) -> PageValues {
     let idx = |r: u64| usize::try_from(r).unwrap_or(usize::MAX);

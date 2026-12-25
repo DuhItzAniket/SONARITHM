@@ -365,6 +365,14 @@ Q opens a query menu (a React Aria `Menu`; type-ahead works). Answers are announ
 
 **As built (B03-T09, C05-T06).** The menu has Summary first, then two named groups, which screen readers announce as groups: "Values" (Minimum, Maximum, Range, Value at x…), answered on the plot as the explorer keys move, and "Statistics" (Mean, Median, Mode, Standard deviation, Sum, Count), computed from the table. Each statistic sends `nav_query` with its tag (`mean` … `standardDeviation` … `count`). Mode stays enabled for continuous data, and its answer says why it has no value. Type-ahead takes several letters: "med" reaches Median.
 
+*As built (C05-T06), the app core's answers:*
+- **Scope:** every row the series plays (after its track's filter). With no series of the explorer's own, or one the filters took out, it is the first series the filters keep.
+- **Mode:** it is answered for nominal and ordinal fields only. A quantitative, temporal or untyped field gives "not meaningful for continuous values", counts and bins included. Discrete values that never repeat give "no value repeats". At most three tied values are named, then "and N other values".
+- **Standard deviation:** fewer than two values gives "needs at least two values". Of dates or instants, it is a duration ("14 days").
+- **Sum:** of dates, instants or temperatures in °C or °F, it gives "not meaningful, these values do not add up". A result too large to compute says so.
+- **Count:** with every row missing, it reads "Count of Temperature: no values (365 missing)".
+- **Estimates:** answers over estimates add "N of them estimated".
+
 Statistics are computed by ECHOMETRIC from the data, never phrased by a language model; L3 trend phrasing appears only from verified facts ([engine catalogue](../product/engines.md); A11Y-02). Natural-language Q&A is a Stage D option (D04).
 
 ## 8. Announcement composition

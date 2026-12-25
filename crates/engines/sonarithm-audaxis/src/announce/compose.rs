@@ -281,6 +281,9 @@ pub enum Query {
     Range,
     /// The value at the point nearest an x.
     ValueAt(XTarget),
+    /// A statistic ECHOMETRIC computed over the series' values (C05-T06): mean, median,
+    /// mode, standard deviation, sum or count. AUDAXIS only words it.
+    Statistic(sonarithm_core::query::StatAnswer),
 }
 
 /// Composes announcements for one localizer and settings.
@@ -635,7 +638,7 @@ impl<'l> Composer<'l> {
         cursor: &Cursor,
         query: &Query,
     ) -> Result<Announcement, I18nError> {
-        let Some(series) = cursor.series().or_else(|| tree.series().next()) else {
+        let Some(series) = cursor.query_series(tree) else {
             let text = self.message(
                 "announce-invalid",
                 &Args::new().text("reason", reason_key(Invalid::NotInSeries)),
@@ -644,6 +647,9 @@ impl<'l> Composer<'l> {
         };
         if *query == Query::Summary {
             return self.describe(tree, series);
+        }
+        if let Query::Statistic(answer) = query {
+            return self.statistic(tree, series, answer);
         }
         // The targets come from the cursor's own verbs, run on a copy in this series.
         let mut probe = cursor.clone();
@@ -735,6 +741,175 @@ impl<'l> Composer<'l> {
             speak: true,
             error: false,
         })
+    }
+
+    /// A statistic's answer (keyboard §7): "Mean of Temperature, 365 points: 15.2 °C", in the
+    /// series' units, with how many of the values are estimates when any are (AGENTS rule 7).
+    /// An unavailable statistic says why: no values, not meaningful for continuous values, no
+    /// value repeats, too few values, values that do not add up, or a result too large. A
+    /// count says how many are missing, also when all of them are. A spread of dates or
+    /// instants is a duration; a mode names at most three ties, then how many more.
+    fn statistic(
+        &self,
+        tree: &NavTree,
+        series: NavNodeId,
+        answer: &sonarithm_core::query::StatAnswer,
+    ) -> Result<Announcement, I18nError> {
+        use sonarithm_core::query::{Statistic, Unavailable};
+        let name = tree
+            .node(series)
+            .and_then(|node| node.label.as_deref())
+            .map(|label| self.text(label))
+            .transpose()?
+            .unwrap_or_default();
+        let point = first_point(tree, series).unwrap_or(series);
+        let key = match answer.statistic {
+            Statistic::Mean => "mean",
+            Statistic::Median => "median",
+            Statistic::Mode => "mode",
+            Statistic::StandardDeviation => "standard-deviation",
+            Statistic::Sum => "sum",
+            _ => "count",
+        };
+        let points = self.message(
+            "announce-points",
+            &Args::new().number("count", count(answer.count)),
+        )?;
+        let mut out = Vec::with_capacity(2);
+        for units in [UnitStyle::Verbose, UnitStyle::Symbol] {
+            let base = Args::new().text("series", name.as_str());
+            let text = if answer.statistic == Statistic::Count {
+                if answer.count == 0 {
+                    self.message(
+                        "announce-query-count-none",
+                        &base.number("missing", count(answer.missing)),
+                    )?
+                } else if answer.missing > 0 {
+                    self.message(
+                        "announce-query-count-missing",
+                        &base
+                            .text("points", points.as_str())
+                            .number("missing", count(answer.missing)),
+                    )?
+                } else {
+                    self.message(
+                        "announce-query-count",
+                        &base.text("points", points.as_str()),
+                    )?
+                }
+            } else if let Some(value) = answer.value {
+                let value = self.statistic_value(tree, point, answer, value, units)?;
+                if answer.statistic == Statistic::Mode && !answer.ties.is_empty() {
+                    self.mode_ties(tree, point, answer, base.text("value", value), units)?
+                } else {
+                    self.message(
+                        &format!("announce-query-{key}"),
+                        &base.text("points", points.as_str()).text("value", value),
+                    )?
+                }
+            } else {
+                let reason = match answer.unavailable {
+                    Some(Unavailable::NotMeaningful) => "not-meaningful",
+                    Some(Unavailable::NoRepeat) => "no-repeat",
+                    Some(Unavailable::TooFew) => "too-few",
+                    Some(Unavailable::NotAdditive) => "not-additive",
+                    Some(Unavailable::NonFinite) => "non-finite",
+                    _ => "no-values",
+                };
+                self.message(
+                    "announce-query-unavailable",
+                    &base.text("statistic", key).text("reason", reason),
+                )?
+            };
+            // An answer over estimates says how many (03 §4, A11Y-02).
+            let text = if answer.estimated > 0 && answer.value.is_some() {
+                let qualifier = self.message(
+                    "announce-query-estimated",
+                    &Args::new().number("estimated", count(answer.estimated)),
+                )?;
+                self.join(&[text, qualifier])?
+            } else {
+                text
+            };
+            out.push(text);
+        }
+        let display = out.pop().unwrap_or_default();
+        let speech = out.pop().unwrap_or_default();
+        Ok(Announcement {
+            class: Class::Response,
+            politeness: Politeness::Polite,
+            speech,
+            display,
+            node: Some(series),
+            earcon: None,
+            speak: true,
+            error: false,
+        })
+    }
+
+    /// A mode with ties: the first [`MODE_TIES_SPOKEN`] named, the rest counted.
+    fn mode_ties(
+        &self,
+        tree: &NavTree,
+        point: NavNodeId,
+        answer: &sonarithm_core::query::StatAnswer,
+        base: Args,
+        units: UnitStyle,
+    ) -> Result<String, I18nError> {
+        let ties = answer
+            .ties
+            .iter()
+            .take(MODE_TIES_SPOKEN)
+            .map(|tie| self.point_value(tree, point, Some(*tie), units))
+            .collect::<Result<Vec<_>, _>>()?;
+        let others = answer.ties.len().saturating_sub(MODE_TIES_SPOKEN);
+        let base = base.text("ties", ties.join(", "));
+        if others > 0 {
+            self.message(
+                "announce-query-mode-ties-more",
+                &base.number("others", count(others as u64)),
+            )
+        } else {
+            self.message("announce-query-mode-ties", &base)
+        }
+    }
+
+    /// A statistic's value in the series' unit, or, for a spread of dates or instants, as a
+    /// duration.
+    fn statistic_value(
+        &self,
+        tree: &NavTree,
+        point: NavNodeId,
+        answer: &sonarithm_core::query::StatAnswer,
+        value: f64,
+        units: UnitStyle,
+    ) -> Result<String, I18nError> {
+        use sonarithm_core::query::{Measure, Statistic};
+        match answer.measure {
+            Measure::Days if answer.statistic == Statistic::StandardDeviation => {
+                self.duration(value * 86_400.0, units)
+            }
+            Measure::Seconds if answer.statistic == Statistic::StandardDeviation => {
+                self.duration(value, units)
+            }
+            _ => self.point_value(tree, point, Some(value), units),
+        }
+    }
+
+    /// `seconds` as a duration in the largest unit it fills: days, hours, minutes or seconds
+    /// ("14 days", "3.5 hours").
+    fn duration(&self, seconds: f64, units: UnitStyle) -> Result<String, I18nError> {
+        let (value, ucum) = match seconds.abs() {
+            s if s >= 86_400.0 => (seconds / 86_400.0, "d"),
+            s if s >= 3_600.0 => (seconds / 3_600.0, "h"),
+            s if s >= 60.0 => (seconds / 60.0, "min"),
+            _ => (seconds, "s"),
+        };
+        let unit = UnitRef {
+            text: ucum,
+            ucum: Some(ucum),
+        };
+        self.quantity(value, Some(unit), units)
     }
 
     /// "Range of Temperature: 3.1 to 28.7 °C, span 25.6 °C", or `None` for a series with no
@@ -1120,12 +1295,14 @@ impl<'l> Composer<'l> {
                 if let Some(target) = insight.target
                     && let Some(NavKind::Point(point)) = tree.node(target).map(|n| &n.kind)
                 {
-                    pieces.value = Some(self.point_value(
-                        tree,
-                        target,
-                        insight.value.or(point.value),
-                        units,
-                    )?);
+                    // A period is a count of points, not a value in the series' unit.
+                    pieces.value = Some(match insight.value {
+                        Some(lag) if insight.analyzer.as_str() == "periodicity" => self.message(
+                            "announce-insight-period",
+                            &Args::new().number("count", lag),
+                        )?,
+                        value => self.point_value(tree, target, value.or(point.value), units)?,
+                    });
                     pieces.x = self.x_label(tree, point.x.as_ref(), verbose)?;
                     // An insight on estimates says so (AGENTS rule 7, A11Y-23; #506 review):
                     // one row as the point itself does, several (a trend segment) as a
@@ -1570,14 +1747,24 @@ fn insight_points(tree: &NavTree, target: NavNodeId, rows: RowRange) -> Vec<&Poi
     let Some(series) = series else {
         return Vec::new();
     };
-    points_under(tree, series)
-        .into_iter()
-        .filter(|p| {
-            p.row.table == rows.table
-                && p.row.generation == rows.generation
-                && (rows.start..rows.end).contains(&p.row.row)
+    // The range's ends are the insight's first and last rows. In the series' play order, the
+    // insight covers the points from one to the other, not every row between them in table
+    // order: a filtered or out-of-order series plays other rows in that span (cross-lane
+    // review of local/integration).
+    let points = points_under(tree, series);
+    let at = |row: u64| {
+        points.iter().position(|p| {
+            p.row.table == rows.table && p.row.generation == rows.generation && p.row.row == row
         })
-        .collect()
+    };
+    let last_row = rows.end.saturating_sub(1);
+    match (at(rows.start), at(last_row)) {
+        (Some(a), Some(b)) => points
+            .get(a.min(b)..=a.max(b))
+            .map(<[_]>::to_vec)
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
 }
 
 /// The series containing `node`.
@@ -1644,6 +1831,10 @@ fn x_type(tree: &NavTree) -> XType {
         })
         .unwrap_or(XType::Number)
 }
+
+/// How many of a mode's tied values are named; the rest are counted (C05-T06 review: a big
+/// discrete field can tie hundreds of values).
+const MODE_TIES_SPOKEN: usize = 3;
 
 #[expect(
     clippy::cast_precision_loss,

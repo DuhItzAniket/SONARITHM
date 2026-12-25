@@ -1473,6 +1473,18 @@ pub enum NavQuery {
         /// The x value.
         x: NavX,
     },
+    /// The mean of the series' values (C05-T06).
+    Mean,
+    /// Their median, citing the middle row or rows.
+    Median,
+    /// Their mode: discrete fields only; continuous values have none worth stating.
+    Mode,
+    /// Their sample standard deviation.
+    StandardDeviation,
+    /// Their sum.
+    Sum,
+    /// How many values there are, and how many are missing.
+    Count,
 }
 
 /// A landmark of [`NavVerb::Landmark`].

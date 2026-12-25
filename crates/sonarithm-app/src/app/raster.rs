@@ -453,6 +453,7 @@ impl App {
                 origin: None,
                 chart: Some(state),
                 function: None,
+                function_info: None,
                 file: None,
             },
         );

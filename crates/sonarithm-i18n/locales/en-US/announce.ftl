@@ -113,6 +113,12 @@ announce-insight-count =
        *[other] { $count } insights
     }
 announce-insight = Insight
+# A periodicity insight's value: the period, in points of the series (play order).
+announce-insight-period =
+    { $count ->
+        [one] every point
+       *[other] every { $count } points
+    }
 announce-filters = Filters
 announce-filter-state =
     { $included ->
@@ -225,6 +231,46 @@ announce-query-minimum = Minimum of { $series }: { $value } at { $x }
 announce-query-maximum = Maximum of { $series }: { $value } at { $x }
 announce-query-range = Range of { $series }: { $from } to { $to }, span { $span }
 announce-query-value-at = At { $x }: { $value }
+# Statistics of the query menu (C05-T06, keyboard §7): $series is the series, $points its
+# value count as words ("365 points"), $value the statistic in the series' unit
+# (a standard deviation of dates or instants is a duration).
+announce-query-mean = Mean of { $series }, { $points }: { $value }
+announce-query-median = Median of { $series }, { $points }: { $value }
+announce-query-mode = Mode of { $series }: { $value }
+# The mode when several values are as frequent; $ties lists the others.
+announce-query-mode-ties = Mode of { $series }: { $value }, tied with { $ties }
+# The mode with more ties than are named: $ties lists the first three, $others counts the rest.
+announce-query-mode-ties-more =
+    Mode of { $series }: { $value }, tied with { $ties } and { $others ->
+        [one] { $others } other value
+       *[other] { $others } other values
+    }
+announce-query-standard-deviation = Standard deviation of { $series }: { $value }
+announce-query-sum = Sum of { $series }: { $value }
+announce-query-count = Count of { $series }: { $points }
+# $missing is how many rows have no value.
+announce-query-count-missing = Count of { $series }: { $points } ({ $missing } missing)
+# A count when every row is missing.
+announce-query-count-none = Count of { $series }: no values ({ $missing } missing)
+# A statistic that has no answer: $statistic names it, $reason says why.
+announce-query-unavailable =
+    { $statistic ->
+        [mean] Mean
+        [median] Median
+        [mode] Mode
+        [standard-deviation] Standard deviation
+        [sum] Sum
+       *[count] Count
+    } of { $series }: { $reason ->
+        [not-meaningful] not meaningful for continuous values
+        [no-repeat] no value repeats
+        [too-few] needs at least two values
+        [not-additive] not meaningful, these values do not add up
+        [non-finite] too large to compute
+       *[no-values] no values
+    }
+# How many of the values a statistic used are estimates (03 §4).
+announce-query-estimated = { $estimated } of them estimated
 
 ## Export (B03-T09): said when an export starts while the explorer's filters exclude a
 ## series, because exports render every series.

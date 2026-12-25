@@ -20,6 +20,10 @@ fn pseudo() -> Localizer {
     Localizer::new(PSEUDO_LOCALE).unwrap_or_else(|e| panic!("{e}"))
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sample value per catalogue variable, as catalogue.rs lists them"
+)]
 fn sample_args(style: UnitStyle) -> Args {
     Args::new()
         .number_with("value", Number::with_options(28.7, NumberOptions::fixed(1)))
@@ -57,6 +61,11 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("included", "yes")
         .text("edge", "last")
         .text("reason", "one-series")
+        // The query menu's statistics (C05-T06).
+        .text("statistic", "mean")
+        .text("ties", "28")
+        .number("others", 2.0)
+        .number("missing", 2.0)
         .number("points", 146.0)
         .number("exact", 0.0)
         .number("calibrated", 0.0)

@@ -20,7 +20,7 @@
 //! keep it, until a listening study. No EEG preset: none has a documented
 //! source yet (TODO(verify), C03-T05).
 
-use arrow_array::{Float64Array, Int32Array, Int64Array, TimestampMillisecondArray};
+use arrow_array::{Float64Array, Int32Array, Int64Array};
 use serde_json::Value;
 use sonarithm_core::engine::{
     Annotation, CompileContext, CompileError, Encoder, SpecFragment, TrackRequest,
@@ -115,15 +115,54 @@ fn numbers(table: &Table, name: &str) -> Option<Vec<Option<f64>>> {
 
 /// The time field's values per row, in seconds when it is temporal, else in its units.
 fn times(table: &Table, name: &str) -> Option<Vec<Option<f64>>> {
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::{
+        Date32Type, Date64Type, DurationMicrosecondType, DurationMillisecondType,
+        DurationNanosecondType, DurationSecondType, Float32Type, Int8Type, Int16Type,
+        TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType,
+        TimestampSecondType, UInt8Type, UInt16Type, UInt32Type, UInt64Type,
+    };
+    use arrow_schema::{DataType, TimeUnit};
+
     let column = table.column(name).ok()?;
-    if let Some(a) = column.as_any().downcast_ref::<TimestampMillisecondArray>() {
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "millisecond times, rounding accepted"
-        )]
-        return Some(a.iter().map(|v| v.map(|ms| ms as f64 / 1000.0)).collect());
+    // Every time type `play_rows` orders by (#520 review): temporal fields in seconds, so the
+    // rate is per second; numbers in their own units, so the rate is per unit.
+    macro_rules! scaled {
+        ($type:ty, $divisor:expr) => {{
+            #[allow(
+                clippy::cast_precision_loss,
+                clippy::cast_lossless,
+                reason = "times as f64; the lints fire for some types only"
+            )]
+            let values = column
+                .as_primitive::<$type>()
+                .iter()
+                .map(|v| v.map(|v| v as f64 / $divisor))
+                .collect();
+            Some(values)
+        }};
     }
-    numbers(table, name)
+    match column.data_type() {
+        DataType::Timestamp(TimeUnit::Second, _) => scaled!(TimestampSecondType, 1.0),
+        DataType::Timestamp(TimeUnit::Millisecond, _) => scaled!(TimestampMillisecondType, 1e3),
+        DataType::Timestamp(TimeUnit::Microsecond, _) => scaled!(TimestampMicrosecondType, 1e6),
+        DataType::Timestamp(TimeUnit::Nanosecond, _) => scaled!(TimestampNanosecondType, 1e9),
+        DataType::Duration(TimeUnit::Second) => scaled!(DurationSecondType, 1.0),
+        DataType::Duration(TimeUnit::Millisecond) => scaled!(DurationMillisecondType, 1e3),
+        DataType::Duration(TimeUnit::Microsecond) => scaled!(DurationMicrosecondType, 1e6),
+        DataType::Duration(TimeUnit::Nanosecond) => scaled!(DurationNanosecondType, 1e9),
+        // Days and milliseconds since the epoch.
+        DataType::Date32 => scaled!(Date32Type, 1.0 / 86_400.0),
+        DataType::Date64 => scaled!(Date64Type, 1e3),
+        DataType::Float32 => scaled!(Float32Type, 1.0),
+        DataType::Int8 => scaled!(Int8Type, 1.0),
+        DataType::Int16 => scaled!(Int16Type, 1.0),
+        DataType::UInt8 => scaled!(UInt8Type, 1.0),
+        DataType::UInt16 => scaled!(UInt16Type, 1.0),
+        DataType::UInt32 => scaled!(UInt32Type, 1.0),
+        DataType::UInt64 => scaled!(UInt64Type, 1.0),
+        _ => numbers(table, name),
+    }
 }
 
 /// The series on a uniform grid over its time values: as many points as timed rows, from

@@ -124,18 +124,9 @@ pub const PROPOSED_LOUDNESS_RANGE_DB: [f64; 2] = [-24.0, -12.0];
 /// instrument (the render presets of A05).
 pub const TIMBRE_PALETTE: [&str; 5] = ["mallet", "square", "triangle", "saw", "sine"];
 
-/// SDR-19 (DEFAULT): above about 8 discrete points per second the encoder warns.
-pub const LINT_POINTS_PER_SECOND: f64 = 8.0;
-
 /// SDR-20 (INFER, experimental): taps shorter than about 100 ms (more than about 10 per
 /// second) may fuse and stop being countable.
 pub const MIN_TAP_S: f64 = 0.1;
-
-/// SDR-21 (SHOULD): a pitch field with more trend reversals than this is reported as
-/// volatile. Nees & Walker (2008) found that trend reversals hurt point estimation more
-/// than density did; their stimuli had zero to three reversals (research notes 02 §2;
-/// TODO(verify) the exact levels in the paper), so more than three is beyond the evidence.
-pub const STUDIED_REVERSALS: usize = 3;
 
 /// The column that carries original row numbers through a track filter.
 const ROW_COLUMN: &str = "__numisona_row";
@@ -398,14 +389,13 @@ impl Run<'_> {
         let channels = self.track.channels.clone();
         let pitch = self.pitch(channels.pitch.as_ref(), &timeline)?;
         out.pitch_range = pitch.range;
+        // `auto` resolves here and reports its choice (SDR-20). The SDR-19 pace rule moved to
+        // ECHOMETRIC's lint pass, which reads the Score (C05-T07, ADR-0032).
         let glide = match self.track.mark {
             Mark::Glide => true,
             Mark::Auto => self.auto_mark(&timeline) == AutoMark::Glide,
             _ => false,
         };
-        if !glide {
-            self.lint_pace(&timeline.onsets);
-        }
         let loudness = self.loudness(channels.loudness.as_ref(), &timeline)?;
         let pan = self.scalar(
             ChannelName::Pan,
@@ -424,7 +414,7 @@ impl Run<'_> {
             Some(RangeOrigin::Bounds),
         )?;
         let timbre = self.timbre(channels.timbre.as_ref(), &timeline, &instrument)?;
-        self.spatial_checks(&channels);
+        // Pan alone (A11Y-14) and pan repeating pitch (SDR-27) are ECHOMETRIC's lint (C05-T07).
         if channels.rate.is_some() {
             self.diagnostics.push(
                 Diagnostic::new(
@@ -639,28 +629,6 @@ impl Run<'_> {
         );
         self.report(&codes::AUTO_MARK, &message, self.at.key("mark"));
         mark
-    }
-
-    /// SDR-19: discrete marks above about 8 points per second.
-    fn lint_pace(&mut self, onsets: &[f64]) {
-        if onsets.len() < 2 {
-            return;
-        }
-        let span = onsets[onsets.len() - 1] - onsets[0];
-        #[expect(clippy::cast_precision_loss, reason = "row counts stay far below 2^52")]
-        let rate = (onsets.len() - 1) as f64 / span;
-        if span > 0.0 && rate > LINT_POINTS_PER_SECOND {
-            let message = format!(
-                "the tones come at {rate:.1} per second, above the about 8 per second where estimates degrade (SDR-19). Slow the pace, or use `glide` (SDR-20)."
-            );
-            self.diagnostics.push(
-                Diagnostic::new(
-                    &codes::PACE_ABOVE_LINT,
-                    format!("NUMISONA: track `{}`: {message}", self.request.id),
-                )
-                .at(SpecPointer::root().key("substrate").key("time").key("pace")),
-            );
-        }
     }
 
     /// The track instrument: the spec's, or the mallet default (SDR-29).
@@ -952,7 +920,6 @@ impl Run<'_> {
             )
         })?;
         let positions = self.positions(ChannelName::Pitch, channel, &field, timeline)?;
-        self.report_volatility(&positions, timeline, &field);
         let values = positions
             .iter()
             .map(|p| p.map(|p| map.pitch(polarity.apply(p.u))))
@@ -962,40 +929,6 @@ impl Run<'_> {
             range: Some(map.range()),
             positions: Some(positions.iter().map(|p| p.map(|p| p.u)).collect()),
         })
-    }
-
-    /// SDR-21 (SHOULD): volatile series are slowed or smoothed. The encoder never changes
-    /// the data itself; it counts the pitch field's trend reversals in play order and,
-    /// beyond [`STUDIED_REVERSALS`], advises smoothing or a slower pace.
-    fn report_volatility(
-        &mut self,
-        positions: &[Option<Position>],
-        timeline: &Timeline,
-        field: &str,
-    ) {
-        let reversals = reversals(positions.iter().filter_map(|p| p.map(|p| p.u)));
-        if reversals <= STUDIED_REVERSALS {
-            return;
-        }
-        let span = timeline.onsets.last().copied().unwrap_or(0.0)
-            - timeline.onsets.first().copied().unwrap_or(0.0);
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "reversal counts stay far below 2^52"
-        )]
-        let rate = if span > 0.0 {
-            reversals as f64 / span
-        } else {
-            0.0
-        };
-        let message = format!(
-            "field `{field}` reverses direction {reversals} times ({rate:.1} per second), more than the up to {STUDIED_REVERSALS} reversals studied; trend reversals hurt estimates more than density does (SDR-21). Add a `smooth` transform or slow the pace if the trend matters."
-        );
-        self.report(
-            &codes::VOLATILE_SERIES,
-            &message,
-            self.channel_at(ChannelName::Pitch).key("field"),
-        );
     }
 
     /// A psychophysical pitch mapping (SDR-11), clamped to the channel's range.
@@ -1104,27 +1037,6 @@ impl Run<'_> {
             positions: Some(positions),
         })
     }
-}
-
-/// The number of trend reversals in a sequence: sign changes between successive non-zero
-/// differences.
-fn reversals(values: impl Iterator<Item = f64>) -> usize {
-    let mut previous: Option<f64> = None;
-    let mut direction = std::cmp::Ordering::Equal;
-    let mut count = 0;
-    for value in values {
-        if let Some(last) = previous {
-            let step = value.total_cmp(&last);
-            if step != std::cmp::Ordering::Equal {
-                if direction != std::cmp::Ordering::Equal && step != direction {
-                    count += 1;
-                }
-                direction = step;
-            }
-        }
-        previous = Some(value);
-    }
-    count
 }
 
 /// The scale type of a channel; `linear` by default (RFC-0001 §6).

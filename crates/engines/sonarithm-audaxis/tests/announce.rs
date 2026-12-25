@@ -727,3 +727,148 @@ fn a11y_23_a_partly_estimated_trend_segment_says_so() {
     let plain = speak(&base, insight, Verbosity::Verbose);
     assert!(!plain.contains("estimated"), "{plain}");
 }
+
+/// AGENTS rule 7 (#520 re-check): an insight's estimate count covers the points it spans in
+/// play order, not the table rows between its first and last row. The rows here are out of
+/// order (day = 7 × row mod 20), so play position p is row 3p mod 20: a segment over rows 0
+/// to 6 starts at row 0 (position 0) and ends at row 6 (position 2), three points, and only
+/// one of them (row 3) is among the estimated rows 1 to 4.
+#[test]
+fn a11y_23_an_out_of_order_partly_estimated_segment_counts_its_played_points() {
+    let mut spec = weather_spec();
+    for (row, value) in (0_u64..).zip(spec["data"]["source"]["values"].as_array_mut().unwrap()) {
+        value["day"] = serde_json::json!((row * 7) % 20);
+    }
+    let rows = inline_bundle(&spec).primary().unwrap().rows();
+    let mut rising = Annotation::new(
+        AnalyzerId::from_static("trend-segments"),
+        "rising",
+        RowRange {
+            start: 0,
+            end: 7,
+            ..rows
+        },
+    );
+    rising.field = Some("temp".to_owned());
+    let base = tree_with(&spec, &[rising]);
+    let mut tree = base.clone();
+    for &point in &base.points(base.series().next().unwrap()) {
+        let Some(NavKind::Point(node)) = base.node(point).map(|n| &n.kind) else {
+            continue;
+        };
+        if (1..=4).contains(&node.row.row) {
+            tree = with_provenance(
+                &tree,
+                point,
+                Provenance {
+                    class: ProvenanceClass::CvEstimate,
+                    confidence: Confidence::new(0.6),
+                },
+            );
+        }
+    }
+    let insight = tree
+        .iter()
+        .find(|(_, node)| matches!(node.kind, NavKind::Insight(_)))
+        .map(|(id, _)| id)
+        .unwrap();
+    let verbose = speak(&tree, insight, Verbosity::Verbose);
+    assert!(verbose.contains("1 of 3 points estimated"), "{verbose}");
+}
+
+/// ECHOMETRIC `periodicity` (#520 re-check): a period is a count of points, so it is said
+/// as one, never in the series' unit.
+#[test]
+fn a_period_is_said_in_points() {
+    let spec = weather_spec();
+    let rows = inline_bundle(&spec).primary().unwrap().rows();
+    let mut period = Annotation::new(AnalyzerId::from_static("periodicity"), "period", rows);
+    period.field = Some("temp".to_owned());
+    period.value = Some(7.0);
+    let tree = tree_with(&spec, &[period]);
+    let insight = tree
+        .iter()
+        .find(|(_, node)| matches!(node.kind, NavKind::Insight(_)))
+        .map(|(id, _)| id)
+        .unwrap();
+    for verbosity in [Verbosity::Terse, Verbosity::Verbose] {
+        let spoken = speak(&tree, insight, verbosity);
+        assert!(spoken.contains("every 7 points"), "{verbosity:?}: {spoken}");
+        assert!(
+            !spoken.contains("degrees") && !spoken.contains("°C"),
+            "{verbosity:?}: {spoken}"
+        );
+    }
+}
+
+/// C05-T06 (keyboard §7): a statistic is worded in the series' units, says how many of its
+/// values are estimates, gives the reason when it has no answer, and a count says how many
+/// rows are missing, also when every one is.
+#[test]
+fn keyboard_7_statistics_are_worded_with_their_reasons() {
+    use sonarithm_audaxis::announce::Query;
+    use sonarithm_core::query::{Measure, StatAnswer, Statistic, Unavailable};
+
+    let tree = weather();
+    let cursor = sonarithm_audaxis::nav::Cursor::new();
+    let localizer = english();
+    let say = |answer: StatAnswer| -> String {
+        Composer::new(&localizer, Settings::default())
+            .query(&tree, &cursor, &Query::Statistic(answer))
+            .unwrap()
+            .speech
+    };
+    let mut mean = StatAnswer::value(Statistic::Mean, 15.25, Vec::new());
+    mean.count = 20;
+    let said = say(mean.clone());
+    assert!(
+        said.starts_with("Mean of Temperature, 20 points: 15"),
+        "{said}"
+    );
+    assert!(said.contains("degrees"), "the series' unit: {said}");
+    mean.estimated = 3;
+    assert!(say(mean).contains("3 of them estimated"));
+
+    let mut mode = StatAnswer::value(Statistic::Mode, 2.0, Vec::new());
+    mode.ties = vec![5.0];
+    assert!(say(mode).contains("tied with"));
+    let not_meaningful = StatAnswer::unavailable(Statistic::Mode, Unavailable::NotMeaningful);
+    assert!(say(not_meaningful).contains("not meaningful for continuous values"));
+    let no_repeat = StatAnswer::unavailable(Statistic::Mode, Unavailable::NoRepeat);
+    assert!(say(no_repeat).contains("no value repeats"));
+    let no_values = StatAnswer::unavailable(Statistic::Mean, Unavailable::NoValues);
+    assert!(say(no_values).ends_with("no values"));
+
+    // C05-T06 review: each reason has its own words.
+    let too_few = StatAnswer::unavailable(Statistic::StandardDeviation, Unavailable::TooFew);
+    assert!(say(too_few).ends_with("needs at least two values"));
+    let not_additive = StatAnswer::unavailable(Statistic::Sum, Unavailable::NotAdditive);
+    assert!(say(not_additive).contains("do not add up"));
+    let huge = StatAnswer::unavailable(Statistic::Sum, Unavailable::NonFinite);
+    assert!(say(huge).ends_with("too large to compute"));
+    // Many ties: three are named, the rest counted.
+    let mut many = StatAnswer::value(Statistic::Mode, 1.0, Vec::new());
+    many.ties = (2..200).map(f64::from).collect();
+    let said = say(many);
+    assert!(said.contains("tied with 2"), "{said}");
+    assert!(said.ends_with("and 195 other values"), "{said}");
+    assert!(!said.contains("199"), "{said}");
+    // A spread of dates is a duration, not a date and not in the series' unit.
+    let mut spread = StatAnswer::value(Statistic::StandardDeviation, 14.0, Vec::new());
+    spread.measure = Measure::Days;
+    let said = say(spread);
+    assert!(said.ends_with("14 days"), "{said}");
+    let mut seconds = StatAnswer::value(Statistic::StandardDeviation, 5_400.0, Vec::new());
+    seconds.measure = Measure::Seconds;
+    let said = say(seconds);
+    assert!(said.ends_with("1.5 hours"), "{said}");
+
+    let mut count = StatAnswer::value(Statistic::Count, 18.0, Vec::new());
+    count.count = 18;
+    count.missing = 2;
+    assert_eq!(say(count), "Count of Temperature: 18 points (2 missing)");
+    // Every row missing: the no-values wording, still with how many are missing.
+    let mut none = StatAnswer::value(Statistic::Count, 0.0, Vec::new());
+    none.missing = 20;
+    assert_eq!(say(none), "Count of Temperature: no values (20 missing)");
+}

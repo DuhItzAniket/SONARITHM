@@ -113,3 +113,29 @@ C05-T07:
 - 07 ECHOMETRIC
 - [F-084](../research-paper/findings-log.md) (SDR-21's threshold, TODO(verify), with hysteresis in ECHOMETRIC)
 - [F-197](../research-paper/findings-log.md)
+
+## Amendment (2026-12-06, C05-T07 as built; approved by the coordinator under the owner's delegation)
+
+- **SDR-14 stays in NUMISONA for now.** Its flagged-concept warning (`SNR-ENG-021`) depends on the polarity after the listener's profile is applied, and on the concept table's listener votes. Both exist only inside NUMISONA, and the Score does not record them. A lint rule that approximated them would warn users whose profile already fixes the direction, so it would change behaviour, not just move it.
+  - **Follow-up:** "lint: let encoders report resolved polarity facts so SDR-14 can move to the lint pass". It is to be filed as an issue when GitHub resumes (offline since 2026-12-06).
+- **SDR-17 stays with AUDAXIS (`SNR-ENG-104`).** A static reference is a property of the spec's `context.reference`, which AUDAXIS reads. From the Score alone, a dynamic reference on a monotone series looks the same.
+- **The move as built:**
+
+  | Rule | Old code (retired) | New code |
+  |---|---|---|
+  | SDR-19 | `SNR-ENG-049` | `SNR-LINT-001` |
+  | SDR-21 | `SNR-ENG-012` | `SNR-LINT-002` |
+  | SDR-23 | `SNR-ENG-051` | `SNR-LINT-003` |
+  | A11Y-14 (pan alone) | `SNR-ENG-052` | `SNR-LINT-004` |
+  | SDR-27 | `SNR-ENG-053` | `SNR-LINT-005` |
+  | A11Y-14, SDR-25 (timbres repeat) | `SNR-ENG-054` | `SNR-LINT-006` |
+
+  `SNR-LINT-007` records a rule that is off or suppressed. Severities, meanings and when each fires are unchanged.
+- **SDR-21's reversals:**
+  - **By default:** they are still counted as NUMISONA counted them, as sign changes between successive non-zero steps (F-084).
+  - **Hysteresis (`extrema`'s band, as the A06 phase review asked):** it runs only with `lint.experimental` and is INFER. The study's 0 to 3 reversals were designed trend reversals, not noise wiggles (F-110), which supports a band, but no evidence sets its size (rule 5). With it on, a small zigzag inside the band is not volatile, so the warning fires on fewer series.
+- **Duplicates:** the lint pass does not repeat a pan-alone finding for a track AUDAXIS has already reported (`SNR-ENG-100` at the track).
+- **Facts:**
+  - They come from the bundle's primary table only, as the encoders read it. A rule over a secondary table would need facts from it: a gap, recorded here.
+  - Values are built only for pitch fields (SDR-21), and labels only for timbre fields. Repeating timbres compares the categories the track plays with the timbres it plays.
+- **Registration:** the facade registers ECHOMETRIC on every compile, so its linter runs; its analyzers still run only for the detectors a spec names.

@@ -489,12 +489,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-084 · NUMISONA calls a series volatile beyond three trend reversals, the most the cited density study used
 
-- **Date:** 2026-10-19 · **Phase:** A06 · **Type:** engineering · **Status:** new
+- **Date:** 2026-10-19 · **Phase:** A06 · **Type:** engineering · **Status:** resolved in part (2026-12-06)
 - **Statement:** SDR-21 asks that volatile series be slowed or smoothed, because trend reversals hurt estimates more than density (Nees & Walker 2008). The encoder counts sign changes between successive non-zero steps of the pitch field and, above three reversals, reports `SNR-ENG-012` with the count and rate and advises a `smooth` transform or a slower pace; it never alters the data. Three is the largest reversal count the research notes report for the study's stimuli ("one or three reversals"), so the exact levels need checking against the paper (TODO(verify)). Without hysteresis, noisy series exceed it easily: the DS-001-like temperature example reverses 76 times in 120 points.
 - **Evidence:** A06-T09 PR (`encode::STUDIED_REVERSALS`, test `sdr_21_volatile_series_get_smoothing_advice`); research notes 02 §2 (Nees & Walker 2008)
 - **Evidence level / confidence:** EV-C / Weak (the threshold is anchored on a summary of the study, not the paper itself)
 - **Affects:** SDR-21; ECHOMETRIC lint (C05), which should own this check with hysteresis; H-02 and EXP-002 (reversals × density)
 - **Papers:** none yet
+- **Update (2026-12-06, C05-T07):**
+  - The check moved to ECHOMETRIC's lint pass, as `SNR-LINT-002`.
+  - The threshold of 3 stands (F-110 resolved its TODO(verify)), and the default count is unchanged.
+  - Hysteresis, which this finding suggested, is available as an INFER option behind `lint.experimental`, because no evidence sets the band's size. The DS-001-like series' 76 reversals are still reported by default.
 
 ### F-110 · Nees & Walker (2008) crossed 1, 2, 4 and 8 points/s with 0, 1, 2 and 3 reversals, but publish no generating function
 
@@ -1041,6 +1045,33 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `crates/engines/sonarithm-curvasona/src/expr/ops.rs`; the test `adr_0013_every_function_evaluates_with_libm_bit_for_bit` (every name in `FUNCTIONS`, and `^`, bit for bit against `libm` at six points); CI's three platforms on #449 once it is re-recorded on top of the fix. Re-recorded on HW-01 (Windows 11), the fix moved 30 of the 40 suite tables and one render (the inverse hyperbolic tangent's audio; its loudness, peak and duration are unchanged); a bisect puts every other moved field on arrow 60.2 (#470, F-222)
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
+
+### F-261 · Change points cut every trend into a staircase; choosing the slope by PELT's own penalised cost removed it
+
+- **Date:** 2026-12-06 · **Phase:** C05 · **Type:** engineering (detector design) · **Status:** new
+- **Statement:** a02-closeout's re-check of #520 found that `changepoints` cut trends into a staircase.
+  - **On exact lines:** an exact line has a difference MAD of 0, takes the zero-noise fallback, and was cut every `MIN_SEGMENT` rows. A 0..59 ramp gave 5, 10 … 55; 2x + 1 over 100 points gave 19 cuts; a 365-day counter gave 72.
+  - **On the normal path:** noisy ramps were cut too, about 4.8 times per 100 points at slope 0.1 and σ = 1. A mean-shift model sees a ramp as a run of level shifts.
+- **What did not work (HW-01, same sets):**
+  - **A least-squares detrend:** it tilts the plateaus of a real step.
+  - **The median first difference as the slope:** it varies so much on noise that it induced drifts of many σ. On the offset test, a flat series gained 10 cuts.
+  - **The slope pooled within one pass's segments:** 351 false changes per 100 ramps. PELT places cuts where the noise makes pieces flattest, so the pooled slope is understated.
+  - **Iterating it to a fixed point:** 176 false changes per 100 ramps.
+- **Fix:** the slope is chosen the way PELT chooses segments.
+  - **The candidates:** no slope, the least-squares line, and the iterated pooled slope (at most 8 passes, INFER).
+  - **The choice:** whichever slope gives the least penalised cost (squared deviations from each segment's mean, plus the same penalty per cut). Ties keep no slope.
+  - **The fallback:** with no measurable noise, it uses the smallest departure from the median difference, so an exact line has none.
+  - **The score:** the level shift against the chosen line.
+  - **The record:** the annotation records `trend` `penalised-choice`.
+- **Measured after the fix (100 seeds, 100 points, σ = 1):**
+  - **Noisy ramps (slope 0.1):** 30 false changes in all, against about 480 before the fix (the review's 4.8 per series), and against 17 on the same noise with no trend. Those 17 are what PELT's penalty lets through on any noise. So the trend still adds about 13 false changes per 100 ramps, the gap that remains.
+  - **The slope penalty:** maint-decisions' review gave a fitted slope one more penalty (2026-12-06). Before that, the counts were 21 and 13. The penalty keeps level noise from picking a tiny slope, and the measured counts moved within the same order.
+  - **GEN-012:** precision 0.9868 and recall 1.0, unchanged.
+  - **Exact lines:** 0..59, 2x + 1 over 100 points and a 365-day counter all give none.
+  - **A step of 10 on a ramp of 0.5 per row:** found at its row, with a shift of about 10.
+- **Evidence:** `f_261_an_exact_line_has_no_change_points`, `f_261_a_step_on_a_ramp_is_found_against_the_line`, `f_261_a_noisy_ramp_has_few_false_change_points`, `c05_t03_changepoints_precision_and_recall_on_gen_012`.
+- **Evidence level / confidence:** EV-D / Strong on generated sets with ground truth. Curved trends are not covered: a parabola is still cut, by design of a level-shift model.
+- **Affects:** `detect/changepoints.rs`; `changepoints`' parameters.
 
 ### F-260 · Removing only the mean made a noisy trend look periodic; removing a least-squares line fixed it
 

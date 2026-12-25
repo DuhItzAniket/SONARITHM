@@ -1,0 +1,288 @@
+// SPDX-FileCopyrightText: 2026 SONARITHM contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The perceptual lint (C05-T07, ADR-0032): each rule has a failing and a passing case,
+//! named after the rule; levels and suppressions apply; the retired encoder codes stay
+//! registered and point to their successors; and the lint pass leaves the Score as it was.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "integration test; clippy treats its helpers as non-test code"
+)]
+
+use serde_json::{Value, json};
+use sonarithm_compiler::{Compiled, Compiler, Failure, Platform};
+use sonarithm_core::codes::CodeStatus;
+use sonarithm_core::diagnostic::Severity;
+use sonarithm_core::engine::CancelToken;
+use sonarithm_data::DataBundle;
+use sonarithm_echometric::Echometric;
+use sonarithm_numisona::Numisona;
+
+fn compile_with(spec: &Value, lint: bool) -> Result<Compiled, Failure> {
+    let platform = Platform::new();
+    let numisona = Numisona::new();
+    let echometric = Echometric;
+    let mut engines: Vec<&dyn sonarithm_core::engine::Engine<DataBundle>> =
+        vec![&platform, &numisona];
+    if lint {
+        engines.push(&echometric);
+    }
+    Compiler::new(&engines)
+        .unwrap()
+        .compile(&spec.to_string(), &CancelToken::new())
+}
+
+fn compile(spec: &Value) -> Compiled {
+    compile_with(spec, true).unwrap_or_else(|failure| panic!("{failure:?}"))
+}
+
+fn codes(compiled: &Compiled) -> Vec<String> {
+    compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.code.as_str().to_owned())
+        .collect()
+}
+
+fn has(compiled: &Compiled, code: &str) -> bool {
+    codes(compiled).iter().any(|c| c == code)
+}
+
+/// A spec over 40 inline rows (`t`, a smooth `y`, a categorical `kind` of `kinds` values)
+/// with `channels` on one tone track, and `extra` merged at the top level.
+fn spec(channels: &Value, kinds: usize, extra: &Value) -> Value {
+    let rows: Vec<Value> = (0..40_u32)
+        .map(|i| {
+            json!({
+                "t": i,
+                "y": f64::from(i) * 0.5,
+                "saw": if (i / 2) % 2 == 0 { 0.0 } else { 10.0 },
+                "kind": format!("k{}", usize::try_from(i).unwrap() % kinds),
+            })
+        })
+        .collect();
+    let mut spec = json!({
+        "specVersion": "0.4",
+        "data": { "source": { "kind": "inline", "values": rows } },
+        "substrate": { "time": { "field": "t", "pace": { "pointsPerSecond": 3 } } },
+        "tracks": [{ "id": "a", "mark": "tone", "channels": channels }],
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        spec[key] = value.clone();
+    }
+    spec
+}
+
+fn plain(channels: &Value) -> Value {
+    spec(channels, 2, &json!({}))
+}
+
+/// SDR-19 (DEFAULT): discrete tones faster than about 8 per second are linted.
+#[test]
+fn sdr_19_fast_tones_are_linted_and_a_calm_pace_is_not() {
+    let pitch = json!({ "pitch": { "field": "y" } });
+    let fast = spec(
+        &pitch,
+        2,
+        &json!({ "substrate": { "time": { "field": "t", "pace": { "pointsPerSecond": 12 } } } }),
+    );
+    let linted = compile(&fast);
+    let finding = linted
+        .diagnostics
+        .iter()
+        .find(|d| d.code.as_str() == "SNR-LINT-001")
+        .unwrap();
+    assert_eq!(finding.severity, Severity::Warning);
+    assert!(finding.rules.iter().any(|r| r.as_str() == "SDR-19"));
+    assert!(!has(&compile(&plain(&pitch)), "SNR-LINT-001"));
+    // A glide is not a discrete mark: at the same fast pace it is not linted.
+    let mut glide = fast.clone();
+    glide["tracks"][0]["mark"] = json!("glide");
+    assert!(!has(&compile(&glide), "SNR-LINT-001"));
+}
+
+/// SDR-21 (SHOULD): a pitch field that reverses more often than the studied stimuli is
+/// linted, its reversals counted as NUMISONA counted them; a smooth one is not. With
+/// `lint.experimental`, a zigzag inside `extrema`'s hysteresis band is not volatile (INFER).
+#[test]
+fn sdr_21_a_volatile_series_is_linted_and_a_smooth_one_is_not() {
+    let volatile = compile(&plain(&json!({ "pitch": { "field": "saw" } })));
+    let advice = volatile
+        .diagnostics
+        .iter()
+        .find(|d| d.code.as_str() == "SNR-LINT-002")
+        .unwrap();
+    assert_eq!(advice.severity, Severity::Info);
+    assert!(advice.rules.iter().any(|r| r.as_str() == "SDR-21"));
+    assert!(!has(
+        &compile(&plain(&json!({ "pitch": { "field": "y" } }))),
+        "SNR-LINT-002"
+    ));
+    // A small zigzag around a ramp: volatile by the default count, as NUMISONA reported it
+    // (`SNR-ENG-012` before C05-T07); not with the experimental hysteresis.
+    let rows: Vec<Value> = (0..20)
+        .map(|i| json!({ "t": i, "y": f64::from(i) + if i % 2 == 0 { 0.8 } else { -0.8 } }))
+        .collect();
+    let zigzag = |experimental: bool| {
+        json!({
+            "specVersion": "0.4",
+            "data": { "source": { "kind": "inline", "values": rows } },
+            "substrate": { "time": { "field": "t" } },
+            "tracks": [{ "id": "a", "mark": "tone", "channels": { "pitch": { "field": "y" } } }],
+            "lint": { "experimental": experimental },
+        })
+    };
+    let counted = compile(&zigzag(false));
+    let advice = counted
+        .diagnostics
+        .iter()
+        .find(|d| d.code.as_str() == "SNR-LINT-002")
+        .unwrap();
+    assert!(advice.message.contains("18 times"), "{}", advice.message);
+    assert!(!has(&compile(&zigzag(true)), "SNR-LINT-002"));
+}
+
+/// SDR-23 (MUST): loudness carrying a field is linted; constant loudness is not.
+#[test]
+fn sdr_23_loudness_carrying_data_is_linted() {
+    let loud = compile(&plain(
+        &json!({ "pitch": { "field": "y" }, "loudness": { "field": "y" } }),
+    ));
+    assert!(has(&loud, "SNR-LINT-003"));
+    assert!(!has(
+        &compile(&plain(&json!({ "pitch": { "field": "y" } }))),
+        "SNR-LINT-003"
+    ));
+}
+
+/// A11Y-14 (MUST): pan alone carrying a field is linted; a constant pan is not.
+#[test]
+fn a11y_14_pan_alone_is_linted() {
+    let alone = compile(&plain(
+        &json!({ "pitch": { "field": "y" }, "pan": { "field": "t" } }),
+    ));
+    assert!(has(&alone, "SNR-LINT-004"));
+    let constant = compile(&plain(
+        &json!({ "pitch": { "field": "y" }, "pan": { "value": 0.5 } }),
+    ));
+    assert!(!has(&constant, "SNR-LINT-004"));
+}
+
+/// SDR-27 (SHOULD): pan repeating the pitch field is linted in Analysis mode only.
+#[test]
+fn sdr_27_pan_repeating_pitch_is_linted_in_analysis_mode() {
+    let both = json!({ "pitch": { "field": "y" }, "pan": { "field": "y" } });
+    let analysis = compile(&spec(&both, 2, &json!({ "mode": "analysis" })));
+    assert!(has(&analysis, "SNR-LINT-005"));
+    let presentation = compile(&spec(&both, 2, &json!({ "mode": "presentation" })));
+    assert!(!has(&presentation, "SNR-LINT-005"));
+}
+
+/// A11Y-14 and SDR-25: more categories than timbres, so timbres repeat, is linted; a few
+/// categories are not.
+#[test]
+fn a11y_14_repeating_timbres_are_linted() {
+    let channels = json!({ "pitch": { "field": "y" }, "timbre": { "field": "kind" } });
+    assert!(has(
+        &compile(&spec(&channels, 9, &json!({}))),
+        "SNR-LINT-006"
+    ));
+    assert!(!has(
+        &compile(&spec(&channels, 3, &json!({}))),
+        "SNR-LINT-006"
+    ));
+    // Counted over the rows the track plays: 9 categories in the data, but a filter that
+    // keeps 3 of them is not reported (maint-decisions review).
+    let mut filtered = spec(&channels, 9, &json!({}));
+    filtered["tracks"][0]["filter"] = json!({ "expr": "t < 3" });
+    assert!(!has(&compile(&filtered), "SNR-LINT-006"));
+}
+
+/// RFC-0004 §4: a rule's level comes from `lint.rules`; an off or suppressed rule is
+/// reported once, as information (`SNR-LINT-007`), instead of its finding.
+#[test]
+fn c05_t07_levels_and_suppressions_apply() {
+    let loud = json!({ "pitch": { "field": "y" }, "loudness": { "field": "y" } });
+    let error = spec(
+        &loud,
+        2,
+        &json!({ "lint": { "rules": { "SDR-23": "error" } } }),
+    );
+    let Err(Failure::Invalid(diagnostics)) = compile_with(&error, true) else {
+        panic!("an error-level finding stops the compile");
+    };
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| { d.code.as_str() == "SNR-LINT-003" && d.severity == Severity::Error })
+    );
+    let off = compile(&spec(
+        &loud,
+        2,
+        &json!({ "lint": { "rules": { "SDR-23": "off" } } }),
+    ));
+    assert!(!has(&off, "SNR-LINT-003"));
+    assert!(has(&off, "SNR-LINT-007"));
+    let suppressed = compile(&spec(
+        &loud,
+        2,
+        &json!({ "lint": { "suppress": [{ "rule": "SDR-23", "track": "a", "reason": "a demonstration" }] } }),
+    ));
+    assert!(!has(&suppressed, "SNR-LINT-003"));
+    let note = suppressed
+        .diagnostics
+        .iter()
+        .find(|d| d.code.as_str() == "SNR-LINT-007")
+        .unwrap();
+    assert!(note.message.contains("a demonstration"), "{}", note.message);
+}
+
+/// ADR-0032: the moved encoder codes stay registered as retired, each pointing to its
+/// successor, so a search for an old code finds the new one.
+#[test]
+fn c05_t07_retired_codes_stay_registered_and_point_to_their_successors() {
+    let moved = [
+        ("SNR-ENG-012", "SNR-LINT-002"),
+        ("SNR-ENG-049", "SNR-LINT-001"),
+        ("SNR-ENG-051", "SNR-LINT-003"),
+        ("SNR-ENG-052", "SNR-LINT-004"),
+        ("SNR-ENG-053", "SNR-LINT-005"),
+        ("SNR-ENG-054", "SNR-LINT-006"),
+    ];
+    for (old, new) in moved {
+        let info = sonarithm_numisona::codes::CODES
+            .codes
+            .iter()
+            .find(|c| c.code == old)
+            .unwrap_or_else(|| panic!("{old} is still registered"));
+        assert_eq!(info.status, CodeStatus::Retired, "{old}");
+        assert!(info.help.contains(new), "{old}: {}", info.help);
+    }
+    // SDR-14's flagged concept stays with NUMISONA (ADR-0032 amendment).
+    let flagged = sonarithm_numisona::codes::CODES
+        .codes
+        .iter()
+        .find(|c| c.code == "SNR-ENG-021")
+        .unwrap();
+    assert_eq!(flagged.status, CodeStatus::Active);
+}
+
+/// ADR-0032: the lint pass reads the compile and records nothing, so a Score is the same,
+/// byte for byte, with or without it.
+#[test]
+fn c05_t07_the_lint_pass_leaves_the_score_unchanged() {
+    let busy = spec(
+        &json!({ "pitch": { "field": "saw" }, "loudness": { "field": "y" }, "pan": { "field": "t" } }),
+        2,
+        &json!({ "substrate": { "time": { "field": "t", "pace": { "pointsPerSecond": 12 } } } }),
+    );
+    let with = compile_with(&busy, true).unwrap();
+    let without = compile_with(&busy, false).unwrap();
+    assert_eq!(
+        with.score.canonical_hash().unwrap(),
+        without.score.canonical_hash().unwrap()
+    );
+    assert!(has(&with, "SNR-LINT-001") && !has(&without, "SNR-LINT-001"));
+}

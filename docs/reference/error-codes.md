@@ -153,7 +153,7 @@ Owner: `sonarithm-numisona`. Numbers SNR-ENG-001 to SNR-ENG-099.
 | `SNR-ENG-009` | info | Psychophysical scaling, as guidance | Exponents come from magnitude-estimation studies and are a starting point, not a law. | SDR-11 |
 | `SNR-ENG-010` | info | Missing values | Set `data.missing` to `silence`, `earcon` or `interpolate`. | — |
 | `SNR-ENG-011` | info | Experimental automatic mark | `auto` rests on an untested inference; choose `tone` or `glide` explicitly for studies. | SDR-20 |
-| `SNR-ENG-012` | info | Volatile series | Smooth the field with a `smooth` transform, or slow the pace, if the listener needs the trend. | SDR-21 |
+| `SNR-ENG-012` | info | RETIRED: Volatile series | Retired: see SNR-LINT-002, which the lint pass reports for the same rule. | SDR-21 |
 | `SNR-ENG-020` | info | Polarity taken from the concept table | Set `polarity` to `positive` or `negative` to choose the direction yourself. | SDR-12, SDR-13, SDR-14 |
 | `SNR-ENG-021` | warning | Flagged concept with automatic polarity | Listeners disagree on the pitch direction for this concept; set `polarity` explicitly, or flip it in your profile. | SDR-13, SDR-14, SDR-41 |
 | `SNR-ENG-022` | info | Concept not in the concept table | The generic default (positive) applies; check the concept's spelling or set `polarity`. | SDR-12 |
@@ -167,12 +167,12 @@ Owner: `sonarithm-numisona`. Numbers SNR-ENG-001 to SNR-ENG-099.
 | `SNR-ENG-046` | warning | Values outside the domain | Widen the scale's domain, or keep the clamping; the values sound at the range's ends. | — |
 | `SNR-ENG-047` | warning | Rows without a time value | Fill or filter the missing time values. | — |
 | `SNR-ENG-048` | warning | Pace in units without a numeric time field | Name a numeric or temporal time field, or use `pointsPerSecond`. | — |
-| `SNR-ENG-049` | warning | Tones faster than 8 per second | Slow the pace to 2-4 points per second for overviews, or use a glide. | SDR-19, SDR-20 |
+| `SNR-ENG-049` | warning | RETIRED: Tones faster than 8 per second | Retired: see SNR-LINT-001, which the lint pass reports for the same rule. | SDR-19, SDR-20 |
 | `SNR-ENG-050` | warning | Taps may fuse | Lengthen the notes, lower the tap range or slow the pace. | SDR-20 |
-| `SNR-ENG-051` | warning | Loudness carries data | Map the field to pitch, duration or taps instead; keep loudness constant. | SDR-23 |
-| `SNR-ENG-052` | warning | Pan is the only carrier | Map the field to another channel as well. | A11Y-14 |
-| `SNR-ENG-053` | warning | Pan repeats the pitch field | Map pan to another field or to a constant in Analysis mode. | SDR-27 |
-| `SNR-ENG-054` | warning | Timbres repeat | Split the track by category, or announce the categories. | SDR-25, A11Y-14 |
+| `SNR-ENG-051` | warning | RETIRED: Loudness carries data | Retired: see SNR-LINT-003, which the lint pass reports for the same rule. | SDR-23 |
+| `SNR-ENG-052` | warning | RETIRED: Pan is the only carrier | Retired: see SNR-LINT-004, which the lint pass reports for the same rule. | A11Y-14 |
+| `SNR-ENG-053` | warning | RETIRED: Pan repeats the pitch field | Retired: see SNR-LINT-005, which the lint pass reports for the same rule. | SDR-27 |
+| `SNR-ENG-054` | warning | RETIRED: Timbres repeat | Retired: see SNR-LINT-006, which the lint pass reports for the same rule. | SDR-25, A11Y-14 |
 | `SNR-ENG-055` | warning | Channel not encoded | Remove the channel, or use a mark that supports it. | — |
 | `SNR-ENG-056` | warning | Redundant encoding not added | Map a field to pitch, or drop the explicit channel the redundant encoding would add. | A11Y-13 |
 | `SNR-ENG-057` | warning | Low-confidence timbre darkens a brightness channel | Estimated notes are darkened on top of the brightness the data sets, so the two mix. Map the field to another channel, or turn the experiment off. | SDR-43 |
@@ -290,6 +290,20 @@ Owner: `sonarithm-echometric`. Numbers SNR-ENG-600 to SNR-ENG-699.
 | `SNR-ENG-620` | error | The study log cannot be read | Resume from the log file the session wrote; the message names the first bad line. | — |
 | `SNR-ENG-621` | error | The study log does not match the protocol or the session | Resume with the protocol file and session ID the log was started with; start a new session for a changed protocol. | — |
 | `SNR-ENG-640` | info | A played field was not analyzed | Detectors read numeric fields; map a numeric field to the track's pitch, or leave the detector out of `analysis.detect`. | A11Y-23 |
+
+## SNR-LINT
+
+Owner: `sonarithm-echometric`.
+
+| Code | Severity | Meaning | How to fix | Rules |
+|---|---|---|---|---|
+| `SNR-LINT-001` | warning | Tones faster than 8 per second | Slow the pace to 2-4 points per second for overviews, or use a glide. | SDR-19, SDR-20 |
+| `SNR-LINT-002` | info | Volatile series | Smooth the field with a `smooth` transform, or slow the pace, if the listener needs the trend. | SDR-21 |
+| `SNR-LINT-003` | warning | Loudness carries data | Map the field to pitch, duration or taps instead; keep loudness constant. | SDR-23 |
+| `SNR-LINT-004` | warning | Pan is the only carrier | Map the field to another channel as well. | A11Y-14 |
+| `SNR-LINT-005` | warning | Pan repeats the pitch field | Map pan to another field or to a constant in Analysis mode. | SDR-27 |
+| `SNR-LINT-006` | warning | Timbres repeat | Split the track by category, or announce the categories. | SDR-25, A11Y-14 |
+| `SNR-LINT-007` | info | A lint rule is off or suppressed | This is a record of the spec's `lint` settings; remove the level or the suppression to hear the rule again. | — |
 
 ## SNR-RENDER
 

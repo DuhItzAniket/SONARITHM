@@ -91,6 +91,11 @@ function sampleArgs(style: string): MessageArgs {
     grid: "25",
     counts: "26",
     step: "27",
+    // The query menu's statistics (C05-T06).
+    statistic: "mean",
+    ties: "28",
+    others: { number: 2 },
+    missing: { number: 2 },
     // The audification calculator's spoken summary (C03-T08b).
     k: { number: 2200 },
     audibleLow: { number: 40 },

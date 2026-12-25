@@ -24,6 +24,7 @@ use super::{
     SourceKind, TemplateProvider,
 };
 use crate::ids::{AnalyzerId, EngineId};
+use crate::lint::Linter;
 use crate::score::ShaperStage;
 
 /// A registration conflict (05 §3 rule 3).
@@ -113,6 +114,7 @@ pub struct Registry<D> {
     default_encoder: BTreeMap<MarkKind, EngineId>,
     context: Vec<Entry<dyn ContextProvider<D>>>,
     shapers: BTreeMap<ShaperStage, Entry<dyn Shaper>>,
+    linters: Vec<Entry<dyn Linter>>,
     templates: BTreeMap<String, Entry<dyn TemplateProvider<D>>>,
 }
 
@@ -135,6 +137,7 @@ impl<D> Registry<D> {
             default_encoder: BTreeMap::new(),
             context: Vec::new(),
             shapers: BTreeMap::new(),
+            linters: Vec::new(),
             templates: BTreeMap::new(),
         }
     }
@@ -206,6 +209,13 @@ impl<D> Registry<D> {
     /// The context providers in registration order.
     pub fn context_providers(&self) -> impl Iterator<Item = (&EngineId, &dyn ContextProvider<D>)> {
         self.context
+            .iter()
+            .map(|entry| (&entry.engine, &*entry.capability))
+    }
+
+    /// The linters in registration order (ADR-0032).
+    pub fn linters(&self) -> impl Iterator<Item = (&EngineId, &dyn Linter)> {
+        self.linters
             .iter()
             .map(|entry| (&entry.engine, &*entry.capability))
     }
@@ -370,6 +380,13 @@ impl<D> Registrar<'_, D> {
         let entry = self.entry(shaper);
         self.registry.shapers.insert(stage, entry);
         Ok(())
+    }
+
+    /// Registers a linter (ADR-0032). The compiler runs every linter after the last
+    /// shaper, in registration order, and records none of them in the Score.
+    pub fn linter(&mut self, linter: Arc<dyn Linter>) {
+        let entry = self.entry(linter);
+        self.registry.linters.push(entry);
     }
 
     /// Registers `provider` for the template `id` (lowercase kebab-case, RFC-0004 §2). An

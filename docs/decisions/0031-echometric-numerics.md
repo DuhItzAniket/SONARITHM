@@ -113,3 +113,5 @@ Revisit if statrs or augurs gains a `libm` mode or a deterministic build option.
 - **`periodicity`:** removes a least-squares line before its autocorrelation (`detrended-autocorrelation`), so a noisy trend is not called periodic ([F-260](../research-paper/findings-log.md)).
 - **`trend-segments`:** its labels use the robust range, as its turns do.
 - **`changepoints`:** takes the series' smallest step as the noise when the differences' MAD is 0 (INFER), and centres the values before its prefix sums.
+
+**Amendment (2026-12-06, #520 re-check).** `changepoints` removes a straight trend before PELT. Its slope is chosen by PELT's own penalised cost among no slope, the least-squares line and the slope pooled within the segments (INFER: at most 8 passes), so a ramp is no longer cut into a staircase while a step is never tilted ([F-261](../research-paper/findings-log.md)).

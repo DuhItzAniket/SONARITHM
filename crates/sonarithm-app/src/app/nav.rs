@@ -18,6 +18,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use sonarithm::query::{self, Statistic};
 use sonarithm_audaxis::announce::{Composer, Query};
 use sonarithm_audaxis::nav::{Cursor, Edge, Invalid, Landmark, Outcome, Verb, XTarget};
 use sonarithm_core::nav::{NavKind, NavNodeId, NavTree};
@@ -280,18 +281,25 @@ impl App {
             .as_ref()
             .and_then(sonarithm::Compiled::nav)
             .ok_or_else(no_tree)?;
+        let cursor = self.cursor.nav.clone().unwrap_or_else(|| {
+            let mut cursor = Cursor::new();
+            cursor.set_excluded(self.cursor.excluded.iter().copied());
+            cursor
+        });
+        let statistic = |statistic| self.statistic(tree, &cursor, statistic);
         let query = match query {
             NavQuery::Summary => Query::Summary,
             NavQuery::Minimum => Query::Minimum,
             NavQuery::Maximum => Query::Maximum,
             NavQuery::Range => Query::Range,
             NavQuery::ValueAt { x } => Query::ValueAt(x_target(x)),
+            NavQuery::Mean => statistic(Statistic::Mean),
+            NavQuery::Median => statistic(Statistic::Median),
+            NavQuery::Mode => statistic(Statistic::Mode),
+            NavQuery::StandardDeviation => statistic(Statistic::StandardDeviation),
+            NavQuery::Sum => statistic(Statistic::Sum),
+            NavQuery::Count => statistic(Statistic::Count),
         };
-        let cursor = self.cursor.nav.clone().unwrap_or_else(|| {
-            let mut cursor = Cursor::new();
-            cursor.set_excluded(self.cursor.excluded.iter().copied());
-            cursor
-        });
         let announcement = self.localizer.as_ref().and_then(|localizer| {
             Composer::with_memory(localizer, settings, self.cursor.memory.clone())
                 .query(tree, &cursor, &query)
@@ -302,6 +310,99 @@ impl App {
             self.transport.announce(announcement);
         }
         Ok(Reply::Announce { queued })
+    }
+
+    /// A statistic over the series the cursor is in (else the first series), computed by
+    /// ECHOMETRIC (C05-T06): each point's row, value and whether it is an estimate (not
+    /// `exact`, `vector` or `user_edited`, 03 §4), in row order.
+    /// `statistic` over the explorer's series: every row it plays (the navigation tree holds
+    /// each point of a series, after the track's own filter; nothing thins or windows it,
+    /// and live streams are not in it). With no series of its own, or one a filter took
+    /// out, the first series the filters keep.
+    fn statistic(&self, tree: &NavTree, cursor: &Cursor, statistic: Statistic) -> Query {
+        // The series the composer words the answer for (`Cursor::query_series`).
+        let series = cursor.query_series(tree);
+        let mut values: Vec<query::Value> = Vec::new();
+        let mut table = None;
+        if let Some(series) = series {
+            for point in tree.points(series) {
+                if let Some(NavKind::Point(p)) = tree.node(point).map(|n| &n.kind) {
+                    table.get_or_insert((p.row.table, p.row.generation));
+                    values.push(query::Value {
+                        row: p.row.row,
+                        value: p.value,
+                        estimated: !p.provenance.class.states_plainly(),
+                    });
+                }
+            }
+        }
+        values.sort_by_key(|v| v.row);
+        let node = series.and_then(|s| match tree.node(s).map(|n| &n.kind) {
+            Some(NavKind::Series(node)) => Some(node),
+            _ => None,
+        });
+        let field = node.and_then(|n| n.field.clone());
+        let (table, generation) =
+            table.unwrap_or((sonarithm_core::TableId(0), sonarithm_core::Generation(0)));
+        let interval = node.is_some_and(|n| interval_unit(n.unit.as_deref(), n.ucum.as_deref()));
+        let scope = query::Scope {
+            table,
+            generation,
+            scale: self.scale(table, field.as_deref()),
+            measure: self.measure(table, field.as_deref(), interval),
+            values: &values,
+        };
+        Query::Statistic(query::answer(&scope, statistic))
+    }
+
+    /// Whether a mode means anything for `field` of `table`: a nominal or ordinal field is
+    /// discrete. Quantitative and temporal fields are continuous, and so is a field with no
+    /// semantic type, so a mode is never stated for an untyped column of floats (keyboard §7).
+    fn scale(&self, table: sonarithm_core::TableId, field: Option<&str>) -> query::Scale {
+        use sonarithm_data::FieldType;
+        let ftype = field.and_then(|field| {
+            self.datasets
+                .values()
+                .flat_map(|open| open.bundle.tables())
+                .find(|t| t.id() == table)
+                .and_then(|t| t.field_meta(field).ok())
+                .and_then(|meta| meta.ftype)
+        });
+        match ftype {
+            Some(FieldType::Nominal | FieldType::Ordinal) => query::Scale::Discrete,
+            _ => query::Scale::Continuous,
+        }
+    }
+
+    /// What `field`'s numbers measure (C05-T06 review): a temporal field's are dates (days
+    /// since 1970, for a date column) or instants (seconds, for other date and time
+    /// columns), as AUDAXIS reads them; a temporal field of plain numbers (years) and a
+    /// temperature on an interval scale do not add up; anything else is an amount.
+    fn measure(
+        &self,
+        table: sonarithm_core::TableId,
+        field: Option<&str>,
+        interval: bool,
+    ) -> query::Measure {
+        use arrow_array::types::{ArrowPrimitiveType, Date32Type};
+        use sonarithm_data::FieldType;
+        let found = field.and_then(|field| {
+            let t = self
+                .datasets
+                .values()
+                .flat_map(|open| open.bundle.tables())
+                .find(|t| t.id() == table)?;
+            let ftype = t.field_meta(field).ok().and_then(|meta| meta.ftype);
+            let column = t.column(field).ok()?;
+            Some((ftype, column.data_type().clone()))
+        });
+        match found {
+            Some((_, dtype)) if dtype == Date32Type::DATA_TYPE => query::Measure::Days,
+            Some((_, dtype)) if dtype.is_temporal() => query::Measure::Seconds,
+            Some((Some(FieldType::Temporal), _)) => query::Measure::Interval,
+            _ if interval => query::Measure::Interval,
+            _ => query::Measure::Amount,
+        }
     }
 
     /// The Score the transport plays: the compiled Score with the excluded series' tracks
@@ -471,6 +572,13 @@ fn no_tree() -> IpcError {
     )
 }
 
+/// Whether a unit is a temperature on an interval scale (°C, °F), whose zero is arbitrary,
+/// so a sum of its values means nothing. Kelvin is a ratio scale and adds up.
+fn interval_unit(unit: Option<&str>, ucum: Option<&str>) -> bool {
+    matches!(ucum, Some("Cel" | "[degF]"))
+        || unit.is_some_and(|u| matches!(u.trim(), "°C" | "℃" | "degC" | "°F" | "℉" | "degF"))
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -479,6 +587,18 @@ mod tests {
 
     use crate::testing::TempDir;
     use crate::{App, AppConfig, AudioOutput, CollectingSink};
+
+    /// C05-T06 review: Celsius and Fahrenheit are interval scales, whose sums mean nothing;
+    /// Kelvin and other units add up.
+    #[test]
+    fn temperatures_in_celsius_and_fahrenheit_are_interval_scales() {
+        assert!(super::interval_unit(Some("°C"), None));
+        assert!(super::interval_unit(None, Some("[degF]")));
+        assert!(super::interval_unit(Some("whatever"), Some("Cel")));
+        assert!(!super::interval_unit(Some("K"), Some("K")));
+        assert!(!super::interval_unit(Some("mm"), None));
+        assert!(!super::interval_unit(None, None));
+    }
 
     /// Keyboard section 3 (Filters): a filtered series leaves playback, while the compiled
     /// Score, which exports render, keeps every track.

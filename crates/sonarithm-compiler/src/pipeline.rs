@@ -84,6 +84,27 @@ pub trait CompilerData {
     fn default_series(&self, _time: Option<&str>) -> Option<String> {
         None
     }
+
+    /// A field's numbers by table row, for the lint pass's facts (ADR-0032); `None` when
+    /// this data type cannot tell or the field is not numeric.
+    fn field_numbers(&self, _field: &str) -> Option<std::sync::Arc<[Option<f64>]>> {
+        None
+    }
+
+    /// How many distinct categories a categorical field has, for the lint pass's facts.
+    fn category_count(&self, _field: &str) -> Option<usize> {
+        None
+    }
+
+    /// A categorical field's labels by row, for the lint pass's facts.
+    fn category_labels(&self, _field: &str) -> Option<std::sync::Arc<[Option<String>]>> {
+        None
+    }
+
+    /// The concept the data's own metadata gives a field, for the lint pass's facts.
+    fn field_concept(&self, _field: &str) -> Option<String> {
+        None
+    }
 }
 
 /// A successful compile.
@@ -303,6 +324,8 @@ impl<D: CompilerData> Run<'_, D> {
                 ),
             ))));
         }
+        // The lint pass reads the finished Score and records nothing in it (ADR-0032).
+        self.lint(spec, &data, &score, &annotations)?;
         let nav = self.navigate(spec, &score, &data, &annotations)?;
         Ok(Finished {
             provenance: data.provenance_mix(),
@@ -566,6 +589,31 @@ impl<D: CompilerData> Run<'_, D> {
         Ok(())
     }
 
+    /// Runs every linter, in registration order, on the finished Score (ADR-0032). No
+    /// linter is recorded in the Score: neither its engine nor a shaper stage.
+    fn lint(
+        &mut self,
+        spec: &Spec,
+        data: &D,
+        score: &Score,
+        annotations: &[sonarithm_core::engine::Annotation],
+    ) -> Result<(), Stop> {
+        let registry = self.registry;
+        if registry.linters().next().is_none() {
+            return Ok(());
+        }
+        let config = crate::lint::config(spec);
+        let tracks = crate::lint::tracks(spec);
+        let fields = crate::lint::fields(spec, data);
+        let input =
+            sonarithm_core::lint::LintInput::new(score, &config, annotations, &tracks, &fields);
+        for (_, linter) in registry.linters() {
+            linter.lint(&input, &mut self.cx).map_err(stop)?;
+            self.cx.check_cancelled().map_err(stop)?;
+        }
+        Ok(())
+    }
+
     fn use_engine(&mut self, engine: &EngineId) {
         if let Some(manifest) = self
             .registry
@@ -773,17 +821,17 @@ fn analyzed_fields<D: CompilerData>(spec: &Spec, data: &D) -> Vec<AnalyzedField>
                 .filter(|(name, _)| *name != ChannelName::Timbre)
                 .find_map(|(_, channel)| channel.field.as_ref())
         });
-        // An `audify` track has no field channel (only `loudness`); it plays the data's
-        // default series, which its encoder chooses the same way (#506 review).
-        let field = match main {
-            Some(field) => field.clone(),
-            None if track.mark == sonarithm_spec::track::Mark::Audify => {
-                let Some(field) = data.default_series(time.as_deref()) else {
-                    continue;
-                };
-                field
-            }
-            None => continue,
+        // An `audify` track plays the data's default series, which its encoder chooses the
+        // same way, whatever its channels carry: a `loudness` field shapes the level, not
+        // the waveform (#506 review).
+        let field = if track.mark == sonarithm_spec::track::Mark::Audify {
+            let Some(field) = data.default_series(time.as_deref()) else {
+                continue;
+            };
+            field
+        } else {
+            let Some(field) = main else { continue };
+            field.clone()
         };
         let filter = track.filter.as_ref().map(|f| f.expr.as_str());
         let rows = data.play_rows(filter, time.as_deref());
