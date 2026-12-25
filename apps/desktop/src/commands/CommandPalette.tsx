@@ -27,18 +27,22 @@ interface Chosen {
   id: string | null;
 }
 
-/** The most frames to wait for the focus to come back before running anyway (≈0.5 s). */
-const RESTORE_FRAMES = 30;
-
 /**
- * Runs the chosen command once the palette has gone and React Aria has given the focus
- * back to the element the palette was opened from. That restore comes some frames after
- * the content unmounts; a command run before it (a `setTimeout(0)` did, about one run in
- * six) had its focus taken back, so "Go to the chart explorer" could leave the focus on
- * the Announcements tab. Waiting for the restore itself, not a guessed delay, lets the
- * command decide where the focus goes (keyboard §3). It must come before the search field:
- * its layout effect then runs before the search field takes the focus, so it sees the
- * element the palette was opened from.
+ * Runs the chosen command as soon as the palette has gone, with the focus already back on
+ * the element the palette was opened from, so the command decides where the focus goes
+ * (keyboard §3). Nothing here waits:
+ *
+ * - React Aria restores the focus in the frame after the content unmounts, and only if it
+ *   is still on the page's body. An opener in a collection (a tab, a table row) then takes
+ *   it later still, in an effect of its own. A command run in between has its focus taken
+ *   back, however long it waited.
+ * - So this gives the focus back itself, in a microtask after the unmount: before any
+ *   frame, and after the page behind the dialog is interactive again. React Aria then finds
+ *   the focus off the body and leaves it alone.
+ * - The opener takes the focus first, not only the command, so that a command that opens a
+ *   dialog has an element to return it to, and one that moves nothing leaves it there.
+ *
+ * It must come before the search field, so its first layout effect sees the opener.
  */
 function RunWhenGone({
   chosen,
@@ -50,7 +54,9 @@ function RunWhenGone({
 }) {
   const opener = useRef<Element | null>(null);
   useLayoutEffect(() => {
-    opener.current = document.activeElement;
+    // Once: StrictMode runs this again in development, when the search field may already
+    // have the focus.
+    opener.current ??= document.activeElement;
   }, []);
   useEffect(
     () => () => {
@@ -58,18 +64,12 @@ function RunWhenGone({
       chosen.id = null;
       if (id === null) return;
       const from = opener.current;
-      let frames = 0;
-      const wait = () => {
-        const back =
-          from === null || !from.isConnected || document.activeElement === from;
-        if (back || frames >= RESTORE_FRAMES) {
-          registry.run(id);
-        } else {
-          frames += 1;
-          requestAnimationFrame(wait);
+      queueMicrotask(() => {
+        if (from instanceof HTMLElement && from.isConnected) {
+          from.focus({ preventScroll: true });
         }
-      };
-      requestAnimationFrame(wait);
+        registry.run(id);
+      });
     },
     [chosen, registry],
   );
