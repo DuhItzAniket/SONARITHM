@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use sonarithm_core::{
-    Cents, Db, EngineId, Frames, InstrumentRef, Mode, Note, SampleRate, Score, ScoreEvent,
-    ScoreHeader, ScoreTrack, Seconds, SpecVersion, TrackId, TrackRole,
+    Breakpoint, Cents, Db, EngineId, Frames, Glide, InstrumentRef, Mode, Note, SampleRate, Score,
+    ScoreEvent, ScoreHeader, ScoreTrack, Seconds, SpecVersion, TrackId, TrackRole,
 };
 
 use super::*;
@@ -101,6 +101,90 @@ fn a_plan_swap_keeps_the_transport_and_retires_the_old_graph() {
     assert_eq!(control.live_allocations(), 2, "queued, not yet freed");
     control.collect();
     assert_eq!(control.live_allocations(), 1);
+}
+
+/// A plan with one steady glide, like SONOTRACE's monitoring bed: a dark triangle at A3 on
+/// the monitor bus.
+fn bed() -> Graph {
+    let mut header = ScoreHeader::new(SpecVersion::V0_1, Mode::Monitoring, 3);
+    header.duration = Seconds(4.0);
+    let mut score = Score::new(header);
+    let mut track = ScoreTrack::new(
+        TrackId::new("monitor-bed"),
+        TrackRole::Monitor,
+        EngineId::from_static("sonotrace"),
+        InstrumentRef("triangle".to_owned()),
+    );
+    let curve = [0.0, 4.0].map(|t| {
+        let mut point = Breakpoint::new(Seconds(t), Cents(-1_200.0));
+        point.brightness = 0.15;
+        point
+    });
+    track.events = vec![ScoreEvent::Glide(Glide::new(
+        Seconds(0.0),
+        Seconds(4.0),
+        curve.to_vec(),
+    ))];
+    score.tracks = vec![track];
+    let plan = RenderPlan::build(&score, &PlanConfig::new(SampleRate::HZ_48000))
+        .unwrap()
+        .plan;
+    Graph::new(plan, GraphConfig::new(256))
+}
+
+/// The left channel of the bed's second second (48,000 frames, past the start-up ramp),
+/// with the same plan swapped in at its start or not: what a live window does (B06-T07).
+fn bed_after_a_second(swap: bool) -> Vec<f32> {
+    let (mut control, mut audio) = realtime(bed());
+    control.send(Command::Play);
+    let mut out = vec![0.0; 2 * 480];
+    for _ in 0..100 {
+        audio.process(&mut out, None);
+    }
+    if swap {
+        control.swap(bed()).map_err(|_| "ring full").unwrap();
+    }
+    let mut heard = Vec::with_capacity(48_000);
+    for _ in 0..100 {
+        audio.process(&mut out, None);
+        heard.extend(out.iter().step_by(2));
+    }
+    heard
+}
+
+/// F-263, NFR-10: the start-up ramp belongs to an opening stream. A swap into a playing one
+/// must not take the whole mix 20 dB down again.
+#[test]
+#[ignore = "F-263: a plan swap restarts the start-up ramp"]
+fn nfr_10_a_plan_swap_keeps_the_master_level() {
+    // From 40 ms, past the swap's 20 ms fade, to 100 ms.
+    let level = |heard: &[f32]| {
+        let window = &heard[1_920..4_800];
+        (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+    };
+    let (kept, swapped) = (
+        level(&bed_after_a_second(false)),
+        level(&bed_after_a_second(true)),
+    );
+    let change = 20.0 * (swapped / kept).log10();
+    assert!(change.abs() < 1.0, "the level moved by {change:.1} dB");
+}
+
+/// F-263: a sound both plans hold plays on through a swap. It does not fade out while a new
+/// voice fades in from another phase, which would double or cancel it for 20 ms.
+#[test]
+#[ignore = "F-263: a plan swap restarts every sounding voice"]
+fn a_plan_swap_does_not_restart_a_sounding_glide() {
+    let (kept, swapped) = (bed_after_a_second(false), bed_after_a_second(true));
+    let apart = kept
+        .iter()
+        .zip(&swapped)
+        .fold(0.0_f32, |most, (a, b)| most.max((a - b).abs()));
+    let peak = kept.iter().fold(0.0_f32, |most, s| most.max(s.abs()));
+    assert!(
+        apart < 0.01 * peak,
+        "the swap changed the bed by {apart}, against a peak of {peak}"
+    );
 }
 
 #[test]
