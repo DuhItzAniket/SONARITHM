@@ -37,5 +37,6 @@ pub use offline::OfflineRender;
 pub use plan::{
     Bus, EventKind, ExternalInstruments, ExternalTrack, GlideRef, Instrument, PlanConfig,
     PlanError, Planned, PlannedBreakpoint, PlannedEvent, RenderPlan, Tone, TrackPlan,
+    UnknownInstrument, unknown_instruments,
 };
 pub use rt::{Controller, EngineState, Processor, realtime};

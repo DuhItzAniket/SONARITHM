@@ -209,3 +209,116 @@ fn unknown_keys_are_reported_not_dropped() {
         );
     }
 }
+
+/// ADR-0014 amendment (2026-12-26): an instrument SONARITHM lacks becomes `mallet` in the
+/// spec, and the user is warned with the name asked for, because a render refuses a name
+/// that does not exist. A name SONARITHM has passes through, unreported.
+#[test]
+fn an_instrument_sonarithm_lacks_is_replaced_and_reported() {
+    let mut erie = stream(&json!({ "pitch": { "field": "y" } }));
+    for name in ["piano", "electronicGuitar", "Sine", ""] {
+        erie["tone"]["type"] = json!(name);
+        let (spec, report) = one_spec(&erie);
+        assert_eq!(spec["tracks"][0]["instrument"], json!("mallet"), "{name}");
+        let [entry] = report.entries() else {
+            panic!("one entry for {name}: {report:?}");
+        };
+        assert_eq!(entry.pointer, "/tone/type");
+        assert_eq!(entry.outcome, Outcome::Unmapped);
+        assert!(entry.note.contains(&format!("`{name}`")), "{}", entry.note);
+        assert!(
+            entry.note.contains("`mallet` replaces it"),
+            "{}",
+            entry.note
+        );
+        assert!(!entry.note.contains("samples"), "{}", entry.note);
+        let diagnostics = report.diagnostics();
+        assert_eq!(diagnostics[0].code.as_str(), "SNR-ENG-080");
+        assert_eq!(
+            diagnostics[0].severity,
+            sonarithm_core::diagnostic::Severity::Warning
+        );
+    }
+    for (name, preset) in [
+        ("default", "sine"),
+        ("sine", "sine"),
+        ("sawtooth", "saw"),
+        ("mallet", "mallet"),
+        ("clarinet-like", "clarinet-like"),
+    ] {
+        erie["tone"]["type"] = json!(name);
+        let (spec, report) = one_spec(&erie);
+        assert_eq!(spec["tracks"][0]["instrument"], json!(preset));
+        assert!(report.is_empty(), "{name}: {report:?}");
+    }
+}
+
+/// A constant timbre names an instrument too; it was once passed through with no report.
+#[test]
+fn a_constant_timbre_is_replaced_and_reported_like_a_tone() {
+    let (spec, report) = one_spec(&stream(&json!({ "timbre": { "value": "piano" } })));
+    assert_eq!(
+        spec["tracks"][0]["channels"]["timbre"]["value"],
+        json!("mallet")
+    );
+    assert_eq!(report.entries().len(), 1);
+    assert_eq!(report.entries()[0].pointer, "/encoding/timbre/value");
+    assert_eq!(report.entries()[0].construct, "encoding.timbre.value");
+    let (spec, report) = one_spec(&stream(&json!({ "timbre": { "value": "sawtooth" } })));
+    assert_eq!(
+        spec["tracks"][0]["channels"]["timbre"]["value"],
+        json!("saw")
+    );
+    assert!(report.is_empty());
+}
+
+/// When the Erie spec defines samples for the instrument, the entry says they were not
+/// imported, also for a stream of an overlay whose samples are at the root, and for a
+/// sampler that shares a preset's name. Synths are reported the same way. Erie looks up its
+/// own oscillators first, so a sampler named `square` never plays and needs no entry.
+#[test]
+fn samples_for_an_instrument_are_reported_as_not_imported() {
+    let sampling = json!([ { "name": "bell", "sample": { "mono": "bell.mp3" } },
+        { "name": "click", "sample": { "mono": "click.mp3" } },
+        { "name": "square", "sample": { "mono": "square.mp3" } } ]);
+    let note = |erie: &Value, pointer: &str| {
+        let import = import_value(erie).unwrap();
+        let entry = import
+            .report
+            .entries()
+            .iter()
+            .find(|entry| entry.pointer == pointer)
+            .unwrap_or_else(|| panic!("no entry at {pointer}: {:?}", import.report))
+            .clone();
+        assert_eq!(entry.outcome, Outcome::Unmapped);
+        entry.note
+    };
+    let mut erie = stream(&json!({ "pitch": { "field": "y" } }));
+    erie["sampling"] = sampling.clone();
+    erie["tone"]["type"] = json!("bell");
+    let text = note(&erie, "/tone/type");
+    assert!(text.contains("`mallet` replaces it"), "{text}");
+    assert!(text.contains("samples"), "{text}");
+    assert!(text.contains("not imported"), "{text}");
+    erie["tone"]["type"] = json!("click");
+    let text = note(&erie, "/tone/type");
+    assert!(text.contains("SONARITHM's own `click` plays"), "{text}");
+    erie["tone"]["type"] = json!("square");
+    let import = import_value(&erie).unwrap();
+    let entries = import.report.entries();
+    assert!(
+        entries.iter().all(|entry| entry.pointer != "/tone/type"),
+        "{entries:?}"
+    );
+    erie["synth"] = json!([ { "name": "buzz", "type": "FM" } ]);
+    erie["tone"]["type"] = json!("buzz");
+    let text = note(&erie, "/tone/type");
+    assert!(text.contains("The synth settings"), "{text}");
+    let overlay = json!({
+        "data": { "values": [ { "x": 1, "y": 2 } ] },
+        "sampling": sampling,
+        "overlay": [ { "tone": { "type": "bell" }, "encoding": { "pitch": { "field": "y" } } } ],
+    });
+    let text = note(&overlay, "/overlay/0/tone/type");
+    assert!(text.contains("not imported"), "{text}");
+}

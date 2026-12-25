@@ -33,8 +33,8 @@ use sonarithm_echometric::harness::study::{
     AudioContext, LogRecord, Prepared, Protocol, STIMULUS, Schedule, Session, SessionError,
     SessionInfo, State, bind_spec, digest, is_code, parse_log,
 };
-use sonarithm_render::PlanConfig;
 use sonarithm_render::graph::Command as Transport;
+use sonarithm_render::{ExternalInstruments, PlanConfig, unknown_instruments};
 
 use crate::cli::{StudyAudio, StudyCheck, StudyRun};
 use crate::output::{Exit, Out, error, json_value, line};
@@ -308,6 +308,10 @@ fn play_on<B: AudioBackend>(
     score: &sonarithm::Score,
     device: Option<&str>,
 ) -> Result<(), String> {
+    // A participant must never hear another instrument than the protocol names.
+    if let Some(unknown) = unknown_instruments(score, &ExternalInstruments::default()).first() {
+        return Err(format!("the sound cannot play: {unknown}"));
+    }
     let mut config = StreamConfig::default();
     if let Some(wanted) = device {
         let devices = backend.devices().map_err(|err| err.to_string())?;

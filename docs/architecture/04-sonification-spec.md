@@ -250,7 +250,7 @@ A section written in the spec replaces the template's section of the same name, 
 "instruments": { "piano": { "kind": "soundfont", "path": "sounds/piano.sf2", "bank": 0, "program": 0 } }   // a track's "instrument": "piano" plays it
 ```
 
-`path` is relative to the spec; `bank` is 0 … 16383 and `program` 0 … 127 (both default 0). A defined name that equals a built-in preset hides it, with an `Info`. Instruments are allowed in every mode; the default instrument stays mallet (SDR-29).
+`path` is relative to the spec; `bank` is 0 … 16383 and `program` 0 … 127 (both default 0). A defined name that equals a built-in preset hides it, with an `Info`. Instruments are allowed in every mode; the default instrument stays mallet (SDR-29). A name that is neither a preset nor defined here still compiles, but a render refuses it (`SNR-RENDER-001`).
 
 ### 5.11 `lint` (v0.2)
 
@@ -373,6 +373,6 @@ Time follows x: 0.2 s per unit plays the domain of 40 units in 8 s, so each crit
 | MAIDR JSON | C01 | Data and chart type → default spec |
 | Apple `AXChartDescriptor` semantics | Reference only | Its axis model informs the default mapping (A11Y-13) |
 
-Importers emit a report of every construct they could not map. They never drop one silently. The A06 Erie importer is `sonarithm_numisona::import::erie`; what spec v0.1 cannot express is listed in [F-081](../research-paper/findings-log.md#f-081--spec-v01-can-express-8-of-eries-15-documented-encoding-channels-and-neither-sequential-composition-nor-intervals).
+Importers emit a report of every construct they could not map. They never drop one silently. An instrument SONARITHM lacks is written as `mallet` and reported with the name asked for. The A06 Erie importer is `sonarithm_numisona::import::erie`; what spec v0.1 cannot express is listed in [F-081](../research-paper/findings-log.md#f-081--spec-v01-can-express-8-of-eries-15-documented-encoding-channels-and-neither-sequential-composition-nor-intervals).
 
 The Vega-Lite and MAIDR importers (C01-T10) are `sonarithm_plotsona::import::{vegalite, maidr}`. Each writes one v0.2 spec: the chart's data as an `inline` or `file` source (a URL on the network is reported and never fetched, ADR-0012), field types and labels in `data.fields`, supported transforms (Vega-Lite field-predicate filters, the six aggregates, bins), and the chart-type template its mark or layer type calls for, bound to the chart's fields (x → time, y → pitch, colour → timbre; §5.9). Unmapped constructs are `SNR-ENG-381` warnings and approximated ones `SNR-ENG-382` notes, located in the imported document. Vega-Lite's expression strings are JavaScript and are reported, never run (OD-25). MAIDR's schema states no version (TODO(verify), [F-166](../research-paper/findings-log.md#f-166--maidrs-data-schema-states-no-version-and-leaves-stacked-bars-undocumented)).

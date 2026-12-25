@@ -888,7 +888,8 @@ impl App {
 
     /// The instruments `compiled` names, prepared for live playback (C04-T04), on this
     /// thread as the compile itself runs, never on the audio thread; and a warning for each
-    /// one not prepared, naming its tracks (never a folder). Their tracks play the mallet.
+    /// one not prepared, naming its tracks (never a folder), and for each name that does not
+    /// exist. Their tracks play the mallet.
     fn prepare_instruments(
         &self,
         compiled: &Compiled,
@@ -919,7 +920,8 @@ impl App {
                 }
             };
         let dir = self.instrument_dir();
-        match sonarithm::prepare_instruments_in(compiled, dir.as_deref()) {
+        let (table, mut notices) = match sonarithm::prepare_instruments_in(compiled, dir.as_deref())
+        {
             Ok(prepared) => {
                 let notices = prepared
                     .unresolved
@@ -949,7 +951,23 @@ impl App {
                     ),
                 )],
             ),
+        };
+        // A name that does not exist (`SNR-RENDER-001`). One the spec defines but that was not
+        // read is already in the notices above.
+        let defined = |name: &str| compiled.instruments().iter().any(|info| info.name == name);
+        let unknown =
+            sonarithm_render::unknown_instruments(compiled.score(), &table.clone().into());
+        for instrument in unknown
+            .iter()
+            .filter(|instrument| instrument.track_only || !defined(&instrument.name))
+        {
+            notices.push(warning(
+                &sonarithm_render::codes::UNKNOWN_INSTRUMENT,
+                None,
+                format!("{instrument} The mallet plays instead, and an export is refused."),
+            ));
         }
+        (table, notices)
     }
 
     /// Says the instrument warnings once: again only when they change, not on every
@@ -1018,6 +1036,13 @@ impl App {
                         "Save the project, then export: its SoundFonts are read from the \
                          project's folder. Nothing was written."
                             .to_owned()
+                    } else if matches!(err, sonarithm::Error::UnknownInstruments(_)) {
+                        let reasons: Vec<String> = err
+                            .diagnostics()
+                            .iter()
+                            .map(|diagnostic| diagnostic.message.clone())
+                            .collect();
+                        format!("{} Nothing was written.", reasons.join(" "))
                     } else {
                         scrub(&format!("The export failed: {err}."), &folder)
                     };

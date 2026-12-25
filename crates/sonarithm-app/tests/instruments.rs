@@ -227,3 +227,57 @@ fn c04_t04_an_unsaved_session_exports_no_file_without_its_soundfont() {
     assert_eq!(done["state"], "finished", "{done}");
     assert!(wav.is_file());
 }
+
+/// ADR-0014 amendment (2026-12-26): live playback of a misspelled preset plays the mallet
+/// and says so, once, with the closest name; an export is refused and writes nothing.
+#[test]
+fn c04_t04_a_misspelled_preset_is_said_live_and_refused_in_an_export() {
+    let mut h = Harness::new("instruments-misspelled");
+    let spec = json!({
+        "specVersion": "0.1",
+        "data": { "source": { "kind": "inline", "values": [
+            { "t": 0, "v": 1.0 }, { "t": 1, "v": 2.0 }
+        ] } },
+        "substrate": { "time": { "field": "t" } },
+        "tracks": [ { "id": "melody", "mark": "tone", "instrument": "sqaure",
+            "channels": { "pitch": { "field": "v" } } } ]
+    });
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec.to_string() } }));
+    let report = h.ok(&json!({ "command": "compile" }));
+    assert_eq!(report["ok"], true, "{report}");
+    let warning = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["code"] == "SNR-RENDER-001")
+        .unwrap_or_else(|| panic!("no SNR-RENDER-001: {report}"))
+        .clone();
+    assert_eq!(warning["severity"], "warning");
+    let message = warning["message"].as_str().unwrap();
+    for part in [
+        "`melody`",
+        "`sqaure`",
+        "`square`",
+        "The mallet plays instead",
+    ] {
+        assert!(message.contains(part), "{part}: {message}");
+    }
+    let start = std::time::Instant::now();
+    while h.said("The mallet plays instead") == 0 && start.elapsed().as_secs() < 3 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(h.said("The mallet plays instead"), 1);
+    h.ok(&json!({ "command": "compile" }));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(h.said("The mallet plays instead"), 1, "not repeated");
+    h.ok(&json!({ "command": "transport_play" }));
+
+    let wav = h.dir.path().join("song.wav");
+    let job = h.ok(&json!({ "command": "export_render", "args": { "options": { "path": wav } } }));
+    assert!(h.app.wait_for_jobs(std::time::Duration::from_secs(60)));
+    let done = h.ok(&json!({ "command": "job_status", "args": { "id": job["id"] } }));
+    assert_eq!(done["state"], "failed", "{done}");
+    assert!(done.to_string().contains("`square`"), "{done}");
+    assert!(done.to_string().contains("Nothing was written."), "{done}");
+    assert!(!wav.exists());
+}

@@ -129,7 +129,7 @@ pub struct Rendered {
     pub stems: Vec<PathBuf>,
     /// The manifest as written.
     pub manifest: RenderManifest,
-    /// Render diagnostics, such as an unknown instrument replaced by the default.
+    /// Render diagnostics.
     pub diagnostics: Diagnostics,
 }
 
@@ -260,7 +260,8 @@ impl Sonarithm {
     ///
     /// [`Error::Render`] when the path has no supported extension or a file cannot be
     /// written; [`Error::Instruments`] when an instrument's path is relative and neither the
-    /// spec nor the options give a folder to read it from. Nothing is written then.
+    /// spec nor the options give a folder to read it from; [`Error::UnknownInstruments`] when
+    /// a track names an instrument that does not exist. Nothing is written then.
     pub fn render_to_file(
         &self,
         compiled: &Compiled,
@@ -314,7 +315,8 @@ impl Sonarithm {
     /// # Errors
     ///
     /// [`Error::Render`] when the Score cannot be planned or measured, and
-    /// [`Error::Instruments`] as [`Sonarithm::render_to_file`].
+    /// [`Error::Instruments`] and [`Error::UnknownInstruments`] as
+    /// [`Sonarithm::render_to_file`].
     pub fn render_wav(
         &self,
         compiled: &Compiled,

@@ -25,4 +25,5 @@
 ## Next steps
 
 - C04-T08's OSC recipes.
-- A misspelled preset name, such as `sqaure`, still renders as the mallet. The CLI prints the warning (`SNR-RENDER-001`), but Python drops it: `render` returns only the manifest, and `wav` only the bytes. Not changed here; reported to the coordinator.
+- Done the same day, on `c04-unknown-preset`: a misspelled preset name, such as `sqaure`, rendered as the mallet. The CLI printed the warning (`SNR-RENDER-001`), but Python dropped it, and so did the app's live playback. Every render now refuses it; live playback says it. The Erie importer passed unknown names through, and one of them was silent (a constant `timbre`); it now writes `mallet` and warns.
+- Glides on a SoundFont track still play the mallet in a file (`SNR-ENG-523` warns at compile). Whether the same rule refuses them is the coordinator's decision.
