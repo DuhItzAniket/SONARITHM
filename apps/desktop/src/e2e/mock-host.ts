@@ -126,7 +126,7 @@ function effective(): EffectiveSetting[] {
 function say(
   text: string,
   assertive = false,
-  kind: "status" | "stream" = "status",
+  kind: "status" | "stream" | "navigation" = "status",
 ): void {
   announced += 1;
   emit({
@@ -136,7 +136,7 @@ function say(
     display: text,
     class: kind,
     assertive,
-    interrupt: false,
+    interrupt: kind === "navigation",
     selfVoiced: false,
     node: null,
     muted: false,
@@ -608,7 +608,7 @@ function insightMove(direction: 1 | -1) {
       : target === undefined
         ? "boundary"
         : "moved";
-  if (target !== undefined) say(target.text);
+  if (target !== undefined) say(target.text, false, "navigation");
   const moved =
     target === undefined ? cursor : moveCursor(target.row, "nav", datasetId);
   return {

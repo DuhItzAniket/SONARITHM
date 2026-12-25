@@ -63,6 +63,10 @@ export function SpecCommands({
   const say = (text: string, assertive = false) => {
     announcer.announce({ text, assertive });
   };
+  /** Says what a key that can be held just did: the next press makes it stale. */
+  const sayStep = (text: string) => {
+    announcer.announce({ text, assertive: false, passing: true });
+  };
   const withEditor: NonNullable<typeof context>["bridge"]["withEditor"] = (
     action,
   ) => {
@@ -92,7 +96,7 @@ export function SpecCommands({
       }
       editor.select(target.from);
       if (bridge !== undefined) bridge.lastStep = { index, caret: target.from };
-      say(diagnosticSpeech(t, target.d));
+      sayStep(diagnosticSpeech(t, target.d));
     });
   };
 
@@ -154,7 +158,9 @@ export function SpecCommands({
     const store = context?.store;
     if (store === undefined) return;
     void (step === "undo" ? store.undo() : store.redo()).then((outcome) => {
-      say(historySpeech(t, step, outcome));
+      const text = historySpeech(t, step, outcome);
+      if (outcome.kind === "failed") say(text);
+      else sayStep(text);
     });
   };
   useCommand("edit.undo", () => {

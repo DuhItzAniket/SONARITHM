@@ -18,7 +18,11 @@ export function deliver(
   announcer: RoutedAnnouncer,
 ): AnnouncementInfo {
   if (!info.selfVoiced && !info.muted) {
-    announcer.announce({ text: info.speech, assertive: info.assertive });
+    announcer.announce({
+      text: info.speech,
+      assertive: info.assertive,
+      passing: info.interrupt,
+    });
   }
   return info;
 }
