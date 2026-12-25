@@ -12,7 +12,7 @@ import { useState } from "react";
 import type { Announcer } from "../announcer/announcer.ts";
 import { useCommand, useCommandTable } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
-import { settingsOf } from "../preferences/settings.ts";
+import { changeSettings, inTurn } from "../preferences/settings.ts";
 import type { ValueKind } from "./ValueDialog.tsx";
 import { ValueDialog } from "./ValueDialog.tsx";
 
@@ -113,8 +113,10 @@ export function ExplorerCommands({
     TOGGLES.map(([id, modality]) => [
       id,
       () => {
-        void client
-          ?.call({ command: "modality_toggle", args: { modality } })
+        if (client === null) return;
+        void inTurn(client, () =>
+          client.call({ command: "modality_toggle", args: { modality } }),
+        )
           .then((reply) => {
             onEffective(reply.settings);
           })
@@ -124,31 +126,24 @@ export function ExplorerCommands({
   );
   useCommand("mod.brailleMode", () => {
     if (client === null) return;
-    void client
-      .call({ command: "settings_get" })
-      .then((current) => {
-        const settings = settingsOf(current);
-        const mode =
-          settings.braille.mode === "sparkline" ? "review" : "sparkline";
-        return client
-          .call({
-            command: "settings_set",
-            args: {
-              settings: { ...settings, braille: { ...settings.braille, mode } },
-            },
-          })
-          .then(() => {
-            announcer.announce({
-              text: t.format("ui-braille-mode-changed", { mode }),
-              assertive: false,
-            });
-          });
+    void changeSettings(client, (current) => ({
+      ...current,
+      braille: {
+        ...current.braille,
+        mode: current.braille.mode === "sparkline" ? "review" : "sparkline",
+      },
+    }))
+      .then(({ braille: { mode } }) => {
+        announcer.announce({
+          text: t.format("ui-braille-mode-changed", { mode }),
+          assertive: false,
+        });
       })
       .catch(() => undefined);
   });
   useCommand("mod.reset", () => {
-    void client
-      ?.call({ command: "choices_reset" })
+    if (client === null) return;
+    void inTurn(client, () => client.call({ command: "choices_reset" }))
       .then((reply) => {
         onEffective(reply.settings);
       })

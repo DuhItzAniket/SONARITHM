@@ -1402,6 +1402,11 @@ mockIPC(async (command, payload) => {
       const { request } = args;
       if (request === undefined) return null;
       const answer = await host.invoke(request);
+      // A slow answer to `settings_get`: what it holds can be old when it arrives.
+      const slow: unknown = Reflect.get(window, "__SONARITHM_MOCK_SLOW_GET__");
+      if (request.command === "settings_get" && typeof slow === "number") {
+        await new Promise((resolve) => setTimeout(resolve, slow));
+      }
       await project.settle(request);
       project.after(request);
       return answer;
@@ -1558,6 +1563,10 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   /** The settings as the UI last saved them. */
   settings(): Settings {
     return settings;
+  },
+  /** Changes settings as another part of the app would, without the UI's dialog. */
+  changeSettings(part: Partial<Settings>) {
+    settings = { ...settings, ...part };
   },
   /** Asks the UI to close the window, as the close button does (B05-T09). */
   requestClose() {

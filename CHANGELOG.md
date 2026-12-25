@@ -75,6 +75,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- Changing one preference no longer undoes another. Before, turning braille on in Preferences and then changing the volume, or another setting there, turned braille off again.
 - Turning speech off (T in the chart explorer) now also silences what the app says about your actions, such as "Spec applied" or a finished export, as it already did for data and navigation. These messages stay in the announcement log, and problems are still spoken.
 - Announcements that come close together are no longer lost: a result no longer replaces a warning that was just said, such as the one that a track plays the mallet until the project is saved. While you hold an arrow key, only the latest position is still spoken.
 - Opening a crafted `.xls`, `.xlsb` or `.ods` spreadsheet can no longer exhaust memory or stop the import with a panic in the spreadsheet reader: calamine is updated to 0.39.0, which fixes RUSTSEC-2026-0628 (ADR-0034).
