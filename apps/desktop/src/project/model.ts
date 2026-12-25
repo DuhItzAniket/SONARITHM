@@ -1,0 +1,121 @@
+// SPDX-FileCopyrightText: 2026 SONARITHM contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+/**
+ * What the project UI (B05-T09) works out from what the app core says. Rust owns the
+ * project: its name, file, unsaved flag and datasets (09 §3).
+ */
+import type { Localizer } from "@sonarithm/i18n";
+import type { ProjectSummary, RecentProject } from "@sonarithm/ipc";
+
+import { PROJECT_EXTENSION, fileName, isProject } from "../open/model.ts";
+
+/** The name the app core gives a project that has none yet; it is shown translated. */
+const UNTITLED = "Untitled";
+
+/** The project's name as shown and said. */
+export function projectName(
+  t: Localizer,
+  project: Pick<ProjectSummary, "name" | "fileName"> | null,
+): string {
+  if (
+    project === null ||
+    (project.fileName === null && project.name === UNTITLED)
+  ) {
+    return t.format("ui-project-untitled");
+  }
+  return project.name;
+}
+
+/** The unsaved state in words, never by colour alone (DL-X08). */
+export function unsavedText(t: Localizer, project: ProjectSummary): string {
+  if (project.unsaved) return t.format("ui-project-unsaved");
+  return t.format(
+    project.fileName === null ? "ui-project-unchanged" : "ui-project-saved",
+  );
+}
+
+/** The window's title: the project's name and whether it has unsaved changes. */
+export function windowTitle(
+  t: Localizer,
+  project: ProjectSummary | null,
+): string {
+  return t.format(
+    project?.unsaved === true
+      ? "ui-project-window-title-unsaved"
+      : "ui-project-window-title",
+    { name: projectName(t, project) },
+  );
+}
+
+/** A place to save to: the path for the app core, and its name to show. */
+export interface SaveTarget {
+  readonly path: string;
+  /** The file's name, the only part shown or said (rule 9). */
+  readonly name: string;
+  /**
+   * Whether the app core may replace an existing file. Only the OS save dialog asks about
+   * one, and only about the exact name it returned: not for a typed path, and not for a
+   * name the extension was added to (ADR-0033's amendment).
+   */
+  readonly overwrite: boolean;
+}
+
+/** Where to save, from a path typed or chosen in the OS save dialog; `null` when empty. */
+export function saveTarget(
+  path: string,
+  from: "typed" | "dialog",
+): SaveTarget | null {
+  const trimmed = path.trim();
+  if (trimmed === "") return null;
+  const complete = isProject(trimmed);
+  const full = complete ? trimmed : `${trimmed}.${PROJECT_EXTENSION}`;
+  return {
+    path: full,
+    name: fileName(full),
+    overwrite: from === "dialog" && complete,
+  };
+}
+
+/** An entry of the Open recent menu. */
+export interface RecentEntry {
+  /** The position `project_open_recent` takes. */
+  readonly index: number;
+  readonly label: string;
+}
+
+/**
+ * The recent projects as the menu shows them. The app core sends file names only, so two
+ * files of one name are numbered, newest first, rather than looking identical.
+ */
+export function recentEntries(
+  t: Localizer,
+  projects: readonly RecentProject[],
+): readonly RecentEntry[] {
+  const totals = new Map<string, number>();
+  for (const { name } of projects) {
+    totals.set(name, (totals.get(name) ?? 0) + 1);
+  }
+  const seen = new Map<string, number>();
+  return projects.map(({ index, name }) => {
+    const total = totals.get(name) ?? 1;
+    const position = (seen.get(name) ?? 0) + 1;
+    seen.set(name, position);
+    return {
+      index,
+      label:
+        total === 1
+          ? name
+          : t.format("ui-file-recent-same", {
+              name,
+              index: { number: position },
+              total: { number: total },
+            }),
+    };
+  });
+}
+
+/** How many of a project's linked data files are unavailable. */
+export function unavailableCount(project: ProjectSummary): number {
+  return project.datasets.filter((d) => d.linked && !d.available).length;
+}
