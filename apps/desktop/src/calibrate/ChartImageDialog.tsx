@@ -44,8 +44,6 @@ import {
 
 type RasterChart = ReplyFor<"chart_raster_open">;
 
-/** The code of the extraction summary, which is said when the chart opens (10 §5). */
-const SUMMARY_CODE = "SNR-ENG-385";
 /** The code of a raster session that has ended (ADR-0017 "Raster calibration"). */
 const SESSION_ENDED = "SNR-APP-096";
 
@@ -156,13 +154,9 @@ export function ChartImageDialog({
               session.current = null;
               setImage(null);
               close();
+              // The app core says the extraction summary, so the announcement history
+              // keeps it (C01-T13); the workspace applies the chart's template.
               onOpened(dataset);
-              const summary = dataset.diagnostics.find(
-                (d) => d.code === SUMMARY_CODE,
-              );
-              if (summary !== undefined) {
-                announcer.announce({ text: summary.message, assertive: false });
-              }
             }}
           />
         )
@@ -465,6 +459,13 @@ function Calibrate({
             void client
               .call({ command: "dataset_close", args: { id: dataset.id } })
               .catch(() => undefined);
+            // The app core may already have said the summary: say that it was undone.
+            announcer.announce({
+              text: t.format("ui-calibrate-read-cancelled", {
+                name: image.name,
+              }),
+              assertive: false,
+            });
             return;
           }
           setFailure(null);

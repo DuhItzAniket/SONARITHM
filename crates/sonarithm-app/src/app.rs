@@ -39,6 +39,7 @@ pub(crate) mod cue;
 mod cursor;
 mod functions;
 mod modalities;
+mod mode;
 mod nav;
 mod points;
 mod profiles;
@@ -383,7 +384,10 @@ impl App {
         &mut self,
         run: impl FnOnce(&mut Self) -> Result<Reply, IpcError>,
     ) -> Result<Reply, IpcError> {
+        let mode_before = self.current_mode();
         let reply = run(self)?;
+        // Any edit that changes the spec's mode says the new one, with E-MODE (SDR-36).
+        self.announce_mode_change(mode_before, self.current_mode());
         // An undo with nothing to undo, or a spec set to the text it already had, changes
         // nothing: no unsaved mark and no autosave.
         let changed = !matches!(&reply, Reply::History(state) if state.token.is_none())
@@ -705,8 +709,10 @@ impl App {
         let file = crate::project::LinkedFile::of(&path).ok();
         let chart = open_chart(&path, &name, BundleId(number), TableId(ids))?;
         let mut chart_state = None;
-        let (bundle, diagnostics) = if let Some((bundle, diagnostics, state)) = chart {
+        let mut template = None;
+        let (bundle, diagnostics) = if let Some((bundle, diagnostics, state, spec)) = chart {
             chart_state = Some(state);
+            template = spec;
             (bundle, diagnostics)
         } else {
             let options = ReadOptions::new().with_ids(BundleId(number), TableId(ids));
@@ -729,7 +735,28 @@ impl App {
                 file,
             },
         );
-        Ok(Reply::Dataset(summary))
+        // A chart's summary is said and kept in the history; data says nothing here.
+        self.announce_extraction(&summary);
+        // The template goes with this reply only; the session's summary keeps none.
+        Ok(Reply::Dataset(DatasetSummary {
+            chart_spec: template,
+            ..summary
+        }))
+    }
+
+    /// Says a chart's extraction summary (`SNR-ENG-385`, 10 §5 rule 1) as a status
+    /// announcement, so it is spoken once and kept in the announcement history (A11Y-24;
+    /// C01-T13). The UI does not say it again.
+    pub(crate) fn announce_extraction(&self, summary: &DatasetSummary) {
+        if let Some(found) = summary
+            .diagnostics
+            .iter()
+            .find(|d| is_extraction_summary(d))
+        {
+            let text = found.message.clone();
+            self.transport
+                .announce(Announcement::status(text.clone(), text));
+        }
     }
 
     fn dataset_close(&mut self, id: &str) -> Result<Reply, IpcError> {
@@ -1381,6 +1408,15 @@ const DATA_EXTENSIONS: [&str; 8] = [
 /// cells being the chart's data.
 const CHART_EXTENSIONS: [&str; 6] = ["pptx", "docx", "svg", "pdf", "html", "htm"];
 
+/// A chart opened as a dataset: its table, the extraction's diagnostics (with the summary),
+/// its correction state, and its template spec ([`chart_template`]; C01-T13).
+type OpenedChart = (
+    DataBundle,
+    sonarithm_core::Diagnostics,
+    corrections::ChartState,
+    Option<String>,
+);
+
 /// The chart in `path` as a dataset, with the extraction's diagnostics and its summary
 /// sentence (`SNR-ENG-385`, 10 §5), or `None` for a data file. A file with a chart
 /// extension that holds no chart is an error; a `.json` file that holds none is data.
@@ -1389,14 +1425,7 @@ fn open_chart(
     name: &str,
     bundle: BundleId,
     table: TableId,
-) -> Result<
-    Option<(
-        DataBundle,
-        sonarithm_core::Diagnostics,
-        corrections::ChartState,
-    )>,
-    IpcError,
-> {
+) -> Result<Option<OpenedChart>, IpcError> {
     let extension = path
         .extension()
         .and_then(|ext| ext.to_str())
@@ -1424,7 +1453,8 @@ fn open_chart(
             let version = chart.bundle().source().extractor_version.clone();
             let mut state = corrections::ChartState::new(bytes, name, &extractor, &version);
             state.set_points(chart.data());
-            Ok(Some((chart.into_bundle(), diagnostics, state)))
+            let template = chart_template(&chart, &format!("d{}", bundle.0));
+            Ok(Some((chart.into_bundle(), diagnostics, state, template)))
         }
         Err(err) if chart_only => Err(err.diagnostics().iter().next().map_or_else(
             || IpcError::new(&codes::FILE_REFUSED, format!("`{name}` holds no chart.")),
@@ -1519,7 +1549,23 @@ fn summarize(
         rows: table.map_or(0, sonarithm_data::Table::num_rows),
         fields,
         diagnostics: diagnostics.iter().map(DiagnosticInfo::from).collect(),
+        chart_spec: None,
     }
+}
+
+/// Whether a diagnostic is a chart's extraction summary (`SNR-ENG-385`).
+fn is_extraction_summary(diagnostic: &DiagnosticInfo) -> bool {
+    diagnostic.code == "SNR-ENG-385"
+}
+
+/// The spec that plays `chart` through its chart-type template, reading dataset `id` as
+/// Quick spec does (`{ "kind": "dataset", "id": … }`), so no path, absolute or not, is in
+/// it (rule 9; C01-T13). `None` for a chart type with no template.
+pub(crate) fn chart_template(chart: &sonarithm::Chart, id: &str) -> Option<String> {
+    let spec = chart.spec()?;
+    let mut value: serde_json::Value = serde_json::from_str(spec.text()).ok()?;
+    value.get_mut("data")?["source"] = serde_json::json!({ "kind": "dataset", "id": id });
+    serde_json::to_string_pretty(&value).ok()
 }
 
 fn report<'a>(

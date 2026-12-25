@@ -224,3 +224,45 @@ test("c02_t11_undo_and_redo_of_a_correction_say_correction_not_spec_change", asy
     page.locator('[data-point="Series 1#3"][data-kind="edited"]'),
   ).toHaveCount(1);
 });
+
+test("c02_t11_an_export_over_an_existing_file_asks_first_with_cancel_the_default", async ({
+  page,
+}) => {
+  await run(page, "Points");
+  await setField(page, "Export to", "C:/charts/existing.json");
+  const exportButton = page.getByRole("button", { name: "Export" });
+  await exportButton.focus();
+  await page.keyboard.press("Enter");
+  const ask = page.getByRole("alertdialog", {
+    name: "existing.json already exists. Replace it?",
+  });
+  await expect(ask).toBeVisible();
+  // Cancel is the default: Enter keeps the file, and nothing is exported.
+  await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(ask).toHaveCount(0);
+  await expect(polite(page)).not.toContainText("Corrections exported");
+  // Asked again, Replace writes it.
+  await exportButton.focus();
+  await page.keyboard.press("Enter");
+  await ask.getByRole("button", { name: "Replace" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toContainText(
+    "Corrections exported to existing.json.",
+  );
+});
+
+test("c02_t11_the_points_palette_commands_move_the_focus_into_the_table", async ({
+  page,
+}) => {
+  const table = page.getByRole("grid", { name: "Points of Readings" });
+  await run(page, "Points");
+  // No point is selected yet: the first row takes the focus, never the page.
+  await expect(
+    table.getByRole("rowheader", { name: "Series 1#0" }),
+  ).toBeFocused();
+  await run(page, "Next point of lowest confidence");
+  await expect(
+    table.getByRole("rowheader", { name: "Series 1#2" }),
+  ).toBeFocused();
+});

@@ -163,7 +163,8 @@ impl App {
                 path,
                 notes,
                 include_image,
-            } => self.corrections_export(&dataset, &path, notes, include_image),
+                overwrite,
+            } => self.corrections_export(&dataset, &path, notes, include_image, overwrite),
             Request::CorrectionsImport {
                 dataset,
                 path,
@@ -333,8 +334,17 @@ impl App {
         path: &str,
         notes: bool,
         include_image: bool,
+        overwrite: bool,
     ) -> Result<Reply, IpcError> {
         let (number, _, chart) = self.chart_open(dataset)?;
+        let target = export_target(path)?;
+        // Never replace a file the person was not asked about; its name only (ADR-0017 §7).
+        if !overwrite && target.exists() {
+            return Err(IpcError::new(
+                &codes::EXPORT_EXISTS,
+                format!("{} already exists.", super::file_name(&target)),
+            ));
+        }
         let mut file = chart.file.clone();
         if !notes {
             for edit in &mut file.edits {
@@ -359,7 +369,6 @@ impl App {
                 )
             })?);
         }
-        let target = export_target(path)?;
         let text = correction_file::write(&file);
         crate::settings::write_atomically(&target, text.as_bytes(), None).map_err(|detail| {
             IpcError::new(

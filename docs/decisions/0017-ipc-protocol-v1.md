@@ -224,6 +224,14 @@ No event is added. A `cursor` event follows only under the rules above (Cursor).
 * `channels` gives each channel's limits from the validator's own table (`sonarithm_spec::validate::channel_limits`): `{ channel, units, plain, min, max, minExclusive, integer }`, in the base unit (Hz, s, dB or plain), so the inspector states a range ("20 to 20000 Hz") without copying it.
 * `concepts` is NUMISONA's concept table, by name: `{ id, polarity, autoPolarity, flagged, rules }`, where `polarity` is the table's direction (`positive`, `negative`, `avoid`, `unknown`) and `autoPolarity` what `polarity: "auto"` gives (`positive` or `negative`).
 
+#### Mode changes
+
+> Amended 2026-12-06, B05-T06: mode-change announcements added, approved by the coordinator, additive. No command or type is added; `PROTOCOL_VERSION` stays 1 (§5).
+
+* The mode is the spec's `mode` (absent means `analysis`, SDR-36), so changing it is an ordinary, undoable spec edit: the desktop UI sends `spec_apply` with `[{ op: "add", path: "/mode", value }]` and the label "Set Mode".
+* Whenever an edit changes the session spec's mode (`spec_apply`, `spec_set`, `history_undo`, `history_redo`), the app core sends a status announcement with `E-MODE` on the `announcements` channel, so it is spoken, shown and logged like the modality toggles. Setting the first spec, or an edit that leaves the mode as it was, says nothing.
+* Speech is the terse or the verbose form, by the effective verbosity; the display, which the log keeps, is always the verbose form (`announce-mode-changed`, `announce-mode-changed-verbose`). The verbose presentation form says pitch is quantized only when the spec sets `music.quantize`, the only case in which the compiler quantizes (C04-T02); otherwise it claims nothing about quantization.
+
 #### Export overwrite
 
 > Amended 2026-12-06, B05-T05: `ExportRequest.overwrite` and `SNR-APP-023` added, approved by the coordinator, additive (ADR-0033 amendment). `PROTOCOL_VERSION` stays 1 (§5).
@@ -289,7 +297,7 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
   * **`image`:** a `data:` URL of the bytes as they are. The CSP's `img-src data:` allows it. Its media type comes from the bytes' signature, never from the extension. Base64 makes a 20 MiB image a reply of about 27 MB.
   * **`plotArea`:** the area the axis lines bound (C02-T02), or `null`.
   * Nothing is extracted yet.
-* `chart_calibration_check { id, calibration, at? }` replies `calibration_check { diagnostics, x, y, valueAt, values }`.
+* `chart_calibration_check { id, calibration, at?, have? }` replies `calibration_check { diagnostics, x, y, valueAt, values }`.
   * **The fit:** each axis with two anchors or more is fitted with C01-T04's core and checked (10 §3.1).
   * **`x` and `y`:** `{ anchors, residual, confidence }`, or `null` while an axis has fewer than two anchors or is refused.
   * **`diagnostics`:** say why an axis is refused (`SNR-ENG-320` to `322`) and give a fitting axis's warnings (`SNR-ENG-323`, `325`). With `area: "detected"`, `SNR-ENG-330` warns when anchors lie outside the detected plot area (#516).
@@ -297,7 +305,7 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
   * **`values`:** `{ x, y }`. Each fitted axis gives `{ fit, values }`, or `null` while it does not fit.
     * **What it holds:** the axis's value at every pixel column (x) or row (y), at the pixel's centre.
     * **Why:** the dialog looks a crosshair step's value up in it, so the slider says the step and its value together and never changes its text afterwards (#517 review).
-    * **Once per fit:** `fit` is a key of the axis's scale and anchors. `values` comes only when the session was not already sent that fit, and is otherwise `null`, so a check that changes one axis resends only that axis.
+    * **Once per fit:** `fit` is a key of the axis's scale and anchors. The request's `have: { x?, y? }` names the fit keys whose values the dialog already holds, and an axis whose fit matches comes back with `values: null`. So a check that changes one axis resends only that axis. The app core keeps no record of what it sent: a dialog that lost its values, or a second dialog, simply does not send `have`.
     * **The cap:** at most 10 000 pixels along an axis, the image's width for x and its height for y. A longer axis gives `null`, and the slider then says the pixel alone. At the cap, one axis is 10 000 numbers (about 200 kB of JSON) or 10 000 ISO dates or labels (about 260 kB for dates).
   * **Dates and labels are read in Rust.** The UI sends an anchor's text as typed and never parses a date.
   * Nothing is extracted.
@@ -330,7 +338,7 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 **The dialog (UI; keyboard-and-navigation §5.11).**
 
 * **Opening:** "Open chart image…" (`chart.openImage`, palette, no default key) asks for the file, then calibrates it.
-* **The file:** the app has no file chooser yet (the window's capability grants no dialog or file-system plugin), so the file is typed as a full path. The app core checks it and never echoes the folder.
+* **The file** is typed as a full path. The window's capability grants no file-system plugin; its one plugin is the dialog plugin, with `dialog:allow-save` (ADR-0033) and, since C01-T13, `dialog:allow-open` for one data or chart file ("Opening files"). The chart-image dialog does not use the open dialog yet. The app core checks the path and never echoes the folder.
 
 #### Chart points and edits
 
@@ -359,8 +367,24 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 * **The `corrections_changed` event** (`app` channel) `{ dataset }` follows every change of a chart dataset's corrections: an edit, an undo or redo, an import. Views of its points read them again.
   * **Errors:** a point the dataset does not have is `SNR-APP-097`; a point whose value is no longer `was` is `SNR-APP-098`; a read-only document is `SNR-APP-085`.
 * **Export and import** are `corrections_export` and `corrections_import`, as before; their paths are typed and checked like every typed path, and errors name the file alone (rule 9).
+  * **Never replaced unasked** (amended after the cross-lane review of C02-T11, additive): `corrections_export` gains `overwrite` (default `true`, so existing callers keep their behaviour). The UI sends `false`; an existing file is then refused with `SNR-APP-023` ("corrections.json already exists.") and left as it was. The UI asks in an alert dialog, "corrections.json already exists. Replace it?", with Cancel as the default, as the audio export asks (ADR-0033 amendment), and sends `true` only on Replace.
 
 **Not here.** An overlay for vector charts (SVG, PDF, Office) would draw the file itself in the webview; that needs its own review (CSP, scripts in SVG) and is a plan follow-up of C02-T11. Retyping a point (`retype`) and edits of several points at once are not commands yet.
+
+#### Opening files
+
+> Amended 2026-12-06, C01-T13: the `dataset` reply's `chartSpec` and the `files_dropped` event added, approved by the coordinator under the owner's delegation, additive. `PROTOCOL_VERSION` stays 1 (§5).
+
+**Why.** The desktop app opens a data or chart file with `dataset_open`, from "Open…" (the OS open dialog, ADR-0033's amendment) or by dropping the file on the window. A chart should open in the explorer with its chart-type template, and only the app core has that template.
+
+* **`chartSpec`** on the `dataset` reply: for a chart, in the reply that opens it (`dataset_open`, `chart_calibration_apply`), the spec that plays it through its chart-type template; `null` for data, for a chart type with no template, and in every other reply (`dataset_list`, `function_open`).
+  * **No paths (rule 9):** its data source is the dataset by its ID, `{ "kind": "dataset", "id": "d2" }`, as Quick spec writes it, so no path reaches a saved project, a manifest or a log. A test checks the text has no drive letter or root path.
+  * **Applied by the UI,** not by the app core: the UI sends it with `spec_set` (one undoable step) and compiles, so replacing the spec is the user's visible step.
+* **The summary is said by the app core:** opening a chart (`dataset_open`, `chart_calibration_apply`) sends its extraction summary (`SNR-ENG-385`'s message) as a status announcement, so it is spoken once and kept in the announcement history (A11Y-24). The UI no longer says it itself. No new event: the `announcements` channel already carries it.
+* **The `files_dropped` event** (`app` channel) `{ paths }`: files dropped on the window, in the order the OS gave them. The host forwards Tauri's native drop on the existing subscription, so the webview needs no event permission.
+  * **What the UI does with it:** it opens the first path with `dataset_open`, and says "Only one file opens at a time" when there were more.
+  * **Names only:** the UI may hold the paths, but shows and says file names alone.
+* **Projects** opened through "Open…" are refused in the UI for now ("Open projects from Project → Open"). The project UI (B05) takes `project_open` there, with its unsaved-changes question.
 
 #### Meter frames
 

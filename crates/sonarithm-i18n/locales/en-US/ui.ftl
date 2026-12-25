@@ -342,7 +342,7 @@ ui-audify-apply-blocked = This speed-up will not compile, so it cannot be applie
 
 command-app-palette = Show the command palette
 command-file-new = New project
-command-file-open = Open a project or data file
+command-file-open = Open a data or chart file…
 command-file-save = Save the project
 command-file-save-as = Save the project as
 command-file-export = Export audio
@@ -480,6 +480,8 @@ ui-calibrate-area-hint = Place anchors on the outermost ticks: anything beyond t
 ui-calibrate-area-none-hint = Place anchors on the outermost ticks: anything beyond them is not read. No plot area was found from the axis lines.
 # A check or read whose image session has ended (SNR-APP-096).
 ui-calibrate-session-ended = The image is no longer open. Cancel, then open the image again.
+# A read that finished after Cancel: its dataset is closed again (C01-T13).
+ui-calibrate-read-cancelled = Read cancelled: { $name } was not opened.
 
 ## The spec editor (B05-T03; keyboard-and-navigation §5.9, §5.10). Diagnostics are said with
 ## their severity, place, code and message; $detail is the code and the app core's message.
@@ -565,6 +567,9 @@ ui-redo-correction = Redid correction: { $label }
 ui-nothing-to-undo = Nothing to undo.
 ui-nothing-to-redo = Nothing to redo.
 command-spec-edit = Edit the spec
+command-spec-mode-analysis = Analysis mode
+command-spec-mode-presentation = Presentation mode
+command-spec-mode-monitoring = Monitoring mode
 command-spec-apply = Apply the spec
 command-spec-next-diagnostic = Go to the next diagnostic
 command-spec-previous-diagnostic = Go to the previous diagnostic
@@ -659,13 +664,24 @@ ui-inspector-pace-value =
         [one] { $value } point per second
        *[other] { $value } points per second
     }
-ui-inspector-mode =
+# The mode switch (B05-T06; SDR-36, sound-design §2): the Inspector's radio group, its
+# effect text (the group's description), the Status region's line and the palette commands.
+ui-mode-analysis = Analysis
+ui-mode-presentation = Presentation
+ui-mode-monitoring = Monitoring
+ui-mode-effect =
     { $mode ->
-        [presentation] Presentation mode.
-        [monitoring] Monitoring mode.
-       *[analysis] Analysis mode.
+        [presentation] Presentation: for an audience. Musical settings may change how values sound.
+        [monitoring] Monitoring: for background awareness of live data.
+       *[analysis] Analysis: pitch is continuous, for reading exact values.
     }
-ui-inspector-mode-note = Change the mode in the Spec tab for now.
+ui-status-mode =
+    { $mode ->
+        [presentation] Presentation mode
+        [monitoring] Monitoring mode
+       *[analysis] Analysis mode
+    }
+ui-mode-no-spec = There is no spec to set the mode of. Open a dataset or write a spec first.
 
 ## The export dialog (B05-T05; FR-100, FR-101; A11Y-17, A11Y-24). The result is said once,
 ## with its length, sample rate and loudness; progress is shown, never spoken step by step.
@@ -857,3 +873,26 @@ ui-stream-control-failed =
         [show] show the notices of
        *[stop] stop
     } { $target }. { $detail }
+
+## Opening a data or chart file (C01-T13; keyboard-and-navigation §5.13). Only file names
+## are shown or said, never paths.
+
+ui-open-title = Open a data or chart file
+ui-open-path = File
+ui-open-path-hint = The full path of a data file (CSV, TSV, JSON, Parquet, Arrow, XLSX, ODS) or a chart file (SVG, PDF, HTML, PPTX, DOCX, or chart JSON).
+ui-open-choose = Choose…
+ui-open-open = Open
+ui-open-filter-data = Data files
+ui-open-filter-chart = Chart files
+ui-open-filter-project = SONARITHM projects
+ui-open-project-refused = Open projects from Project → Open.
+ui-open-image-refused = Open chart images with "Open chart image…": they need a calibration first.
+# $name is the file that opened from a drop of several files.
+ui-open-one-at-a-time = Only one file opens at a time: { $name } is opening.
+# A data file opened; a chart says its extraction summary instead.
+ui-open-opened =
+    { $rows ->
+        [one] { $name } opened: one row.
+       *[other] { $name } opened: { $rows } rows.
+    }
+ui-open-template-failed = { $name } opened, but its chart spec could not be applied. The Spec tab shows why.

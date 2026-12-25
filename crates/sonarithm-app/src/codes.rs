@@ -166,7 +166,8 @@ pub const EXPORT_PATH: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
-/// The export file exists and the request asked not to replace it (ADR-0033).
+/// The export file (audio, ADR-0033; or corrections, ADR-0017) exists and the request asked
+/// not to replace it.
 pub const EXPORT_EXISTS: CodeInfo = CodeInfo {
     code: "SNR-APP-023",
     severity: Severity::Error,

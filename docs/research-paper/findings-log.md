@@ -1525,6 +1525,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** keyboard-and-navigation §5.8; design-language §11 (NumberField); any field that says a unit
 - **Papers:** none yet
 
+### F-231 · With a million rows open, the app core holds 87 MB and the web view's processes the rest of a 727 MB working-set total
+
+- **Date:** 2026-12-06 · **Phase:** B05-T07 · **Type:** engineering (performance, memory) · **Status:** new
+- **Statement:** The first PB-10 run on HW-01 (release build, WebView2 158.0.4370.61; 1,000,000-row CSV open; a 300 s hold reading a zoomed 2,000-pixel view each second; the smoke checks before it, including PB-08's 1M-point WebGL2 scene) peaked at 86.9 MB resident for the host process, which holds the app core and the dataset, and at 727.0 MB for the host and all its descendant processes. PB-10 counts the whole application (12 §8, decided 2026-12-06), so the run is over the 500 MB budget by that reading.
+- **Caveat:** On Windows each process's working set includes the shared pages it maps, and the total adds them per process, so pages shared between the WebView2 browser, GPU, utility and renderer processes are counted more than once: 727.0 MB is an upper bound on what the app costs the machine. Two-minute single-core fuzz runs ran alongside on the same machine; they are separate processes and not in the total. One run, not repeated.
+- **Decision (2026-12-06, coordinator under delegation):** PB-10 is judged on the sum of each process's private memory (private bytes on Windows, PSS on Linux), and the working-set total is reported beside it (12 §8). The sampler now reads both, and the private working set on Windows, from one CIM query, and the report lists the processes at the peak. Windows private bytes count committed private memory whether or not it is resident; the private working set is the resident part.
+- **Open:** the private-memory figure for this run (to measure); if it is still over 500 MB, what the web view holds: the PB-08 scene (`--skip-dense` leaves it out for comparison), typed arrays, retained views (the report now carries the web view's JavaScript heap where Chromium gives it); and the same run on WKWebView and WebKitGTK. Until then the measurement is evidence that the web view, not the app core, dominates memory.
+- **Evidence:** [the run's report](benchmarks/b05-pb10/pb10-hw01-2026-12-06.json); `apps/desktop/src-tauri/src/memory.rs` (how it is sampled).
+- **Evidence level / confidence:** EV-B / Moderate: one run, one machine, an upper-bound method for the total
+- **Affects:** PB-10 (12 §8); the benchmarks log's desktop table; the v0.4.0 checklist
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)

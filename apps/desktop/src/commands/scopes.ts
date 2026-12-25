@@ -23,7 +23,29 @@ export type Scope =
 export interface ActiveScopes {
   readonly scopes: readonly Scope[];
   readonly typing: boolean;
+  /**
+   * The focused element is a form control that takes no text (a radio, a checkbox, a
+   * range): it keeps its unmodified keys (Space, the arrows), but Primary with an editing
+   * letter is the app's, since there is no typing to undo or select (B05-T06).
+   */
+  readonly control?: boolean;
 }
+
+/** Input types that take typed text; every other input type is a control. */
+const TEXT_INPUTS = new Set([
+  "text",
+  "search",
+  "email",
+  "url",
+  "tel",
+  "password",
+  "number",
+  "date",
+  "datetime-local",
+  "month",
+  "time",
+  "week",
+]);
 
 const WIDGET_SCOPES = new Set<Scope>([
   "explorer",
@@ -50,9 +72,11 @@ export function activeScopes(element: Element | null): ActiveScopes {
     scopes.push("region");
   }
   scopes.push("global");
+  const control =
+    element instanceof HTMLInputElement && !TEXT_INPUTS.has(element.type);
   const typing =
     element instanceof HTMLInputElement ||
     element instanceof HTMLTextAreaElement ||
     (element instanceof HTMLElement && element.isContentEditable);
-  return { scopes, typing };
+  return { scopes, typing, control };
 }

@@ -299,6 +299,28 @@ announce-verbosity-changed =
 announce-modality-lockout = Speech, sonification and braille cannot all be off. Turn another one on first.
 announce-choices-reset = Toggles reset to your profile's defaults.
 
+## Mode changes (B05-T06; SDR-36, sound-design §2): said with E-MODE whenever an edit
+## changes the spec's mode. $mode is analysis, presentation or monitoring; $quantized is yes
+## when the spec sets music.quantize, the only case in which pitch is quantized, so the
+## verbose form claims it only then.
+
+announce-mode-changed =
+    { $mode ->
+        [presentation] Presentation mode.
+        [monitoring] Monitoring mode.
+       *[analysis] Analysis mode.
+    }
+announce-mode-changed-verbose =
+    { $mode ->
+        [presentation]
+            { $quantized ->
+                [yes] Presentation mode. Pitch is quantized to a scale; values are approximate.
+               *[no] Presentation mode. Musical settings may change how values sound.
+            }
+        [monitoring] Monitoring mode. For background awareness of live data.
+       *[analysis] Analysis mode. Pitch is continuous, for reading exact values.
+    }
+
 ## Audio output (B01-T08, HS-05): the device changed or failed. $device is the new device's
 ## name; $detail is the system's message; $paused is yes when playback was paused by it.
 

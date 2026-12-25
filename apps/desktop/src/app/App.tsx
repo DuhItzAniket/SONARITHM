@@ -5,7 +5,15 @@ import type { Client, DatasetSummary, IpcTransport } from "@sonarithm/ipc";
 import { connect } from "@sonarithm/ipc";
 import { Tab, TabList, TabPanel, Tabs } from "@sonarithm/ui";
 import type { Key } from "react-aria-components";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
@@ -36,8 +44,11 @@ import { useStreams } from "../streams/useStreams.ts";
 import { DatasetTable } from "../table/DatasetTable.tsx";
 import { Inspector } from "../inspector/Inspector.tsx";
 import { ExportDialog } from "../export/ExportDialog.tsx";
+import { OpenFileDialog } from "../open/OpenFileDialog.tsx";
+import { dropped, fileName, isImage, isProject } from "../open/model.ts";
 import { EditorBridge, SpecContext } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
+import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
 import { SpecStore } from "../spec/store.ts";
 import { PointsView } from "../points/PointsView.tsx";
 import { SUMMARY_CODE } from "../points/model.ts";
@@ -241,6 +252,85 @@ export function App({
   useCommand("app.preferences", () => {
     setPreferencesOpen(true);
   });
+  // A dataset just opened ("Open…", a drop, a calibrated chart image; C01-T13) becomes the
+  // one the workspace shows. A chart's template spec is applied as one undoable step and
+  // compiled, so the explorer has its tree; the app core has already said its summary,
+  // which the announcement history keeps. A data file is said here.
+  const showOpened = useCallback(
+    (next: DatasetSummary) => {
+      setDataset(next);
+      const chart = next.diagnostics.some((d) => d.code === SUMMARY_CODE);
+      if (!chart) {
+        announcer.announce({
+          text: t.format("ui-open-opened", {
+            name: next.name,
+            rows: { number: next.rows },
+          }),
+          assertive: false,
+        });
+      }
+      const template = next.chartSpec;
+      if (template === null || spec === null) return;
+      setWorkspaceTab("plot");
+      void spec.store.apply(template).then((outcome) => {
+        if (outcome.kind !== "applied") {
+          announcer.announce({
+            text: t.format("ui-open-template-failed", { name: next.name }),
+            assertive: true,
+          });
+        }
+      });
+    },
+    [announcer, spec, t],
+  );
+  // Opens the file at `path` (`dataset_open`, which checks it); rejects with the app core's
+  // error, which names the file alone (rule 9).
+  const openPath = useCallback(
+    async (path: string) => {
+      if (client === null) return;
+      const next = await client.call({
+        command: "dataset_open",
+        args: { path },
+      });
+      showOpened(next);
+    },
+    [client, showOpened],
+  );
+  // "Open…" (C01-T13): Ctrl+O, Cmd+O, and the palette.
+  const [openFileOpen, setOpenFileOpen] = useState(false);
+  useCommand("file.open", () => {
+    setOpenFileOpen(true);
+  });
+  // A file dropped on the window (`files_dropped`, from the host): the first opens; only
+  // file names are said, never the paths (rule 9).
+  useEffect(() => {
+    if (client === null) return;
+    const say = (text: string, assertive: boolean) => {
+      announcer.announce({ text, assertive });
+    };
+    return client.subscribe("app", (event) => {
+      if (event.event !== "files_dropped") return;
+      const drop = dropped(event.paths);
+      if (drop === null) return;
+      const name = fileName(drop.path);
+      // Assertive: the other files were left out, and the chart's summary (polite) that
+      // follows must not replace this before it is heard.
+      if (drop.more) {
+        say(t.format("ui-open-one-at-a-time", { name }), true);
+      }
+      if (isProject(drop.path)) {
+        say(t.format("ui-open-project-refused"), true);
+        return;
+      }
+      if (isImage(drop.path)) {
+        say(t.format("ui-open-image-refused"), true);
+        return;
+      }
+      openPath(drop.path).catch((error: unknown) => {
+        say(error instanceof Error ? error.message : String(error), true);
+      });
+    });
+  }, [client, announcer, openPath, t]);
   // "Open chart image…" (C02-T10): a PNG or JPEG chart, calibrated, then read; the chart
   // becomes the dataset the workspace shows.
   const [chartImageOpen, setChartImageOpen] = useState(false);
@@ -251,8 +341,15 @@ export function App({
   // carries the extraction summary (10 §5).
   const isChart =
     dataset?.diagnostics.some((d) => d.code === SUMMARY_CODE) ?? false;
+  // Each moves the focus into the Points tab, so it never drops to the page (the
+  // cross-lane review of C02-T11).
+  const [pointsFocus, setPointsFocus] = useState(0);
   useCommand("view.points", () => {
-    if (isChart) setWorkspaceTab("points");
+    if (!isChart) return;
+    flushSync(() => {
+      setWorkspaceTab("points");
+    });
+    setPointsFocus((n) => n + 1);
   });
   // "Next point of lowest confidence": the Points tab, then its next stretch point.
   const [nextLowest, setNextLowest] = useState(0);
@@ -394,6 +491,7 @@ export function App({
                   announcer={announcer}
                   cursor={cursor}
                   nextLowestRequest={nextLowest}
+                  tableFocusRequest={pointsFocus}
                 />
               </TabPanel>
             )}
@@ -421,6 +519,7 @@ export function App({
         status={
           <>
             <CursorReadout cursor={cursor} />
+            <ModeStatus className={styles.status ?? ""} />
             {gpuFallback && (
               <p className={styles.status}>{t.format("ui-gpu-fallback")}</p>
             )}
@@ -473,6 +572,7 @@ export function App({
         onQueryMenu={openQueryMenu}
       />
       <SpecCommands announcer={announcer} showSpec={showSpec} />
+      <ModeCommands announcer={announcer} />
       <FunctionCommands
         client={client}
         announcer={announcer}
@@ -494,6 +594,13 @@ export function App({
         isOpen={connectOpen}
         onOpenChange={setConnectOpen}
         onConnected={streams.set}
+      />
+      <OpenFileDialog
+        isOpen={openFileOpen}
+        onClose={() => {
+          setOpenFileOpen(false);
+        }}
+        onOpen={openPath}
       />
       <Preferences
         client={client}
@@ -517,7 +624,7 @@ export function App({
           onClose={() => {
             setChartImageOpen(false);
           }}
-          onOpened={setDataset}
+          onOpened={showOpened}
         />
       )}
       <CommandPalette

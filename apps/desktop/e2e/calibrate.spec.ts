@@ -241,5 +241,8 @@ test("c02_t10_cancelling_a_slow_read_closes_the_dataset_it_opens", async ({
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect.poll(() => commands(page)).toContain("dataset_close");
-  await expect(polite(page)).not.toContainText("36 points");
+  // The app core read the chart and may have said its summary; the cancel is said last.
+  await expect(polite(page)).toHaveText(
+    "Read cancelled: rain.png was not opened.",
+  );
 });
