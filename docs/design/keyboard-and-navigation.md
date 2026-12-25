@@ -128,7 +128,7 @@ Columns give Windows and Linux bindings, then macOS where it differs. Command ID
 |---|---|---|---|
 | `app.palette` | Command palette | Ctrl+Shift+P (alternative Ctrl+K) | Cmd+Shift+P (alternative Cmd+K) |
 | `file.new` | New project | Ctrl+N | Cmd+N |
-| `file.open` | Open project or data file | Ctrl+O | Cmd+O |
+| `file.open` | Open a project, data or chart file | Ctrl+O | Cmd+O |
 | `file.save` | Save project | Ctrl+S | Cmd+S |
 | `file.saveAs` | Save project as | Ctrl+Shift+S | Cmd+Shift+S |
 | `file.export` | Export audio | Ctrl+E | Cmd+E |
@@ -339,25 +339,45 @@ While a correction is under way, a press of any of its buttons does nothing: no 
 
 A correction that does not apply, and any failure, is said once, as an alert. Points that could not be loaded say so, not that the dataset is not a chart. A reopened project shows its points read-only: the forms are not there until the chart file is opened again.
 
-### 5.13 Opening a data or chart file (C01-T13)
+### 5.13 Opening a project, data or chart file (C01-T13, B05-T09)
 
-`file.open` (Ctrl+O, Cmd+O; "Open a data or chart file…" in the palette) opens a modal dialog (APG Dialog). Focus starts in its **File** field.
+`file.open` (Ctrl+O, Cmd+O; "Open a project, data or chart file…" in the File menu and the palette) opens a modal dialog (APG Dialog). Focus starts in its **File** field.
 
-1. **File:** the full path of a data file (CSV, TSV, JSON, NDJSON, Parquet, Arrow, XLSX, ODS) or a chart file (SVG, PDF, HTML, PPTX, DOCX, or chart JSON). Enter opens it.
-2. **Choose…** opens the system's own open dialog for one file, filtered to data, chart and project files (ADR-0033's amendment). A chosen file opens at once; a cancelled dialog changes nothing.
+1. **File:** the full path of a project (`.sonarithm`), a data file (CSV, TSV, JSON, NDJSON, Parquet, Arrow, XLSX, ODS) or a chart file (SVG, PDF, HTML, PPTX, DOCX, or chart JSON). Enter opens it.
+2. **Choose…** opens the system's own open dialog for one file, showing projects, data and charts together, or one kind (ADR-0033's amendment). A chosen file opens at once; a cancelled dialog changes nothing.
 3. **Cancel** and **Open.** Escape closes the dialog.
 
-A press while a file is opening does nothing; no button is disabled under the focus. A failure is said once, as an alert in the dialog, naming the file alone: a file that cannot be read, a project ("Open projects from Project → Open"), or a chart image ("Open chart images with "Open chart image…"").
+A press while a file is opening does nothing; no button is disabled under the focus. A failure is said once, as an alert in the dialog, naming the file alone: a file that cannot be read, a damaged or missing project, or a chart image ("Open chart images with "Open chart image…"").
 
 A file **dropped on the window** opens the same way, without the dialog. When several are dropped, the first opens and "Only one file opens at a time: rain.svg is opening." is said assertively, so the chart's summary that follows cannot replace it before it is heard.
 
 What follows an open:
 
+- **A project** replaces the session, so unsaved changes are asked about first (§5.14), over this dialog. Cancel there leaves the dialog open with its path.
 - **A chart:** its extraction summary ("36 points: 0 exact, 36 calibrated, 0 estimated, median confidence 0.99") is said once by the app core and kept in the announcement history (A11Y-24). The chart's chart-type spec is applied as one undoable step, so the explorer (§5.4) opens on the chart, and the Plot tab is selected. The focus stays where it was; "Go to the chart explorer" reaches it.
 - **A data file:** "temps.csv opened: 3 rows." The spec is not changed.
 - **A chart image read after Cancel** (§5.11): the app core may already have said its summary; the dataset is closed again and "Read cancelled: rain.png was not opened." is said last.
 
 The table (§5.6) shows each value's provenance in its own column.
+
+### 5.14 Projects (B05-T09)
+
+The project's commands are in the File menu and the palette: `file.new`, `file.open`, `file.openRecent`, `file.save`, `file.saveAs` and `data.relink`. `file.openRecent` and `data.relink` have no keys; each opens a dialog with a list (APG Grid), where Enter chooses, and says so when the list is empty.
+
+Every question is a modal dialog. **Escape is always Cancel, and Cancel changes nothing.**
+
+1. **Unsaved changes.** New, Open, Open recent, Recover and closing the window ask "Save the changes to Rainfall?" with **Save**, **Don't save** and **Cancel**, which has the focus. A file that was only opened is no change, so nothing is asked. Edits in the Spec tab that are not applied are asked about first: **Discard** or **Cancel**.
+2. **Save as** asks for a full path, or **Choose…** opens the system's own save dialog. When the project has data that came from a file, a radio group offers "Include the data" and "Link to the data files", each described by what it means for whoever gets the file. An existing file is replaced only after "rain.sonarithm already exists. Replace it?", with **Cancel** focused.
+3. **Save** writes to the project's file. It asks once, with the same radio group, when the project has data that was never saved with it.
+4. **Closing the window** while a question is open says "The window stays open until you answer this dialog."
+
+The **Project region** holds the project's name (a heading), then "Unsaved changes", "Saved" or "No changes yet" in words; the window's title has both too. Below them, when there is something to show:
+
+- **Recovered work,** after a session that did not close properly. It is announced once, politely, about a second after the start, and appears at that moment, so the focus stays where it started. Each session has a button, "Recover the work from Dec 26, 2026, 9:41 AM"; **Discard** deletes them all, after a question with **Cancel** focused.
+- **Unavailable data:** each file's name, and a **Check and relink this file** button described by it. The app reads the file again and asks with what it found: whether the file has changed, or that the project has no record to compare it with, and both row counts, saying so when they differ. **Cancel** has the focus.
+- **Notes:** what the app core reported about the project.
+
+When a button that was used goes away, as after Recover or Relink, the focus moves to the project's name (KB-05). Each outcome is said once, with file names only: "Rainfall opened.", "rain.sonarithm saved."
 
 ## 6. Where am I
 
