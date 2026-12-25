@@ -142,14 +142,25 @@ fn a11y_27_a_routing_key_moves_the_one_cursor_silently() {
     h.settings(|s| s["braille"] = json!({ "mode": "sparkline" }))
         .unwrap();
     h.set_row(1);
-    std::thread::sleep(Duration::from_millis(200));
+    // set_row(1) is announced after its point cue (A11Y-20), up to the cue hold later; wait
+    // for it, so it is not counted as the route's (#528: a fixed 200 ms was shorter than
+    // the hold on a slow runner).
+    let start = std::time::Instant::now();
+    while h.announcements() == 0 {
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "set_row(1) was never announced"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let before = h.announcements();
     let reply = h.ok(&json!({ "command": "braille_route", "args": { "cell": 2 } }));
     assert_eq!(reply["row"], 2, "{reply}");
     let state = h.last_cursor();
     assert_eq!(state.origin, Some(CursorOrigin::Braille));
     assert_eq!(state.row, Some(2));
-    std::thread::sleep(Duration::from_millis(200));
+    // Anything the route said would come within the cue hold; wait past it.
+    std::thread::sleep(sonarithm_app::testing::cue_hold() + Duration::from_millis(200));
     assert_eq!(h.announcements(), before, "a braille move is not announced");
 }
 

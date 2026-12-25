@@ -16,7 +16,7 @@ use sonarithm_core::diagnostic::{Diagnostic, Diagnostics, SpecPointer};
 use sonarithm_core::digest::Sha256Digest;
 use sonarithm_core::engine::{
     AnalysisRequest, AnalyzedField, Annotation, Budget, CancelToken, CompileContext, CompileError,
-    Engine, MarkKind, Registry, SourceKind, SpecFragment, TrackRequest,
+    Engine, InstrumentInfo, MarkKind, Registry, SourceKind, SpecFragment, TrackRequest,
 };
 use sonarithm_core::ids::{AnalyzerId, EngineId, RuleId, TrackId};
 use sonarithm_core::nav::NavTree;
@@ -126,6 +126,10 @@ pub struct Compiled {
     /// The keys of the experimental switches that are on (RFC-0006), sorted, for the
     /// render manifest and the description.
     pub experiments: Vec<String>,
+    /// The spec's `instruments` entries that a registered engine plays, as their providers
+    /// described them (C04-T04), in name order. Not part of the Score: the host reads each
+    /// file and has the provider prepare it before rendering.
+    pub instruments: Vec<InstrumentInfo>,
     /// Every analyzer's annotations, in `analysis.detect` order (RFC-0009 §1): with their
     /// field and parameters. Not part of the Score.
     pub annotations: Vec<Annotation>,
@@ -211,6 +215,7 @@ impl<D: CompilerData> Compiler<D> {
                 provenance,
                 nav,
                 annotations,
+                instruments,
             }) => {
                 let mut diagnostics = run.diagnostics;
                 diagnostics.extend(run.cx.take_diagnostics());
@@ -225,6 +230,7 @@ impl<D: CompilerData> Compiler<D> {
                     nav,
                     experiments,
                     annotations,
+                    instruments,
                 })
             }
             Err(Stop::Cancelled) => Err(Failure::Cancelled),
@@ -249,6 +255,7 @@ struct Finished {
     provenance: BTreeMap<String, f64>,
     nav: Option<NavTree>,
     annotations: Vec<Annotation>,
+    instruments: Vec<InstrumentInfo>,
 }
 
 /// Why the stages stopped early.
@@ -322,6 +329,7 @@ impl<D: CompilerData> Run<'_, D> {
             markers_inside(&score),
             "a shaper moved events but not the markers (RFC-0009 §2)"
         );
+        let instruments = self.instruments(spec, &score)?;
         score.header.engines.clone_from(&self.used);
         // The lowest IR version that can read the Score (RFC-0007 §4).
         score.header.ir_version = score.required_ir_version();
@@ -343,6 +351,7 @@ impl<D: CompilerData> Run<'_, D> {
             score,
             nav,
             annotations,
+            instruments,
         })
     }
 
@@ -623,6 +632,64 @@ impl<D: CompilerData> Run<'_, D> {
             self.cx.check_cancelled().map_err(stop)?;
         }
         Ok(())
+    }
+
+    /// Checks the spec's `instruments` entries with the voice providers of their kinds, and
+    /// each track that plays one (C04-T04). Reports `SNR-COMP-038` for a kind no engine
+    /// plays and `SNR-COMP-035` for a name that hides a built-in preset. Never changes the
+    /// Score; a provider that checks an entry is recorded in the header.
+    fn instruments(&mut self, spec: &Spec, score: &Score) -> Result<Vec<InstrumentInfo>, Stop> {
+        let registry = self.registry;
+        let mut found = Vec::with_capacity(spec.instruments.len());
+        for (name, definition) in &spec.instruments {
+            let at = SpecPointer::root().key("instruments").key(name);
+            let fragment = fragment(at.clone(), definition)?;
+            let kind = serde_json::to_value(definition)
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get("kind")
+                        .and_then(|k| k.as_str().map(str::to_owned))
+                })
+                .unwrap_or_default();
+            let Some((engine, provider)) = registry.voice_provider(&kind) else {
+                self.diagnostics.push(
+                    Diagnostic::new(
+                        &codes::NO_VOICE_PROVIDER,
+                        format!(
+                            "No engine in this build plays `{kind}` instruments, so tracks that name `{name}` play the mallet preset."
+                        ),
+                    )
+                    .at(at),
+                );
+                continue;
+            };
+            self.use_engine(&engine.clone());
+            let info = provider
+                .check(name, &fragment, &mut self.cx)
+                .map_err(stop)?;
+            if provider.is_builtin(name) {
+                self.diagnostics.push(
+                    Diagnostic::new(
+                        &codes::INSTRUMENT_HIDES_PRESET,
+                        format!(
+                            "The instrument `{name}` defined here hides the built-in preset of the same name."
+                        ),
+                    )
+                    .at(at),
+                );
+            }
+            for (index, track) in score.tracks.iter().enumerate() {
+                if track.instrument.0 == *name {
+                    provider
+                        .check_track(&info, track, index, &mut self.cx)
+                        .map_err(stop)?;
+                }
+            }
+            self.cx.check_cancelled().map_err(stop)?;
+            found.push(info);
+        }
+        Ok(found)
     }
 
     fn use_engine(&mut self, engine: &EngineId) {

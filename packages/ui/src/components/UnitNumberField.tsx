@@ -12,7 +12,7 @@ import {
 } from "react-aria";
 // React Aria's spin button hook. It is not re-exported from the package root, so it comes
 // from the package's own subpath export; the catalogue pins react-aria exactly, and the
-// story's keyboard test fails if an upgrade changes it (F-229).
+// story's keyboard test fails if an upgrade changes it (F-230).
 import { useSpinButton } from "react-aria/private/spinbutton/useSpinButton";
 
 import { cx } from "./cx.ts";
@@ -93,7 +93,7 @@ function roundTo(value: number, places: number): number {
  * Built from React Aria's `useSpinButton` and `useField` hooks, as the Slider is from its
  * slider hooks, because React Aria Components' `NumberField` formats only through
  * `Intl.NumberFormat`, which has no hertz, decibels or cents (F-171), and is a text box on
- * which a value text with a unit is not allowed (F-229).
+ * which a value text with a unit is not allowed (F-230).
  */
 export function UnitNumberField(props: UnitNumberFieldProps) {
   const {

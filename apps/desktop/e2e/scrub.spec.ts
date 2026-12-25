@@ -6,7 +6,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { seriousViolations } from "./axe.ts";
+import { expectNoSeriousViolations } from "./axe.ts";
 
 const toolbar = (page: Page) =>
   page.getByRole("toolbar", { name: "Transport" });
@@ -84,7 +84,10 @@ test("b06_t06_forward_moves_from_where_the_playhead_really_is", async ({
   ).toHaveText("At 25 seconds");
 });
 
-test("a11y_26_go_to_a_typed_time_inside_the_score", async ({ page }) => {
+test("a11y_26_go_to_a_typed_time_inside_the_score", async ({
+  page,
+  browserName,
+}) => {
   // Enabled once the loaded Score's clock anchor has reached the toolbar.
   const goTo = toolbar(page).getByRole("button", { name: "Go to time…" });
   await expect(goTo).toBeEnabled();
@@ -100,7 +103,8 @@ test("a11y_26_go_to_a_typed_time_inside_the_score", async ({ page }) => {
   await expect(field).toHaveAttribute("aria-invalid", "true");
   await expect(dialog).toContainText("Choose a time from 0 to 60 seconds.");
   expect(await position(page)).toBe(0);
-  expect(await seriousViolations(page)).toEqual([]);
+  // F-226: Firefox's axe scan after named lookups goes through the helper (#528).
+  await expectNoSeriousViolations(page, browserName);
   // Minutes and seconds inside it.
   await field.fill("0:42");
   await page.keyboard.press("Enter");

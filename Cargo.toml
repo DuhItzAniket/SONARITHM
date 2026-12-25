@@ -25,6 +25,8 @@ members = [
     "crates/engines/sonarithm-sonotrace",
     "crates/engines/sonarithm-plotsona",
     "crates/engines/sonarithm-curvasona",
+    "crates/engines/sonarithm-axonote",
+    "crates/engines/sonarithm-axonote-live",
     "apps/cli",
     "apps/desktop/src-tauri",
     "bindings/python",
@@ -39,6 +41,7 @@ exclude = [
     "crates/sonarithm-app/fuzz",
     "crates/engines/sonarithm-plotsona/fuzz",
     "crates/engines/sonarithm-curvasona/fuzz",
+    "crates/engines/sonarithm-axonote/fuzz",
 ]
 
 [workspace.package]
@@ -80,6 +83,8 @@ sonarithm-echometric = { path = "crates/engines/sonarithm-echometric", version =
 sonarithm-sonotrace = { path = "crates/engines/sonarithm-sonotrace", version = "0.1.0-alpha" }
 sonarithm-plotsona = { path = "crates/engines/sonarithm-plotsona", version = "0.1.0-alpha" }
 sonarithm-curvasona = { path = "crates/engines/sonarithm-curvasona", version = "0.1.0-alpha" }
+sonarithm-axonote = { path = "crates/engines/sonarithm-axonote", version = "0.1.0-alpha" }
+sonarithm-axonote-live = { path = "crates/engines/sonarithm-axonote-live", version = "0.1.0-alpha" }
 
 # Third-party crates. Each addition needs a justification in its PR and must pass
 # `cargo deny check` (docs/engineering/supply-chain-and-licensing.md).
@@ -157,6 +162,10 @@ icu_provider = { version = "2.3.0", default-features = false, features = ["sync"
 # `arch` feature only swaps in IEEE-exact instructions (sqrt, rounding), so results stay
 # identical on every platform.
 libm = "0.2.16"
+# SoundFont (SF2) playback for AXONOTE (C04-T04): MIT, no dependencies, parses from any
+# `Read`, so AXONOTE still builds for wasm32. Chosen over oxisynth (LGPL-2.1); its loader is
+# untrusted-input code, so AXONOTE checks the file's structure first and fuzzes it.
+rustysynth = "1.3.8"
 # Diagnostic reports for spec errors (12 §1); no `fancy` features in libraries.
 miette = { version = "7.6.0", default-features = false }
 # Sandboxed transform expressions (03 §6): no default features, so no runtime RNG (wasm32)
@@ -183,7 +192,7 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_path_to_error = "0.1.20"   # JSON pointers for spec shape errors (04 §8 layer 2)
 # `float_roundtrip`: the default parser can be 1 ULP off, which breaks full-precision Score
 # and spec round trips (ADR-0013).
-serde_json = { version = "1.0.145", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }   # RUSTSEC-2026-0649, 0650, 0659
 sha2 = { version = "0.11.0", default-features = false }  # spec hash, Score hash, fingerprints (ADR-0013)
 thiserror = "2.0.17"
 # Optional self-voicing (sonarithm-speech's `system` feature, B03-T07; tech-stack: Trial).
@@ -195,6 +204,9 @@ tts = "0.26.3"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 # OSC 1.0 packets.
 rosc = { version = "0.11.4", default-features = false, features = ["std"] }
+# Live MIDI output (C04-T06): only sonarithm-axonote-live (check-deps). MIT; its per-OS
+# dependencies are recorded in supply-chain-and-licensing (C04-T01). JACK stays off.
+midir = { version = "=0.11.1", default-features = false }
 # Serial ports without libudev (no C dependency on Linux); MPL-2.0, unmodified.
 serialport = { version = "4.10.1", default-features = false }
 # MQTT without TLS; brings tokio, so only the optional `mqtt` feature enables it (02 §3).

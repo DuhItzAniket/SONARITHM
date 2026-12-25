@@ -24,6 +24,8 @@ A02 retires the highest technical risks before the stack is committed ([roadmap 
 
 Two companion files support its close-out: `A02-closeout.md`, the evidence inventory and the owner's decisions for the steps still pending (OD-33), and `A02-narrator-walkthrough.md`, the Narrator script.
 
+`C02-closeout.md` is C02's exit checklist: each exit criterion with its evidence, and what is left for the owner (HP-22) and the coordinator. It becomes the C02 phase review once HP-22 is recorded.
+
 ## Process
 
 1. **Draft.** The phase owner opens a PR with the review once the last exit criterion is met, or when the phase is time-boxed out. Status: `Draft`.

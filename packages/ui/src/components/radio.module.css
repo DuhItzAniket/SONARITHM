@@ -88,6 +88,16 @@
   line-height: var(--type-12-line);
 }
 
+/* A choice's own description sits under its text, past the mark. */
+.choiceDescription {
+  display: block;
+  max-inline-size: 36rem;
+  padding-inline-start: calc(var(--target-min) / 1.5 + var(--space-2));
+  color: var(--text-2);
+  font-size: var(--type-12-size);
+  line-height: var(--type-12-line);
+}
+
 @media (forced-colors: active) {
   .dot {
     border-color: ButtonBorder;

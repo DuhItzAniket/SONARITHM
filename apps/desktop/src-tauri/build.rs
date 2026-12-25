@@ -11,6 +11,7 @@ fn main() {
         "ipc_subscribe",
         "ipc_unsubscribe",
         "announce_native",
+        "close_window",
         "smoke_report",
     ]);
     if let Err(err) = tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))

@@ -29,6 +29,8 @@ full = ["fs", "xlsx", "zstd"]
 serde.workspace = true
 serde_json.workspace = true
 sonarithm-audaxis.workspace = true
+# `music.quantize` in Presentation mode (C04-T02).
+sonarithm-axonote.workspace = true
 sonarithm-compiler.workspace = true
 sonarithm-core.workspace = true
 # Function sources, critical-point cues, the `audify` mark and `read_function` (C03-T07).

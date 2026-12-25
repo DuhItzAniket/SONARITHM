@@ -300,6 +300,35 @@ test("typing_while_apply_compiles_keeps_the_typing_and_checks_it", async ({
   await expect(polite(page)).toHaveText("Undid spec change: Set spec");
 });
 
+test("b05_t03_typing_before_apply_is_answered_is_not_an_outside_change", async ({
+  page,
+}) => {
+  const mod = await primary(page);
+  await openSpecTab(page);
+  await page.keyboard.press("Tab");
+  await expect(editor(page)).toBeFocused();
+  await page.evaluate(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_SPEC_SET_MS__", 1000);
+  });
+  await page.keyboard.press(`${mod}+End`);
+  await page.keyboard.type("\n");
+  await page.keyboard.press(`${mod}+Enter`);
+  // The app core has not answered yet, so this is typed on top of the text being applied.
+  await expect.poll(() => sent(page, "spec_set")).toBe(1);
+  await page.keyboard.type("zz");
+  await expect(polite(page)).toHaveText(/^Spec applied/);
+  const notice = page.getByRole("button", { name: "Load the current spec" });
+  await expect(notice).toHaveCount(0);
+  await expect(editor(page)).toHaveText(/zz/);
+  await expect(page.getByText(/changed outside the editor/)).toHaveCount(0);
+
+  // The applied text is the base now: a change made elsewhere does count, and is said.
+  await page.getByRole("tab", { name: "Spec" }).focus();
+  await page.keyboard.press(`${mod}+z`);
+  await expect(notice).toBeVisible();
+  await expect(editor(page)).toHaveText(/zz/);
+});
+
 test("a_check_that_fails_says_so_and_the_next_change_checks_again", async ({
   page,
 }) => {
@@ -372,6 +401,9 @@ test("b05_t03_preferences_turn_on_completion_while_typing_by_keyboard", async ({
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await page.keyboard.type('"na');
+  // The typed text is in the editor before the list is looked for: on a slow Firefox
+  // runner the check once came before the keys had landed (#528).
+  await expect(editor(page)).toContainText('"na');
   await expect(page.getByRole("listbox")).toBeVisible();
 });
 
@@ -387,10 +419,16 @@ test("completion_opens_on_request_and_tab_leaves_the_editor", async ({
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await page.keyboard.type('"na');
+  // As above: the text first, then the request (#528).
+  await expect(editor(page)).toContainText('"na');
   await expect(page.getByRole("listbox")).toHaveCount(0);
-  await page.keyboard.press(`${mod}+i`);
   const list = page.getByRole("listbox");
-  await expect(list).toBeVisible();
+  // Primary+I again if the first press came before the editor was ready for it; a second
+  // press while the list is open changes nothing.
+  await expect(async () => {
+    if ((await list.count()) === 0) await page.keyboard.press(`${mod}+i`);
+    await expect(list).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
   const option = list.getByRole("option", { name: /"name"/ });
   await expect(option).toHaveAttribute("aria-selected", "true");
   // CodeMirror ignores Enter for 75 ms after the list opens (its interactionDelay), so a

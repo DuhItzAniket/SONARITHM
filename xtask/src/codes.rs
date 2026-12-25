@@ -37,6 +37,7 @@ fn tables() -> Vec<CodeTable> {
         sonarithm_sonotrace::codes::CODES,
         sonarithm_plotsona::codes::CODES,
         sonarithm_curvasona::codes::CODES,
+        sonarithm_axonote::codes::CODES,
     ]
 }
 

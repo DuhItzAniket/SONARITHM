@@ -562,6 +562,9 @@ fn render_options(audio: &Output) -> RenderOptions {
     if audio.no_cues {
         options = options.without_cues();
     }
+    if audio.stems {
+        options = options.with_stems();
+    }
     options
 }
 
@@ -618,6 +621,7 @@ fn print_rendered(rendered: &Rendered) {
     if let Some(cues) = &rendered.cues {
         also.push(file_name(cues));
     }
+    also.extend(rendered.stems.iter().map(|stem| file_name(stem)));
     line(format!("Also wrote {}.", also.join(" and ")));
     if output.limited_frames > 0 {
         line(format!(
@@ -762,6 +766,8 @@ fn play(args: &Play, out: Out) -> Exit {
             device: args.device.as_deref(),
             speed: args.speed,
             json: out.json(),
+            osc: args.osc.as_deref(),
+            midi_out: args.midi_out.as_deref(),
         };
         match crate::play::play(compiled, args.backend, &settings) {
             Ok(done) => played = Some(done),
@@ -807,6 +813,9 @@ struct DeviceJson {
 }
 
 fn devices(args: &Devices, out: Out) -> Exit {
+    if args.midi {
+        return midi_ports(out);
+    }
     let devices = match crate::play::devices(args.backend) {
         Ok(devices) => devices,
         Err(message) => return unreadable(out, "devices", &message),
@@ -1096,6 +1105,8 @@ fn quick(args: &Quick, out: Out) -> Exit {
         device: args.device.as_deref(),
         speed: None,
         json: out.json(),
+        osc: None,
+        midi_out: None,
     };
     if out.json() {
         let played = match playable {
@@ -1360,6 +1371,27 @@ fn migrate(args: &Migrate, out: Out) -> Exit {
             ));
         }
         raw(&migration.text);
+    }
+    Exit::Success
+}
+
+/// `sonarithm devices --midi`: the MIDI output ports `play --midi-out` accepts (C04-T06).
+fn midi_ports(out: Out) -> Exit {
+    let ports = match sonarithm_axonote_live::MidiSink::ports() {
+        Ok(ports) => ports,
+        Err(err) => return unreadable(out, "devices", &err.to_string()),
+    };
+    if out.json() {
+        json_value(&json!({ "ok": true, "midiPorts": ports }));
+        return Exit::Success;
+    }
+    line(match ports.len() {
+        0 => "No MIDI output ports.".to_owned(),
+        1 => "1 MIDI output port:".to_owned(),
+        n => format!("{n} MIDI output ports:"),
+    });
+    for (index, port) in ports.iter().enumerate() {
+        line(format!("{index}: {port}"));
     }
     Exit::Success
 }

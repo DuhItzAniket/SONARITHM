@@ -1,0 +1,35 @@
+{
+  "description": "SoundFont playback (C04-T04, FR-071): a phrase and a three-note chord through a looped-sine SoundFont written in code (no file is committed; OD-22). Includes a note 37 cents above A4 (continuous pitch, SDR-10) and a 20 ms note. Audio from SoundFont voices is platform-dependent in its low bits (ADR-0013 amendment 2026-12-07): other platforms compare within the tolerances.",
+  "source": {
+    "kind": "score"
+  },
+  "sampleRate": 48000,
+  "blockSize": 256,
+  "tolerances": {
+    "nullResidualDbfs": -90.0,
+    "lufsDelta": 0.1,
+    "centroidRelative": 0.01
+  },
+  "reference": {
+    "platform": "windows-x86_64",
+    "sha256": "sha256:b3794fe32d4bc47bed42944424c3d75142bf2144d589ae744521822bcb95d61f",
+    "frames": 240000,
+    "integratedLufs": -40.0,
+    "truePeakDbtp": -31.537,
+    "peakDbfs": -31.545,
+    "rmsDbfs": -41.779,
+    "centroidHz": [
+      266.2,
+      501.8,
+      579.7,
+      343.2,
+      333.5
+    ]
+  },
+  "reason": "First reference (C04-T04): SoundFont playback of a generated sine",
+  "sineSoundfont": {
+    "name": "fixture",
+    "frequencyHz": 440.0,
+    "periods": 11
+  }
+}

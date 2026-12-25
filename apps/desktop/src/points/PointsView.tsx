@@ -17,6 +17,8 @@ import type { DataSort, OverlayPoint } from "@sonarithm/ui";
 import {
   Button,
   DataTable,
+  DialogActions,
+  ModalDialog,
   NumberField,
   Option,
   PointOverlay,
@@ -44,6 +46,8 @@ import {
 
 /** The most points the view loads (the app core sends at most 2 000 per page). */
 const MAX_POINTS = 10_000;
+/** The app core's code for an export file that exists and was not to be replaced. */
+const FILE_EXISTS = "SNR-APP-023";
 const PAGE = 2_000;
 
 /** One reading of a chart's points: `image` only when it was asked for. */
@@ -134,6 +138,7 @@ export function PointsView({
   announcer,
   cursor,
   nextLowestRequest,
+  tableFocusRequest,
 }: {
   readonly client: Client;
   readonly dataset: DatasetSummary;
@@ -142,6 +147,8 @@ export function PointsView({
   readonly cursor: CursorState | null;
   /** Changes when "Next point of lowest confidence" runs; 0 at first. */
   readonly nextLowestRequest: number;
+  /** Changes when the palette's "Points" runs: the focus moves into the table. */
+  readonly tableFocusRequest: number;
 }) {
   const t = useLocalizer();
   const [points, setPoints] = useState<readonly ChartPointInfo[] | null>(null);
@@ -164,6 +171,12 @@ export function PointsView({
   const [exportPath, setExportPath] = useState("");
   const [notes, setNotes] = useState(true);
   const [withImage, setWithImage] = useState(false);
+  // The export file that exists: asked about before it is replaced (Cancel is the default),
+  // as the audio export asks (ADR-0033); never replaced unasked.
+  const [replacing, setReplacing] = useState<string | null>(null);
+  const keepFile = () => {
+    setReplacing(null);
+  };
   const [importPath, setImportPath] = useState("");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   // A press while a correction is under way does nothing; no button is disabled under the
@@ -273,6 +286,40 @@ export function PointsView({
     [client, dataset.id],
   );
 
+  // Focuses point `id`'s row header (or the first row's), once the table renders it: the
+  // virtualized table may need a frame or two after a scroll. A palette command that
+  // switches to this tab moves the focus here, never leaving it on the page (the
+  // cross-lane review of C02-T11).
+  const focusRow = useCallback(
+    (id: string | null) => {
+      let tries = 0;
+      const attempt = () => {
+        const box = tableBox.current;
+        if (box === null || points === null) return;
+        const order = sortPoints(points, sort);
+        const at = id === null ? 0 : order.findIndex((p) => p.id === id);
+        const cell = box.querySelector<HTMLElement>(
+          `[role="row"][aria-rowindex="${String(Math.max(at, 0) + 2)}"] [role="rowheader"]`,
+        );
+        if (cell !== null) {
+          cell.focus();
+        } else if (++tries < 10) {
+          requestAnimationFrame(attempt);
+        }
+      };
+      requestAnimationFrame(attempt);
+    },
+    [points, sort],
+  );
+
+  // "Points" from the palette: the selected point's row, else the first.
+  const lastFocus = useRef(tableFocusRequest);
+  useEffect(() => {
+    if (tableFocusRequest === lastFocus.current || points === null) return;
+    lastFocus.current = tableFocusRequest;
+    focusRow(selected?.id ?? null);
+  }, [tableFocusRequest, points, selected, focusRow]);
+
   // "Next point of lowest confidence": the next point in a stretch after the cursor.
   const lastRequest = useRef(nextLowestRequest);
   useEffect(() => {
@@ -288,7 +335,16 @@ export function PointsView({
     }
     // Said by the app core, as a move on the plot is.
     moveCursor(next.row, "plot");
-  }, [nextLowestRequest, points, cursorRow, moveCursor, announcer, t]);
+    focusRow(next.id);
+  }, [
+    nextLowestRequest,
+    points,
+    cursorRow,
+    moveCursor,
+    announcer,
+    t,
+    focusRow,
+  ]);
 
   // A cursor moved from elsewhere (the plot, "Next point of lowest confidence") scrolls its
   // row into view, so the virtualized table renders it; scrolling never moves the focus.
@@ -360,6 +416,38 @@ export function PointsView({
 
   const pointName = (edit: PointEdit) =>
     edit.op === "add" ? edit.series : edit.point;
+
+  /**
+   * Writes the correction file to `path`. Without `overwrite`, an existing file is refused
+   * (`SNR-APP-023`) and the person is asked before it is replaced.
+   */
+  const exportTo = (path: string, overwrite: boolean) => {
+    client
+      .call({
+        command: "corrections_export",
+        args: {
+          dataset: dataset.id,
+          path,
+          notes,
+          includeImage: withImage,
+          overwrite,
+        },
+      })
+      .then(() => {
+        setFailure(null);
+        announcer.announce({
+          text: t.format("ui-points-exported", { name: fileName(path) }),
+          assertive: false,
+        });
+      })
+      .catch((error: unknown) => {
+        if (error instanceof IpcFailure && error.code === FILE_EXISTS) {
+          setReplacing(path);
+        } else {
+          setFailure(message(error));
+        }
+      });
+  };
 
   /**
    * Applies one correction, reads the points again and says what changed: the corrected
@@ -640,28 +728,7 @@ export function PointsView({
             event.preventDefault();
             const path = exportPath.trim();
             if (path === "") return;
-            client
-              .call({
-                command: "corrections_export",
-                args: {
-                  dataset: dataset.id,
-                  path,
-                  notes,
-                  includeImage: withImage,
-                },
-              })
-              .then(() => {
-                setFailure(null);
-                announcer.announce({
-                  text: t.format("ui-points-exported", {
-                    name: fileName(path),
-                  }),
-                  assertive: false,
-                });
-              })
-              .catch((error: unknown) => {
-                setFailure(message(error));
-              });
+            exportTo(path, false);
           }}
         >
           <TextField
@@ -678,6 +745,36 @@ export function PointsView({
           <Switch isSelected={withImage} onChange={setWithImage}>
             {t.format("ui-points-export-image")}
           </Switch>
+          <ModalDialog
+            role="alertdialog"
+            title={t.format("ui-export-exists", {
+              name: replacing === null ? "" : fileName(replacing),
+            })}
+            isOpen={replacing !== null}
+            onOpenChange={(open) => {
+              if (!open) setReplacing(null);
+            }}
+          >
+            {() => (
+              <DialogActions>
+                {/* The least destructive action takes the focus (APG Alert Dialog): Cancel
+                    is the default, so Enter keeps the file. */}
+                {/* eslint-disable-next-line jsx-a11y/no-autofocus -- see above */}
+                <Button autoFocus onPress={keepFile}>
+                  {t.format("ui-export-keep")}
+                </Button>
+                <Button
+                  onPress={() => {
+                    const path = replacing;
+                    setReplacing(null);
+                    if (path !== null) exportTo(path, true);
+                  }}
+                >
+                  {t.format("ui-export-replace")}
+                </Button>
+              </DialogActions>
+            )}
+          </ModalDialog>
           <Button type="submit" isDisabled={exportPath.trim() === ""}>
             {t.format("ui-points-export")}
           </Button>

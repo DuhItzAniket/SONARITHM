@@ -35,7 +35,7 @@ pub use graph::{Command, Cue, DUCK_LEVEL, GainTarget, Graph, GraphConfig, GraphS
 pub use meter::{METER_WINDOW, MeterLevels};
 pub use offline::OfflineRender;
 pub use plan::{
-    Bus, EventKind, GlideRef, Instrument, PlanConfig, PlanError, Planned, PlannedBreakpoint,
-    PlannedEvent, RenderPlan, Tone, TrackPlan,
+    Bus, EventKind, ExternalInstruments, ExternalTrack, GlideRef, Instrument, PlanConfig,
+    PlanError, Planned, PlannedBreakpoint, PlannedEvent, RenderPlan, Tone, TrackPlan,
 };
 pub use rt::{Controller, EngineState, Processor, realtime};

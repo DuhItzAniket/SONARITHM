@@ -28,6 +28,7 @@ import {
 import { mockIPC } from "@tauri-apps/api/mocks";
 
 import { mockExport } from "./mock-export.ts";
+import { mockProject } from "./mock-project.ts";
 import { mockSpec } from "./mock-spec.ts";
 
 /**
@@ -231,6 +232,7 @@ function mockDataset(): DatasetSummary | null {
     id: "mock-1",
     name: "Readings",
     rows,
+    chartSpec: null,
     fields: [field("time", "s"), field("temperature", "°C")],
     diagnostics: chart
       ? [
@@ -246,7 +248,84 @@ function mockDataset(): DatasetSummary | null {
       : [],
   };
 }
-const dataset = mockDataset();
+// `let`: "Open…" and a drop replace it (C01-T13), and the table and list follow.
+let dataset = mockDataset();
+
+/** The extraction summary the mock says for an opened chart file (C01-T13). */
+const OPENED_CHART_SUMMARY =
+  "36 points: 0 exact, 36 calibrated, 0 estimated, median confidence 0.99";
+
+/**
+ * `dataset_open` as the app core does it (C01-T13): a chart file (`.svg`, `.pdf`, `.html`,
+ * `.pptx`, `.docx`, or a `.json` whose name has "chart" in it) opens with the extraction
+ * summary, said as an announcement, and its template spec, which reads the dataset by its
+ * ID (rule 9); a data file opens with neither. A name with "missing" in it is refused as
+ * the app core refuses a file it cannot read, naming the file alone.
+ */
+function openFile(path: string) {
+  const name = path.split(/[\\/]/).pop() ?? path;
+  if (name.includes("missing")) {
+    throw new IpcFailure({
+      code: "SNR-APP-060",
+      message: `\`${name}\` cannot be opened: it does not exist or cannot be read.`,
+      hint: null,
+      pointer: null,
+    });
+  }
+  const extension = name.toLowerCase().split(".").pop() ?? "";
+  const chart =
+    ["svg", "pdf", "html", "htm", "pptx", "docx"].includes(extension) ||
+    (extension === "json" && name.includes("chart"));
+  opened += 1;
+  const id = `d${String(opened)}`;
+  const field = (fieldName: string, unit: string) => ({
+    name: fieldName,
+    dataType: "Float64",
+    fieldType: fieldName === "time" ? "temporal" : "quantitative",
+    role: null,
+    unit,
+    concept: null,
+  });
+  const summary: DatasetSummary = {
+    id,
+    name,
+    rows: chart ? 36 : 3,
+    fields: [field("time", "s"), field("temperature", "°C")],
+    diagnostics: chart
+      ? [
+          {
+            severity: "info",
+            code: "SNR-ENG-385",
+            rules: [],
+            message: OPENED_CHART_SUMMARY,
+            pointer: null,
+          },
+        ]
+      : [],
+    chartSpec: null,
+  };
+  dataset = summary;
+  if (!chart) return { reply: "dataset" as const, ...summary };
+  say(OPENED_CHART_SUMMARY);
+  const template = {
+    specVersion: "0.2",
+    data: { source: { kind: "dataset", id } },
+    substrate: { time: { field: "time" } },
+    tracks: [
+      {
+        id: "line",
+        mark: "glide",
+        channels: { pitch: { field: "temperature" } },
+      },
+    ],
+  };
+  return {
+    reply: "dataset" as const,
+    ...summary,
+    chartSpec: JSON.stringify(template, null, 2),
+  };
+}
+let opened = 1;
 
 /**
  * The correction view's points (C02-T11): six estimated points of one series on the mock
@@ -280,7 +359,6 @@ let mockNextEdit = 1;
 // How many times a page carried the image: the view asks for it on the first load only.
 let mockImageSends = 0;
 // How to take back each edit, newest last, for an undo from elsewhere (the history).
-const mockUndo: (() => void)[] = [];
 
 function correctionsReply() {
   return { reply: "corrections" as const, ...correctionsState() };
@@ -300,6 +378,7 @@ function correctionsState() {
       rows: mockPoints.length,
       fields: [],
       diagnostics: [],
+      chartSpec: null,
     },
   };
 }
@@ -561,9 +640,24 @@ function insightMove(direction: 1 | -1) {
 }
 
 /** The spec commands (B05-T03). */
-const spec = mockSpec();
+const spec = mockSpec(say);
 /** The export job and the save dialog (B05-T05). */
 const exporting = mockExport(emit);
+/** The project commands and their events (B05-T09). */
+const project = mockProject({
+  dataset: () => dataset,
+  setDataset: (next) => {
+    dataset = next;
+  },
+  spec: () => spec.text(),
+  loadSpec: (text) => {
+    spec.load(text);
+  },
+  emit,
+  say,
+});
+/** The steps the UI sent to the host's `close_window`, in order. */
+const closing: string[] = [];
 
 /**
  * The chart image of the calibration flow (C02-T10): a 200 by 120 line chart, axes at
@@ -721,6 +815,7 @@ function openFunction(args: {
       rows,
       fields: [field("x"), field("y"), field("dy")],
       diagnostics: [],
+      chartSpec: null,
     },
     function: {
       canonical,
@@ -801,6 +896,7 @@ function applied() {
       rows: 0,
       fields: [],
       diagnostics: [],
+      chartSpec: null,
     }),
     name: "rain.png",
     diagnostics: [
@@ -847,7 +943,20 @@ const handlers: MockHandlers = {
       editable: true,
     };
   },
-  corrections_export: () => correctionsReply(),
+  // A name with "existing" in it is a file that exists: without `overwrite` it is refused
+  // as the app core refuses it (SNR-APP-023, the name only).
+  corrections_export: (request) => {
+    const name = request.args.path.split(/[\\/]/).pop() ?? "";
+    if (!request.args.overwrite && name.includes("existing")) {
+      throw new IpcFailure({
+        code: "SNR-APP-023",
+        message: `${name} already exists.`,
+        hint: null,
+        pointer: null,
+      });
+    }
+    return correctionsReply();
+  },
   corrections_import: (request) => {
     return {
       reply: "corrections_import" as const,
@@ -863,12 +972,11 @@ const handlers: MockHandlers = {
   chart_point_edit: (request) => {
     const { edit } = request.args;
     const id = `e${String(mockNextEdit)}`;
+    // The edit's undo and redo, recorded in the one history as the app core does (C02-T11).
+    let undo: () => void;
+    let redo: () => void;
     if (edit.op === "add") {
-      mockUndo.push(() => {
-        const at = mockPoints.findIndex((p) => p.id === `+${id}`);
-        if (at >= 0) mockPoints.splice(at, 1);
-      });
-      mockPoints.push({
+      const added = {
         id: `+${id}`,
         series: edit.series,
         x: String(edit.x),
@@ -876,7 +984,15 @@ const handlers: MockHandlers = {
         provenance: "user_edited",
         confidence: null,
         lowest: false,
-      });
+      };
+      undo = () => {
+        const at = mockPoints.findIndex((p) => p.id === added.id);
+        if (at >= 0) mockPoints.splice(at, 1);
+      };
+      redo = () => {
+        mockPoints.push({ ...added });
+      };
+      redo();
     } else {
       const at = mockPoints.findIndex((p) => p.id === edit.point);
       const found = mockPoints[at];
@@ -898,23 +1014,49 @@ const handlers: MockHandlers = {
         });
       }
       const before = { ...found };
-      mockUndo.push(() => {
+      const after =
+        edit.op === "move"
+          ? {
+              ...found,
+              y: edit.y,
+              provenance: "user_edited",
+              confidence: null,
+              lowest: false,
+            }
+          : null;
+      undo = () => {
         const now = mockPoints.findIndex((p) => p.id === before.id);
-        if (now >= 0) mockPoints[now] = before;
-        else mockPoints.splice(at, 0, before);
-      });
-      if (edit.op === "move") {
-        found.y = edit.y;
-        found.provenance = "user_edited";
-        found.confidence = null;
-        found.lowest = false;
-      } else {
-        mockPoints.splice(at, 1);
-      }
+        if (now >= 0) mockPoints[now] = { ...before };
+        else mockPoints.splice(at, 0, { ...before });
+      };
+      redo = () => {
+        const now = mockPoints.findIndex((p) => p.id === before.id);
+        if (now < 0) return;
+        if (after === null) mockPoints.splice(now, 1);
+        else mockPoints[now] = { ...after };
+      };
+      redo();
     }
     mockEdits.push({ id });
     mockNextEdit += 1;
-    emit({ event: "corrections_changed", dataset: request.args.dataset });
+    const changed = () => {
+      emit({ event: "corrections_changed", dataset: request.args.dataset });
+    };
+    spec.recordCorrection({
+      label: request.args.label ?? "Correct chart",
+      undo: () => {
+        undo();
+        mockEdits.pop();
+        changed();
+      },
+      redo: () => {
+        redo();
+        mockEdits.push({ id });
+        changed();
+      },
+      state: correctionsState,
+    });
+    changed();
     return correctionsReply();
   },
   chart_raster_open: (request) => {
@@ -993,14 +1135,20 @@ const handlers: MockHandlers = {
     if (typeof slow === "number") {
       await new Promise((resolve) => setTimeout(resolve, slow));
     }
-    return applied();
+    const reply = applied();
+    // The app core says the summary, so the announcement history keeps it (C01-T13).
+    const summary = reply.diagnostics.find((d) => d.code === "SNR-ENG-385");
+    if (summary !== undefined) say(summary.message);
+    return reply;
   },
+  dataset_open: (request) => openFile(request.args.path),
   chart_raster_close: (request) => ({
     reply: "raster_closed" as const,
     id: request.args.id,
   }),
   ...spec.handlers,
   ...exporting.handlers,
+  ...project.handlers,
   stream_offer: (request) => {
     const { transport, url, port, topic, path } = request.args;
     const target =
@@ -1245,8 +1393,17 @@ mockIPC(async (command, payload) => {
     id?: number;
   };
   switch (command) {
-    case "ipc_dispatch":
-      return args.request === undefined ? null : host.invoke(args.request);
+    case "ipc_dispatch": {
+      const { request } = args;
+      if (request === undefined) return null;
+      const answer = await host.invoke(request);
+      await project.settle(request);
+      project.after(request);
+      return answer;
+    }
+    case "close_window":
+      closing.push(String(Reflect.get(args, "step")));
+      return null;
     case "ipc_binary":
       return args.request === undefined ? null : host.binary(args.request);
     case "ipc_subscribe": {
@@ -1261,6 +1418,20 @@ mockIPC(async (command, payload) => {
         subscribers.delete(args.id);
       }
       return null;
+    case "plugin:dialog|open": {
+      // The OS open dialog (ADR-0033's amendment): one file, never a folder or several. A
+      // test sets `window.__SONARITHM_MOCK_OPEN_PATH__`, or leaves it unset to cancel.
+      const options = Reflect.get(args, "options") as
+        { multiple?: boolean; directory?: boolean } | undefined;
+      if (options?.multiple === true || options?.directory === true) {
+        throw new Error("The open dialog is for one file (ADR-0033).");
+      }
+      const chosen: unknown = Reflect.get(
+        window,
+        "__SONARITHM_MOCK_OPEN_PATH__",
+      );
+      return typeof chosen === "string" ? chosen : null;
+    }
     case "plugin:dialog|save":
       // The OS save dialog (ADR-0033): a test sets the path, or leaves it unset to cancel.
       return exporting.savePath();
@@ -1295,11 +1466,16 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     });
   },
   emit,
-  /** Undoes the newest correction as the history would, and says so (`corrections_changed`). */
+  /** Drops files on the window, as the host forwards a native drop (C01-T13). */
+  drop(paths: string[]) {
+    emit({ event: "files_dropped", paths });
+  },
+  /**
+   * Undoes the newest history entry from outside the view, as another window's Undo would
+   * (`history_undo` on the one history; a correction says so with `corrections_changed`).
+   */
   undoCorrection() {
-    mockUndo.pop()?.();
-    mockEdits.pop();
-    emit({ event: "corrections_changed", dataset: dataset?.id ?? "d1" });
+    void spec.handlers.history_undo?.({ command: "history_undo" });
   },
   /** How many `chart_points` pages carried the image. */
   imageSends(): number {
@@ -1365,6 +1541,14 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   /** The settings as the UI last saved them. */
   settings(): Settings {
     return settings;
+  },
+  /** Asks the UI to close the window, as the close button does (B05-T09). */
+  requestClose() {
+    emit({ event: "close_requested" });
+  },
+  /** What the UI answered: `asking`, then `close` when the window may close. */
+  closing(): string[] {
+    return [...closing];
   },
   /** The session's spec text (B05-T03). */
   specText(): string | null {

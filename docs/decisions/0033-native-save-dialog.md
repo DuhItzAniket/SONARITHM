@@ -43,6 +43,18 @@ When the user types a name without the format's extension (`take1`), the UI adds
 * With `overwrite: false`, the app core refuses an existing file with `SNR-APP-023`, "take1.wav already exists.": the file's name only (ADR-0017 §7). Nothing is written and no job starts.
 * The UI asks in a React Aria alert dialog, "take1.wav already exists. Replace it?", with Cancel focused as the default. Replace sends the export again with `overwrite: true`; Cancel (or Escape) goes back to the form with the focus where it was. This uses the UI's own dialog, not the plugin's `ask` or `confirm`, so the capability stays `dialog:allow-save` alone.
 
+### Amendment 2026-12-06: the open dialog, for one file
+
+> Approved by the coordinator under the owner's delegation, for C01-T13 (chart import in the desktop app); recorded with ADR-0017 "Opening files".
+
+Opening a data or chart file needs its path, as exporting does, and the user should get the platform's own dialog for it.
+
+* The capability grants `dialog:allow-open` beside `dialog:allow-save`, and nothing else: still no file system, shell, network, opener or other plugin, and no message, ask or confirm dialog.
+* The UI calls the plugin's `open()` for **one file**: `multiple: false` and `directory: false`, with filters for data files (CSV, TSV, JSON, NDJSON, Parquet, Arrow, XLSX, ODS), chart files (SVG, PDF, HTML, PPTX, DOCX) and projects (`.sonarithm`).
+* The dialog only hands a path to the app core's existing checks: `dataset_open` canonicalises it, requires a regular file with a data or chart extension, and names only the file in replies, errors and logs (ADR-0017 §7). The UI shows and says the file's name only. A cancelled dialog changes nothing.
+* A project chosen there is refused for now, with "Open projects from Project → Open", until the project UI (B05) handles it.
+* The capability test's list gains `dialog:allow-open`; its other assertions stay.
+
 ### Consequences
 
 * Good, because users get the platform's own dialog, with its keyboard and screen-reader support, recent folders and overwrite prompt.
@@ -75,5 +87,6 @@ When the user types a name without the format's extension (`take1`), the UI adds
 
 ## More information
 
+* 2026-12-26 (B05-T09): the capability also grants `allow-close-window`, for the host's own command `close_window` ([ADR-0017](0017-ipc-protocol-v1.md) "Project state, saving and closing"). It is no plugin and no dialog, so the rule above is unchanged. Approved by the coordinator under the owner's delegation. Projects use the two dialogs already allowed.
 * B05-T05 design note and the coordinator's approval (2026-11-26); MIDI export joins the same dialog when C04 adds it to `ExportRequest`.
 * [09 §4](../architecture/09-desktop-app.md#4-security-model) has a dated row that points here.

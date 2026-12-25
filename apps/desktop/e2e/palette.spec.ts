@@ -68,21 +68,29 @@ async function commandNames(
   page: Page,
 ): Promise<{ readonly id: string; readonly name: string }[]> {
   await openPalette(page);
-  const names = await palette(page)
-    .getByRole("menuitem")
-    .evaluateAll((items) =>
-      items.map((item) => {
-        // The name is the item's content without its key binding, which is hidden.
-        const copy = item.cloneNode(true) as HTMLElement;
-        for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) {
-          hidden.remove();
-        }
-        return {
-          id: item.getAttribute("data-key") ?? "",
-          name: copy.textContent.trim(),
-        };
-      }),
-    );
+  // Read one element at a time with `count`, `textContent` and `getAttribute`, which run in
+  // Playwright's own world. `evaluateAll` and `allTextContents` repeat the palette's named
+  // lookup in the page's world, and that crashes Playwright 1.65's Firefox (F-226, #487).
+  // An item's text is its name and then its key binding, which is hidden from the accessible
+  // name, so the name is the text without it.
+  const items = palette(page).getByRole("menuitem");
+  const names: { id: string; name: string }[] = [];
+  for (let i = 0; i < (await items.count()); i++) {
+    const item = items.nth(i);
+    const text = (await item.textContent()) ?? "";
+    const hiddenParts = item.locator('[aria-hidden="true"]');
+    let hidden = "";
+    for (let j = 0; j < (await hiddenParts.count()); j++) {
+      hidden += (await hiddenParts.nth(j).textContent()) ?? "";
+    }
+    names.push({
+      id: (await item.getAttribute("data-key")) ?? "",
+      name: (hidden !== "" && text.endsWith(hidden)
+        ? text.slice(0, -hidden.length)
+        : text
+      ).trim(),
+    });
+  }
   await page.keyboard.press("Escape");
   await expect(palette(page)).toBeHidden();
   return names;
@@ -147,7 +155,8 @@ test("kb_01_every_registered_command_runs_from_the_palette", async ({
     // These open a dialog of their own, just after the palette closes: the palette again,
     // the key references (help.explorer is the explorer's, B03-T09), Preferences, and
     // the explorer's value dialogs (G, Primary+F), Open chart image (C02-T10), New
-    // function (C03-T08b), Export audio (B05-T05) and the stream connect dialog (B06-T06).
+    // function (C03-T08b), Export audio (B05-T05), the stream connect dialog (B06-T06) and
+    // Open a project, data or chart file (C01-T13).
     if (
       [
         "app.palette",
@@ -159,6 +168,9 @@ test("kb_01_every_registered_command_runs_from_the_palette", async ({
         "chart.openImage",
         "data.newFunction",
         "file.export",
+        "data.relink",
+        "file.open",
+        "file.openRecent",
         "stream.connect",
       ].includes(id)
     ) {

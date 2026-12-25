@@ -89,3 +89,36 @@ export const DisabledChoice: Story = {
     ).toBeChecked();
   },
 };
+
+/** Each choice carries its own explanation, read with that choice (B05-T09). */
+export const DescribedChoices: Story = {
+  render: () => (
+    <RadioGroup label={t.format("ui-project-data")} defaultValue="embed">
+      <Radio value="embed" description={t.format("ui-project-embed-note")}>
+        {t.format("ui-project-embed")}
+      </Radio>
+      <Radio value="link" description={t.format("ui-project-link-note")}>
+        {t.format("ui-project-link")}
+      </Radio>
+    </RadioGroup>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const embed = canvas.getByRole("radio", {
+      name: t.format("ui-project-embed"),
+    });
+    await expect(embed).toHaveAccessibleDescription(
+      t.format("ui-project-embed-note"),
+    );
+    await userEvent.tab();
+    await expect(embed).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    const link = canvas.getByRole("radio", {
+      name: t.format("ui-project-link"),
+    });
+    await expect(link).toBeChecked();
+    await expect(link).toHaveAccessibleDescription(
+      t.format("ui-project-link-note"),
+    );
+  },
+};

@@ -1,0 +1,42 @@
+[package]
+name = "sonarithm-axonote"
+description = "AXONOTE: SONARITHM's musical engine (scale quantization for Presentation mode; instruments, MIDI and OSC from C04)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+# Published because the facade depends on it (C04-T02), as an experimental crate outside
+# semver until 1.0 like PLOTSONA and CURVASONA; its first publish is the owner's
+# (release-process.md).
+publish.workspace = true
+
+[dependencies]
+# SoundFont playback (C04-T04): the SF2 loader and synthesizer behind the `soundfont`
+# instrument kind. Parses from bytes; the host reads the file (ADR-0012).
+rustysynth.workspace = true
+# OSC encoding for live output (C04-T06): packets only, no sockets (sonarithm-axonote-live
+# sends them). MIT/Apache-2.0, already in the workspace through sonarithm-stream.
+rosc.workspace = true
+serde_json.workspace = true
+sonarithm-core.workspace = true
+# The scale vocabulary (mode table, tonic names, cents checks) is RFC-0004 §7's, defined
+# once in the spec crate.
+sonarithm-spec.workspace = true
+
+[dev-dependencies]
+# The SoundFont voices' real-time check (C04-T04, coding-standards §11.5).
+allocation-counter.workspace = true
+insta = { workspace = true, features = ["json"] }
+proptest.workspace = true
+# Tests compile specs through NUMISONA's marks and the spec crate's generators. Dev-
+# dependencies only: engines never depend on each other in shipped code (02 §3 rule 2), and
+# check-deps skips dev-dependencies.
+sonarithm-compiler.workspace = true
+sonarithm-core = { workspace = true, features = ["test-support"] }
+sonarithm-data.workspace = true
+sonarithm-numisona.workspace = true
+sonarithm-spec = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

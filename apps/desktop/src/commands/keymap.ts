@@ -56,6 +56,13 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     macKeys: ["Meta+O"],
   },
   {
+    // B05-T09: from the File menu and the palette.
+    id: "file.openRecent",
+    name: "command-file-open-recent",
+    scope: "global",
+    keys: [],
+  },
+  {
     id: "file.save",
     name: "command-file-save",
     scope: "global",
@@ -80,6 +87,13 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     // C03-T08b: from the palette; a default key waits for the keymap review.
     id: "data.newFunction",
     name: "command-data-new-function",
+    scope: "global",
+    keys: [],
+  },
+  {
+    // B05-T09: from the Project region and the palette (ADR-0017).
+    id: "data.relink",
+    name: "command-data-relink",
     scope: "global",
     keys: [],
   },
@@ -498,6 +512,26 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
   {
     id: "spec.edit",
     name: "command-spec-edit",
+    scope: "global",
+    keys: [],
+  },
+  // The mode switch (B05-T06; SDR-36): one undoable spec edit each, said by the app core
+  // with E-MODE. Unbound; the palette and the Inspector's Mode section reach them.
+  {
+    id: "spec.modeAnalysis",
+    name: "command-spec-mode-analysis",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "spec.modePresentation",
+    name: "command-spec-mode-presentation",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "spec.modeMonitoring",
+    name: "command-spec-mode-monitoring",
     scope: "global",
     keys: [],
   },

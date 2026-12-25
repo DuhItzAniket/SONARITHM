@@ -4,23 +4,29 @@
 //! The project commands of the app core (RFC-0002 §8–§9; B05-T04): the session as a
 //! `.sonarithm` bundle, the recent list, autosave and crash recovery.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use sonarithm_data::bundle::SourceKind;
-use sonarithm_data::{BundleId, DataBundle, Format, SourceDescriptor, table_fingerprint};
+use sonarithm_data::{BundleId, DataBundle, Format, SourceDescriptor};
 
-use super::{App, Open, file_name, summarize};
+use super::{App, Open, Stored, file_name, summarize};
 use crate::codes;
 use crate::history::History;
 use crate::ipc::{
-    AutosaveInfo, DiagnosticInfo, IpcError, ProjectDatasetInfo, ProjectSummary, RecentProject,
-    Reply,
+    AutosaveInfo, DiagnosticInfo, Event, IpcError, ProjectDatasetInfo, ProjectSummary,
+    RecentProject, Reply,
 };
 use crate::project::{self, EXTENSION, Project, ProjectDataset};
 
-/// The shortest gap between two autosaves (RFC-0002 §8).
-pub(super) const AUTOSAVE_GAP: Duration = Duration::from_secs(30);
+/// The name of a project that has none yet.
+const UNTITLED: &str = "Untitled";
+
+/// The name a project takes from its file.
+fn stem(path: &Path) -> Option<String> {
+    path.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+}
 
 /// The most projects the recent list keeps.
 const RECENT_KEPT: usize = 10;
@@ -45,16 +51,18 @@ pub(super) struct ProjectState {
     pub(super) other_specs: Vec<(String, String)>,
     /// Linked datasets that are unavailable: kept, never embedded.
     pub(super) unavailable: Vec<ProjectDataset>,
-    pub(super) reserved: std::collections::BTreeMap<String, Vec<u8>>,
+    pub(super) reserved: BTreeMap<String, Vec<u8>>,
     /// Warnings from the last open.
     pub(super) warnings: Vec<IpcError>,
-    pub(super) last_autosave: Option<Instant>,
+    /// Whether a save embeds data that is new to the project; `None` until the user has
+    /// chosen (RFC-0002 §15).
+    pub(super) embeds: Option<bool>,
 }
 
 impl ProjectState {
     pub(super) fn new() -> Self {
         Self {
-            name: "Untitled".to_owned(),
+            name: UNTITLED.to_owned(),
             active_spec: "main".to_owned(),
             ..Self::default()
         }
@@ -123,10 +131,69 @@ fn project_target(text: &str) -> Result<PathBuf, IpcError> {
     Ok(target)
 }
 
+/// The choice a project just opened shows (RFC-0002 §15): embed when all its data is
+/// embedded, link when all of it is linked, none when it has no data or both kinds.
+fn choice_of(datasets: &[ProjectDataset]) -> Option<bool> {
+    let mut linked = datasets
+        .iter()
+        .filter(|dataset| dataset.function.is_none() && dataset.kept.is_none())
+        .map(|dataset| dataset.linked);
+    let first = linked.next()?;
+    linked.all(|other| other == first).then_some(!first)
+}
+
+/// How a choice stores `open`: data that came from no file cannot be linked.
+fn chosen(open: &Open, embed: bool) -> Stored {
+    if embed || open.origin.is_none() {
+        Stored::Embedded
+    } else {
+        Stored::Linked
+    }
+}
+
 impl App {
-    /// The session as a project. A function dataset is saved as its definition (format
+    /// How the next save stores `open`; `None` when the user has not chosen. A function is
+    /// saved as its definition, so there is nothing to choose.
+    fn storage(&self, open: &Open) -> Option<Stored> {
+        if open.function.is_some() {
+            return Some(Stored::Embedded);
+        }
+        open.stored
+            .or_else(|| self.project.embeds.map(|embed| chosen(open, embed)))
+    }
+
+    /// Whether a save would have to decide for the user how data is stored.
+    fn needs_data_choice(&self) -> bool {
+        self.datasets
+            .values()
+            .any(|open| self.storage(open).is_none())
+    }
+
+    /// Whether replacing or closing the project now loses something the user made: not files
+    /// that were only opened (ADR-0017 "Project state, saving and closing").
+    pub(super) fn unsaved_work(&self) -> bool {
+        self.project.unsaved
+            && (self.project.path.is_some()
+                || self.spec.is_some()
+                || !self.project.other_specs.is_empty()
+                || self
+                    .project
+                    .reserved
+                    .contains_key(super::profiles::PROJECT_MEMBER)
+                || self.datasets.values().any(|open| {
+                    open.function.is_some()
+                        || open
+                            .chart
+                            .as_ref()
+                            .is_some_and(super::corrections::ChartState::has_content)
+                }))
+    }
+
+    /// The session as a project, each dataset stored as `stored` says. Fingerprints are left
+    /// empty, for [`project::fill_fingerprints`]: reading every value takes too long for a
+    /// snapshot taken at each change. A function dataset is saved as its definition (format
     /// 1.1, RFC-0002 §12).
-    fn to_project(&self) -> Result<Project, IpcError> {
+    fn snapshot(&self, stored: impl Fn(&Open) -> Stored) -> Result<Project, IpcError> {
         let text = self.spec.clone().ok_or_else(|| {
             IpcError::new(&codes::NO_SPEC, "The project has no spec to save yet.")
         })?;
@@ -137,16 +204,13 @@ impl App {
             let Some(table) = open.bundle.primary() else {
                 continue;
             };
-            let fingerprint = table_fingerprint(table)
-                .map_err(|err| IpcError::from_diagnostic(&err.to_diagnostic()))?
-                .to_string();
             // A function is saved as its definition (format 1.1, RFC-0002 §12).
             if let Some(function) = &open.function {
                 datasets.push(ProjectDataset::function(
                     &open.summary.id,
                     &open.summary.name,
                     table.clone(),
-                    fingerprint,
+                    String::new(),
                     function.clone(),
                 ));
                 continue;
@@ -157,9 +221,10 @@ impl App {
                 rows: table.num_rows(),
                 table: Some(table.clone()),
                 origin: open.origin.clone(),
-                linked: open.origin.is_some(),
+                linked: stored(open) == Stored::Linked,
                 link: None,
-                fingerprint,
+                link_folder: None,
+                fingerprint: String::new(),
                 fingerprint_scheme: sonarithm_data::FINGERPRINT_SCHEME,
                 file: open.file.clone(),
                 function: None,
@@ -181,16 +246,26 @@ impl App {
 
     /// Replaces the session with `opened`'s project, unsaved or saved at `path`.
     fn load_project(&mut self, opened: project::Opened, path: Option<PathBuf>, numbers: &[u64]) {
+        // The user has answered for the session's own work by now, and a crash must not offer
+        // the project that was replaced. An earlier session's work stays (RFC-0002 §15).
+        self.autosaves.discard();
+        // Live playback ends with the project it played; its worker holds the old data.
+        self.live = None;
         self.datasets.clear();
         // A row of the old data means nothing in the new (B04-T06).
         self.clear_cursor();
         self.tiles = sonarithm_data::TileCache::new(crate::views::TILE_CACHE);
         self.compiled = None;
-        self.transport.load(None, Vec::new());
+        self.instruments = crate::transport::Instruments::new();
+        self.transport
+            .load(None, Vec::new(), crate::transport::Instruments::new());
         self.history = History::default();
         let project = opened.project;
         let mut state = super::projects::ProjectState::new();
         state.name = project.name;
+        // An autosave embeds everything whatever the user wants, so it shows no choice.
+        let saved = path.is_some();
+        state.embeds = saved.then(|| choice_of(&project.datasets)).flatten();
         state.active_spec.clone_from(&project.active_spec);
         state.reserved = project.reserved;
         // A project's profile may carry keys; they are never applied (keyboard §13).
@@ -200,7 +275,7 @@ impl App {
             .and_then(|bytes| crate::profile::parse(bytes).ok())
             .is_some_and(|(profile, _)| !profile.interaction.keymap.is_empty());
         if keys {
-            self.sink.emit(crate::ipc::Event::SettingsNotice {
+            self.sink.emit(Event::SettingsNotice {
                 error: IpcError::new(
                     &codes::KEYMAP_FROM_PROJECT,
                     "This project's profile sets keys; they were not applied, because a project \
@@ -237,6 +312,11 @@ impl App {
                     summary,
                     bundle,
                     origin: dataset.origin,
+                    stored: saved.then_some(if dataset.linked {
+                        Stored::Linked
+                    } else {
+                        Stored::Embedded
+                    }),
                     chart,
                     function: dataset.function,
                     function_info: None,
@@ -282,7 +362,7 @@ impl App {
     pub(super) fn project_new(&mut self) -> Reply {
         let opened = project::Opened {
             project: Project {
-                name: "Untitled".to_owned(),
+                name: UNTITLED.to_owned(),
                 active_spec: "main".to_owned(),
                 ..Project::default()
             },
@@ -316,28 +396,102 @@ impl App {
                 "The project has not been saved to a file yet.",
             )
         })?;
-        self.save_to(&path, false)
-    }
-
-    pub(super) fn project_save_as(&mut self, path: &str, embed: bool) -> Result<Reply, IpcError> {
-        let path = project_target(path)?;
-        if self.project.name == "Untitled"
-            && let Some(stem) = path.file_stem()
-        {
-            self.project.name = stem.to_string_lossy().into_owned();
+        // Never copied into the file, or linked, without the user having been asked.
+        if self.needs_data_choice() {
+            return Err(IpcError::new(
+                &codes::DATA_CHOICE,
+                "The project has data that was never saved with it: choose whether to include \
+                 the data or to link to the files.",
+            ));
         }
-        self.save_to(&path, embed)
+        let stored = self
+            .datasets
+            .values()
+            .filter_map(|open| Some((open.summary.id.clone(), self.storage(open)?)))
+            .collect();
+        self.save_to(&path, &stored, true)?;
+        Ok(self.project_summary())
     }
 
-    fn save_to(&mut self, path: &Path, embed: bool) -> Result<Reply, IpcError> {
-        let project = self.to_project()?;
-        project::save(&project, path, embed)?;
+    /// Records the user's choice for data that is new to the project (RFC-0002 §15).
+    pub(super) fn project_data_choice(&mut self, embed: bool) -> Reply {
+        self.project.embeds = Some(embed);
+        self.project_summary()
+    }
+
+    pub(super) fn project_save_as(
+        &mut self,
+        path: &str,
+        embed: bool,
+        overwrite: bool,
+    ) -> Result<Reply, IpcError> {
+        let path = project_target(path)?;
+        let stored = self
+            .datasets
+            .values()
+            .map(|open| (open.summary.id.clone(), chosen(open, embed)))
+            .collect();
+        self.save_to(&path, &stored, overwrite)?;
+        // With no data there was nothing to choose: data opened later is asked about.
+        let has_data = self.datasets.values().any(|open| open.function.is_none())
+            || !self.project.unavailable.is_empty();
+        if has_data {
+            self.project.embeds = Some(embed);
+        }
+        Ok(self.project_summary())
+    }
+
+    /// Saves at `path` with each dataset stored as `stored` says, and only then takes over
+    /// the file, its name and the storage: a save that fails changes nothing.
+    fn save_to(
+        &mut self,
+        path: &Path,
+        stored: &BTreeMap<String, Stored>,
+        overwrite: bool,
+    ) -> Result<(), IpcError> {
+        let mut project = self.snapshot(|open| {
+            stored
+                .get(&open.summary.id)
+                .copied()
+                .unwrap_or(Stored::Embedded)
+        })?;
+        // A name taken from a file follows the file: the first one names an untitled project,
+        // and a copy saved elsewhere does not carry the old file's name. Any other name, as
+        // from another program, is the project's own.
+        let old = self.project.path.as_deref().and_then(stem);
+        if (project.name == UNTITLED || Some(&project.name) == old.as_ref())
+            && let Some(new) = stem(path)
+        {
+            project.name = new;
+        }
+        project::fill_fingerprints(&mut project)?;
+        if overwrite {
+            project::save(&project, path, false)?;
+        } else {
+            project::save_new(&project, path, false)?;
+        }
+        let lost: Vec<IpcError> = project::lost_links(&project, path)
+            .into_iter()
+            .map(|name| {
+                IpcError::new(
+                    &codes::LINKED_DATA,
+                    format!(
+                        "The project's folder cannot link to `{name}`, which may be on another \
+                         drive, so the saved project has no link to it and it stays unavailable."
+                    ),
+                )
+            })
+            .collect();
+        for open in self.datasets.values_mut() {
+            open.stored = stored.get(&open.summary.id).copied();
+        }
+        self.project.name = project.name;
         self.project.path = Some(path.to_path_buf());
         self.project.unsaved = false;
-        self.project.warnings.clear();
+        self.project.warnings = lost;
         self.autosaves.discard();
         self.remember(path);
-        Ok(self.project_summary())
+        Ok(())
     }
 
     pub(super) fn project_recent(&self) -> Reply {
@@ -357,7 +511,7 @@ impl App {
         Reply::Recovery {
             autosaves: self
                 .autosaves
-                .list()
+                .earlier()
                 .into_iter()
                 .map(|a| AutosaveInfo {
                     id: a.id,
@@ -368,17 +522,23 @@ impl App {
     }
 
     pub(super) fn project_recover(&mut self, id: u64) -> Result<Reply, IpcError> {
-        let path = self.autosaves.get(id).ok_or_else(|| {
+        // Held until the end, so another copy of the app cannot delete it meanwhile.
+        let earlier = self.autosaves.open_earlier(id).ok_or_else(|| {
             IpcError::new(
                 &codes::FILE_REFUSED,
                 format!("No autosave has the ID {id}."),
             )
         })?;
-        self.open_project_at(&path, false)
+        let reply = self.open_project_at(&earlier.path, false)?;
+        // Its file goes only once this session has a copy of its own.
+        if self.autosave_now() {
+            earlier.discard();
+        }
+        Ok(reply)
     }
 
     pub(super) fn project_discard_recovery(&self) -> Reply {
-        self.autosaves.discard();
+        self.autosaves.discard_earlier();
         self.project_recovery()
     }
 
@@ -396,7 +556,8 @@ impl App {
             .map(|open| ProjectDatasetInfo {
                 id: open.summary.id.clone(),
                 name: open.summary.name.clone(),
-                linked: open.origin.is_some(),
+                linked: self.storage(open) == Some(Stored::Linked),
+                can_link: open.origin.is_some(),
                 available: true,
             })
             .collect();
@@ -404,12 +565,16 @@ impl App {
             id: d.id.clone(),
             name: d.name.clone(),
             linked: true,
+            can_link: true,
             available: false,
         }));
         ProjectSummary {
             name: self.project.name.clone(),
             file_name: self.project.path.as_deref().map(file_name),
             unsaved: self.project.unsaved,
+            unsaved_work: self.unsaved_work(),
+            embeds_data: self.project.embeds,
+            needs_data_choice: self.needs_data_choice(),
             active_spec: self
                 .spec
                 .is_some()
@@ -420,35 +585,33 @@ impl App {
         }
     }
 
-    /// Marks the session changed and autosaves when due (RFC-0002 §8).
+    /// Tells the UI when the project differs from what it was last told (ADR-0017).
+    pub(super) fn sync_project(&mut self) {
+        let project = self.project_info();
+        if project != self.project_sent {
+            self.project_sent = project.clone();
+            self.sink.emit(Event::ProjectChanged { project });
+        }
+    }
+
+    /// Marks the session changed and hands it to the autosave thread, which writes it when
+    /// due (RFC-0002 §15). A session without a spec has no autosave.
     pub(super) fn changed(&mut self) {
         self.project.unsaved = true;
         self.project.changes += 1;
-        let due = self
-            .project
-            .last_autosave
-            .is_none_or(|at| at.elapsed() >= AUTOSAVE_GAP);
-        if due {
-            self.autosave_now();
+        if let Ok(project) = self.snapshot(|_| Stored::Embedded) {
+            self.autosaves.record(project);
         }
     }
 
     /// Writes an autosave now, with every dataset embedded and function datasets as their
-    /// definitions. Best effort: a failure leaves the previous autosaves.
-    pub fn autosave_now(&mut self) {
-        let Ok(project) = self.to_project() else {
-            return;
+    /// definitions, and waits for it. `false` when it could not: earlier autosaves stay.
+    pub fn autosave_now(&mut self) -> bool {
+        let Ok(project) = self.snapshot(|_| Stored::Embedded) else {
+            return false;
         };
-        let anchor = self.autosaves_dir().join("autosave.sonarithm");
-        if let Ok(bytes) = project::write(&project, &anchor, true)
-            && self.autosaves.write(&bytes).is_ok()
-        {
-            self.project.last_autosave = Some(Instant::now());
-        }
-    }
-
-    fn autosaves_dir(&self) -> PathBuf {
-        self.data_dir.join("autosave")
+        self.autosaves.record(project);
+        self.autosaves.flush()
     }
 
     /// The recent list, most recent first.
@@ -476,6 +639,82 @@ impl App {
             let _ = std::fs::create_dir_all(&self.config_dir);
             let _ =
                 crate::settings::write_atomically(&self.config_dir.join(RECENT_FILE), &bytes, None);
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "clippy treats the test's helpers as non-test code"
+)]
+mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::testing::TempDir;
+    use crate::{AppConfig, AudioOutput, NullSink};
+
+    fn playing_live(app: &mut App, file: &Path) {
+        let mut send = |request: serde_json::Value| app.dispatch_json(&request.to_string());
+        let offer = send(json!({ "command": "stream_offer",
+            "args": { "transport": "tail", "path": file } }))
+        .unwrap();
+        let streams = send(json!({ "command": "stream_connect",
+            "args": { "token": offer["token"] } }))
+        .unwrap();
+        let spec = json!({
+            "specVersion": "0.1",
+            "data": { "source": { "kind": "stream", "transport": "tail", "path": file } },
+            "substrate": { "time": { "field": "t", "pace": { "secondsPerUnit": 1 } } },
+            "tracks": [{ "id": "v", "mark": "tone", "channels": { "pitch": { "field": "v" } } }]
+        });
+        send(json!({ "command": "spec_set", "args": { "text": spec.to_string() } })).unwrap();
+        let id = streams["streams"].as_array().unwrap().last().unwrap()["id"].clone();
+        send(json!({ "command": "live_start", "args": { "stream": id } })).unwrap();
+        assert!(app.live.is_some());
+    }
+
+    /// The worker of a replaced project would go on compiling its data, and the explorer
+    /// would refuse filters as if a stream were playing.
+    #[test]
+    fn b05_t09_new_open_and_recover_stop_live_playback() {
+        let dir = TempDir::new("project-live");
+        let stream = dir.path().join("live.ndjson");
+        std::fs::write(&stream, "{\"t\":0,\"v\":1}\n{\"t\":1,\"v\":2}\n").unwrap();
+        let start = || {
+            let config = AppConfig::new(dir.path().join("config")).with_audio(AudioOutput::null());
+            App::new(config, Arc::new(NullSink)).unwrap()
+        };
+        let spec = json!({
+            "specVersion": "0.1",
+            "data": { "source": { "kind": "inline", "values": [{ "v": 1 }] } },
+            "tracks": [{ "id": "v", "mark": "tone", "channels": { "pitch": { "field": "v" } } }]
+        })
+        .to_string();
+        let file = dir.path().join("p.sonarithm");
+        let mut crashed = start();
+        for request in [
+            json!({ "command": "spec_set", "args": { "text": spec } }),
+            json!({ "command": "project_save_as", "args": { "path": file, "embedData": true } }),
+        ] {
+            crashed.dispatch_json(&request.to_string()).unwrap();
+        }
+        assert!(crashed.autosave_now());
+        drop(crashed);
+
+        let mut app = start();
+        for replace in [
+            json!({ "command": "project_new" }),
+            json!({ "command": "project_open", "args": { "path": file } }),
+            json!({ "command": "project_recover", "args": { "id": 1 } }),
+        ] {
+            playing_live(&mut app, &stream);
+            app.dispatch_json(&replace.to_string()).unwrap();
+            assert!(app.live.is_none(), "{replace}");
         }
     }
 }

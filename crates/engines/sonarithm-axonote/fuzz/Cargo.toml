@@ -1,0 +1,31 @@
+# cargo-fuzz harness for sonarithm-axonote (testing-strategy §7): a SoundFont file is
+# untrusted input (12 §6, C04-T04). Not part of the main workspace: it needs the nightly
+# toolchain. Run from the parent crate with
+#   cargo +nightly fuzz run sf2_prepare -- -max_total_time=3600
+# CI runs every target in .github/workflows/nightly.yml.
+
+[package]
+name = "sonarithm-axonote-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+sonarithm-axonote = { path = ".." }
+sonarithm-core = { path = "../../../sonarithm-core" }
+
+# A workspace of its own, so the main workspace (stable toolchain) never builds it.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "sf2_prepare"
+path = "fuzz_targets/sf2_prepare.rs"
+test = false
+doc = false
+bench = false

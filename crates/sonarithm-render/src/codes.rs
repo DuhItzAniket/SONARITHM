@@ -12,9 +12,24 @@ pub const UNKNOWN_INSTRUMENT: CodeInfo = CodeInfo {
     code: "SNR-RENDER-001",
     severity: Severity::Warning,
     summary: "Unknown instrument preset",
-    help: "Use one of the presets mallet, sine, square, triangle or saw. Until then the mallet \
-           preset, the default timbre, plays instead.",
+    help: "Use one of the presets mallet, sine, square, triangle, saw, clarinet-like or \
+           soft-pad. Until then the mallet preset, the default timbre, plays instead.",
     rules: &["SDR-29"],
+    status: CodeStatus::Active,
+};
+
+/// An instrument's path is relative and the host has no folder to read it from (C04-T04): a
+/// spec built from text or a dict. The render refuses, so it never plays another instrument
+/// than the spec names.
+pub const INSTRUMENT_NO_FOLDER: CodeInfo = CodeInfo {
+    code: "SNR-RENDER-002",
+    severity: Severity::Error,
+    summary: "An instrument file has no folder to be read from",
+    help: "Give the folder the instrument's `path` is relative to: `base_dir` in Python's \
+           `Spec.from_dict` and `Spec.from_json`, `Spec::with_base_dir` in Rust, or load the \
+           spec from its file. In the app, save the project. Nothing is read from the \
+           program's working folder, and no other instrument is played instead.",
+    rules: &[],
     status: CodeStatus::Active,
 };
 
@@ -22,7 +37,7 @@ pub const UNKNOWN_INSTRUMENT: CodeInfo = CodeInfo {
 pub const CODES: CodeTable = CodeTable {
     area: Area::Render,
     owner: "sonarithm-render",
-    codes: &[UNKNOWN_INSTRUMENT],
+    codes: &[UNKNOWN_INSTRUMENT, INSTRUMENT_NO_FOLDER],
 };
 
 const _: () = assert!(validate(&CODES).is_ok(), "invalid SNR-RENDER code table");

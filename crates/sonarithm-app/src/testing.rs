@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -127,4 +128,15 @@ impl Drop for FileFeed {
             let _ = thread.join();
         }
     }
+}
+
+/// The longest a point cue holds speech back on a device with no calibrated latency: the
+/// cue's own length plus the assumed output latency (A11Y-20, #528). A test that waits for
+/// speech after a move that plays a cue waits at least this long, from these constants,
+/// instead of a fixed guess.
+#[must_use]
+pub fn cue_hold() -> Duration {
+    Duration::from_secs_f64(
+        crate::app::cue::POINT_CUE.0 + crate::transport::UNCALIBRATED_CUE_LATENCY_S,
+    )
 }

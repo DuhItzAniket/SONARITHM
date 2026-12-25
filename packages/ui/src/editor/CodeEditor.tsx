@@ -92,11 +92,15 @@ export interface CodeEditorProps {
   readonly label: string;
   /** The ID of an element that describes the editor (a diagnostics summary). */
   readonly descriptionId?: string;
-  /**
-   * The text. When it differs from what the editor holds, the editor shows it and forgets
-   * its undo history; pass back what `onChange` gave to keep typing undisturbed.
-   */
+  /** The text: the editor starts with it, and shows it again at each new `revision`. */
   readonly value: string;
+  /**
+   * Counts the texts that come from outside the editor (undo, the inspector, a loaded
+   * file). When it changes, the editor shows `value` and forgets its undo history. At any
+   * other time `value` is only what `onChange` gave, perhaps late, and the editor leaves
+   * its own text alone: it cannot tell whose text it is by comparing (F-270).
+   */
+  readonly revision: number;
   /** Called with the new text on every edit. */
   readonly onChange?: (text: string) => void;
   /** The diagnostics to mark. Never colour alone: each severity has its own line and mark. */
@@ -202,6 +206,7 @@ export function CodeEditor({
   label,
   descriptionId,
   value,
+  revision,
   onChange,
   diagnostics = [],
   completion,
@@ -217,6 +222,8 @@ export function CodeEditor({
   useEffect(() => {
     latest.current = { onChange, onTextHistory, completion };
   });
+  // The revision whose text the editor holds.
+  const shown = useRef(revision);
   const historyCompartment = useRef(new Compartment());
   const completionCompartment = useRef(new Compartment());
   const labelCompartment = useRef(new Compartment());
@@ -310,17 +317,19 @@ export function CodeEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A new text from outside replaces the document and starts a fresh undo history.
+  // A new revision replaces the document and starts a fresh undo history. Its change is
+  // reported through `onChange` like any other, so the owner's text is the editor's even
+  // when a key was typed just before.
   useEffect(() => {
     const current = view.current;
-    if (current === null || current.state.doc.toString() === value) {
-      return;
-    }
+    if (current === null || shown.current === revision) return;
+    shown.current = revision;
+    if (current.state.doc.toString() === value) return;
     current.dispatch({
       changes: { from: 0, to: current.state.doc.length, insert: value },
     });
     resetHistory(current, historyCompartment.current);
-  }, [value]);
+  }, [revision, value]);
 
   useEffect(() => {
     const current = view.current;
@@ -411,7 +420,6 @@ export function CodeEditor({
     />
   );
 }
-
 function resetHistory(view: EditorView, compartment: Compartment): void {
   view.dispatch({ effects: compartment.reconfigure([]) });
   view.dispatch({ effects: compartment.reconfigure(history()) });

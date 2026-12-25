@@ -147,11 +147,13 @@ fn requests(dir: &TempDir) -> Vec<Value> {
         json!({ "command": "settings_get" }),
         json!({ "command": "devices_list" }),
         json!({ "command": "device_select", "args": { "id": null } }),
-        // The first edit of the session wrote autosave 1; saving discards autosaves.
+        // Session 1 crashed before this one started (see `crash`).
         json!({ "command": "project_recovery" }),
         json!({ "command": "project_recover", "args": { "id": 1 } }),
         json!({ "command": "project_discard_recovery" }),
+        json!({ "command": "project_get" }),
         json!({ "command": "project_save_as", "args": { "path": project, "embedData": true } }),
+        json!({ "command": "project_data_choice", "args": { "embedData": true } }),
         json!({ "command": "project_save" }),
         json!({ "command": "project_recent" }),
         json!({ "command": "project_open_recent", "args": { "index": 0 } }),
@@ -187,15 +189,27 @@ fn requests(dir: &TempDir) -> Vec<Value> {
     ]
 }
 
+/// A session that opens the first dataset and sets the first spec of `requests`, then
+/// crashes: its autosave is what `project_recover` opens.
+fn crash(config: &AppConfig, requests: &[Value]) {
+    let mut app = App::new(config.clone(), Arc::new(CollectingSink::new())).unwrap();
+    for command in ["dataset_open", "spec_set"] {
+        let request = requests.iter().find(|r| r["command"] == command).unwrap();
+        app.dispatch_json(&request.to_string()).unwrap();
+    }
+    assert!(app.autosave_now());
+}
+
 #[test]
 fn every_command_answers_with_its_declared_reply_kind() {
     let dir = TempDir::new("contract");
     let sink = CollectingSink::new();
     let config = AppConfig::new(dir.path().join("config")).with_audio(AudioOutput::null());
+    let mut requests = requests(&dir);
+    crash(&config, &requests);
     let mut app = App::new(config, Arc::new(sink)).unwrap();
     let table: std::collections::BTreeMap<&str, &str> = COMMANDS.iter().copied().collect();
     let mut seen = BTreeSet::new();
-    let mut requests = requests(&dir);
     requests.extend(relink_requests(&dir));
     requests.extend(raster_requests(&dir));
     // settings_set needs the settings as they are.

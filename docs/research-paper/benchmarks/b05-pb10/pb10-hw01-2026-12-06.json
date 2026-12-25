@@ -1,0 +1,92 @@
+{
+  "host": {
+    "arch": "x86_64",
+    "browserAccelerators": "disabled",
+    "os": "windows",
+    "tauri": "2.12.7",
+    "webview": "158.0.4370.61"
+  },
+  "memory": {
+    "budgetBytes": 500000000,
+    "holdSeconds": 300,
+    "hostPeakBytes": 86872064,
+    "rows": 1000000,
+    "samples": 114,
+    "totalPeakBytes": 727040000,
+    "withinBudget": false
+  },
+  "ok": true,
+  "ui": {
+    "checks": [
+      {
+        "detail": "http://tauri.localhost",
+        "name": "bundled-origin",
+        "ok": true
+      },
+      {
+        "detail": "Workspace",
+        "name": "empty-workspace",
+        "ok": true
+      },
+      {
+        "detail": "760 ms to an interactive workspace (budget 2000 ms)",
+        "name": "pb-07-cold-start",
+        "ok": true
+      },
+      {
+        "detail": "1080088 bytes, 45000 rows",
+        "name": "binary-view",
+        "ok": true
+      },
+      {
+        "detail": "p95 29.6 ms over 30 calls of 2413888 bytes (budget 30 ms)",
+        "name": "pb-09-binary-view",
+        "ok": true
+      },
+      {
+        "detail": "UI Automation notification raised",
+        "name": "native-announcer",
+        "ok": true
+      },
+      {
+        "detail": "webgl2: p95 8.0 ms per redraw of 1000000 points over 60 frames (budget 8 ms); playhead 165 fps",
+        "name": "pb-08-dense-layer",
+        "ok": true
+      },
+      {
+        "detail": "1000000 rows open for 300 s, 296 views read",
+        "name": "pb-10-hold",
+        "ok": true
+      }
+    ],
+    "ok": true,
+    "pb07": {
+      "budgetMs": 2000,
+      "coldStartMs": 760,
+      "withinBudget": true
+    },
+    "pb08": {
+      "backend": "webgl2",
+      "budgetMs": 8,
+      "cutShort": false,
+      "frames": 60,
+      "playheadFps": 165.0027731558514,
+      "playheadP95IntervalMs": 6.200000000000273,
+      "points": 1000000,
+      "scriptMaxMs": 10.800000004470348,
+      "scriptP50Ms": 4.300000004470348,
+      "scriptP95Ms": 8,
+      "stalled": false,
+      "withinBudget": true
+    },
+    "pb09": {
+      "budgetMs": 30,
+      "bytes": 2413888,
+      "maxMs": 29.600000001490116,
+      "p50Ms": 26.799999997019768,
+      "p95Ms": 29.600000001490116,
+      "samples": 30,
+      "withinBudget": true
+    }
+  }
+}

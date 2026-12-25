@@ -31,6 +31,8 @@ serde_json.workspace = true
 sonarithm.workspace = true
 # The study runner (A08-T03): the library decides and logs; this crate plays and asks.
 sonarithm-audio.workspace = true
+# Live MIDI and OSC output, on `play --midi-out` and `--osc` only (C04-T06).
+sonarithm-axonote-live.workspace = true
 sonarithm-echometric.workspace = true
 sonarithm-render.workspace = true
 
