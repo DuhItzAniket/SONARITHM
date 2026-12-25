@@ -13,71 +13,71 @@ catalog:
   "@fluent/bundle": ^0.19.1
   # The desktop shell (B01-T03): the versions the A02 prototype ran (ADR-0002, ADR-0003).
   # The Tauri packages match the `tauri` crate's minor version.
-  "@tauri-apps/api": 2.12.4
-  "@tauri-apps/cli": 2.12.4
+  "@tauri-apps/api": 2.13.0
+  "@tauri-apps/cli": 2.13.1
   # The OS save dialog for exports (B05-T05, ADR-0033): save only; matches the host's
   # tauri-plugin-dialog crate.
-  "@tauri-apps/plugin-dialog": 2.8.4
-  "@types/react": 19.3.0
+  "@tauri-apps/plugin-dialog": 2.9.0
+  "@types/react": 19.3.4
   "@types/react-dom": 19.3.0
-  "@vitejs/plugin-react": 6.3.0
+  "@vitejs/plugin-react": 6.3.1
   react: 19.3.1
-  react-aria-components: 1.22.1
+  react-aria-components: 1.23.0
   # React Aria's hooks, at the versions react-aria-components 1.22.1 uses, for widgets it
   # cannot express (a slider with SONARITHM's units, B02-T05).
-  react-aria: 3.53.1
-  react-stately: 3.51.0
+  react-aria: 3.54.0
+  react-stately: 3.52.0
   react-dom: 19.3.1
   # UI state machines (09 §3): the transport machine mirrors the Rust transport (B01-T05).
   # Pinned: 5.33.3 was under two weeks old when this was added.
-  xstate: 5.33.4
+  xstate: 5.33.5
   # Line and time-series plots (09 §3, B04-T01; notes/05 §6): Canvas2D, MIT, no dependencies.
   uplot: 1.6.32
   # The spec editor (B05-T03; 09 §3): CodeMirror 6 and its JSON grammar, all MIT. Loaded
   # only when the Spec tab first opens, so they stay out of the start-up bundle (PB-07).
   "@codemirror/autocomplete": 6.20.4
-  "@codemirror/commands": 6.11.1
+  "@codemirror/commands": 6.11.2
   "@codemirror/lang-json": 6.0.2
   "@codemirror/language": 6.13.1
   "@codemirror/lint": 6.9.8
-  "@codemirror/search": 6.7.2
+  "@codemirror/search": 6.7.3
   "@codemirror/state": 6.7.6
-  "@codemirror/view": 6.43.15
-  "@lezer/common": 1.5.5
+  "@codemirror/view": 6.44.3
+  "@lezer/common": 1.5.7
   "@lezer/highlight": 1.2.5
   "@lezer/json": 1.0.3
-  vite: 8.3.8
+  vite: 8.4.4
   # Frontend test infrastructure (B02-T03; testing-strategy §12, §13.1). Storybook 10 with
   # its accessibility (axe-core) and Vitest addons; Vitest 5 browser mode on Playwright's
   # Chromium; Playwright for cross-engine E2E with axe. The CI container image tag
   # (mcr.microsoft.com/playwright) must match the playwright version.
-  "@axe-core/playwright": 4.14.0
-  "@playwright/test": 1.65.1
+  "@axe-core/playwright": 4.14.1
+  "@playwright/test": 1.66.1
   "@storybook/addon-a11y": 10.6.7
   "@storybook/addon-vitest": 10.6.7
   "@storybook/react-vite": 10.6.7
   "@vitest/browser": 5.1.1
   "@vitest/browser-playwright": 5.1.1
-  axe-core: 4.14.0
-  playwright: 1.65.1
+  axe-core: 4.14.1
+  playwright: 1.66.1
   storybook: 10.6.7
   vitest: 5.1.1
   vitest-browser-react: 2.3.0
   # Node types for package tests run with `node --test` (Node 24, the CI line).
-  "@types/node": ^26.6.6
+  "@types/node": ^26.6.12
   # ESLint stays on 9.x until eslint-plugin-jsx-a11y supports ESLint 10 (its peer range ends at ^9).
   "@eslint/js": ^9.39.5
   eslint: ^9.39.5
   eslint-plugin-jsx-a11y: ^6.10.2
   eslint-plugin-react-hooks: ^7.1.1
-  prettier: ^3.10.1
+  prettier: ^3.10.3
   # CSS lint: no hard-coded colours, spacing or durations, and the design-language
   # anti-patterns (coding-standards §12.6; B02-T01).
   stylelint: ^17.16.0
   # TypeScript stays on 6.0.x while typescript-eslint supports only TypeScript < 6.1.
   # typescript-eslint 8.73 takes minimatch ^11.0.1 (Dependabot alert 5, GHSA-g3hv-75wg-m249).
   typescript: ~6.0.3
-  typescript-eslint: ^8.73.0
+  typescript-eslint: ^8.76.0
 
 # Security overrides for transitive packages, each with its advisory; drop one once its parent
 # moves on. Storybook 10.6 still asks for @joshwooding/vite-plugin-react-docgen-typescript ^0.7,
