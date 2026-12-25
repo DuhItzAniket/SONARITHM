@@ -30,7 +30,9 @@ use std::time::Instant;
 use sonarithm_app::ipc::{Reply, Request};
 use sonarithm_app::settings::GpuPreference;
 use sonarithm_app::{App, AppConfig, AudioOutput, EventSink};
-use tauri::{DragDropEvent, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    AppHandle, DragDropEvent, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
 
 use crate::channels::Router;
 use crate::close::{Closing, Decision};
@@ -141,7 +143,13 @@ fn main() -> ExitCode {
         Ok(app) => app,
         Err(err) => return fail(&format!("could not start: {err}")),
     };
-    app.run(|handle, event| match event {
+    app.run(on_event);
+    ExitCode::SUCCESS
+}
+
+/// Ends the app, asks before the window closes and hands over dropped files.
+fn on_event(handle: &AppHandle, event: RunEvent) {
+    match event {
         RunEvent::Exit => {
             // The autosaves go only if the UI said that the window may close. The system
             // may end the app without asking (signing out), and a page may not answer:
@@ -183,8 +191,7 @@ fn main() -> ExitCode {
             }
         }
         _ => {}
-    });
-    ExitCode::SUCCESS
+    }
 }
 
 /// The window title until the page sets its own: the product name, which is not translated

@@ -46,11 +46,10 @@ impl Running {
     }
 
     fn send(&mut self, command: &str, args: Value) -> Result<Value, IpcError> {
-        let request = if args.is_null() {
-            json!({ "command": command })
-        } else {
-            json!({ "command": command, "args": args })
-        };
+        let mut request = json!({ "command": command });
+        if !args.is_null() {
+            request["args"] = args;
+        }
         self.app.dispatch_json(&request.to_string())
     }
 
@@ -357,10 +356,14 @@ fn b05_t09_an_unanswered_recovery_offer_survives_a_save_and_a_clean_exit() {
         fourth.ok("project_discard_recovery", Value::Null)["autosaves"]
             .as_array()
             .unwrap()
-            .is_empty()
+            .is_empty(),
+        "all are deleted"
     );
     fourth.app.shutdown();
-    assert!(Running::start(dir.path()).offered().is_empty());
+    assert!(
+        Running::start(dir.path()).offered().is_empty(),
+        "nothing is offered"
+    );
 }
 
 #[test]
@@ -429,7 +432,7 @@ fn b05_t09_autosaves_of_older_versions_are_offered_too() {
     assert_eq!(offered.len(), 1);
     next.recover(&offered[0]["id"]);
     assert_eq!(next.spec(), spec("older"));
-    assert!(next.offered().is_empty());
+    assert!(next.offered().is_empty(), "nothing is offered");
 }
 
 /// The first dataset's manifest entry in the project file at `path`.
@@ -544,7 +547,7 @@ fn with_link(from: &Path, to: &Path, link: &str) {
     let mut out = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
     for index in 0..archive.len() {
         let mut member = archive.by_index(index).unwrap();
-        let name = member.name().to_owned();
+        let name = member.name().unwrap().into_owned();
         let mut bytes = Vec::new();
         member.read_to_end(&mut bytes).unwrap();
         if name == "manifest.json" {
@@ -638,10 +641,13 @@ fn b05_t09_a_window_closed_without_an_answer_keeps_the_work() {
     next.save_as(&dir.path().join("p.sonarithm"), true);
     next.app.leave();
     let mut third = Running::start(dir.path());
-    assert!(third.offered().is_empty());
+    assert!(third.offered().is_empty(), "nothing is offered");
     third.open(&csv(dir.path(), "temps.csv"));
     third.app.leave();
-    assert!(Running::start(dir.path()).offered().is_empty());
+    assert!(
+        Running::start(dir.path()).offered().is_empty(),
+        "nothing is offered"
+    );
 }
 
 #[test]
@@ -652,7 +658,7 @@ fn b05_t09_a_held_autosave_cannot_be_taken_by_another_copy() {
     let (one, other) = (Autosaves::new(root.clone()), Autosaves::new(root));
     let id = one.earlier()[0].id;
     let held = one.open_earlier(id).unwrap();
-    assert!(other.earlier().is_empty());
+    assert!(other.earlier().is_empty(), "nothing is offered");
     assert!(other.open_earlier(id).is_none());
     other.discard_earlier();
     assert!(
@@ -660,5 +666,5 @@ fn b05_t09_a_held_autosave_cannot_be_taken_by_another_copy() {
         "still there for the copy that reads it"
     );
     held.discard();
-    assert!(one.earlier().is_empty());
+    assert!(one.earlier().is_empty(), "nothing is offered");
 }
