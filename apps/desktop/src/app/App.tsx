@@ -50,13 +50,11 @@ import { dropped, fileName, isImage, isProject } from "../open/model.ts";
 import { EditorBridge, SpecContext } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
-import type { Recompiler } from "../spec/recompile.ts";
 import {
   readsDataset,
   recompileSpeech,
   specRecompiler,
 } from "../spec/recompile.ts";
-import type { Recompiled } from "../spec/store.ts";
 import { SpecStore } from "../spec/store.ts";
 import { FileMenu } from "../project/FileMenu.tsx";
 import { keepFocusOn } from "../project/focus.ts";
@@ -127,7 +125,7 @@ export function App({
   }, [client, gpuFallback, announcer, t]);
   // Play waits for a compile of corrected data (F-246), unless all audio was stopped
   // meanwhile (A11Y-15).
-  const recompiler = useRef<Recompiler<Recompiled | null> | null>(null);
+  const recompiler = useRef<ReturnType<typeof specRecompiler> | null>(null);
   const stops = useRef(0);
   const beforePlay = useCallback(async () => {
     const before = stops.current;
@@ -276,17 +274,30 @@ export function App({
   // A chart's corrections changed (an edit, an undo or redo, an import): the applied spec is
   // compiled again if it reads that dataset, so Play gives the corrected values; never the
   // editor's unapplied draft. Nothing is said when it succeeds (F-246).
-  const loaded = useRef(false);
+  const playback = useRef(transportView.state);
   useLayoutEffect(() => {
-    loaded.current = transportView.state?.loaded === true;
+    playback.current = transportView.state;
   });
+  const leaving = useRef(false);
   useEffect(() => {
     if (client === null || spec === null) return;
     const { store } = spec;
-    const own = specRecompiler(store, (result) => {
-      const said = recompileSpeech(t, result, loaded.current);
-      if (said !== null) announcer.announce(said);
-    });
+    const own = specRecompiler(
+      store,
+      {
+        playing: () => playback.current?.status === "playing",
+        monitoring: () => playback.current?.live === true,
+        leaving: () => leaving.current,
+      },
+      (news) => {
+        const said = recompileSpeech(
+          t,
+          news,
+          playback.current?.loaded === true,
+        );
+        if (said !== null) announcer.announce(said);
+      },
+    );
     recompiler.current = own;
     const unsubscribe = client.subscribe("app", (event) => {
       if (
@@ -302,6 +313,11 @@ export function App({
       recompiler.current = null;
     };
   }, [client, spec, announcer, t]);
+  // A compile that waited for live monitoring to end goes on now.
+  const monitoring = transportView.state?.live === true;
+  useEffect(() => {
+    if (!monitoring) recompiler.current?.resume();
+  }, [monitoring]);
   const showSpec = () => {
     flushSync(() => {
       setWorkspaceTab("spec");
@@ -377,6 +393,10 @@ export function App({
       if (spec?.store.snapshot().text?.includes('"soundfont"') === true) {
         void spec.store.recompile().catch(() => undefined);
       }
+    },
+    onLeaving: (on) => {
+      leaving.current = on;
+      if (!on) recompiler.current?.resume();
     },
     hasDraft: () =>
       spec?.bridge.hasUnapplied(spec.store.snapshot().text) ?? false,

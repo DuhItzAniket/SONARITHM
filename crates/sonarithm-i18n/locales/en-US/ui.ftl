@@ -542,6 +542,10 @@ ui-spec-not-applied = Spec not applied: { $cause }
 ui-spec-applied-compile-failed = Spec applied, but it could not be compiled: { $cause }
 # A part of the app that loads on demand failed to load; $name is the part.
 ui-chunk-failed = { $name } could not load: { $cause } Close SONARITHM and start it again to retry.
+# Corrections made while a live stream is monitored: said once, politely.
+ui-recompile-held = Corrections are kept and will be heard after live monitoring stops.
+# The compile after a correction paused playback; may be followed by ui-recompile-warnings.
+ui-recompile-paused = Playback paused to use the corrected values.
 # A chart's corrections changed (an edit, an undo or redo, an import), so the applied spec was
 # compiled again with them. Said only for new warnings and failures; $detail and $cause are the
 # first diagnostic's code and message.

@@ -84,7 +84,8 @@ const SPEC = JSON.stringify(
  * (file names that exist). A project whose name has "missing" in it is refused, one with
  * "unavailable" has linked data that changed, and `__SONARITHM_MOCK_SAVE_FAILS__` makes
  * every save fail. `__SONARITHM_MOCK_RECOVERY_DELAY__` delays the replies about recovery,
- * in milliseconds.
+ * in milliseconds, and `__SONARITHM_MOCK_OPEN_DELAY__` the reply of `project_open`, whose
+ * project is already the session's by then.
  */
 export function mockProject(session: MockSession): MockProject {
   let name = "Untitled";
@@ -335,8 +336,17 @@ export function mockProject(session: MockSession): MockProject {
         window,
         "__SONARITHM_MOCK_RECOVERY_DELAY__",
       );
-      return typeof delay === "number" && command.includes("recovery")
-        ? new Promise((resolve) => setTimeout(resolve, delay))
+      const slow: unknown = Reflect.get(
+        window,
+        "__SONARITHM_MOCK_OPEN_DELAY__",
+      );
+      const wait = command.includes("recovery")
+        ? delay
+        : command === "project_open"
+          ? slow
+          : null;
+      return typeof wait === "number"
+        ? new Promise((resolve) => setTimeout(resolve, wait))
         : Promise.resolve();
     },
     after: ({ command }) => {
