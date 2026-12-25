@@ -163,7 +163,10 @@ export default function SpecEditor({
       timer.current = null;
       // An empty editor has nothing to check: clear the list rather than keep an old one.
       if (draft.trim() === "") store.clearChecked(draft);
-      else void store.validate(draft);
+      // A compile has checked this very text, and knows more than a validation does.
+      else if (store.snapshot().checked?.text !== draft) {
+        void store.validate(draft);
+      }
     }, VALIDATE_AFTER_MS);
     return () => {
       if (timer.current !== null) clearTimeout(timer.current);

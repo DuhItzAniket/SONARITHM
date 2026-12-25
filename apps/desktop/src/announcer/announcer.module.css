@@ -4,6 +4,9 @@
 /* The live regions are read, not seen (the announcement log shows the same text). */
 .hidden {
   position: absolute;
+  /* Not below the frame, where it would make the page one pixel taller than the window. */
+  inset-block-start: 0;
+  inset-inline-start: 0;
   overflow: hidden;
   inline-size: 1px;
   block-size: 1px;
