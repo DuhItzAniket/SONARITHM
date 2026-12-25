@@ -8,17 +8,19 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { SOURCE_LOCALE, createLocalizer } from "@sonarithm/i18n";
-import type { ProjectSummary } from "@sonarithm/ipc";
 
 import type { Outcome, ProjectPort } from "../src/project/flow.ts";
 import { ProjectFlow } from "../src/project/flow.ts";
 import {
+  dataChoice,
+  projectNotes,
   recentEntries,
   saveTarget,
   unsavedText,
   windowTitle,
 } from "../src/project/model.ts";
 import { outcomeSpeech } from "../src/project/speech.ts";
+import type { ProjectSummary } from "../src/project/wire.ts";
 
 const dir = new URL(
   "../../../crates/sonarithm-i18n/locales/en-US/",
@@ -37,6 +39,9 @@ function project(over: Partial<ProjectSummary> = {}): ProjectSummary {
     name: "Temperatures",
     fileName: "Temperatures.sonarithm",
     unsaved: false,
+    unsavedWork: false,
+    embedsData: true,
+    needsDataChoice: false,
     specs: ["main"],
     activeSpec: "main",
     datasets: [],
@@ -45,8 +50,13 @@ function project(over: Partial<ProjectSummary> = {}): ProjectSummary {
   };
 }
 
-const CHANGED = project({ unsaved: true });
-const UNNAMED = project({ name: "Untitled", fileName: null, unsaved: true });
+const CHANGED = project({ unsaved: true, unsavedWork: true });
+const UNNAMED = project({
+  name: "Untitled",
+  fileName: null,
+  unsaved: true,
+  unsavedWork: true,
+});
 
 /** A flow over a scripted app core that records what it was asked to do. */
 function setup(
@@ -58,6 +68,19 @@ function setup(
   const outcomes: Outcome[] = [];
   const replaced: ProjectSummary[] = [];
   const port: ProjectPort = {
+    // The app core knows the project; one it cannot describe rejects.
+    current: () =>
+      start === null
+        ? Promise.reject(new Error("No answer."))
+        : Promise.resolve(flow.snapshot().project ?? start),
+    recover: (id) => {
+      calls.push(`recover ${String(id)}`);
+      return Promise.resolve(UNNAMED);
+    },
+    chooseData: (embed) => {
+      calls.push(`data ${String(embed)}`);
+      return Promise.resolve(project({ embedsData: embed }));
+    },
     create: () => {
       calls.push("create");
       return Promise.resolve(UNNAMED);
@@ -265,7 +288,11 @@ test("a refused Save as keeps the form open with the reason, again for a repeat"
 });
 
 test("without a spec there is nothing to save: it says why, and offers only to discard", async () => {
-  const empty = project({ activeSpec: null, unsaved: true });
+  const empty = project({
+    activeSpec: null,
+    unsaved: true,
+    unsavedWork: true,
+  });
   const saving = setup(empty);
   assert.equal(await saving.flow.save(), false);
   assert.equal(await saving.flow.saveAs(), false);
@@ -358,9 +385,218 @@ test("outcomes are said by file name, with what is missing", () => {
     say({ kind: "saved", project: project(), draft: true }),
     "Temperatures.sonarithm saved, without the edits in the Spec tab that are not applied.",
   );
-  const missing = { id: "d1", name: "a.csv", linked: true, available: false };
+  const missing = {
+    id: "d1",
+    name: "a.csv",
+    linked: true,
+    canLink: true,
+    available: false,
+  };
   assert.equal(
     say({ kind: "opened", project: project({ datasets: [missing] }) }),
     "Temperatures opened. One linked data file is unavailable.",
+  );
+});
+
+test("a file that was only opened is no work to lose: nothing is asked", async () => {
+  const opened = project({ fileName: null, unsaved: true, activeSpec: null });
+  const { flow, calls } = setup(opened);
+  assert.equal(await flow.mayClose(), true);
+  assert.equal(await flow.create(), true);
+  assert.deepEqual(calls, ["create"]);
+  assert.equal(unsavedText(t, opened), "No changes yet");
+});
+
+test("the question follows what the app core says now, not the last event", async () => {
+  const { flow } = setup(project(), {
+    current: () => Promise.resolve(CHANGED),
+  });
+  const done = flow.create();
+  await settled();
+  assert.equal(kind(flow), "unsaved");
+  flow.answerUnsaved("cancel");
+  assert.equal(await done, false);
+});
+
+const NEW_DATA = project({
+  unsaved: true,
+  unsavedWork: true,
+  embedsData: null,
+  needsDataChoice: true,
+});
+
+test("rfc_0002_15 Save asks once about new data, and Cancel writes nothing", async () => {
+  const { flow, calls, outcomes } = setup(NEW_DATA);
+  let done = flow.save();
+  await settled();
+  assert.deepEqual(flow.snapshot().prompt, { kind: "data" });
+  flow.answerData(null);
+  assert.equal(await done, false);
+  assert.deepEqual([calls, outcomes], [[], []]);
+  assert.deepEqual(flow.snapshot(), { project: NEW_DATA, prompt: null });
+  done = flow.save();
+  await settled();
+  flow.answerData(false);
+  assert.equal(await done, true);
+  assert.deepEqual(calls, ["data false", "save"]);
+});
+
+test("rfc_0002_15 data the UI had not heard of is still asked about", async () => {
+  let refused = false;
+  const { flow, calls } = setup(CHANGED, {
+    save: () => {
+      calls.push("save");
+      if (refused) return Promise.resolve(project());
+      refused = true;
+      return Promise.reject(refusal("SNR-APP-101", "Choose."));
+    },
+  });
+  const done = flow.save();
+  await settled();
+  assert.deepEqual(flow.snapshot().prompt, { kind: "data" });
+  flow.answerData(true);
+  assert.equal(await done, true);
+  assert.deepEqual(calls, ["save", "data true", "save"]);
+});
+
+test("cancelling the data question cancels closing the window too", async () => {
+  const { flow, calls } = setup(NEW_DATA);
+  const done = flow.mayClose();
+  await settled();
+  flow.answerUnsaved("save");
+  await settled();
+  flow.answerData(null);
+  assert.equal(await done, false);
+  assert.deepEqual(calls, []);
+});
+
+test("closing is acknowledged at once, and an open question stays in front", async () => {
+  const { flow, outcomes } = setup(CHANGED);
+  let acknowledged = 0;
+  const acknowledge = () => {
+    acknowledged += 1;
+  };
+  const first = flow.mayClose(acknowledge);
+  assert.equal(acknowledged, 1, "before anything is asked");
+  await settled();
+  // The user presses the close button again.
+  assert.equal(await flow.mayClose(acknowledge), false);
+  assert.equal(acknowledged, 2, "the host never takes the page for a hung one");
+  assert.deepEqual(outcomes, [{ kind: "answerFirst" }]);
+  flow.answerUnsaved("discard");
+  assert.equal(await first, true);
+});
+
+test("closing waits for a save, unacknowledged, so one that hangs cannot trap the user", async () => {
+  let finish: (saved: ProjectSummary) => void = () => undefined;
+  const { flow } = setup(CHANGED, {
+    save: () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    current: () => Promise.reject(new Error("No answer.")),
+  });
+  const saving = flow.save();
+  await settled();
+  let acknowledged = false;
+  const closing = flow.mayClose(() => {
+    acknowledged = true;
+  });
+  await settled();
+  assert.equal(acknowledged, false);
+  finish(project());
+  assert.equal(await saving, true);
+  assert.equal(await closing, true, "saved, so there is nothing to ask");
+  assert.equal(acknowledged, true);
+});
+
+test("recovered work replaces the session only after the question, and says to save it", async () => {
+  const { flow, calls, outcomes, replaced } = setup(CHANGED);
+  let done = flow.recover(3);
+  await settled();
+  flow.answerUnsaved("cancel");
+  assert.equal(await done, false);
+  assert.deepEqual([calls, outcomes, replaced], [[], [], []]);
+  done = flow.recover(3);
+  await settled();
+  flow.answerUnsaved("discard");
+  assert.equal(await done, true);
+  assert.deepEqual(calls, ["recover 3"]);
+  assert.equal(replaced.length, 1);
+  const [outcome] = outcomes;
+  assert.ok(outcome);
+  assert.equal(
+    outcomeSpeech(t, outcome).text,
+    "The work is recovered. Save it to keep it.",
+  );
+});
+
+test("a dialog that opens a project shows the failure itself, so it is said once", async () => {
+  const { flow, outcomes } = setup(project(), {
+    open: () => Promise.reject(new Error("`x.sonarithm` is damaged.")),
+  });
+  const causes: string[] = [];
+  assert.equal(
+    await flow.open("C:/w/x.sonarithm", (cause) => causes.push(cause)),
+    false,
+  );
+  assert.deepEqual(causes, ["`x.sonarithm` is damaged."]);
+  assert.deepEqual(outcomes, []);
+});
+
+const note = (code: string, message: string) => ({
+  severity: "warning",
+  code,
+  rules: [],
+  message,
+  pointer: null,
+});
+
+test("a save names the file it could not link to", () => {
+  const saved = project({
+    diagnostics: [note("SNR-APP-034", "No link to `a.csv`.")],
+  });
+  assert.equal(
+    outcomeSpeech(t, { kind: "saved", project: saved, draft: false }).text,
+    "Temperatures.sonarithm saved. No link to `a.csv`.",
+  );
+});
+
+test("a note about unavailable data goes once it is relinked", () => {
+  const data = (available: boolean) => ({
+    id: "d1",
+    name: "a.csv",
+    linked: true,
+    canLink: true,
+    available,
+  });
+  const diagnostics = [
+    note("SNR-APP-034", "The linked data `a.csv` has changed."),
+    note("SNR-APP-035", "Parts are unknown."),
+  ];
+  const codes = (available: boolean) =>
+    projectNotes(project({ diagnostics, datasets: [data(available)] })).map(
+      ({ code }) => code,
+    );
+  assert.deepEqual(codes(false), ["SNR-APP-034", "SNR-APP-035"]);
+  assert.deepEqual(codes(true), ["SNR-APP-035"]);
+});
+
+test("data that came from no file is never offered as a link", () => {
+  const data = (canLink: boolean) => ({
+    id: "d1",
+    name: "a",
+    linked: false,
+    canLink,
+    available: true,
+  });
+  assert.deepEqual(dataChoice(project()), { offered: false, always: 0 });
+  assert.deepEqual(dataChoice(project({ datasets: [data(false)] })), {
+    offered: false,
+    always: 1,
+  });
+  assert.deepEqual(
+    dataChoice(project({ datasets: [data(true), data(false)] })),
+    { offered: true, always: 1 },
   );
 });

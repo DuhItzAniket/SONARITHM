@@ -1,20 +1,15 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import {
-  Button,
-  DialogActions,
-  ModalDialog,
-  Radio,
-  RadioGroup,
-  TextField,
-} from "@sonarithm/ui";
+import { Button, DialogActions, ModalDialog, TextField } from "@sonarithm/ui";
 import { save } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
 
 import { useLocalizer } from "../i18n.ts";
 import { PROJECT_EXTENSION } from "../open/model.ts";
+import { DataChoiceFields } from "./DataChoice.tsx";
 import type { Prompt, SaveFailure, SaveRequest } from "./flow.ts";
+import type { DataChoice } from "./model.ts";
 import { saveTarget } from "./model.ts";
 import styles from "./project.module.css";
 
@@ -24,16 +19,18 @@ type SaveAsPrompt = Extract<Prompt, { kind: "saveAs" | "replace" }>;
 function SaveAsForm({
   failure,
   suggested,
+  choice,
   startsEmbedded,
   onAnswer,
 }: {
   readonly failure: SaveFailure | null;
+  readonly choice: DataChoice;
   readonly suggested: string;
   readonly startsEmbedded: boolean;
   readonly onAnswer: (request: SaveRequest | null) => void;
 }) {
   const t = useLocalizer();
-  const [data, setData] = useState(startsEmbedded ? "embed" : "link");
+  const [embed, setEmbed] = useState(startsEmbedded);
   const [path, setPath] = useState("");
   // The OS dialog's own failure; the app core's comes from the flow.
   const [chooseFailure, setChooseFailure] = useState<SaveFailure | null>(null);
@@ -43,7 +40,7 @@ function SaveAsForm({
     const target = saveTarget(chosen, from);
     if (target === null) return;
     setChooseFailure(null);
-    onAnswer({ ...target, embed: data === "embed" });
+    onAnswer({ ...target, embed });
   };
 
   const choose = () => {
@@ -81,18 +78,7 @@ function SaveAsForm({
       }}
     >
       {/* The choice decides who can read the data, so it comes first. */}
-      <RadioGroup
-        label={t.format("ui-project-data")}
-        value={data}
-        onChange={setData}
-      >
-        <Radio value="embed" description={t.format("ui-project-embed-note")}>
-          {t.format("ui-project-embed")}
-        </Radio>
-        <Radio value="link" description={t.format("ui-project-link-note")}>
-          {t.format("ui-project-link")}
-        </Radio>
-      </RadioGroup>
+      <DataChoiceFields choice={choice} embed={embed} onChange={setEmbed} />
       <Button onPress={choose}>{t.format("ui-project-choose")}</Button>
       <TextField
         label={t.format("ui-project-path")}
@@ -132,6 +118,7 @@ function SaveAsForm({
 export function SaveAsDialog({
   prompt,
   suggested,
+  choice,
   startsEmbedded,
   onAnswer,
   onReplace,
@@ -139,6 +126,7 @@ export function SaveAsDialog({
   readonly prompt: SaveAsPrompt | null;
   /** The file name the save dialog suggests, without its extension. */
   readonly suggested: string;
+  readonly choice: DataChoice;
   /** Whether "Include the data" is chosen at first. */
   readonly startsEmbedded: boolean;
   readonly onAnswer: (request: SaveRequest | null) => void;
@@ -160,6 +148,7 @@ export function SaveAsDialog({
           <SaveAsForm
             failure={prompt?.kind === "saveAs" ? prompt.failure : null}
             suggested={suggested}
+            choice={choice}
             startsEmbedded={startsEmbedded}
             onAnswer={onAnswer}
           />

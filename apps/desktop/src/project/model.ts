@@ -6,9 +6,10 @@
  * project: its name, file, unsaved flag and datasets (09 §3).
  */
 import type { Localizer } from "@sonarithm/i18n";
-import type { ProjectSummary, RecentProject } from "@sonarithm/ipc";
+import type { DiagnosticInfo, RecentProject } from "@sonarithm/ipc";
 
 import { PROJECT_EXTENSION, fileName, isProject } from "../open/model.ts";
+import type { ProjectDataset, ProjectSummary } from "./wire.ts";
 
 /** The name the app core gives a project that has none yet; it is shown translated. */
 const UNTITLED = "Untitled";
@@ -27,9 +28,12 @@ export function projectName(
   return project.name;
 }
 
-/** The unsaved state in words, never by colour alone (DL-X08). */
+/**
+ * The unsaved state in words, never by colour alone (DL-X08). It says "unsaved" exactly
+ * when closing would ask, so a file that was only opened is no change.
+ */
 export function unsavedText(t: Localizer, project: ProjectSummary): string {
-  if (project.unsaved) return t.format("ui-project-unsaved");
+  if (project.unsavedWork) return t.format("ui-project-unsaved");
   return t.format(
     project.fileName === null ? "ui-project-unchanged" : "ui-project-saved",
   );
@@ -41,7 +45,7 @@ export function windowTitle(
   project: ProjectSummary | null,
 ): string {
   return t.format(
-    project?.unsaved === true
+    project?.unsavedWork === true
       ? "ui-project-window-title-unsaved"
       : "ui-project-window-title",
     { name: projectName(t, project) },
@@ -115,7 +119,43 @@ export function recentEntries(
   });
 }
 
-/** How many of a project's linked data files are unavailable. */
-export function unavailableCount(project: ProjectSummary): number {
-  return project.datasets.filter((d) => d.linked && !d.available).length;
+/** The project's linked data files that are unavailable. */
+export function unavailable(
+  project: ProjectSummary,
+): readonly ProjectDataset[] {
+  return project.datasets.filter((d) => d.linked && !d.available);
+}
+
+/** Linked data is unavailable (RFC-0002 §4), named in the message. */
+const LINKED_DATA = "SNR-APP-034";
+
+/**
+ * What the project's diagnostics still have to say. One about unavailable data goes once
+ * that data is relinked; the app core keeps it until the next save.
+ */
+export function projectNotes(
+  project: ProjectSummary,
+): readonly DiagnosticInfo[] {
+  const missing = unavailable(project);
+  return project.diagnostics.filter(
+    ({ code, message }) =>
+      code !== LINKED_DATA ||
+      missing.some(({ name }) => message.includes(`\`${name}\``)),
+  );
+}
+
+/** What Save as and Save may ask about the project's data. */
+export interface DataChoice {
+  /** Whether there is a choice: some of the data came from a file. */
+  readonly offered: boolean;
+  /** How many datasets came from no file, so they are saved with the project anyway. */
+  readonly always: number;
+}
+
+export function dataChoice(project: ProjectSummary | null): DataChoice {
+  const datasets = project?.datasets ?? [];
+  return {
+    offered: datasets.some((d) => d.canLink),
+    always: datasets.filter((d) => !d.canLink).length,
+  };
 }

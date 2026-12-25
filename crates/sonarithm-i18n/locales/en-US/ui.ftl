@@ -342,11 +342,13 @@ ui-audify-apply-blocked = This speed-up will not compile, so it cannot be applie
 
 command-app-palette = Show the command palette
 command-file-new = New project
-command-file-open = Open a data or chart file…
+command-file-open = Open a project, data or chart file…
+command-file-open-recent = Open a recent project…
 command-file-save = Save the project
 command-file-save-as = Save the project as
 command-file-export = Export audio
 command-data-new-function = New function…
+command-data-relink = Check and relink linked data…
 command-edit-undo = Undo
 command-edit-redo = Redo
 command-edit-find = Find in this region
@@ -877,15 +879,15 @@ ui-stream-control-failed =
 ## Opening a data or chart file (C01-T13; keyboard-and-navigation §5.13). Only file names
 ## are shown or said, never paths.
 
-ui-open-title = Open a data or chart file
+ui-open-title = Open a project, data or chart file
 ui-open-path = File
-ui-open-path-hint = The full path of a data file (CSV, TSV, JSON, Parquet, Arrow, XLSX, ODS) or a chart file (SVG, PDF, HTML, PPTX, DOCX, or chart JSON).
+ui-open-path-hint = The full path of a project (.sonarithm), a data file (CSV, TSV, JSON, Parquet, Arrow, XLSX, ODS) or a chart file (SVG, PDF, HTML, PPTX, DOCX, or chart JSON).
 ui-open-choose = Choose…
 ui-open-open = Open
+ui-open-filter-all = Projects, data and charts
 ui-open-filter-data = Data files
 ui-open-filter-chart = Chart files
 ui-open-filter-project = SONARITHM projects
-ui-open-project-refused = Open projects from Project → Open.
 ui-open-image-refused = Open chart images with "Open chart image…": they need a calibration first.
 # $name is the file that opened from a drop of several files.
 ui-open-one-at-a-time = Only one file opens at a time: { $name } is opening.
@@ -904,6 +906,7 @@ ui-open-template-failed = { $name } opened, but its chart spec could not be appl
 ui-file-menu = File
 ui-file-recent = Open recent
 ui-file-recent-none = No recent projects
+ui-file-recent-title = Open a recent project
 # Two recent projects share a file name, so each says which it is.
 ui-file-recent-same = { $name }, { $index } of { $total }
 
@@ -922,10 +925,17 @@ ui-project-opened-unavailable =
         [one] { $name } opened. One linked data file is unavailable.
        *[other] { $name } opened. { $count } linked data files are unavailable.
     }
+# The project's diagnostics are listed in the Project region.
+ui-project-opened-notes = The Project region has notes about it.
 ui-project-save-done = { $name } saved.
 ui-project-save-done-draft = { $name } saved, without the edits in the Spec tab that are not applied.
 ui-project-failed = The project was not saved. { $cause }
 ui-project-open-failed = The project was not opened. { $cause }
+# The window was asked to close while a dialog waits for an answer.
+ui-project-answer-first = The window stays open until you answer this dialog.
+# The project opened, but its spec did not compile, so there is nothing to play. $detail is
+# the first error.
+ui-project-not-compiled = The project's spec could not be compiled. { $detail }
 ui-project-no-spec = This project has no spec yet, so it cannot be saved. Quick spec in the command palette makes one.
 
 # Save as: what happens to the data, in plain words.
@@ -935,6 +945,15 @@ ui-project-embed = Include the data
 ui-project-embed-note = The data is copied into the project file. Anyone you give the file to can read it.
 ui-project-link = Link to the data files
 ui-project-link-note = The project keeps only where the files are, starting from its own folder, so it can hold folder names. It needs those files to stay where they are, unchanged. Anyone you give it to needs them too.
+# Data that came from no file, such as a function or recovered work.
+ui-project-data-always =
+    { $count ->
+        [one] One dataset came from no file, so it is saved in the project either way.
+       *[other] { $count } datasets came from no file, so they are saved in the project either way.
+    }
+# Save met data that was never saved with this project.
+ui-project-data-title = Include the new data in { $name }?
+ui-project-data-body = The project has data that has not been saved with it before. Your choice is used for this save and the next ones. Data already saved stays as it is.
 ui-project-path = File
 ui-project-path-hint = The full path of the project file. It ends in .sonarithm.
 ui-project-choose = Choose where to save…
@@ -952,13 +971,44 @@ ui-project-ask-no-spec-title = Discard the changes to { $name }?
 ui-project-dont-save = Don't save
 ui-project-discard = Discard
 
-# Work left by a session that did not close properly.
+# The Project region (B05-T09). $name is a data file's name.
+ui-project-unavailable = Unavailable data
+ui-project-relink = Check and relink this file
+ui-project-notes = Notes
+
+# Checking a linked file the project could not verify (RFC-0008 §6, ADR-0017). $rows is the
+# file's row count now, $total the one the project recorded.
+ui-relink-title = Relink { $name }?
+ui-relink-older = This data could not be verified against the project: the project has no record of the file's contents to compare it with.
+ui-relink-changed = This file has changed since the project was saved.
+ui-relink-rows = It has { $rows } rows now; the project recorded { $total }.
+ui-relink-rows-differ = The number of rows has changed.
+ui-relink-effect = If you relink it, SONARITHM uses the file as it is now. Relinking changes the project: save it to keep the link, or close it without saving to undo.
+ui-relink-relink = Relink
+ui-relink-none = No linked data is unavailable.
+ui-relink-choose = Check and relink linked data
+
+# Work left by sessions that did not close properly: $count is how many.
 ui-recovery-title = Recovered work
-ui-recovery-offer = SONARITHM did not close properly last time. Work from { $time } can be recovered. Its last changes may be missing.
-ui-recovery-recover = Recover
-ui-recovery-discard = Discard it
+ui-recovery-announce =
+    { $count ->
+        [one] SONARITHM did not close properly last time. The Project region offers the work it had not saved.
+       *[other] SONARITHM did not close properly { $count } times. The Project region offers the work it had not saved.
+    }
+ui-recovery-offer = SONARITHM did not close properly. The last changes may be missing from this work.
+ui-recovery-recover = Recover the work from { $time }
+ui-recovery-discard =
+    { $count ->
+        [one] Discard the recovered work…
+       *[other] Discard all recovered work…
+    }
 ui-recovery-discard-title = Discard the recovered work?
-ui-recovery-discard-body = It is deleted and cannot be brought back.
+ui-recovery-discard-body =
+    { $count ->
+        [one] It is deleted and cannot be brought back.
+       *[other] The work of { $count } sessions is deleted and cannot be brought back.
+    }
+ui-recovery-discard-now = Discard
 ui-recovery-recovered = The work is recovered. Save it to keep it.
 ui-recovery-discarded = The recovered work is deleted.
 ui-recovery-failed = The work could not be recovered. { $cause }

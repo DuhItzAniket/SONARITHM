@@ -5,7 +5,7 @@ import type { Localizer } from "@sonarithm/i18n";
 
 import type { Announcement } from "../announcer/announcer.ts";
 import type { Outcome } from "./flow.ts";
-import { projectName, unavailableCount } from "./model.ts";
+import { projectNotes, projectName, unavailable } from "./model.ts";
 
 /** What is said for an outcome of the project flow, once. File names only (rule 9). */
 export function outcomeSpeech(t: Localizer, outcome: Outcome): Announcement {
@@ -16,25 +16,38 @@ export function outcomeSpeech(t: Localizer, outcome: Outcome): Announcement {
       return status(t.format("ui-project-new-done"));
     case "opened": {
       const name = projectName(t, outcome.project);
-      const count = unavailableCount(outcome.project);
-      return status(
+      const count = unavailable(outcome.project).length;
+      const notes = projectNotes(outcome.project).length;
+      const text =
         count === 0
           ? t.format("ui-project-opened", { name })
           : t.format("ui-project-opened-unavailable", {
               name,
               count: { number: count },
-            }),
+            });
+      // Each unavailable file has its own note, so only further ones are worth a word.
+      return status(
+        notes > count ? `${text} ${t.format("ui-project-opened-notes")}` : text,
       );
     }
-    case "saved":
-      return status(
-        t.format(
-          outcome.draft ? "ui-project-save-done-draft" : "ui-project-save-done",
-          { name: outcome.project.fileName ?? projectName(t, outcome.project) },
-        ),
+    case "recovered":
+      return status(t.format("ui-recovery-recovered"));
+    case "saved": {
+      const text = t.format(
+        outcome.draft ? "ui-project-save-done-draft" : "ui-project-save-done",
+        { name: outcome.project.fileName ?? projectName(t, outcome.project) },
       );
+      // A save warns only about data it could not link to; the message names the file.
+      return status(
+        [text, ...outcome.project.diagnostics.map((d) => d.message)].join(" "),
+      );
+    }
     case "noSpec":
       return alert(t.format("ui-project-no-spec"));
+    case "answerFirst":
+      return alert(t.format("ui-project-answer-first"));
+    case "recoverFailed":
+      return alert(t.format("ui-recovery-failed", { cause: outcome.cause }));
     case "saveFailed":
       return alert(t.format("ui-project-failed", { cause: outcome.cause }));
     case "openFailed":

@@ -1,18 +1,31 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { ProjectSummary } from "@sonarithm/ipc";
-
 import type { SaveTarget } from "./model.ts";
+import type { ProjectSummary } from "./wire.ts";
 
 /** The app core's code for a file that exists and may not be replaced unasked. */
 const FILE_EXISTS = "SNR-APP-023";
+/** Its code for a save with data nobody was asked about (RFC-0002 §15). */
+const DATA_CHOICE = "SNR-APP-101";
+
+/**
+ * How long a question waits for the app core to describe the project. After that it is
+ * asked about what is known, so a command that never ends cannot trap the user.
+ */
+export const CURRENT_WITHIN_MS = 2000;
 
 /** What the flow needs from the app core; the adapter turns each into a command. */
 export interface ProjectPort {
+  /** The project now. */
+  current(): Promise<ProjectSummary>;
   create(): Promise<ProjectSummary>;
   open(path: string): Promise<ProjectSummary>;
   openRecent(index: number): Promise<ProjectSummary>;
+  /** Work an earlier session left, by its ID. */
+  recover(id: number): Promise<ProjectSummary>;
+  /** Records whether new data goes into the file; writes nothing. */
+  chooseData(embed: boolean): Promise<ProjectSummary>;
   save(): Promise<ProjectSummary>;
   saveAs(
     path: string,
@@ -44,6 +57,8 @@ export type Prompt =
       readonly draft: boolean;
     }
   | { readonly kind: "saveAs"; readonly failure: SaveFailure | null }
+  /** Save has data that was never saved with the project. */
+  | { readonly kind: "data" }
   /** Over Save as, which stays open under it. */
   | { readonly kind: "replace"; readonly name: string };
 
@@ -58,14 +73,17 @@ export interface SaveRequest extends SaveTarget {
 export type Outcome =
   | { readonly kind: "created"; readonly project: ProjectSummary }
   | { readonly kind: "opened"; readonly project: ProjectSummary }
+  | { readonly kind: "recovered"; readonly project: ProjectSummary }
   | {
       readonly kind: "saved";
       readonly project: ProjectSummary;
       readonly draft: boolean;
     }
   | { readonly kind: "noSpec" }
+  /** The window cannot close while a question is open. */
+  | { readonly kind: "answerFirst" }
   | {
-      readonly kind: "saveFailed" | "openFailed";
+      readonly kind: "saveFailed" | "openFailed" | "recoverFailed";
       readonly cause: string;
     };
 
@@ -107,14 +125,21 @@ export class ProjectFlow {
   private readonly listeners = new Set<() => void>();
   private answer: ((value: unknown) => void) | null = null;
   private busy = false;
+  private asked = 0;
   private failures = 0;
   private readonly port: ProjectPort;
-  private readonly events: FlowEvents;
-  private readonly hasDraft: () => boolean;
+  private events: FlowEvents;
+  private hasDraft: () => boolean;
 
   /** `hasDraft` says whether the Spec tab has edits the app core has never seen. */
   constructor(port: ProjectPort, events: FlowEvents, hasDraft: () => boolean) {
     this.port = port;
+    this.events = events;
+    this.hasDraft = hasDraft;
+  }
+
+  /** Replaces the constructor's `events` and `hasDraft`, as when a view renders again. */
+  listen(events: FlowEvents, hasDraft: () => boolean): void {
     this.events = events;
     this.hasDraft = hasDraft;
   }
@@ -138,9 +163,12 @@ export class ProjectFlow {
     return this.replace("created", () => this.port.create());
   }
 
-  /** The project at `path`, once the unsaved changes are settled. */
-  open(path: string): Promise<boolean> {
-    return this.replace("opened", () => this.port.open(path));
+  /**
+   * The project at `path`, once the unsaved changes are settled. A failure goes to
+   * `failed`, for a dialog that shows it itself; without it, it is reported.
+   */
+  open(path: string, failed?: (cause: string) => void): Promise<boolean> {
+    return this.replace("opened", () => this.port.open(path), failed);
   }
 
   /** A recent project by its position, once the unsaved changes are settled. */
@@ -148,8 +176,27 @@ export class ProjectFlow {
     return this.replace("opened", () => this.port.openRecent(index));
   }
 
-  /** Whether the window may close, after asking about unsaved changes. */
-  mayClose(): Promise<boolean> {
+  /** Work an earlier session left, once the unsaved changes are settled. */
+  recover(id: number): Promise<boolean> {
+    return this.replace("recovered", () => this.port.recover(id));
+  }
+
+  /**
+   * Whether the window may close, after asking about unsaved changes. `acknowledge` runs
+   * as soon as the request is in the user's hands. While a file is being written or read
+   * it waits: if that never ends, the host has no acknowledgement and lets the next
+   * request close the window, with the work kept (ADR-0017).
+   */
+  async mayClose(acknowledge: () => void = () => undefined): Promise<boolean> {
+    const { asked } = this;
+    while (this.busy && this.state.prompt === null) await this.nextChange();
+    acknowledge();
+    if (this.busy) {
+      this.events.report({ kind: "answerFirst" });
+      return false;
+    }
+    // A question was asked and answered meanwhile: the user has moved on.
+    if (this.asked !== asked) return false;
     return this.once(() => this.settle());
   }
 
@@ -175,6 +222,11 @@ export class ProjectFlow {
     if (this.state.prompt?.kind === "saveAs") this.settlePrompt(request);
   }
 
+  /** Whether the project's new data goes into the file; `null` cancels the save. */
+  answerData(embed: boolean | null): void {
+    if (this.state.prompt?.kind === "data") this.settlePrompt(embed);
+  }
+
   /** Whether to replace the file that exists. */
   answerReplace(replace: boolean): void {
     if (this.state.prompt?.kind === "replace") this.settlePrompt(replace);
@@ -185,6 +237,7 @@ export class ProjectFlow {
     if (this.busy) return false;
     this.busy = true;
     try {
+      await this.refresh();
       return await work();
     } finally {
       this.busy = false;
@@ -192,9 +245,31 @@ export class ProjectFlow {
     }
   }
 
+  /**
+   * Asks the app core what the project is now, since the last event may still be on its
+   * way. Without an answer in time, what is known stands.
+   */
+  private async refresh(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        resolve(null);
+      }, CURRENT_WITHIN_MS);
+    });
+    try {
+      const project = await Promise.race([this.port.current(), late]);
+      if (project !== null) this.update({ project });
+    } catch {
+      // The command that follows says what is wrong.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private replace(
-    kind: "created" | "opened",
+    kind: "created" | "opened" | "recovered",
     run: () => Promise<ProjectSummary>,
+    failed?: (cause: string) => void,
   ): Promise<boolean> {
     return this.once(async () => {
       if (!(await this.settle())) return false;
@@ -204,7 +279,15 @@ export class ProjectFlow {
         // project that cannot be opened leaves everything as it was.
         project = await run();
       } catch (error) {
-        this.events.report({ kind: "openFailed", cause: messageOf(error) });
+        const cause = messageOf(error);
+        if (failed === undefined) {
+          this.events.report({
+            kind: kind === "recovered" ? "recoverFailed" : "openFailed",
+            cause,
+          });
+        } else {
+          failed(cause);
+        }
         return false;
       }
       this.update({ project });
@@ -219,7 +302,7 @@ export class ProjectFlow {
     const { project } = this.state;
     const draft = this.hasDraft();
     // A project the app core has not described yet may have changes: ask rather than guess.
-    const unsaved = project?.unsaved ?? true;
+    const unsaved = project?.unsavedWork ?? true;
     if (!unsaved && !draft) return true;
     const about: Unsaved = !unsaved
       ? "draftOnly"
@@ -241,12 +324,31 @@ export class ProjectFlow {
   private async saveNow(): Promise<boolean> {
     if (this.refusedForNoSpec()) return false;
     if ((this.state.project?.fileName ?? null) === null) return this.askWhere();
-    try {
-      this.saved(await this.port.save());
-      return true;
-    } catch (error) {
-      this.events.report({ kind: "saveFailed", cause: messageOf(error) });
-      return false;
+    let choose = this.state.project?.needsDataChoice === true;
+    for (;;) {
+      if (choose) {
+        const embed = await this.ask<boolean | null>({ kind: "data" });
+        this.update({ prompt: null });
+        if (embed === null) return false;
+        try {
+          this.update({ project: await this.port.chooseData(embed) });
+        } catch (error) {
+          this.events.report({ kind: "saveFailed", cause: messageOf(error) });
+          return false;
+        }
+      }
+      try {
+        this.saved(await this.port.save());
+        return true;
+      } catch (error) {
+        // Data came in after the project was last described.
+        if (codeOf(error) === DATA_CHOICE && !choose) {
+          choose = true;
+          continue;
+        }
+        this.events.report({ kind: "saveFailed", cause: messageOf(error) });
+        return false;
+      }
     }
   }
 
@@ -291,7 +393,17 @@ export class ProjectFlow {
     this.events.report({ kind: "saved", project, draft: this.hasDraft() });
   }
 
+  private nextChange(): Promise<void> {
+    return new Promise((resolve) => {
+      const stop = this.subscribe(() => {
+        stop();
+        resolve();
+      });
+    });
+  }
+
   private ask<T>(prompt: Prompt): Promise<T> {
+    this.asked += 1;
     return new Promise<T>((resolve) => {
       this.answer = (value) => {
         resolve(value as T);
