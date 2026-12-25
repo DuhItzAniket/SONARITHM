@@ -14,34 +14,43 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
-    NotificationKind_Other, NotificationProcessing_ImportantMostRecent,
-    NotificationProcessing_MostRecent, UiaHostProviderFromHwnd, UiaRaiseNotificationEvent,
+    NotificationKind_Other, NotificationProcessing, NotificationProcessing_All,
+    NotificationProcessing_ImportantAll, NotificationProcessing_MostRecent,
+    UiaHostProviderFromHwnd, UiaRaiseNotificationEvent,
 };
 use windows::core::{BOOL, BSTR, Interface as _, Result};
 
-/// The activity ID of every notification, so a screen reader can group them.
-const ACTIVITY: &str = "sonarithm.announce";
+/// How a notification is to be spoken, and its activity ID (ADR-0025, 08 §4). A passing
+/// text, which the next command makes stale, may be superseded; a message is never to be
+/// dropped, and an assertive one is also to be spoken as soon as possible, whatever
+/// `passing` says. Each kind has an activity ID of its own, so that a screen reader can
+/// tell them apart.
+fn processing(assertive: bool, passing: bool) -> (NotificationProcessing, &'static str) {
+    if assertive {
+        (NotificationProcessing_ImportantAll, "sonarithm.alert")
+    } else if passing {
+        (NotificationProcessing_MostRecent, "sonarithm.passing")
+    } else {
+        (NotificationProcessing_All, "sonarithm.message")
+    }
+}
 
 /// Raises a UI Automation notification with `text` on the window's host provider: the
-/// native announcer route (B03-T04, OD-05). `assertive` asks the screen reader to speak it
-/// before what is queued (`ImportantMostRecent`); otherwise it replaces the last one
-/// (`MostRecent`).
+/// native announcer route (B03-T04, OD-05), spoken as [`processing`] says.
 pub(super) fn raise_notification(
     hwnd: *mut core::ffi::c_void,
     text: &str,
     assertive: bool,
+    passing: bool,
 ) -> Result<()> {
     // SAFETY: `hwnd` is the live top-level window of this app (module invariants); the
     // call writes only its out-parameter, and its HRESULT is checked.
     let provider = unsafe { UiaHostProviderFromHwnd(HWND(hwnd)) }?;
-    let processing = if assertive {
-        NotificationProcessing_ImportantMostRecent
-    } else {
-        NotificationProcessing_MostRecent
-    };
-    let (text, activity) = (BSTR::from(text), BSTR::from(ACTIVITY));
-    // SAFETY: `provider` is the live provider returned above; both BSTRs outlive the call,
-    // and its HRESULT is checked.
+    let (processing, activity) = processing(assertive, passing);
+    let (text, activity) = (BSTR::from(text), BSTR::from(activity));
+    // SAFETY: `provider` is the live provider returned above; `processing` is one of the
+    // enumeration's own values, passed by value; both BSTRs outlive the call, and its
+    // HRESULT is checked.
     unsafe {
         UiaRaiseNotificationEvent(
             &provider,
@@ -69,4 +78,24 @@ pub(super) fn disable_browser_accelerators(controller: &ICoreWebView2Controller)
     // SAFETY: `enabled` is a valid, writable BOOL that outlives the call.
     unsafe { settings.AreBrowserAcceleratorKeysEnabled(&raw mut enabled) }?;
     Ok(!enabled.as_bool())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a11y_17_only_passing_notifications_may_be_superseded() {
+        let kinds = [(false, true), (false, false), (true, false), (true, true)]
+            .map(|(assertive, passing)| processing(assertive, passing));
+        assert_eq!(
+            kinds,
+            [
+                (NotificationProcessing_MostRecent, "sonarithm.passing"),
+                (NotificationProcessing_All, "sonarithm.message"),
+                (NotificationProcessing_ImportantAll, "sonarithm.alert"),
+                (NotificationProcessing_ImportantAll, "sonarithm.alert"),
+            ]
+        );
+    }
 }

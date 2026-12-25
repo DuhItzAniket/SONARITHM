@@ -193,10 +193,18 @@ export async function runSmoke(
   await check("native-announcer", async () => {
     const windows = navigator.userAgent.includes("Windows");
     try {
-      await invoke("announce_native", {
-        text: "SONARITHM smoke test",
-        assertive: false,
-      });
+      // One of each kind: passing, message and alert (ADR-0025).
+      for (const [assertive, passing] of [
+        [false, true],
+        [false, false],
+        [true, false],
+      ]) {
+        await invoke("announce_native", {
+          text: "SONARITHM smoke test",
+          assertive,
+          passing,
+        });
+      }
     } catch (error) {
       if (windows) {
         throw error;
@@ -206,7 +214,7 @@ export async function runSmoke(
     if (!windows) {
       throw new Error("a native route answered outside Windows");
     }
-    return "UI Automation notification raised";
+    return "UI Automation notifications raised: passing, message, alert";
   });
 
   // PB-08 runs last: it is the longest check, and a webview that stops drawing (hidden or

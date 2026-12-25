@@ -172,7 +172,8 @@ export function createLiveRegionAnnouncer(
  * where the platform has none.
  */
 export interface NativeAnnouncer {
-  announce(text: string, assertive: boolean): Promise<void>;
+  /** `passing`: a later notification may replace it (see {@link Announcement.passing}). */
+  announce(text: string, assertive: boolean, passing: boolean): Promise<void>;
 }
 
 /** An announcer whose route follows the `speech.announcer` setting. */
@@ -185,8 +186,8 @@ export interface RoutedAnnouncer extends Announcer {
  * The announcer the app uses: the route is chosen here, in shared code, and the host only
  * makes the platform call. The native route falls back to live regions when there is no
  * native announcer or the call fails, so nothing is ever lost (A11Y-17). Texts are
- * collected for the native route as for live regions; what the screen reader does with a
- * notification it has not spoken yet is the host's choice (`MostRecent`, 08 §4).
+ * collected for the native route as for live regions, and the host asks the screen reader
+ * to deliver every message and only the latest passing text (08 §4).
  */
 export function createRoutedAnnouncer(options: {
   readonly live: Announcer;
@@ -206,10 +207,12 @@ export function createRoutedAnnouncer(options: {
             clear: () => undefined,
             set: ({ text, passing }) => {
               const assertive = politeness === "assertive";
-              native.announce(text, assertive).catch((error: unknown) => {
-                live.announce({ text, assertive, passing });
-                options.onFallback?.(error);
-              });
+              native
+                .announce(text, assertive, passing)
+                .catch((error: unknown) => {
+                  live.announce({ text, assertive, passing });
+                  options.onFallback?.(error);
+                });
             },
           }),
           join,

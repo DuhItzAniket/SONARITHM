@@ -12,6 +12,8 @@ async function announce(
   fields: { seq: number; speech: string; display: string } & Partial<{
     assertive: boolean;
     selfVoiced: boolean;
+    class: string;
+    interrupt: boolean;
   }>,
 ): Promise<void> {
   await page.evaluate((f) => {
@@ -93,5 +95,63 @@ test("a11y_19_self_voiced_announcements_are_logged_not_spoken", async ({
   await expect(
     page.getByRole("log", { name: "Announcements" }).getByRole("listitem"),
   ).toHaveText(["Spoken by SONARITHM"]);
+  await expect(polite(page)).toHaveText("");
+});
+
+test("a11y_24_a_warning_that_self_voicing_cuts_off_stays_in_the_history", async ({
+  page,
+}) => {
+  // SONARITHM speaks both itself; the move stops the warning's speech, as a key press does
+  // in a screen reader (08 §4). The words stay to be read.
+  const warning = "Track t plays the mallet until the project is saved.";
+  await announce(page, {
+    seq: 1,
+    speech: warning,
+    display: warning,
+    class: "status",
+    selfVoiced: true,
+  });
+  for (const seq of [2, 3]) {
+    await announce(page, {
+      seq,
+      speech: `${String(seq)} degrees`,
+      display: `${String(seq)} °C`,
+      interrupt: true,
+      selfVoiced: true,
+    });
+  }
+  await expect(
+    page.getByRole("log", { name: "Announcements" }).getByRole("listitem"),
+  ).toHaveText([warning, "2 °C", "3 °C"]);
+});
+
+test("a11y_17_the_native_route_tells_the_host_what_may_be_replaced", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_NATIVE__", true);
+  });
+  await page.reload();
+  await expect(
+    page.getByRole("main").getByText("No dataset is open."),
+  ).toBeVisible();
+  const natives = () =>
+    page.evaluate(() =>
+      (
+        Reflect.get(window, "__SONARITHM_MOCK__") as { natives(): string[] }
+      ).natives(),
+    );
+  const say = async (seq: number, speech: string, fields = {}) => {
+    await announce(page, { seq, speech, display: speech, ...fields });
+    await expect.poll(async () => (await natives()).at(-1)).toContain(speech);
+  };
+  await say(1, "28.7 degrees", { interrupt: true });
+  await say(2, "Export finished.", { class: "status" });
+  await say(3, "Device lost.", { class: "status", assertive: true });
+  expect((await natives()).map((call) => JSON.parse(call) as unknown)).toEqual([
+    { text: "28.7 degrees", assertive: false, passing: true },
+    { text: "Export finished.", assertive: false, passing: false },
+    { text: "Device lost.", assertive: true, passing: false },
+  ]);
   await expect(polite(page)).toHaveText("");
 });

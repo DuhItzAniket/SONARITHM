@@ -1554,7 +1554,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Fix:** the announcer now follows the app core's queue policy (08 §4 "What waits"): only passing texts are replaced; messages that wait together are spoken as one text.
 - **Evidence:** `apps/desktop/test/announcer.test.ts`; `apps/desktop/e2e/frame.spec.ts` (`a11y_17_a_warning_the_app_core_says_is_heard_with_the_result_that_follows`), which fails with the old rule.
 - **Evidence level / confidence:** EV-B / Strong for what the live region is given; what screen readers speak of it is unchecked (HP-07)
-- **Open:** the native route's `MostRecent`, and self-voicing, where a move cuts off a status that is being spoken.
+- **Later (2026-12-26):** the native route now asks for every message to be delivered (ADR-0025 amendment), unchecked with a screen reader. In self-voicing a move still cuts off a status that is being spoken, by decision; the text stays in the history (08 §4).
 - **Affects:** 08 §4; keyboard §9.1; B07 screen-reader checks
 - **Papers:** none yet
 

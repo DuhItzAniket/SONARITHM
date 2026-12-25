@@ -12,8 +12,8 @@ import type { NativeAnnouncer } from "./announcer.ts";
  */
 export function tauriNativeAnnouncer(): NativeAnnouncer {
   return {
-    async announce(text, assertive) {
-      await invoke("announce_native", { text, assertive });
+    async announce(text, assertive, passing) {
+      await invoke("announce_native", { text, assertive, passing });
     },
   };
 }

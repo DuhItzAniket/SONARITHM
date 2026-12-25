@@ -34,20 +34,22 @@ mod windows;
 
 /// Speaks `text` through the platform's notification API: the native announcer route
 /// (B03-T04, OD-05). Only Windows has one so far (UI Automation); elsewhere it fails, and the
-/// UI's announcer falls back to live regions.
+/// UI's announcer falls back to live regions. A `passing` text may be superseded by the next
+/// one; any other must not be dropped (08 §4).
 pub(crate) fn announce(
     window: &tauri::WebviewWindow,
     text: &str,
     assertive: bool,
+    passing: bool,
 ) -> Result<(), String> {
     #[cfg(windows)]
     {
         let hwnd = window.hwnd().map_err(|err| err.to_string())?;
-        windows::raise_notification(hwnd.0, text, assertive).map_err(|err| err.to_string())
+        windows::raise_notification(hwnd.0, text, assertive, passing).map_err(|err| err.to_string())
     }
     #[cfg(not(windows))]
     {
-        let _ = (window, text, assertive);
+        let _ = (window, text, assertive, passing);
         Err("This platform has no native announcer; live regions are used.".to_owned())
     }
 }

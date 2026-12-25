@@ -84,7 +84,10 @@ let settings: Settings = {
     route: "screenReader",
     duckInsteadOfPause: false,
     rateWpm: 180,
-    announcer: "liveRegion",
+    announcer:
+      Reflect.get(window, "__SONARITHM_MOCK_NATIVE__") === true
+        ? "native"
+        : "liveRegion",
   },
   gpu: "default",
   choices: {},
@@ -94,6 +97,8 @@ let settings: Settings = {
 
 const MODALITIES = ["sonification", "speech", "braille", "visual"] as const;
 let announced = 0;
+/** The `announce_native` calls, as JSON. */
+const natives: string[] = [];
 
 /** The effective modalities and verbosity: the toggles' choices over the settings. */
 function effective(): EffectiveSetting[] {
@@ -1435,9 +1440,21 @@ mockIPC(async (command, payload) => {
     case "plugin:dialog|save":
       // The OS save dialog (ADR-0033): a test sets the path, or leaves it unset to cancel.
       return exporting.savePath();
-    case "announce_native":
-      // No native route in the browser: the announcer falls back to live regions.
-      throw new Error("No native announcer in the mock host.");
+    case "announce_native": {
+      // As Tauri does, an argument that is missing is refused.
+      for (const name of ["assertive", "passing"]) {
+        if (typeof Reflect.get(args, name) !== "boolean") {
+          throw new Error(`announce_native: missing required key ${name}`);
+        }
+      }
+      // No native route in the browser, so the announcer falls back to live regions,
+      // unless a test turns the setting on to see what the host is sent.
+      if (Reflect.get(window, "__SONARITHM_MOCK_NATIVE__") !== true) {
+        throw new Error("No native announcer in the mock host.");
+      }
+      natives.push(JSON.stringify(args));
+      return null;
+    }
     default:
       return null;
   }
@@ -1545,6 +1562,10 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   /** Asks the UI to close the window, as the close button does (B05-T09). */
   requestClose() {
     emit({ event: "close_requested" });
+  },
+  /** The `announce_native` calls, oldest first, as JSON. */
+  natives(): string[] {
+    return [...natives];
   },
   /** What the UI answered: `asking`, then `close` when the window may close. */
   closing(): string[] {
