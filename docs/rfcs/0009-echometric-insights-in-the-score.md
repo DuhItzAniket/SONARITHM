@@ -134,7 +134,7 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
    - **Order:** the host registers SONOTRACE before ECHOMETRIC, so its earcons are in the Score when ECHOMETRIC reads it. In the other order both would sound.
    - **Text equivalents (A11Y-08, A11Y-24):** SONOTRACE's earcon now carries the event's first row in `src`, which leads to the insight's marker and its label.
    - **Unchanged:** markers, navigation, captions, `"cue": "speech"` and every other mode.
-2. **Captions.** The WebVTT sidecar writes every marker and every speech event, so `"cue": "speech"` captioned each insight twice. A marker is now left out when a speech event says it: the event starts at the first insight's time and its text is exactly the labels of the insights from there on, joined by `, `. A merged spoken cue is one caption that names every insight. With `"earcon"` and `"none"` every marker keeps its own caption.
+2. **Captions.** The WebVTT sidecar writes every marker and every speech event, so `"cue": "speech"` captioned each insight twice. A marker is now left out when a speech event says it: the event starts at the first insight's time and its text is exactly the labels of the insights from there on, joined by a comma and a space. A merged spoken cue is one caption that names every insight. With `"earcon"` and `"none"` every marker keeps its own caption.
 
 **Amendment (2026-12-26, approved by the coordinator under the owner's delegation; task C05-T14, not implemented yet): insight cues follow the listener's excluded series.** When a listener excludes a series, playback drops its track (ADR-0017 "Filters and playback") but still plays its insights, because the Score cannot tell whose they are: a marker names its rows, and two series can share rows.
 
@@ -157,6 +157,7 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
    | B | 1.00 s | "maximum" |
    | A | 1.10 s | "outlier" |
    | A and B | No cue | none |
+
 5. **Monitoring, a separate SONOTRACE step of the same task.** `E-STREAM` is muted for an excluded series. A configured `E-ALARM` still sounds, because the user asked for that alarm, and its text names the series.
 6. **Unchanged.** `curvasona.cues` keep playing: critical points have no markers (unresolved question 1). Exports keep every series and every cue. The insights of an excluded series stay in the navigation tree.
 

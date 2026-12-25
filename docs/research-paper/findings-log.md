@@ -1046,6 +1046,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-264 · One outlier gives two change points
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new
+- **Statement:** on a rising 20-row series with one spike at row 12 (95, among values near 46), `changepoints` reports a change at row 8 and one at row 13. The level never shifts.
+- **Cause (read, not tested):** a segment has at least 5 rows (`MIN_SEGMENT`), so the spike and the four rows before it become a level of their own.
+- **Consequence:** with `changepoints` on, a lone outlier gets two false insights, each with a marker and a cue. `outliers` finds the same row correctly, once.
+- **Not measured:** how often this happens on GEN-011's spikes, or how large a spike must be.
+- **Evidence:** the `insights_changepoints` snapshot (`crates/engines/sonarithm-echometric/tests/insights.rs`), found while reviewing it
+- **Evidence level / confidence:** EV-D / Moderate: one constructed series
+- **Affects:** `detect/changepoints.rs`, ADR-0031
+- **Papers:** none
+
 ### F-263 · Every live window takes the whole mix 20 dB down for half a second, and restarts every sounding voice
 
 - **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (render, live playback) · **Status:** triaged; confirmed by a run on 2026-12-26 at `dc94dfbc`, the commit before the fix: the mix fell by 17.2 dB between 40 and 100 ms after a swap, and the restarted bed differed from the unswapped one by 0.139 against a peak of 0.157. The level is fixed in this batch; the voices still restart
