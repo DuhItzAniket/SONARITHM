@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 /**
- * Opening a data or chart file (C01-T13; ADR-0017 "Opening files", ADR-0033's amendment):
+ * Opening a project, data or chart file (C01-T13; ADR-0017 "Opening files", ADR-0033's amendment):
  * what the open dialog may offer, and what the UI may show of a path (its file name only,
  * rule 9).
  */
@@ -34,6 +34,8 @@ export const PROJECT_EXTENSION = "sonarithm";
 
 /** The names the dialog shows for its filters, from the catalogue. */
 export interface FilterNames {
+  /** Everything below at once, first, so no filter has to be changed to find a file. */
+  readonly all: string;
   readonly data: string;
   readonly chart: string;
   readonly project: string;
@@ -41,7 +43,8 @@ export interface FilterNames {
 
 /**
  * The options of the plugin's `open()`: one file, never a folder or several (ADR-0033's
- * amendment). The dialog only hands a path to `dataset_open`, which checks it.
+ * amendment). The dialog only hands a path to `dataset_open` or `project_open`, which check
+ * it.
  */
 export function openOptions(title: string, names: FilterNames) {
   return {
@@ -49,6 +52,14 @@ export function openOptions(title: string, names: FilterNames) {
     multiple: false as const,
     directory: false as const,
     filters: [
+      {
+        name: names.all,
+        extensions: [
+          PROJECT_EXTENSION,
+          ...DATA_EXTENSIONS,
+          ...CHART_EXTENSIONS,
+        ],
+      },
       {
         name: names.data,
         extensions: [...DATA_EXTENSIONS],
@@ -64,7 +75,7 @@ export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-/** Whether `path` names a project, which "Open…" does not open yet (B05's project UI). */
+/** Whether `path` names a project, which replaces the session (B05-T09) rather than adding data. */
 export function isProject(path: string): boolean {
   return path.trim().toLowerCase().endsWith(`.${PROJECT_EXTENSION}`);
 }

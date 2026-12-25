@@ -7,7 +7,7 @@ import { useRef, useState } from "react";
 
 import { useLocalizer } from "../i18n.ts";
 import styles from "./open.module.css";
-import { isImage, isProject, openOptions } from "./model.ts";
+import { isImage, openOptions } from "./model.ts";
 
 /** A failure's text, and a key that tells repeated failures apart (so each is said). */
 interface Failure {
@@ -16,10 +16,10 @@ interface Failure {
 }
 
 /**
- * "Open…" (`file.open`, Ctrl+O; C01-T13): a data or chart file, by its path or from the OS
- * open dialog (ADR-0033's amendment: one file, no folder). The path goes to `dataset_open`,
- * which checks it; the dialog shows only what the app core says, which names the file
- * alone (rule 9). A project is refused for now: the project UI (B05) opens it.
+ * "Open…" (`file.open`, Ctrl+O; C01-T13, B05-T09): a project, data or chart file, by its path or from the OS
+ * open dialog (ADR-0033's amendment: one file, no folder). The app core checks the path; the dialog shows only what the app core says, which names the file
+ * alone (rule 9). A project
+ * replaces the session, so its unsaved changes are asked about over this dialog.
  */
 export function OpenFileDialog({
   isOpen,
@@ -28,8 +28,11 @@ export function OpenFileDialog({
 }: {
   readonly isOpen: boolean;
   readonly onClose: () => void;
-  /** Opens the file at `path`; rejects with what to say when it cannot. */
-  readonly onOpen: (path: string) => Promise<void>;
+  /**
+   * Opens the file at `path`; rejects with what to say when it cannot. `false` when the
+   * user cancelled a question on the way: the dialog then stays as it was.
+   */
+  readonly onOpen: (path: string) => Promise<boolean>;
 }) {
   const t = useLocalizer();
   const [path, setPath] = useState("");
@@ -51,19 +54,15 @@ export function OpenFileDialog({
   const submit = (chosen: string) => {
     const trimmed = chosen.trim();
     if (busy.current || trimmed === "") return;
-    if (isProject(trimmed)) {
-      setFailure(t.format("ui-open-project-refused"));
-      return;
-    }
     if (isImage(trimmed)) {
       setFailure(t.format("ui-open-image-refused"));
       return;
     }
     busy.current = true;
     onOpen(trimmed).then(
-      () => {
+      (opened) => {
         busy.current = false;
-        close();
+        if (opened) close();
       },
       (error: unknown) => {
         busy.current = false;
@@ -76,6 +75,7 @@ export function OpenFileDialog({
     if (busy.current) return;
     open(
       openOptions(t.format("ui-open-title"), {
+        all: t.format("ui-open-filter-all"),
         data: t.format("ui-open-filter-data"),
         chart: t.format("ui-open-filter-chart"),
         project: t.format("ui-open-filter-project"),

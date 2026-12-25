@@ -13,7 +13,12 @@ import {
   openOptions,
 } from "../src/open/model.ts";
 
-const NAMES = { data: "Data", chart: "Charts", project: "Projects" };
+const NAMES = {
+  all: "All",
+  data: "Data",
+  chart: "Charts",
+  project: "Projects",
+};
 
 test("adr_0033 the open dialog asks for one file, never a folder or several", () => {
   const options = openOptions("Open", NAMES);
@@ -21,10 +26,15 @@ test("adr_0033 the open dialog asks for one file, never a folder or several", ()
   assert.equal(options.directory, false);
   assert.deepEqual(
     options.filters.map((f) => f.name),
-    ["Data", "Charts", "Projects"],
+    ["All", "Data", "Charts", "Projects"],
   );
-  const [data, charts, projects] = options.filters;
-  assert.ok(data && charts && projects);
+  const [all, data, charts, projects] = options.filters;
+  assert.ok(all && data && charts && projects);
+  // The first filter shows every file the dialog can open.
+  assert.deepEqual(
+    new Set(all.extensions),
+    new Set([...data.extensions, ...charts.extensions, ...projects.extensions]),
+  );
   assert.ok(data.extensions.includes("csv"));
   assert.ok(charts.extensions.includes("svg"));
   assert.deepEqual(projects.extensions, ["sonarithm"]);

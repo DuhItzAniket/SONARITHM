@@ -51,6 +51,13 @@ import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
 import { SpecStore } from "../spec/store.ts";
 import { FileMenu } from "../project/FileMenu.tsx";
+import { keepFocusOn } from "../project/focus.ts";
+import { recentEntries, unavailable } from "../project/model.ts";
+import { PickDialog } from "../project/PickDialog.tsx";
+import { ProjectPanel } from "../project/ProjectPanel.tsx";
+import { ProjectPrompts } from "../project/ProjectPrompts.tsx";
+import { RelinkDialog, useRelink } from "../project/Relink.tsx";
+import { useProject } from "../project/useProject.ts";
 import { PointsView } from "../points/PointsView.tsx";
 import { SUMMARY_CODE } from "../points/model.ts";
 import { useTransport } from "../transport/useTransport.ts";
@@ -137,6 +144,9 @@ export function App({
   // The dataset the Table tab shows: the first open one, until the project tree chooses
   // (B03). Rust owns the list (09 §3).
   const [dataset, setDataset] = useState<DatasetSummary | null>(null);
+  // Counts the projects the session has held (B05-T09): what follows the project is read
+  // again at a new one.
+  const [session, setSession] = useState(0);
   useEffect(() => {
     if (client === null) {
       return;
@@ -151,7 +161,7 @@ export function App({
     return () => {
       live = false;
     };
-  }, [client]);
+  }, [client, session]);
   // The fields the inspector offers for a channel (B05-T02).
   const dataFields = useMemo(
     () => dataset?.fields.map((field) => field.name) ?? [],
@@ -180,7 +190,8 @@ export function App({
     return () => {
       live = false;
     };
-  }, [client]);
+    // A project's profile changes the settings in effect.
+  }, [client, session]);
   // The chart explorer (B03-T09): its commands are the app's, so the palette reaches them
   // from any tab; "Go to the chart explorer" selects the Plot tab, then focuses it.
   const explorer = useRef<HTMLDivElement>(null);
@@ -284,18 +295,88 @@ export function App({
     },
     [announcer, spec, t],
   );
-  // Opens the file at `path` (`dataset_open`, which checks it); rejects with the app core's
-  // error, which names the file alone (rule 9).
+  // The project (B05-T09): New, Open, Save, closing the window, recovery and relinking.
+  const projectHeading = useRef<HTMLHeadingElement>(null);
+  const keepFocus = useCallback(() => {
+    keepFocusOn(projectHeading);
+  }, []);
+  const project = useProject({
+    client,
+    announcer,
+    onOffersChanged: keepFocus,
+    hasDraft: () =>
+      spec?.bridge.hasUnapplied(spec.store.snapshot().text) ?? false,
+    onReplaced: (next) => {
+      setSession((count) => count + 1);
+      setDataset(null);
+      setWorkspaceTab((tab) => (tab === "points" ? "plot" : tab));
+      keepFocus();
+      void spec?.store.reload().then(
+        (report) => {
+          // A spec whose data is unavailable cannot compile; opening it has said so.
+          if (report === null || report.ok || unavailable(next).length > 0) {
+            return;
+          }
+          const first = report.diagnostics.find((d) => d.severity === "error");
+          announcer.announce({
+            text: t.format("ui-project-not-compiled", {
+              detail: first?.message ?? "",
+            }),
+            assertive: true,
+          });
+        },
+        () => undefined,
+      );
+    },
+  });
+  const { flow, recent } = project;
+  useCommand("file.new", () => {
+    void flow?.create();
+  });
+  useCommand("file.save", () => {
+    void flow?.save();
+  });
+  useCommand("file.saveAs", () => {
+    void flow?.saveAs();
+  });
+  const recentList = useMemo(() => recentEntries(t, recent ?? []), [t, recent]);
+  const [recentOpen, setRecentOpen] = useState(false);
+  useCommand("file.openRecent", () => {
+    setRecentOpen(true);
+  });
+  const relinking = useRelink(client, announcer, (next, relinked) => {
+    flow?.accept(next);
+    setDataset((shown) => shown ?? relinked);
+    keepFocus();
+    void spec?.store.recompile().catch(() => undefined);
+  });
+  const missing = project.project === null ? [] : unavailable(project.project);
+  const [relinkOpen, setRelinkOpen] = useState(false);
+  useCommand("data.relink", () => {
+    setRelinkOpen(true);
+  });
+  // Opens the file at `path`; rejects with the app core's error, which names the file alone
+  // (rule 9). `false` when the user cancelled the question about unsaved changes.
   const openPath = useCallback(
-    async (path: string) => {
-      if (client === null) return;
+    async (path: string): Promise<boolean> => {
+      if (client === null) return false;
+      if (isProject(path)) {
+        return new Promise((resolve, reject) => {
+          void flow
+            ?.open(path, (cause) => {
+              reject(new Error(cause));
+            })
+            .then(resolve);
+        });
+      }
       const next = await client.call({
         command: "dataset_open",
         args: { path },
       });
       showOpened(next);
+      return true;
     },
-    [client, showOpened],
+    [client, flow, showOpened],
   );
   // "Open…" (C01-T13): Ctrl+O, Cmd+O, and the palette.
   const [openFileOpen, setOpenFileOpen] = useState(false);
@@ -318,10 +399,6 @@ export function App({
       // follows must not replace this before it is heard.
       if (drop.more) {
         say(t.format("ui-open-one-at-a-time", { name }), true);
-      }
-      if (isProject(drop.path)) {
-        say(t.format("ui-open-project-refused"), true);
-        return;
       }
       if (isImage(drop.path)) {
         say(t.format("ui-open-image-refused"), true);
@@ -405,8 +482,12 @@ export function App({
         startIn={start.state === "ready" ? "project" : null}
         top={
           <>
-            {/* Open recent joins it with the project commands (B05-T09). */}
-            <FileMenu recent={null} onOpenRecent={() => undefined} />
+            <FileMenu
+              recent={recentList}
+              onOpenRecent={(index) => {
+                void flow?.openRecent(index);
+              }}
+            />
             {/* The File menu comes first, but F6 lands on Play (keyboard §3). */}
             <div data-lands-first="">
               <TransportBar transport={transportView} announcer={announcer} />
@@ -414,7 +495,20 @@ export function App({
           </>
         }
         project={
-          <p className={styles.status}>{t.format("ui-workspace-empty")}</p>
+          <ProjectPanel
+            project={project.project}
+            offers={project.offers}
+            headingRef={projectHeading}
+            onRecover={(id) => {
+              void flow?.recover(id);
+            }}
+            onDiscard={project.discardOffers}
+            onRelink={relinking.start}
+          >
+            {dataset === null && (
+              <p className={styles.status}>{t.format("ui-workspace-empty")}</p>
+            )}
+          </ProjectPanel>
         }
         workspace={
           <Tabs selectedKey={workspaceTab} onSelectionChange={setWorkspaceTab}>
@@ -611,6 +705,39 @@ export function App({
           setOpenFileOpen(false);
         }}
         onOpen={openPath}
+      />
+      <PickDialog
+        title={t.format("ui-file-recent-title")}
+        empty={t.format("ui-file-recent-none")}
+        items={recentList.map(({ index, label }) => ({
+          id: index,
+          text: label,
+        }))}
+        isOpen={recentOpen}
+        onClose={() => {
+          setRecentOpen(false);
+        }}
+        onPick={(id) => {
+          void flow?.openRecent(Number(id));
+        }}
+      />
+      <PickDialog
+        title={t.format("ui-relink-choose")}
+        empty={t.format("ui-relink-none")}
+        items={missing.map(({ id, name }) => ({ id, text: name }))}
+        isOpen={relinkOpen}
+        onClose={() => {
+          setRelinkOpen(false);
+        }}
+        onPick={(id) => {
+          relinking.start(String(id));
+        }}
+      />
+      <RelinkDialog relinking={relinking} />
+      <ProjectPrompts
+        flow={flow}
+        project={project.project}
+        prompt={project.prompt}
       />
       <Preferences
         client={client}

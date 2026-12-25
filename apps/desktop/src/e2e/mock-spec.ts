@@ -27,6 +27,8 @@ export interface MockSpec {
   readonly handlers: MockHandlers;
   /** The session's spec text. */
   text(): string | null;
+  /** Replaces the spec and forgets the history, as opening a project does (B05-T09). */
+  load(next: string | null): void;
   /**
    * Records a chart-point correction in the one history, as the app core does (C02-T11),
    * so Undo and Redo step it like a spec edit and reply with `corrections`.
@@ -445,6 +447,11 @@ export function mockSpec(say?: (text: string) => void): MockSpec {
   return {
     handlers,
     text: () => text,
+    load: (next) => {
+      text = next;
+      done.length = 0;
+      undone.length = 0;
+    },
     recordCorrection: (correction) => {
       done.push({
         label: correction.label,
