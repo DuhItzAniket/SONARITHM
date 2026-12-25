@@ -373,8 +373,8 @@ function Calibrate({
   }, [state.anchors]);
 
   // The checks in words; said only when a new check changes them, never on every crosshair
-  // step. The live region speaks only the latest polite message, so an anchor added or
-  // deleted since the last check is said again at the start of the checks it changed.
+  // step. An anchor added or deleted since the last check is said again at the start of the
+  // checks it changed; the announcer says it once if it still waits.
   // The lines describe one state: the anchors the last check was asked about, not ones
   // entered since, which the next check describes.
   const lines = checkLines(

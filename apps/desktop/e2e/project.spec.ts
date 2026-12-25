@@ -277,7 +277,10 @@ test("b05_t09_new_offers_to_save_and_a_cancelled_save_as_keeps_the_project", asy
   const said = await listen(page);
   await page.keyboard.press("Enter");
   await expect(name(page, "Untitled project")).toBeVisible();
-  await expect.poll(said).toContain("New project");
+  // Both are heard, however close together they come.
+  await expect
+    .poll(async () => (await said()).join(" "))
+    .toBe("first.sonarithm saved. New project");
   expect(await acts(page)).toEqual(["project_save_as", "project_new"]);
   await expect(
     page.getByRole("textbox", { name: "Spec (JSON)" }),

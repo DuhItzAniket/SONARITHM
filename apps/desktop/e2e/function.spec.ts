@@ -235,7 +235,8 @@ test("t_18_find_a_functions_zeros_and_extrema_with_n_and_shift_n", async ({
   const polite = page.locator('[data-announcer] [aria-live="polite"]');
   const rows = points(page).getByRole("row");
   await page.keyboard.press("n");
-  await expect(polite).toHaveText("zero at x = -1");
+  // The function's summary may still wait; the move comes first then.
+  await expect(polite).toHaveText(/^zero at x = -1/);
   await expect(rows.nth(0)).toHaveAttribute("aria-current", "true");
   await page.keyboard.press("n");
   await expect(polite).toHaveText("local maximum at x = 0, y = 1");
@@ -297,7 +298,7 @@ test("c03_t08c_k_applies_to_the_audification_track_as_one_edit", async ({
   await page.keyboard.press("Enter");
   await expect(
     page.locator('[data-announcer] [aria-live="polite"]'),
-  ).toHaveText("Track a now plays at speed-up k 2,200.");
+  ).toContainText("Track a now plays at speed-up k 2,200.");
   const applied = await page.evaluate(() => {
     const mock = Reflect.get(window, "__SONARITHM_MOCK__") as {
       specText(): string | null;

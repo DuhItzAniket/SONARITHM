@@ -13,6 +13,7 @@ import {
   createLiveRegionAnnouncer,
   createRoutedAnnouncer,
 } from "./announcer/announcer.ts";
+import { joinAnnouncements } from "./announcer/join.ts";
 import { mountLiveRegions } from "./announcer/live-regions.ts";
 import { tauriNativeAnnouncer } from "./announcer/native.ts";
 import { App } from "./app/App.tsx";
@@ -29,9 +30,12 @@ installAcceleratorGuard(window);
 const transport = tauriTransport();
 // The managed announcer (08 §4, B03-T04): live regions by default, the native route by
 // setting (OD-05).
+const localizer = uiLocalizer();
+const join = joinAnnouncements(localizer);
 const announcer = createRoutedAnnouncer({
-  live: createLiveRegionAnnouncer(mountLiveRegions(document)),
+  live: createLiveRegionAnnouncer(mountLiveRegions(document), join),
   native: tauriNativeAnnouncer(),
+  join,
 });
 // The command registry (B02-T07): the v0 keymap; user remapping arrives with profiles.
 const registry = new CommandRegistry(
@@ -51,7 +55,7 @@ const root = document.getElementById("root");
 if (root !== null) {
   createRoot(root).render(
     <StrictMode>
-      <LocalizerContext value={uiLocalizer()}>
+      <LocalizerContext value={localizer}>
         <CommandsContext value={registry}>
           <App transport={transport} announcer={announcer} />
         </CommandsContext>

@@ -257,6 +257,9 @@ ui-width-pixels = { $value } pixels
 ui-tab-announcements = Announcements
 ui-tab-diagnostics = Diagnostics
 ui-tab-streams = Streams
+# Two announcements spoken together, when the first ends its own sentence (announce-join
+# adds the stop otherwise).
+ui-announcements-join = { $first } { $rest }
 ui-no-announcements = No announcements yet.
 ui-no-diagnostics = No diagnostics.
 ui-inspector-empty = Nothing is selected.
