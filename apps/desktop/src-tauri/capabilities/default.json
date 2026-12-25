@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window may call the host's IPC commands and open the OS save dialog and the OS open dialog for one file, nothing else: no shell, file system, HTTP or opener plugin, and no other dialog (09 §4, least privilege; ADR-0033 and its 2026-12-06 amendment). smoke_report refuses to run outside a smoke test.",
+  "description": "The main window may call the host's IPC commands, answer a request to close it (ADR-0017) and open the OS save dialog and the OS open dialog for one file, nothing else: no shell, file system, HTTP or opener plugin, and no other dialog (09 §4, least privilege; ADR-0033 and its 2026-12-06 amendment). smoke_report refuses to run outside a smoke test.",
   "windows": [
     "main"
   ],
@@ -11,6 +11,7 @@
     "allow-ipc-subscribe",
     "allow-ipc-unsubscribe",
     "allow-announce-native",
+    "allow-close-window",
     "allow-smoke-report",
     "dialog:allow-open",
     "dialog:allow-save"

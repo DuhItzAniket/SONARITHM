@@ -67,6 +67,17 @@ impl Router {
             .by_id
             .remove(&id);
     }
+
+    /// Whether anything still listens to `channel`; right after an [`EventSink::emit`] on
+    /// it, a page that has gone no longer counts.
+    pub(crate) fn has_subscriber(&self, channel: Channel) -> bool {
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .by_id
+            .values()
+            .any(|(wanted, _)| *wanted == channel)
+    }
 }
 
 impl EventSink for Router {
@@ -197,6 +208,7 @@ mod tests {
             ("main.rs", include_str!("main.rs")),
             ("commands.rs", include_str!("commands.rs")),
             ("channels.rs", include_str!("channels.rs")),
+            ("close.rs", include_str!("close.rs")),
             ("smoke.rs", include_str!("smoke.rs")),
         ] {
             assert!(!source.contains(&needle), "{file} uses Tauri events");
