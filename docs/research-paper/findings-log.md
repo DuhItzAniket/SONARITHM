@@ -1547,6 +1547,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** `apps/desktop/src/e2e/`; testing-strategy (what the mock host can and cannot show)
 - **Papers:** none yet
 
+### F-233 · One "latest wins" rule for all polite announcements lost results and warnings, not only stale cursor moves
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** accessibility · **Status:** new
+- **Statement:** The live-region announcer replaced any polite text that had waited less than 50 ms. That is right for cursor moves (A11Y-17), but the app core and the UI each announce their own part of one action, often within that time. On the real build, "Spec applied … with 1 warning" replaced the app core's sentence that a track plays the mallet. The browser tests hid the loss: with it fixed, one expected only "New project" where "first.sonarithm saved." had been lost, and others expected exactly one of two texts.
+- **Fix:** the announcer now follows the app core's queue policy (08 §4 "What waits"): only passing texts are replaced; messages that wait together are spoken as one text.
+- **Evidence:** `apps/desktop/test/announcer.test.ts`; `apps/desktop/e2e/frame.spec.ts` (`a11y_17_a_warning_the_app_core_says_is_heard_with_the_result_that_follows`), which fails with the old rule.
+- **Evidence level / confidence:** EV-B / Strong for what the live region is given; what screen readers speak of it is unchecked (HP-07)
+- **Open:** the native route's `MostRecent`, and self-voicing, where a move cuts off a status that is being spoken.
+- **Affects:** 08 §4; keyboard §9.1; B07 screen-reader checks
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)
