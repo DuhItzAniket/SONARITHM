@@ -495,7 +495,6 @@ fn a_stream_spec_compiles_against_the_window_it_is_given() {
 /// as its data and one earcon for its outlier, SONOTRACE's (RFC-0009 §3 amendment
 /// 2026-12-26). The soundscape's own tests hand it a duration, so they cannot see this.
 #[test]
-#[ignore = "F-262: the soundscape is built before the Score has a duration; the fix waits for F-263"]
 fn sdr_35_a_monitoring_stream_sounds_its_bed_and_its_events() {
     // 40 rows, level but for a spike at row 20.
     let rows: Vec<String> = (0..40)

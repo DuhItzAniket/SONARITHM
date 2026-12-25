@@ -76,6 +76,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- The monitoring soundscape now sounds in a live stream: its background bed, and the event and alarm earcons, were left out of every compiled Score (F-262).
 - Live playback no longer drops 20 dB and swells back about once a second, each time a new window of the stream arrives. The old and new windows crossfade, and stay within the −1 dBTP limit together. A sound that both windows hold goes on instead of starting again (F-263).
 - Opening a crafted `.xls`, `.xlsb` or `.ods` spreadsheet can no longer exhaust memory or stop the import with a panic in the spreadsheet reader: calamine is updated to 0.39.0, which fixes RUSTSEC-2026-0628 (ADR-0034).
 - The help text of 28 diagnostic codes, and two more messages, no longer contain a run of spaces in the middle of a sentence. The code registry now refuses a code text with a tab, a line break or a run of spaces, and a catalogue test does the same for the Fluent messages.
