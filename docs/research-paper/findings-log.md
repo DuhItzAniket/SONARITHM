@@ -1601,6 +1601,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** B02-T07, #528
 - **Papers:** none
 
+### F-270 · The spec editor lost typed letters when React was slower than the typing
+
+- **Date:** 2026-12-25 · **Phase:** B05-T03 · **Type:** engineering (defect) · **Status:** fixed
+- **Statement:** `CodeEditor` wrote its `value` back into the document whenever the two differed. Under load React hands back an older text after the next key was typed, so the editor replaced the newer document with the older one. The letters typed in between were lost, and so was the undo history, which a text from outside resets.
+- **How it showed:** the `Completion` story failed once on #528 (CI job 160225170336, one theme of four): after typing `"n`, the document held `""`. The same job had passed before.
+- **Reproduced:** a story whose parent hands each text back 40 ms late, typed at 5 ms a key, fails with the old editor and passes with the new one.
+- **Fix:** the editor remembers the texts it reported and ignores one that comes back. Only a text it did not report replaces the document.
+- **Lesson:** a story that fails once in CI can be showing a real race. The earlier fix for this story (#505) made it wait for the typed text, which treated the symptom.
+- **Evidence level / confidence:** EV-C / Strong for the race, which the story reproduces; the CI failure itself is matched by its symptom, not traced.
+- **Affects:** `packages/ui/src/editor/CodeEditor.tsx`, and the Spec tab that uses it. No release has shipped the editor.
+- **Papers:** none yet
+
 ### F-252 · Raising the workspace `rust-version` made cargo re-pick dependency edges among versions already locked
 
 - **Date:** 2026-12-07 · **Phase:** maintenance (RUSTSEC-2026-0628, ADR-0034) · **Type:** engineering (supply chain, reproducibility) · **Status:** new
