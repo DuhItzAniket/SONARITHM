@@ -40,6 +40,6 @@
 
 - [ ] Coordinator: integrate `feat/c01-t13-chart-import` (integration step after 89891330), then mark C01-T13 Done in status.
 - [ ] Owner: the NVDA and Narrator check of the open dialog and a dropped chart (HP-22).
-- [x] A palette command that moves the focus could lose it to the palette's own focus restore, about one run in six. This was first thought to be an explorer re-render, which it was not. Fixed on `fix/explorer-focus` (f1d986d8). Once that is integrated, the T-16 E2E's retry can go.
+- [x] A palette command that moves the focus could lose it to the palette's own focus restore, about one run in six. This was first thought to be an explorer re-render, which it was not. Fixed for good in b1180b65 (F-245), and the T-16 E2E no longer retries.
 - [ ] B05's project UI: projects opened through "Open…" are refused for now ("Open projects from Project → Open").
 - [ ] Once pushes resume: the #518 decision note on its GitHub issue (see F-244).

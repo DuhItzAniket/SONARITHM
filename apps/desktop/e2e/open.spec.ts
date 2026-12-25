@@ -108,15 +108,11 @@ test("c01_t13_a_chart_opens_says_its_summary_and_reaches_table_and_explorer", as
   await expect.poll(() => commands(page)).toContain("spec_set");
   await expect.poll(() => commands(page)).toContain("compile");
   // The explorer is on the chart, and the table shows each value's provenance.
-  // The palette's focus restore could take the focus back from its command (fixed on
-  // fix/explorer-focus, f1d986d8); until that lands here, go there until it stays.
   const explorer = page.getByRole("application", {
     name: "Chart explorer, rain.svg",
   });
-  await expect(async () => {
-    await run(page, "Go to the chart explorer");
-    await expect(explorer).toBeFocused({ timeout: 1_000 });
-  }).toPass();
+  await run(page, "Go to the chart explorer");
+  await expect(explorer).toBeFocused();
   await page.getByRole("tab", { name: "Table", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(
