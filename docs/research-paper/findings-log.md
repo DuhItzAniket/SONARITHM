@@ -1537,6 +1537,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** PB-10 (12 §8); the benchmarks log's desktop table; the v0.4.0 checklist
 - **Papers:** none yet
 
+### F-232 · A mock host with one diagnostic hid a layout that left the workspace no height with a real spec
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** engineering (testing, accessibility) · **Status:** new
+- **Statement:** On the real desktop build (Windows, WebView2, 1280 by 801 CSS pixels) an ordinary spec with one track gets some twenty `SNR-SPEC-080` notes. With the Diagnostics tab open, the Status region grew with the list to 760 pixels, and the Project region, workspace and Inspector were left with no height. The browser tests did not see it, because the mock host's compile returned at most a few diagnostics. The same run showed that a warning only a compile finds was announced ("with 1 warning") but not listed: the live validation that runs when typing pauses had replaced the compile's list.
+- **Fix:** the Status region is at most 40 % of the window and scrolls; a text that a compile has checked is not validated again. The mock can now return as many diagnostics as a real spec (`__SONARITHM_MOCK_COMPILE_NOTES__`).
+- **Evidence:** `apps/desktop/e2e/frame.spec.ts` (`b05_t03_what_only_a_compile_finds_stays_listed_and_the_list_leaves_room`), which fails with either fix removed; the real-app run in [the worklog](../sdlc/worklog/2026-12-26-b05-t09-project-ui.md).
+- **Evidence level / confidence:** EV-B / Strong for this build and window size
+- **Affects:** `apps/desktop/src/e2e/`; testing-strategy (what the mock host can and cannot show)
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)

@@ -1,6 +1,6 @@
 # 2026-12-26: the project UI, app core and host part (B05-T09)
 
-Branch `b05-project-ui`, with the spec editor's fixes merged from `b05-on-next` 8e9683e0. **None of the Rust here has been compiled or run:** it waits for the build slot.
+Branch `b05-project-ui`, with the spec editor's fixes merged from `b05-on-next` 8e9683e0. It was compiled and tested later the same day: see [the UI's worklog](2026-12-26-b05-t09-project-ui.md).
 
 ## Done
 
@@ -28,6 +28,4 @@ Branch `b05-project-ui`, with the spec editor's fixes merged from `b05-on-next` 
 
 ## Next steps
 
-1. With the build slot: build, clippy, the tests above, `cargo xtask codegen` for the types and the error-code reference.
-2. The UI on the generated types: `close_requested` first, because until the UI answers it the window closes only on a second request 5 s later. Then the dialogs, Open recent, recovery, relinking, the title and the Project region, with E2E in Chromium and WebKit.
-3. Check on a built app: signing out on Windows, Cmd+Q on macOS, two copies at once, and a screen reader.
+In [the UI's worklog](2026-12-26-b05-t09-project-ui.md).
