@@ -1385,6 +1385,10 @@ interface MockChannel {
 const subscribers = new Map<number, { channel: Channel; to: MockChannel }>();
 let nextId = 1;
 
+// Commands a test holds back (`hold`): each request waits until the test releases it, as an
+// app core that is busy answers late. Held requests are answered in the order they came.
+const held = new Map<string, { until: Promise<void>; open: () => void }>();
+
 mockIPC(async (command, payload) => {
   const args = (payload ?? {}) as {
     request?: Request;
@@ -1396,6 +1400,7 @@ mockIPC(async (command, payload) => {
     case "ipc_dispatch": {
       const { request } = args;
       if (request === undefined) return null;
+      await held.get(request.command)?.until;
       const answer = await host.invoke(request);
       await project.settle(request);
       project.after(request);
@@ -1466,6 +1471,19 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     });
   },
   emit,
+  /** Holds back every `command` from now on, until `release` (F-246). */
+  hold(command: string) {
+    let open: () => void = () => undefined;
+    const until = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    held.set(command, { until, open });
+  },
+  /** Answers the held `command` requests, and later ones at once. */
+  release(command: string) {
+    held.get(command)?.open();
+    held.delete(command);
+  },
   /** Drops files on the window, as the host forwards a native drop (C01-T13). */
   drop(paths: string[]) {
     emit({ event: "files_dropped", paths });

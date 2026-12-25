@@ -227,7 +227,7 @@ The Table tab is a React Aria `Table` following the APG grid pattern (A11Y-03).
 | Primary+F | Search the table |
 | Go to row… (command palette) | Load the window that holds a row number and focus that row, in the same column |
 
-The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). The focused row is the shared cursor (A11Y-11): moving it moves the plot highlight and the explorer cursor, and plays the point cue if sonification is on. The move is not announced, because the screen reader reads the focused row (ADR-0017 "Cursor", INFER, OD-30). The cursor's row is shown selected, and the Status region's readout and breadcrumb follow it. A cursor moved elsewhere never moves the focus (B04-T06).
+The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). The focused row is the shared cursor (A11Y-11): moving it moves the plot highlight and the explorer cursor, and plays the point cue if sonification is on. The move is not announced, because the screen reader reads the focused row (ADR-0017 "Cursor", INFER, OD-30). The cursor's row is shown selected, and the Status region's readout and breadcrumb follow it. A cursor moved elsewhere never moves the focus (B04-T06). Moving within the focused row, or back to it, then makes that row the cursor again; a dialog giving the focus back to it does not, so "Next at this level" run twice from the palette goes two rows on (F-246).
 
 ### 5.7 Project tree
 
@@ -331,9 +331,16 @@ The Tab order is:
    - **Columns:** point (`Series 1#3`, the row header), series, x, value, provenance in the words speech uses, and lowest confidence.
    - **Sorting:** Enter on a header sorts; by provenance, the least certain points come first.
    - **The cursor:** the focused row is the shared cursor. Focusing it plays the point's cue, and the screen reader reads the row.
-3. **The selected point** (the cursor's): "New value", then **Correct value**, which says the point from the new reading ("Series 1#3: 50, edited"); and **Delete point**. After a delete the focus moves to the next point's row, or to the previous one when the deleted point was the last, and both are said: "Series 1#3 deleted. Series 1#4 selected."
+3. **The selected point** (the row last focused or the mark last clicked, or where the cursor was moved elsewhere since): "New value", then **Correct value**, which says the point from the new reading ("Series 1#3: 50, edited"); and **Delete point**. After a delete the focus moves to the next point's row, or to the previous one when the deleted point was the last, and both are said: "Series 1#3 deleted. Series 1#4 selected."
 4. **Add a point:** series (a select), x (a number as the locale writes it; anything else, such as a label, a date or "0x10", is text read in Rust), value, then **Add point**.
 5. **The correction file:** "Export to" (a full path), Include notes, Include the image (PNG only), **Export**; then "Import from", **Preview**, which says what the import would do, then **Import** or **Cancel**. An export over an existing file first asks in an alert dialog, "corrections.json already exists. Replace it?", with **Cancel** focused, so Enter keeps the file.
+
+The form, the selected row, the ring on the image and what is said always name the same point, and only that point is edited (F-246):
+
+- **At once:** the selection does not wait for the app core's report, and it is a point's ID, so an undo that numbers the rows anew keeps it.
+- **A dialog that closes** gives the focus back to its row, which the screen reader reads, so that row's point is selected again. The shared cursor stays where it was until the focus moves.
+- **A selected point that is gone** (an undo of its adding) is not replaced by another. The form says "+e1 is no longer in the chart. Select a point in the table.", keeps the focus, and a press edits nothing and says the same as an alert.
+- **A palette command** that would move the focus into the table leaves it alone once the person has moved it elsewhere.
 
 While a correction is under way, a press of any of its buttons does nothing: no button is disabled under the focus, and a second Delete never deletes another point. The points are read again after every change, here or elsewhere (undo, redo, an import), so a row never names a point that is gone; an edit made on a value that has since changed is refused (`SNR-APP-098`). Each correction is named in the undo history in the interface's language ("Correct Series 1#3 to 50").
 

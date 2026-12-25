@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { AnchorText, ChartPointInfo } from "@sonarithm/ipc";
+import type { AnchorText, ChartPointInfo, CursorState } from "@sonarithm/ipc";
 import type { DataRow, DataSort } from "@sonarithm/ui";
 import type { Localizer } from "@sonarithm/i18n";
 
@@ -39,6 +39,30 @@ export function parseX(text: string, locale: string): number | string {
   const escaped = decimal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const number = new RegExp(`^[+-]?\\d+(${escaped}\\d+)?$`);
   return number.test(trimmed) ? Number(trimmed.replace(decimal, ".")) : trimmed;
+}
+
+/**
+ * The point the view is on, by its ID: rows are numbered anew when a point is deleted, added
+ * or brought back, so a row number can come to mean another point (F-246).
+ */
+export interface Choice {
+  /** `null` when the cursor is on no point of this chart. */
+  readonly id: string | null;
+  /** The cursor report it is as new as; `null` until the app core answers the move. */
+  readonly seq: number | null;
+}
+
+/**
+ * Whether the cursor was moved elsewhere after `choice` was made. `moved` is the last report
+ * of a move. A choice the app core has not answered yet is the newest thing known.
+ */
+export function movedSince(
+  choice: Choice | null,
+  moved: CursorState | null,
+): boolean {
+  if (moved === null) return false;
+  if (choice === null) return true;
+  return choice.seq !== null && moved.seq > choice.seq;
 }
 
 /** The column IDs of the points table. */
