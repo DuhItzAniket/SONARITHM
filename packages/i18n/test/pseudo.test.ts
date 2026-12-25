@@ -26,6 +26,13 @@ function sampleArgs(style: string): MessageArgs {
     count: { number: 3 },
     index: { number: 2 },
     total: { number: 5 },
+    // The correction view (C02-T11).
+    shown: { number: 4 },
+    applies: { number: 3 },
+    conflicts: { number: 1 },
+    duplicates: { number: 0 },
+    point: "29",
+    next: "30",
     unit: "furlongs",
     // Data arguments have no letters, so the test sees only catalogue text.
     text: "12.5",
@@ -98,6 +105,33 @@ function sampleArgs(style: string): MessageArgs {
     keys: "20",
     rule: "reserved",
     other: "21",
+    // Applying k to a track (C03-T08c): the track id is data.
+    track: "31",
+    // The spec editor (B05-T03).
+    errors: { number: 2 },
+    warnings: { number: 1 },
+    notes: { number: 4 },
+    severity: "23",
+    line: { number: 4 },
+    column: { number: 12 },
+    // `label` is shared with the function messages above.
+    cause: "24",
+    duration: "25",
+    // The export dialog (B05-T05).
+    rate: "23",
+    loudness: "24",
+    cues: "25",
+    // Live streams (B06-T06): the target and topic are data.
+    transport: "websocket",
+    target: "28",
+    topic: "29",
+    connection: "connected",
+    notices: "active",
+    received: { number: 1234 },
+    invalid: { number: 2 },
+    // A network file's host is data; a failed control names its action (B06-T06 review).
+    host: "30",
+    action: "pause",
   };
 }
 

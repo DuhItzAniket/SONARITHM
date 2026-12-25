@@ -8,6 +8,12 @@ export interface Announcement {
   readonly text: string;
   /** Errors, device loss and alarms only; everything else is polite (08 §4). */
   readonly assertive: boolean;
+  /**
+   * For an announcement that updates on every keystroke, its live kind: consecutive ones
+   * of the same kind replace each other in the history (keyboard §9.1). Unset for the
+   * rest, which are each kept.
+   */
+  readonly live?: string;
 }
 
 /**

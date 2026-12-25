@@ -1,0 +1,34 @@
+---
+source: crates/sonarithm-app/tests/profiles.rs
+expression: "quick[\"text\"].as_str().unwrap()"
+---
+{
+  "data": {
+    "source": {
+      "id": "d1",
+      "kind": "dataset"
+    }
+  },
+  "description": "A line chart overview: time along x, pitch for y.",
+  "name": "quick",
+  "specVersion": "0.1",
+  "substrate": {
+    "time": {
+      "field": "day",
+      "pace": {
+        "pointsPerSecond": 3
+      }
+    }
+  },
+  "tracks": [
+    {
+      "channels": {
+        "pitch": {
+          "field": "temp"
+        }
+      },
+      "id": "temp",
+      "mark": "tone"
+    }
+  ]
+}

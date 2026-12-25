@@ -36,6 +36,9 @@ pub(super) struct ProjectState {
     pub(super) path: Option<PathBuf>,
     pub(super) name: String,
     pub(super) unsaved: bool,
+    /// How many changes the session has made, to tell whether anything happened between
+    /// two commands.
+    pub(super) changes: u64,
     /// The spec the session edits.
     pub(super) active_spec: String,
     /// The other specs, kept as they were.
@@ -419,6 +422,7 @@ impl App {
     /// Marks the session changed and autosaves when due (RFC-0002 §8).
     pub(super) fn changed(&mut self) {
         self.project.unsaved = true;
+        self.project.changes += 1;
         let due = self
             .project
             .last_autosave

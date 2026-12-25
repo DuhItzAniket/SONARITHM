@@ -21,23 +21,26 @@ use crate::events::EventSink;
 use crate::history::History;
 use crate::ipc::StreamOfferInfo;
 use crate::ipc::{
-    CompileReport, Counts, DatasetSummary, DeviceSummary, DiagnosticInfo, Event, ExportRequest,
-    ExportResult, FieldSummary, HistoryState, IpcError, JobKind, PROTOCOL_VERSION, PlaybackStatus,
-    Reply, Request, ScoreInfo, SpecPatchResult, SpecState, TrackInfo,
+    ChannelLimitsInfo, CompileReport, ConceptInfo, Counts, DatasetSummary, DefaultInfo,
+    DeviceSummary, DiagnosticInfo, Event, ExportRequest, ExportResult, FieldSummary, HistoryState,
+    IpcError, JobKind, PROTOCOL_VERSION, PlaybackStatus, Reply, Request, ScoreInfo, SpecEffective,
+    SpecPatchResult, SpecState, TrackInfo,
 };
 use crate::jobs::{Failure, JobQueue, Output, Work};
 use crate::settings::{Settings, SettingsStore};
 use crate::speech::{SequencerConfig, SpeakerSource};
+use crate::streams::StreamConnector;
 use crate::streams::{self, StreamAction};
 use crate::transport::{Action, AudioOutput, OutputConfig, Transport};
 
 mod braille;
 mod corrections;
-mod cue;
+pub(crate) mod cue;
 mod cursor;
 mod functions;
 mod modalities;
 mod nav;
+mod points;
 mod profiles;
 mod projects;
 mod raster;
@@ -55,6 +58,8 @@ pub struct AppConfig {
     pub data_dir: Option<PathBuf>,
     /// Makes the self-voicing speaker, if this host offers self-voicing (A11Y-19).
     pub speaker: Option<SpeakerSource>,
+    /// Opens approved live streams (ADR-0012): `sonarithm_stream::connect` by default.
+    pub streams: StreamConnector,
 }
 
 impl AppConfig {
@@ -66,7 +71,16 @@ impl AppConfig {
             audio: AudioOutput::System,
             data_dir: None,
             speaker: None,
+            streams: StreamConnector::default(),
         }
+    }
+
+    /// The same configuration with another stream connector, such as a recording one in a
+    /// test of the consent (B06-T06).
+    #[must_use]
+    pub fn with_stream_connector(mut self, streams: StreamConnector) -> Self {
+        self.streams = streams;
+        self
     }
 
     /// The same configuration with optional self-voicing through `speaker` (B03-T07).
@@ -123,6 +137,8 @@ enum Snapshot {
 /// a host keeps it behind one lock. Its threads report through the [`EventSink`].
 pub struct App {
     snr: Sonarithm,
+    /// Opens approved streams (`stream_connect` only; ADR-0012).
+    connector: StreamConnector,
     /// Formats announcements; `None` only if the embedded catalogue is broken.
     localizer: Option<Localizer>,
     /// Interaction choices made in this session: the explicit-UI-action layer (12 §3).
@@ -180,6 +196,7 @@ impl App {
             audio,
             data_dir,
             speaker,
+            streams: connector,
         } = config;
         let data_dir = data_dir.unwrap_or_else(|| config_dir.clone());
         let autosaves = crate::project::Autosaves::new(data_dir.join("autosave"));
@@ -201,6 +218,7 @@ impl App {
             .unwrap_or_else(|_| Sonarithm::new());
         let app = Self {
             snr,
+            connector,
             localizer: Localizer::new(LOCALE).ok(),
             session_prefs,
             offers: BTreeMap::new(),
@@ -269,12 +287,14 @@ impl App {
             Request::SpecSet { text } => self.edit(|app| app.spec_set(text)),
             Request::SpecApply { patch, label } => self.edit(|app| app.spec_apply(&patch, label)),
             Request::SpecValidate { text } => Ok(validation(&text)),
+            Request::SpecEffective => Ok(spec_effective(self.spec.as_deref())),
             Request::Compile => self.compile(),
             Request::TransportState => self.act(Action::State),
             Request::TransportPlay => self.act(Action::Play),
             Request::TransportPause => self.pause(),
             Request::TransportStop => self.act(Action::Stop),
             Request::TransportSeek { seconds } => self.act(Action::Seek(seconds)),
+            Request::TransportSeekBy { delta_s } => self.act(Action::SeekBy(delta_s)),
             Request::TransportSetSpeed { speed } => self.act(Action::Speed(speed)),
             Request::TransportSetLoop { range } => self.act(Action::Loop(range)),
             Request::StopAll => self.act(Action::StopAll),
@@ -289,27 +309,14 @@ impl App {
             Request::DevicesList => self.devices(),
             Request::DeviceSelect { id } => self.device_select(id),
             Request::AnnounceRepeat => self.announce_repeat(),
-            Request::StreamOffer {
-                transport,
-                url,
-                port,
-                topic,
-                path,
-            } => self.stream_offer(
-                &transport,
-                url.as_deref(),
-                port.as_deref(),
-                topic.as_deref(),
-                path.as_deref(),
-            ),
-            Request::StreamConnect { token } => self.stream_connect(token),
-            Request::StreamPause { id } => self.stream_act(id, StreamAction::Pause),
-            Request::StreamResume { id } => self.stream_act(id, StreamAction::Resume),
-            Request::StreamHide { id } => self.stream_act(id, StreamAction::Hide),
-            Request::StreamStop { id } => self.stream_act(id, StreamAction::Stop),
-            Request::StreamList => Ok(Reply::Streams {
-                streams: self.transport.stream_list()?,
-            }),
+            request @ (Request::StreamOffer { .. }
+            | Request::StreamConnect { .. }
+            | Request::StreamPause { .. }
+            | Request::StreamResume { .. }
+            | Request::StreamHide { .. }
+            | Request::StreamSet { .. }
+            | Request::StreamStop { .. }
+            | Request::StreamList) => self.streams_request(request),
             Request::LiveStart { stream } => self.live_start(stream),
             Request::LiveStop => self.live_stop(),
             Request::ProfileList => Ok(self.profile_list(&[])),
@@ -324,7 +331,9 @@ impl App {
             request @ (Request::CorrectionsGet { .. }
             | Request::CorrectionsApply { .. }
             | Request::CorrectionsExport { .. }
-            | Request::CorrectionsImport { .. }) => self.corrections_request(request),
+            | Request::CorrectionsImport { .. }
+            | Request::ChartPoints { .. }
+            | Request::ChartPointEdit { .. }) => self.corrections_request(request),
             Request::ProjectNew => Ok(self.project_new()),
             Request::ProjectOpen { path } => self.project_open(Path::new(&path)),
             Request::ProjectOpenRecent { index } => self.project_open_recent(index),
@@ -342,6 +351,7 @@ impl App {
             Request::CursorGet => Ok(self.cursor_get()),
             request @ (Request::FunctionCheck { .. }
             | Request::FunctionOpen { .. }
+            | Request::FunctionInfo { .. }
             | Request::AudifyCalculate { .. }) => self.functions(request),
             request @ (Request::ChartRasterOpen { .. }
             | Request::ChartCalibrationCheck { .. }
@@ -363,14 +373,49 @@ impl App {
         run: impl FnOnce(&mut Self) -> Result<Reply, IpcError>,
     ) -> Result<Reply, IpcError> {
         let reply = run(self)?;
-        let changed = !matches!(&reply, Reply::History(state) if state.token.is_none());
+        // An undo with nothing to undo, or a spec set to the text it already had, changes
+        // nothing: no unsaved mark and no autosave.
+        let changed = !matches!(&reply, Reply::History(state) if state.token.is_none())
+            && !matches!(&reply, Reply::Spec(state) if state.undo_token.is_none());
         if changed {
             self.changed();
         }
         Ok(reply)
     }
 
+    /// The live stream commands (B06-T05, B06-T06).
+    fn streams_request(&mut self, request: Request) -> Result<Reply, IpcError> {
+        match request {
+            Request::StreamOffer {
+                transport,
+                url,
+                port,
+                topic,
+                path,
+            } => self.stream_offer(
+                &transport,
+                url.as_deref(),
+                port.as_deref(),
+                topic.as_deref(),
+                path.as_deref(),
+            ),
+            Request::StreamConnect { token } => self.stream_connect(token),
+            Request::StreamPause { id } => self.stream_act(id, StreamAction::Pause),
+            Request::StreamResume { id } => self.stream_act(id, StreamAction::Resume),
+            Request::StreamHide { id } => self.stream_act(id, StreamAction::Hide),
+            Request::StreamSet { id, paused, hidden } => {
+                self.stream_act(id, StreamAction::Set { paused, hidden })
+            }
+            Request::StreamStop { id } => self.stream_act(id, StreamAction::Stop),
+            _ => Ok(Reply::Streams {
+                streams: self.transport.stream_list()?,
+            }),
+        }
+    }
+
     /// Describes a stream source for the consent prompt and keeps it under a one-time token.
+    /// It reads only the text the user gave: nothing on disk or the network is touched
+    /// before the user confirms (ADR-0012; B06-T06 review).
     fn stream_offer(
         &mut self,
         transport: &str,
@@ -381,6 +426,9 @@ impl App {
     ) -> Result<Reply, IpcError> {
         let endpoint = streams::endpoint(transport, url, port, topic, path)?;
         let (transport, target, topic) = streams::target(&endpoint);
+        let host = path
+            .filter(|_| transport == "tail")
+            .and_then(streams::network_host);
         let token = self.next_offer;
         self.next_offer += 1;
         self.offers.insert(token, endpoint);
@@ -389,11 +437,13 @@ impl App {
             transport: transport.to_owned(),
             target,
             topic,
+            host,
         }))
     }
 
     /// Opens the offered stream: the user approved it (ADR-0012, A11Y-16). The token is
-    /// used up, so one approval opens one connection.
+    /// used up, so one approval opens one connection. Only now is a file to follow
+    /// resolved, since that may contact a network host.
     fn stream_connect(&mut self, token: u64) -> Result<Reply, IpcError> {
         let endpoint = self.offers.remove(&token).ok_or_else(|| {
             IpcError::new(
@@ -401,10 +451,11 @@ impl App {
                 format!("No stream offer has the token {token}, or it was used already."),
             )
         })?;
+        let endpoint = self.connector.resolve(endpoint)?;
         let options =
             sonarithm_stream::Options::new(sonarithm_stream::Capacity::Rows(streams::STREAM_ROWS));
         let consent = sonarithm_stream::Consent::user_approved(endpoint.clone());
-        let connection = sonarithm_stream::connect(consent, options).map_err(|err| {
+        let connection = self.connector.connect(consent, options).map_err(|err| {
             IpcError::new(
                 &codes::STREAM_CONNECT,
                 format!("The stream could not start: {err}."),
@@ -591,7 +642,22 @@ impl App {
     fn datasets_request(&mut self, request: Request) -> Result<Reply, IpcError> {
         match request {
             Request::DatasetOpen { path } => self.edit(|app| app.dataset_open(Path::new(&path))),
-            Request::DatasetClose { id } => self.edit(|app| app.dataset_close(&id)),
+            Request::DatasetClose { id } => {
+                // A dataset closed straight after the read that opened it, with nothing in
+                // between, leaves the project as unsaved as it was before (#517 review).
+                let restore = self
+                    .raster
+                    .last_read
+                    .take()
+                    .and_then(|(read, unsaved, at)| {
+                        (read == id && at == self.project.changes).then_some(unsaved)
+                    });
+                let reply = self.edit(|app| app.dataset_close(&id))?;
+                if let Some(unsaved) = restore {
+                    self.project.unsaved = unsaved;
+                }
+                Ok(reply)
+            }
             Request::DatasetList => Ok(self.datasets()),
             Request::DatasetRelinkCheck { id } => self.dataset_relink_check(&id),
             Request::DatasetRelink { id } => self.dataset_relink(&id),
@@ -684,6 +750,14 @@ impl App {
     fn spec_set(&mut self, text: String) -> Result<Reply, IpcError> {
         if let Err(err) = Spec::from_json_str(text.as_str()) {
             return Err(first_error(&err));
+        }
+        // The same text again changes nothing: no history entry, so Undo never steps over
+        // an edit that did nothing (B05-T03), and the session stays saved.
+        if self.spec.as_deref() == Some(text.as_str()) {
+            return Ok(Reply::Spec(SpecState {
+                text: Some(text),
+                undo_token: None,
+            }));
         }
         let before = self.spec.replace(text.clone());
         let token = self.history.record(
@@ -792,6 +866,14 @@ impl App {
             )
         })?;
         let path = export_path(&request.path)?;
+        // The UI added the extension, so the save dialog asked about another name: never
+        // replace a file the user was not asked about. Its name only (ADR-0017 §7).
+        if !request.overwrite && path.exists() {
+            return Err(IpcError::new(
+                &codes::EXPORT_EXISTS,
+                format!("{} already exists.", file_name(&path)),
+            ));
+        }
         let mut options = RenderOptions::new();
         if let Some(rate) = request.sample_rate {
             options = options.with_sample_rate(rate);
@@ -933,6 +1015,100 @@ fn diagnose(text: &str) -> (Vec<DiagnosticInfo>, Counts) {
     let infos: Vec<DiagnosticInfo> = diagnostics.iter().map(DiagnosticInfo::from).collect();
     let counts = count(&infos);
     (infos, counts)
+}
+
+/// The spec as the compiler reads it, for the inspector (B05-T02): the same migration,
+/// parse and defaults as a compile (`sonarithm_spec::prepare::effective`), so what the
+/// inspector shows is what will sound.
+fn spec_effective(text: Option<&str>) -> Reply {
+    let concepts = concept_rows();
+    let channels = channel_limits();
+    let effective = text.map(sonarithm_spec::prepare::effective);
+    let reply = match effective {
+        None => SpecEffective {
+            text: None,
+            defaults: Vec::new(),
+            migrated: false,
+            diagnostics: Vec::new(),
+            concepts,
+            channels,
+        },
+        Some(Ok(effective)) => SpecEffective {
+            text: Some(effective.canonical),
+            defaults: effective
+                .applied
+                .iter()
+                .filter_map(|applied| {
+                    applied.location.as_ref().map(|pointer| DefaultInfo {
+                        pointer: pointer.as_str().to_owned(),
+                        rules: applied.rules.iter().map(ToString::to_string).collect(),
+                    })
+                })
+                .collect(),
+            migrated: effective.migrated,
+            diagnostics: Vec::new(),
+            concepts,
+            channels,
+        },
+        Some(Err(diagnostics)) => SpecEffective {
+            text: None,
+            defaults: Vec::new(),
+            migrated: false,
+            diagnostics: diagnostics.iter().map(DiagnosticInfo::from).collect(),
+            concepts,
+            channels,
+        },
+    };
+    Reply::SpecEffective(reply)
+}
+
+/// Every channel's limits, from the validator's table.
+fn channel_limits() -> Vec<ChannelLimitsInfo> {
+    use sonarithm_spec::track::ChannelName;
+    ChannelName::ALL
+        .into_iter()
+        .map(|name| {
+            let limits = sonarithm_spec::validate::channel_limits(name);
+            ChannelLimitsInfo {
+                channel: name.key().to_owned(),
+                units: limits.units.iter().map(|u| u.key().to_owned()).collect(),
+                plain: limits.plain,
+                min: limits.min,
+                max: limits.max,
+                min_exclusive: limits.min_exclusive,
+                integer: limits.integer,
+            }
+        })
+        .collect()
+}
+
+/// NUMISONA's concept table as the inspector lists it; empty if the shipped table could
+/// not be read (a build defect its own tests catch).
+fn concept_rows() -> Vec<ConceptInfo> {
+    use sonarithm_numisona::polarity::{ConceptTable, Polarity, TablePolarity};
+    let Ok(table) = ConceptTable::builtin() else {
+        return Vec::new();
+    };
+    table
+        .rows()
+        .map(|row| ConceptInfo {
+            id: row.name.clone(),
+            polarity: match row.polarity {
+                TablePolarity::Positive => "positive",
+                TablePolarity::Negative => "negative",
+                TablePolarity::Avoid => "avoid",
+                TablePolarity::Unknown => "unknown",
+            }
+            .to_owned(),
+            auto_polarity: match row.default_polarity() {
+                Polarity::Positive => "positive",
+                Polarity::Negative => "negative",
+            }
+            .to_owned(),
+            flagged: row.flagged,
+            rules: row.rules.clone(),
+        })
+        .collect()
 }
 
 fn validation(text: &str) -> Reply {
@@ -1126,7 +1302,8 @@ fn open_chart(
             }
             let extractor = chart.report().extractor.clone();
             let version = chart.bundle().source().extractor_version.clone();
-            let state = corrections::ChartState::new(bytes, name, &extractor, &version);
+            let mut state = corrections::ChartState::new(bytes, name, &extractor, &version);
+            state.set_points(chart.data());
             Ok(Some((chart.into_bundle(), diagnostics, state)))
         }
         Err(err) if chart_only => Err(err.diagnostics().iter().next().map_or_else(

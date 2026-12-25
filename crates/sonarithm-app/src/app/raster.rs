@@ -25,8 +25,8 @@ use super::corrections::ChartState;
 use super::{App, Open, file_name, summarize};
 use crate::codes;
 use crate::ipc::{
-    AnchorText, AxisFitInfo, AxisTable, AxisValues, DiagnosticInfo, IpcError, PlotAreaInfo,
-    RasterCalibration, ReadArea, Reply, Request, ValueAt,
+    AnchorText, AxisFitInfo, AxisTable, AxisValues, DiagnosticInfo, FitKeys, IpcError,
+    PlotAreaInfo, RasterCalibration, ReadArea, Reply, Request, ValueAt,
 };
 
 /// The most calibration sessions open at once; a fifth drops the oldest.
@@ -49,8 +49,10 @@ struct Pending {
     size: [u32; 2],
     /// The plot area the axis lines bound, when one was found.
     detected: Option<PixelRect>,
-    /// The key of the fit whose values each axis was last sent: values go once per fit.
-    sent: [Option<String>; 2],
+    /// Which pixels are coloured, for the check that a series reaches past the area read:
+    /// one bit per pixel, not the decoded image (6 MB rather than 150 MB at the 50 MP
+    /// budget), and no decode on each check (#517 review of C02-T11).
+    mask: Arc<sonarithm::raster::ColourMask>,
 }
 
 /// The open calibration sessions, by ID, oldest first.
@@ -58,6 +60,10 @@ struct Pending {
 pub(super) struct Sessions {
     open: BTreeMap<u64, Pending>,
     next: u64,
+    /// The last read: its dataset, whether the project was unsaved before it, and the
+    /// session's change count after it. Closing that dataset at once (a read the user
+    /// cancelled, closed when its reply came) leaves the project as it was (#517 review).
+    pub(super) last_read: Option<(String, bool, u64)>,
 }
 
 impl Default for Sessions {
@@ -65,6 +71,7 @@ impl Default for Sessions {
         Self {
             open: BTreeMap::new(),
             next: 1,
+            last_read: None,
         }
     }
 }
@@ -198,10 +205,16 @@ pub(super) fn with_anchors_area(calibration: &Calibration) -> Calibration {
 }
 
 fn read_value(value: Option<&ReadValue>) -> Option<AnchorText> {
-    match value? {
-        ReadValue::Number(n) => Some(AnchorText::Number(*n)),
-        ReadValue::Text(text) => Some(AnchorText::Text(text.clone())),
-        _ => None,
+    value.map(pixel_value)
+}
+
+/// A value as the protocol sends it. A kind this build does not know becomes empty text, so
+/// a per-pixel table keeps one entry per pixel and its indexes never shift.
+fn pixel_value(value: &ReadValue) -> AnchorText {
+    match value {
+        ReadValue::Number(n) => AnchorText::Number(*n),
+        ReadValue::Text(text) => AnchorText::Text(text.clone()),
+        _ => AnchorText::Text(String::new()),
     }
 }
 
@@ -212,32 +225,27 @@ fn fit_key(axis: &crate::ipc::RasterAxis) -> String {
     digest.chars().take(16).collect()
 }
 
-/// Each fitted axis's table: its key, and its values unless `sent` already has that key.
-/// `sent` is updated to what this reply carries.
+/// Each fitted axis's table: its key, and its values unless the dialog already holds that
+/// fit (`have`, the keys it sent). Stateless: a dialog that lost its tables (a remount, a
+/// language change) names none and gets them again (#517 review).
 fn axis_tables(
     checked: &CalibrationCheck,
     calibration: &RasterCalibration,
-    sent: &mut [Option<String>; 2],
+    have: &FitKeys,
 ) -> AxisValues {
-    let mut table = |index: usize, axis: &crate::ipc::RasterAxis| {
+    let table = |index: usize, axis: &crate::ipc::RasterAxis, held: Option<&str>| {
         let values = checked.values[index].as_ref()?;
         let fit = fit_key(axis);
-        let fresh = sent[index].as_deref() != Some(fit.as_str());
-        sent[index] = Some(fit.clone());
+        let fresh = held != Some(fit.as_str());
         Some(AxisTable {
             fit,
-            values: fresh.then(|| values.iter().filter_map(|v| read_value(Some(v))).collect()),
+            values: fresh.then(|| values.iter().map(pixel_value).collect()),
         })
     };
-    let x = table(0, &calibration.x);
-    let y = table(1, &calibration.y);
-    if x.is_none() {
-        sent[0] = None;
+    AxisValues {
+        x: table(0, &calibration.x, have.x.as_deref()),
+        y: table(1, &calibration.y, have.y.as_deref()),
     }
-    if y.is_none() {
-        sent[1] = None;
-    }
-    AxisValues { x, y }
 }
 
 fn check_reply(checked: &CalibrationCheck, at: bool, values: AxisValues) -> Reply {
@@ -265,7 +273,7 @@ fn check_reply(checked: &CalibrationCheck, at: bool, values: AxisValues) -> Repl
 }
 
 /// Base64 (RFC 4648 §4, with padding), for the image's `data:` URL.
-fn base64(bytes: &[u8]) -> String {
+pub(super) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -293,9 +301,16 @@ impl App {
                 id,
                 calibration,
                 at,
-            } => self.calibration_check(id, &calibration, at),
+                have,
+            } => self.calibration_check(id, &calibration, at, &have),
             Request::ChartCalibrationApply { id, calibration } => {
-                self.edit(|app| app.calibration_apply(id, &calibration))
+                let unsaved = self.project.unsaved;
+                let reply = self.edit(|app| app.calibration_apply(id, &calibration))?;
+                if let Reply::Dataset(summary) = &reply {
+                    self.raster.last_read =
+                        Some((summary.id.clone(), unsaved, self.project.changes));
+                }
+                Ok(reply)
             }
             Request::ChartRasterClose { id } => self.raster_close(id),
             _ => Err(IpcError::new(
@@ -310,7 +325,7 @@ impl App {
         let name = file_name(&canonical);
         let bytes = read_bounded(&canonical, &name)?;
         // Decoded under the budgets before anything is encoded or kept.
-        let info = sonarithm::raster::inspect(&bytes, &sonarithm::Budgets::DEFAULT)
+        let (info, raster) = sonarithm::raster::inspect_image(&bytes, &sonarithm::Budgets::DEFAULT)
             .map_err(|diagnostic| IpcError::from_diagnostic(&diagnostic))?;
         let image = format!("data:{};base64,{}", info.mime, base64(&bytes));
         let sessions = &mut self.raster;
@@ -323,7 +338,7 @@ impl App {
                 bytes: Arc::new(bytes),
                 size: [info.width, info.height],
                 detected: info.plot,
-                sent: [None, None],
+                mask: Arc::new(sonarithm::raster::ColourMask::of(&raster)),
             },
         );
         while sessions.open.len() > MAX_SESSIONS {
@@ -343,16 +358,13 @@ impl App {
     }
 
     fn calibration_check(
-        &mut self,
+        &self,
         id: u64,
         calibration: &RasterCalibration,
         at: Option<[f64; 2]>,
+        have: &FitKeys,
     ) -> Result<Reply, IpcError> {
-        let pending = self
-            .raster
-            .open
-            .get_mut(&id)
-            .ok_or_else(|| no_session(id))?;
+        let pending = self.raster.open.get(&id).ok_or_else(|| no_session(id))?;
         let spec = spec_calibration(calibration)?;
         let mut checked = sonarithm::raster::check(&spec, at, Some(pending.size));
         // Reading the detected area while anchors lie outside it is likely wrong (#516).
@@ -363,7 +375,15 @@ impl App {
         {
             checked.diagnostics.push(warning);
         }
-        let values = axis_tables(&checked, calibration, &mut pending.sent);
+        // A series cut off by the area read loses its ends (#517 review). The whole image
+        // cuts nothing off; an area that cannot be made yet (too few anchors) is not checked.
+        if (calibration.plot_area.is_some() || calibration.area != ReadArea::Image)
+            && let Ok(area) = read_area(calibration, &spec, pending)
+            && let Some(warning) = sonarithm::raster::series_past(&pending.mask, area)
+        {
+            checked.diagnostics.push(warning);
+        }
+        let values = axis_tables(&checked, calibration, have);
         Ok(check_reply(&checked, at.is_some(), values))
     }
 
@@ -418,6 +438,7 @@ impl App {
         };
         let bytes = Arc::try_unwrap(pending.bytes).unwrap_or_else(|shared| (*shared).clone());
         let mut state = ChartState::new(bytes, &pending.name, &extractor, &version);
+        state.set_points(chart.data());
         state.file.calibration = Some(calibration);
         let bundle = chart.into_bundle();
         self.next_dataset += 1;
@@ -450,6 +471,67 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The #517 review of C02-T11: a read the user cancelled, its dataset closed when the
+    /// reply came, leaves the project as unsaved as it was; anything done in between keeps
+    /// it unsaved.
+    #[test]
+    fn c02_t10_a_cancelled_read_leaves_the_project_as_it_was() {
+        let dir = crate::testing::TempDir::new("raster-unsaved");
+        let config =
+            crate::AppConfig::new(dir.path().join("config")).with_audio(crate::AudioOutput::null());
+        let mut app = App::new(config, Arc::new(crate::NullSink)).unwrap();
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let image = dir.path().join("rain.png");
+        std::fs::copy(
+            manifest.join("../engines/sonarithm-plotsona/tests/corpus/raster/d3-line@1x.png"),
+            &image,
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(
+            manifest.join("tests/fixtures/raster/d3-line@1x.calibration.json"),
+        )
+        .unwrap();
+        let spec: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let calibration = serde_json::json!({ "x": spec["axes"]["x"], "y": spec["axes"]["y"] });
+        let read = |app: &mut App| -> String {
+            let id = app
+                .dispatch_json(
+                    &serde_json::json!({ "command": "chart_raster_open",
+                    "args": { "path": image } })
+                    .to_string(),
+                )
+                .unwrap()["id"]
+                .clone();
+            app.dispatch_json(
+                &serde_json::json!({ "command": "chart_calibration_apply",
+                "args": { "id": id, "calibration": calibration } })
+                .to_string(),
+            )
+            .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let close = |app: &mut App, id: &str| {
+            app.dispatch_json(
+                &serde_json::json!({ "command": "dataset_close",
+                "args": { "id": id } })
+                .to_string(),
+            )
+            .unwrap();
+        };
+        assert!(!app.project.unsaved, "a new session starts saved");
+        let cancelled = read(&mut app);
+        assert!(app.project.unsaved);
+        close(&mut app, &cancelled);
+        assert!(!app.project.unsaved, "as it was before the read");
+        // Something else happened in between: the project stays unsaved.
+        let kept = read(&mut app);
+        let _other = read(&mut app);
+        close(&mut app, &kept);
+        assert!(app.project.unsaved);
+    }
 
     /// The read is the bound: a file that holds more than the limit when it is read is
     /// refused, whatever its size was when it was checked.

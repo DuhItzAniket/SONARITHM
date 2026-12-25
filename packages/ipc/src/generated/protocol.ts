@@ -19,12 +19,14 @@ export const REPLY_KINDS = {
   spec_set: "spec",
   spec_apply: "spec_patch",
   spec_validate: "validation",
+  spec_effective: "spec_effective",
   compile: "compile",
   transport_state: "transport",
   transport_play: "transport",
   transport_pause: "transport",
   transport_stop: "transport",
   transport_seek: "transport",
+  transport_seek_by: "transport",
   transport_set_speed: "transport",
   transport_set_loop: "transport",
   stop_all: "transport",
@@ -53,6 +55,7 @@ export const REPLY_KINDS = {
   stream_pause: "streams",
   stream_resume: "streams",
   stream_hide: "streams",
+  stream_set: "streams",
   stream_stop: "streams",
   stream_list: "streams",
   live_start: "transport",
@@ -74,11 +77,14 @@ export const REPLY_KINDS = {
   cursor_get: "cursor",
   function_check: "function_check",
   function_open: "function",
+  function_info: "function_details",
   audify_calculate: "audify_readout",
   chart_raster_open: "raster_chart",
   chart_calibration_check: "calibration_check",
   chart_calibration_apply: "dataset",
   chart_raster_close: "raster_closed",
+  chart_points: "chart_points",
+  chart_point_edit: "corrections",
   nav_move: "nav",
   nav_where: "announce",
   modality_toggle: "effective",
@@ -99,6 +105,7 @@ export const EVENT_CHANNELS = {
   announcement: "announcements",
   live_notice: "app",
   cursor: "cursor",
+  corrections_changed: "app",
 } as const;
 
 /** The commands whose reply is a binary view (ADR-0017 §6). */
@@ -222,11 +229,15 @@ label: string | null, } } | { "command": "spec_validate", "args": {
 /**
  * The spec as JSON text.
  */
-text: string, } } | { "command": "compile" } | { "command": "transport_state" } | { "command": "transport_play" } | { "command": "transport_pause" } | { "command": "transport_stop" } | { "command": "transport_seek", "args": { 
+text: string, } } | { "command": "spec_effective" } | { "command": "compile" } | { "command": "transport_state" } | { "command": "transport_play" } | { "command": "transport_pause" } | { "command": "transport_stop" } | { "command": "transport_seek", "args": { 
 /**
  * Seconds from the start of the Score, at most its duration.
  */
-seconds: number, } } | { "command": "transport_set_speed", "args": { 
+seconds: number, } } | { "command": "transport_seek_by", "args": { 
+/**
+ * Seconds to move: negative is back, positive is forward.
+ */
+deltaS: number, } } | { "command": "transport_set_speed", "args": { 
 /**
  * The speed, 0.25 to 4.
  */
@@ -310,7 +321,19 @@ id: string, } } | { "command": "stream_hide", "args": {
 /**
  * The stream's ID.
  */
-id: string, } } | { "command": "stream_stop", "args": { 
+id: string, } } | { "command": "stream_set", "args": { 
+/**
+ * The stream's ID.
+ */
+id: string, 
+/**
+ * Paused: its data is discarded and its notices wait.
+ */
+paused: boolean, 
+/**
+ * Hidden: its notices go to the log only.
+ */
+hidden: boolean, } } | { "command": "stream_stop", "args": { 
 /**
  * The stream's ID.
  */
@@ -450,7 +473,11 @@ variables: { [key in string]: number },
 /**
  * A name for the dataset; by default `f(x) = ` and the canonical expression.
  */
-name: string | null, } } | { "command": "audify_calculate", "args": { 
+name: string | null, } } | { "command": "function_info", "args": { 
+/**
+ * The dataset's ID.
+ */
+dataset: string, } } | { "command": "audify_calculate", "args": { 
 /**
  * The dataset's ID.
  */
@@ -482,7 +509,12 @@ calibration: RasterCalibration,
 /**
  * A pixel position to read the values at (a pixel's centre is `i + 0.5`).
  */
-at: [number, number] | null, } } | { "command": "chart_calibration_apply", "args": { 
+at: [number, number] | null, 
+/**
+ * The fit keys whose per-pixel values the dialog already holds; values come for
+ * any other fit.
+ */
+have: FitKeys, } } | { "command": "chart_calibration_apply", "args": { 
 /**
  * The session from `chart_raster_open`.
  */
@@ -494,7 +526,36 @@ calibration: RasterCalibration, } } | { "command": "chart_raster_close", "args":
 /**
  * The session from `chart_raster_open`.
  */
-id: number, } } | { "command": "nav_move", "args": { 
+id: number, } } | { "command": "chart_points", "args": { 
+/**
+ * The dataset's ID.
+ */
+dataset: string, 
+/**
+ * The first point, counted from 0 in table order.
+ */
+offset: number, 
+/**
+ * The most points to send; at most 2 000, and 500 when absent.
+ */
+limit: number | null, 
+/**
+ * Whether to send the image with the first page; true when absent. The view asks
+ * for it once per dataset.
+ */
+image: boolean, } } | { "command": "chart_point_edit", "args": { 
+/**
+ * The dataset's ID.
+ */
+dataset: string, 
+/**
+ * The change.
+ */
+edit: PointEdit, 
+/**
+ * A name for the edit in the history; one is made from the change when absent.
+ */
+label: string | null, } } | { "command": "nav_move", "args": { 
 /**
  * The verb.
  */
@@ -567,7 +628,7 @@ appVersion: string, } | { "reply": "dataset" } & DatasetSummary | { "reply": "da
 /**
  * The datasets.
  */
-datasets: Array<DatasetSummary>, } | { "reply": "spec" } & SpecState | { "reply": "spec_patch" } & SpecPatchResult | { "reply": "validation", 
+datasets: Array<DatasetSummary>, } | { "reply": "spec" } & SpecState | { "reply": "spec_patch" } & SpecPatchResult | { "reply": "spec_effective" } & SpecEffective | { "reply": "validation", 
 /**
  * Every diagnostic, in the validator's order.
  */
@@ -600,7 +661,15 @@ dataset: DatasetSummary,
 /**
  * The function and its critical points.
  */
-function: FunctionInfo, } | { "reply": "audify_readout", 
+function: FunctionInfo, } | { "reply": "function_details", 
+/**
+ * The dataset's ID.
+ */
+dataset: string, 
+/**
+ * The function and its critical points; `None` when the dataset is not a function.
+ */
+function: FunctionInfo | null, } | { "reply": "audify_readout", 
 /**
  * The speed-up.
  */
@@ -683,7 +752,7 @@ values: AxisValues, } | { "reply": "raster_closed",
 /**
  * The session that ended.
  */
-id: number, } | { "reply": "nav" } & NavResult | { "reply": "job" } & JobInfo | { "reply": "jobs", 
+id: number, } | { "reply": "chart_points" } & ChartPointsPage | { "reply": "nav" } & NavResult | { "reply": "job" } & JobInfo | { "reply": "jobs", 
 /**
  * The jobs, oldest first.
  */
@@ -806,7 +875,11 @@ error: IpcError, } | { "event": "announcement" } & AnnouncementInfo | { "event":
 /**
  * What happened.
  */
-error: IpcError, } | { "event": "cursor" } & CursorState;
+error: IpcError, } | { "event": "cursor" } & CursorState | { "event": "corrections_changed", 
+/**
+ * The dataset's ID.
+ */
+dataset: string, };
 
 /**
  * The event channels of ADR-0017 §4.
@@ -901,7 +974,8 @@ export type SpecState = {
  */
 text: string | null, 
 /**
- * The undo token of the edit that produced it, when the request was an edit.
+ * The undo token of the edit that produced it, when the request was an edit. `null` when
+ * `spec_set` received the text the spec already had: nothing was recorded.
  */
 undoToken: number | null, };
 
@@ -926,6 +1000,112 @@ diagnostics: Array<DiagnosticInfo>,
  * Errors, warnings and infos.
  */
 counts: Counts, };
+
+/**
+ * The session's spec as the compiler reads it (B05-T02): what an inspector shows,
+ * defaults included, without copying a research default into the UI (AGENTS rule 5).
+ */
+export type SpecEffective = { 
+/**
+ * The spec with every data-independent default written in, in canonical form, from
+ * the same functions a compile uses (`sonarithm_spec::prepare::effective`). `null`
+ * before a spec is set, or when the session's text is not a spec.
+ */
+text: string | null, 
+/**
+ * Each value that came from a default: its JSON pointer and the design rules it
+ * implements.
+ */
+defaults: Array<DefaultInfo>, 
+/**
+ * Whether the spec was migrated from an older version in memory. Its pointers then
+ * differ from the session text's, so an inspector shows it without patching it.
+ */
+migrated: boolean, 
+/**
+ * Why there is no text: the syntax, version or shape diagnostic.
+ */
+diagnostics: Array<DiagnosticInfo>, 
+/**
+ * NUMISONA's concept table, by name, for a concept selector.
+ */
+concepts: Array<ConceptInfo>, 
+/**
+ * The values each channel accepts, from the validator's own table, so an inspector
+ * states a range without copying it.
+ */
+channels: Array<ChannelLimitsInfo>, };
+
+/**
+ * A value that came from a default (`SNR-SPEC-080`).
+ */
+export type DefaultInfo = { 
+/**
+ * Where the default was written, as a JSON pointer.
+ */
+pointer: string, 
+/**
+ * The design rules it implements, such as `SDR-08`.
+ */
+rules: Array<string>, };
+
+/**
+ * One row of NUMISONA's concept table (SDR-12..14, SDR-41).
+ */
+export type ConceptInfo = { 
+/**
+ * The concept's name, such as `temperature`.
+ */
+id: string, 
+/**
+ * The table's direction: `positive`, `negative`, `avoid` or `unknown`.
+ */
+polarity: string, 
+/**
+ * The polarity `auto` gives the concept: `positive` or `negative`.
+ */
+autoPolarity: string, 
+/**
+ * Whether listeners disagree or no study exists, so a compile warns.
+ */
+flagged: boolean, 
+/**
+ * The design rules the row implements.
+ */
+rules: Array<string>, };
+
+/**
+ * The values one channel accepts (`sonarithm_spec::validate::channel_limits`).
+ */
+export type ChannelLimitsInfo = { 
+/**
+ * The channel's key, such as `pitch`.
+ */
+channel: string, 
+/**
+ * The unit keys a range or value may carry, such as `hz`.
+ */
+units: Array<string>, 
+/**
+ * Whether a plain number is accepted.
+ */
+plain: boolean, 
+/**
+ * The lowest value in the base unit (Hz, s, dB or plain), if bounded.
+ */
+min: number | null, 
+/**
+ * The highest value in the base unit, if bounded.
+ */
+max: number | null, 
+/**
+ * Whether `min` itself is excluded.
+ */
+minExclusive: boolean, 
+/**
+ * Whether only whole numbers are accepted.
+ */
+integer: boolean, };
 
 /**
  * One JSON Patch operation (RFC 6902 §4). Paths are JSON pointers (RFC 6901), the same
@@ -1086,6 +1266,20 @@ startS: number,
 endS: number, };
 
 /**
+ * Where a seek may go while playback is live (B06-T06): the band behind the newest data
+ * that the transport keeps the playhead in. A seek outside it is moved back to it.
+ */
+export type LiveBand = { 
+/**
+ * The earliest position, in seconds.
+ */
+startS: number, 
+/**
+ * The latest position, in seconds.
+ */
+endS: number, };
+
+/**
  * The authoritative transport state (09 §3): the UI renders it and never assumes an intent
  * succeeded.
  */
@@ -1122,6 +1316,12 @@ device: string | null,
  * Whether playback follows a live stream (`live_start`).
  */
 live: boolean, 
+/**
+ * While live, the band behind the newest data the playhead is kept in, so a seek
+ * (scrubbing, B06-T06) can stay inside it; `None` otherwise. Added in protocol 1
+ * (additive, approved by the coordinator on 2026-11-28).
+ */
+liveBand: LiveBand | null, 
 /**
  * Underruns the output reported since the session started (PB-02, PB-11).
  */
@@ -1473,7 +1673,13 @@ cues: boolean,
 /**
  * Keep the rendered level instead of normalizing loudness.
  */
-preserveLevel: boolean, };
+preserveLevel: boolean, 
+/**
+ * Replace the audio file if it exists (default yes: the OS save dialog has asked). The UI
+ * sends `false` when it added the extension itself, because then the dialog asked about
+ * another name; an existing file is then refused with `SNR-APP-023` (ADR-0033).
+ */
+overwrite: boolean, };
 
 /**
  * What an export wrote.
@@ -1848,15 +2054,156 @@ export type AxisTable = {
  */
 fit: string, 
 /**
- * The values, numbers or dates (ISO 8601) or labels; `null` when this session was
- * already sent this fit's values.
+ * The values, numbers or dates (ISO 8601) or labels; `null` when the dialog said it
+ * holds this fit (`have`).
  */
 values: Array<AnchorText> | null, };
+
+/**
+ * The fit keys whose per-pixel values a calibration dialog holds (C02-T10).
+ */
+export type FitKeys = { 
+/**
+ * The x axis's fit key, if the dialog holds its values.
+ */
+x: string | null, 
+/**
+ * The y axis's fit key.
+ */
+y: string | null, };
 
 /**
  * The area of a chart image that is read (C02-T10, #516).
  */
 export type ReadArea = "anchors" | "detected" | "image";
+
+/**
+ * A page of a chart dataset's points, after its corrections (C02-T11).
+ */
+export type ChartPointsPage = { 
+/**
+ * The dataset's ID.
+ */
+dataset: string, 
+/**
+ * How many points the dataset has.
+ */
+total: number, 
+/**
+ * The first point of this page, in table order.
+ */
+offset: number, 
+/**
+ * The points, in table order.
+ */
+points: Array<ChartPointInfo>, 
+/**
+ * The chart image, for a chart read from a PNG or JPEG, on the first page only:
+ * the overlay draws the points on it.
+ */
+image: ChartImageInfo | null, 
+/**
+ * Whether the points can be corrected: the chart file is open. A reopened project
+ * keeps them read-only until the chart is opened again.
+ */
+editable: boolean, };
+
+/**
+ * One point of a chart dataset (C02-T11).
+ */
+export type ChartPointInfo = { 
+/**
+ * The stable ID an edit names it by (RFC-0005 §4): `Series 2#4`, or `+e7` when added.
+ */
+id: string, 
+/**
+ * Its row in the dataset's table, for the shared cursor.
+ */
+row: number, 
+/**
+ * Its series.
+ */
+series: string, 
+/**
+ * Its x: a number, or a category label or a date (ISO 8601) as text.
+ */
+x: AnchorText, 
+/**
+ * Its value; `null` where the chart has a gap.
+ */
+y: number | null, 
+/**
+ * Its provenance class (03 §4): `exact`, `vector`, `cv_estimate`, `user_edited`, ….
+ */
+provenance: string, 
+/**
+ * Its confidence, when it has one.
+ */
+confidence: number | null, 
+/**
+ * Whether it lies in its series' lowest-confidence stretch: the stretch announcements
+ * name ("lowest confidence around …"; C02-T09, OD-07, a relative rule).
+ */
+lowest: boolean, 
+/**
+ * Its pixel position on the chart image through the calibration, for a raster chart.
+ */
+at: [number, number] | null, };
+
+/**
+ * A raster chart's image for the correction view's overlay (C02-T11).
+ */
+export type ChartImageInfo = { 
+/**
+ * A `data:` URL of the image's bytes, its media type from their signature.
+ */
+image: string, 
+/**
+ * The width in pixels.
+ */
+widthPx: number, 
+/**
+ * The height in pixels.
+ */
+heightPx: number, };
+
+/**
+ * One correction of a chart point (C02-T11). The app core writes the RFC-0005 edit.
+ */
+export type PointEdit = { "op": "move", 
+/**
+ * The point's stable ID.
+ */
+point: string, 
+/**
+ * The value the user saw; the edit is refused (`SNR-APP-098`) when the point's
+ * value is no longer that. `null` for a gap.
+ */
+was: number | null, 
+/**
+ * Its new value.
+ */
+y: number, } | { "op": "add", 
+/**
+ * The series.
+ */
+series: string, 
+/**
+ * Its x: a number, or a label or date as text.
+ */
+x: AnchorText, 
+/**
+ * Its value.
+ */
+y: number, } | { "op": "delete", 
+/**
+ * The point's stable ID.
+ */
+point: string, 
+/**
+ * The value the user saw, as for `move`.
+ */
+was: number | null, };
 
 /**
  * A recent project.
@@ -1977,7 +2324,12 @@ gpu: GpuPreference,
  * The braille line's mode and the display's cell count (B03-T10). Added after
  * settings version 1 was written, so files without it read the default.
  */
-braille: BrailleSettings, };
+braille: BrailleSettings, 
+/**
+ * The spec editor's behaviour (B05-T03). Added after settings version 1 was written,
+ * so files without it read the default.
+ */
+editor: EditorSettings, };
 
 /**
  * Audio output settings.
@@ -2113,6 +2465,17 @@ mode: BrailleMode,
 cells?: number | null, };
 
 /**
+ * Spec editor settings (B05-T03, keyboard-and-navigation §5.9).
+ */
+export type EditorSettings = { 
+/**
+ * Whether the completion list opens on its own while typing. Off by default: a list
+ * that opens while typing interrupts the screen reader's speech, so completion opens on
+ * request (Primary+I). INFER: to be checked in the OD-30 walkthrough with NVDA.
+ */
+autoComplete: boolean, };
+
+/**
  * Where announcements are spoken (A11Y-19).
  */
 export type SpeechRoute = "screenReader" | "selfVoicing";
@@ -2186,7 +2549,14 @@ target: string,
 /**
  * The MQTT topic, if any.
  */
-topic: string | null, };
+topic: string | null, 
+/**
+ * The host a file to follow is read from over the network (`\\host\share\…`), so
+ * the prompt can say that host will be contacted; `null` for a local file and for
+ * the other transports, whose target says where they connect. Read from the path's
+ * text alone (B06-T06 review; additive, approved by the coordinator on 2026-11-28).
+ */
+host: string | null, };
 
 /**
  * An open stream (A11Y-16).

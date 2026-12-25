@@ -8,9 +8,11 @@ import type {
 } from "react-aria-components";
 import {
   Button as AriaButton,
+  Header,
   Keyboard,
   Menu as AriaMenu,
   MenuItem as AriaMenuItem,
+  MenuSection as AriaMenuSection,
   MenuTrigger,
   Popover,
   Separator,
@@ -106,6 +108,27 @@ export function Submenu({ label, children }: SubmenuProps) {
         </AriaMenu>
       </Popover>
     </SubmenuTrigger>
+  );
+}
+
+/** Props for {@link MenuSection}. */
+export interface MenuSectionProps {
+  /** The visible heading, which also names the group. */
+  readonly title: string;
+  readonly children: ReactNode;
+}
+
+/**
+ * A named group of menu items (APG Menu, `group` with a heading): a screen reader says
+ * the group's name as the focus enters it, and the arrows move across groups as through
+ * one list. Type-ahead matches every item, whatever its group.
+ */
+export function MenuSection({ title, children }: MenuSectionProps) {
+  return (
+    <AriaMenuSection>
+      <Header className={cx(overlays.sectionHeader)}>{title}</Header>
+      {children}
+    </AriaMenuSection>
   );
 }
 

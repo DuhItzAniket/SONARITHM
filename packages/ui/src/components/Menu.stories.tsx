@@ -5,7 +5,13 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { storyLocalizer } from "../../.storybook/localizer.ts";
-import { MenuButton, MenuItem, MenuSeparator, Submenu } from "./Menu.tsx";
+import {
+  MenuButton,
+  MenuItem,
+  MenuSection,
+  MenuSeparator,
+  Submenu,
+} from "./Menu.tsx";
 
 const t = storyLocalizer();
 
@@ -75,5 +81,78 @@ export const File: StoryObj<typeof meta> = {
     // Focus returns once the popover has closed, a frame after Escape.
     await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
     await waitFor(() => expect(trigger).toHaveFocus());
+  },
+};
+
+/** The chart explorer's query menu (keyboard §7): an item, then two named groups. */
+function QueryMenu() {
+  return (
+    <MenuButton label={t.format("ui-explorer-query")}>
+      <MenuItem id="summary">{t.format("ui-query-summary")}</MenuItem>
+      <MenuSection title={t.format("ui-query-section-values")}>
+        <MenuItem id="minimum">{t.format("ui-query-minimum")}</MenuItem>
+        <MenuItem id="maximum">{t.format("ui-query-maximum")}</MenuItem>
+        <MenuItem id="range">{t.format("ui-query-range")}</MenuItem>
+        <MenuItem id="valueAt">{t.format("ui-query-value-at")}</MenuItem>
+      </MenuSection>
+      <MenuSection title={t.format("ui-query-section-statistics")}>
+        <MenuItem id="mean">{t.format("ui-query-mean")}</MenuItem>
+        <MenuItem id="median">{t.format("ui-query-median")}</MenuItem>
+        <MenuItem id="mode">{t.format("ui-query-mode")}</MenuItem>
+        <MenuItem id="standardDeviation">
+          {t.format("ui-query-standard-deviation")}
+        </MenuItem>
+        <MenuItem id="sum">{t.format("ui-query-sum")}</MenuItem>
+        <MenuItem id="count">{t.format("ui-query-count")}</MenuItem>
+      </MenuSection>
+    </MenuButton>
+  );
+}
+
+/**
+ * Sections are groups named by their visible heading; the arrows cross from one group
+ * into the next, and type-ahead matches several letters ("med" reaches Median past
+ * Minimum, Maximum and Mean).
+ */
+export const Sections: StoryObj<typeof meta> = {
+  render: () => <QueryMenu />,
+  play: async () => {
+    await userEvent.tab();
+    await userEvent.keyboard("{Enter}");
+    const page = within(document.body);
+    await page.findByRole("menu", { name: t.format("ui-explorer-query") });
+    await expect(
+      page.getByRole("group", { name: t.format("ui-query-section-values") }),
+    ).toBeInTheDocument();
+    const statistics = page.getByRole("group", {
+      name: t.format("ui-query-section-statistics"),
+    });
+    await expect(
+      within(statistics)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      t.format("ui-query-mean"),
+      t.format("ui-query-median"),
+      t.format("ui-query-mode"),
+      t.format("ui-query-standard-deviation"),
+      t.format("ui-query-sum"),
+      t.format("ui-query-count"),
+    ]);
+    // From Value at x…, the last of Values, ArrowDown enters Statistics.
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}");
+    await expect(
+      page.getByRole("menuitem", { name: t.format("ui-query-value-at") }),
+    ).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(
+      page.getByRole("menuitem", { name: t.format("ui-query-mean") }),
+    ).toHaveFocus();
+    await userEvent.keyboard("med");
+    await expect(
+      page.getByRole("menuitem", { name: t.format("ui-query-median") }),
+    ).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
   },
 };

@@ -1,0 +1,55 @@
+/* SPDX-FileCopyrightText: 2026 SONARITHM contributors */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+
+/* The correction view (C02-T11): the overlay, the points table, then the forms, in one
+   column with the panel's spacing. */
+.points {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.status {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--type-13-size);
+  line-height: var(--type-13-line);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block-start: var(--space-3);
+  border-block-start: var(--border-width) solid var(--border);
+}
+
+.heading {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--type-13-size);
+  font-weight: var(--weight-semibold);
+  line-height: var(--type-13-line);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+}
+
+.current {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--type-13-size);
+  line-height: var(--type-13-line);
+}
+
+.failure {
+  margin: 0;
+  color: var(--signal-error);
+  font-size: var(--type-13-size);
+  line-height: var(--type-13-line);
+}

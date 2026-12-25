@@ -25,6 +25,18 @@ ui-play = Play
 ui-pause = Pause
 ui-stop = Stop
 ui-loop = Loop
+# Scrubbing without a drag (B06-T06; A11Y-26): steps and a typed time.
+ui-seek-back = Back 5 seconds
+ui-seek-forward = Forward 5 seconds
+ui-go-to-time = Go to time…
+ui-go-to-time-title = Go to a time
+ui-go-to-time-field = Time
+ui-go-to-time-note = Seconds, or minutes and seconds such as 1:15, from { $from } to { $to } seconds.
+ui-go-to-time-invalid = Type seconds, or minutes and seconds such as 1:15.
+ui-go-to-time-outside = Choose a time from { $from } to { $to } seconds.
+ui-go-to-time-action = Go
+# Said once after each seek.
+ui-transport-at = At { $seconds } seconds
 # A control's name with its shortcut, for tooltips; $name is the name, $key the binding.
 ui-name-with-shortcut = { $name } ({ $key })
 ui-menu-file = File
@@ -39,6 +51,7 @@ ui-modality-braille = Braille
 ui-tab-plot = Plot
 ui-tab-table = Table
 ui-tab-spec = Spec
+ui-tab-points = Points
 # Confirmation dialog; buttons are verbs, never Yes and No (design-language §12 rule 5).
 ui-discard-title = Discard unsaved changes?
 ui-discard-body = { $name } has unsaved changes. They are lost if you discard them.
@@ -150,8 +163,10 @@ ui-braille-hint =
 # Said after Shift+B.
 # The braille field with no line (#513 review): it stays, so the focus never falls to the
 # page.
-ui-braille-off = Braille output is off. Press B in the chart explorer to turn it on.
-ui-braille-waiting = The braille line shows the cursor's point once the cursor is on the chart.
+ui-braille-off = Off. B in the chart explorer turns it on.
+ui-braille-waiting = No point yet. Move the cursor onto the chart.
+# Preferences › Braille: the same choice as B in the chart explorer.
+ui-braille-output = Braille output
 ui-braille-mode-changed =
     { $mode ->
         [sparkline] Braille sparkline
@@ -203,6 +218,16 @@ ui-query-minimum = Minimum
 ui-query-maximum = Maximum
 ui-query-range = Range
 ui-query-value-at = Value at x…
+# The query menu's groups (keyboard §7): answers read on the plot, and statistics computed
+# from the table by ECHOMETRIC (C05-T06).
+ui-query-section-values = Values
+ui-query-section-statistics = Statistics
+ui-query-mean = Mean
+ui-query-median = Median
+ui-query-mode = Mode
+ui-query-standard-deviation = Standard deviation
+ui-query-sum = Sum
+ui-query-count = Count
 ui-explorer-value-at = Value at an x value
 ui-explorer-value-at-action = Ask
 # The cursor's row in the dataset's own order, from 1; $index is a number.
@@ -231,6 +256,7 @@ ui-resize-region = Resize { $name }
 ui-width-pixels = { $value } pixels
 ui-tab-announcements = Announcements
 ui-tab-diagnostics = Diagnostics
+ui-tab-streams = Streams
 ui-no-announcements = No announcements yet.
 ui-no-diagnostics = No diagnostics.
 ui-inspector-empty = Nothing is selected.
@@ -302,6 +328,15 @@ ui-audify-partly = Part of the band is outside 20 Hz to 20 kHz, so not all of it
 ui-audify-will-not-compile = Will not compile: the whole band is outside 20 Hz to 20 kHz. Choose another speed-up.
 # $detail is the app core's message.
 ui-audify-unavailable = The calculator cannot read this dataset. { $detail }
+# Applying the readout's k to a track of the spec (C03-T08c); $track is the track's id.
+ui-audify-apply = Apply k to the track
+ui-audify-apply-to = Apply k to track { $track }
+ui-audify-apply-track = Track
+ui-audify-apply-edit = Set the speed-up of { $track }
+ui-audify-applied = Track { $track } now plays at speed-up k { $k }.
+ui-audify-apply-refused = The speed-up was not applied. { $detail }
+ui-audify-apply-no-track = To apply k, the spec needs an audification track that reads this dataset.
+ui-audify-apply-blocked = This speed-up will not compile, so it cannot be applied.
 
 ## Commands (B02-T07; keyboard-and-navigation §5). Names say what the command does.
 
@@ -328,6 +363,9 @@ command-view-announcements = Show the announcement history
 command-transport-play-pause = Play or pause
 command-transport-stop = Stop
 command-transport-loop = Loop on or off
+command-transport-back = Back 5 seconds
+command-transport-forward = Forward 5 seconds
+command-transport-go-to-time = Go to a time…
 command-transport-stop-all = Stop all audio
 command-view-next-region = Next region
 command-view-prev-region = Previous region
@@ -369,6 +407,7 @@ command-mod-braille = Braille on or off
 command-mod-braille-mode = Braille review line or sparkline
 command-mod-visual = Visual highlight on or off
 command-mod-reset = Reset the toggles to the profile's defaults
+command-stream-connect = Connect to a live stream…
 # The palette's result count, announced as it filters; $count is a number.
 command-results =
     { $count ->
@@ -384,6 +423,8 @@ keyboard-no-binding = No shortcut
 ## stands for. $name is the image's file name, shown as it is.
 
 command-chart-open-image = Open chart image…
+command-view-points = Points
+command-points-next-lowest = Next point of lowest confidence
 ui-chart-image-open-title = Open chart image
 ui-chart-image-path = Chart image file
 ui-chart-image-path-hint = The full path of a PNG or JPEG chart image.
@@ -435,7 +476,384 @@ ui-calibrate-area = Area to read
 ui-calibrate-area-anchors = The anchors' area
 ui-calibrate-area-detected = The plot area found from the axis lines
 ui-calibrate-area-image = The whole image
-ui-calibrate-area-hint = The anchors' area spans the outermost anchors on each axis.
-ui-calibrate-area-none-hint = The anchors' area spans the outermost anchors on each axis. No plot area was found from the axis lines.
+ui-calibrate-area-hint = Place anchors on the outermost ticks: anything beyond them is not read.
+ui-calibrate-area-none-hint = Place anchors on the outermost ticks: anything beyond them is not read. No plot area was found from the axis lines.
 # A check or read whose image session has ended (SNR-APP-096).
 ui-calibrate-session-ended = The image is no longer open. Cancel, then open the image again.
+
+## The spec editor (B05-T03; keyboard-and-navigation §5.9, §5.10). Diagnostics are said with
+## their severity, place, code and message; $detail is the code and the app core's message.
+
+ui-spec-editor = Spec (JSON)
+ui-spec-loading = Loading the spec editor.
+ui-spec-empty-hint = No spec yet. Type one here, then apply it with { $key }.
+# The editor's description: a summary of the live diagnostics, read when the editor is focused.
+ui-spec-summary =
+    { $errors ->
+        [0] { $warnings ->
+                [0] { $notes ->
+                        [0] No problems.
+                        [one] { $notes } note.
+                       *[other] { $notes } notes.
+                    }
+                [one] { $warnings } warning, { $notes } notes.
+               *[other] { $warnings } warnings, { $notes } notes.
+            }
+        [one] { $errors } error, { $warnings } warnings, { $notes } notes.
+       *[other] { $errors } errors, { $warnings } warnings, { $notes } notes.
+    }
+ui-spec-checking = Checking the spec.
+ui-severity-error = Error
+ui-severity-warning = Warning
+ui-severity-info = Note
+# Where a diagnostic is; the whole spec when it has no place.
+ui-diagnostic-location = Line { $line }, column { $column }
+ui-diagnostic-location-none = Whole spec
+# F8 and Enter on a diagnostic (keyboard §5.9, §5.10): $severity is one of the words above.
+ui-spec-diagnostic = { $severity }, line { $line }, column { $column }. { $detail }
+ui-spec-no-diagnostics = No problems in the spec.
+# Apply (Primary+Enter): $count is the number of tracks, $duration the Score's length.
+ui-spec-applied =
+    { $warnings ->
+        [0] Spec applied. Compiled { $count ->
+                [one] { $count } track
+               *[other] { $count } tracks
+            }, { $duration }.
+        [one] Spec applied. Compiled { $count ->
+                [one] { $count } track
+               *[other] { $count } tracks
+            }, { $duration }, with { $warnings } warning.
+       *[other] Spec applied. Compiled { $count ->
+                [one] { $count } track
+               *[other] { $count } tracks
+            }, { $duration }, with { $warnings } warnings.
+    }
+ui-spec-applied-not-compiled =
+    { $errors ->
+        [one] Spec applied, not compiled: { $errors } error. First: { $detail }
+       *[other] Spec applied, not compiled: { $errors } errors. First: { $detail }
+    }
+ui-spec-not-applied = Spec not applied: { $cause }
+# Apply set the spec (Undo steps it back), but the compile could not run at all.
+ui-spec-applied-compile-failed = Spec applied, but it could not be compiled: { $cause }
+# A part of the app that loads on demand failed to load; $name is the part.
+ui-chunk-failed = { $name } could not load: { $cause } Close SONARITHM and start it again to retry.
+ui-spec-format-failed = Cannot format the spec: it is not valid JSON. Fix the syntax error first.
+ui-spec-formatted = Spec formatted.
+ui-spec-no-completions = No completions here.
+# The spec changed outside the editor (the inspector, undo) while the editor has unapplied edits.
+ui-spec-changed-outside = The spec changed outside the editor. Your unapplied edits are kept.
+ui-spec-load-current = Load the current spec
+# Load the current spec replaces unapplied edits as one edit that undo brings back.
+ui-spec-loaded-current = Loaded the current spec. Undo in the editor brings your edits back.
+# A check whose request failed; the next change checks again.
+ui-spec-check-failed = Could not check the spec. It is checked again at your next change.
+# A command needs the spec editor, which could not load.
+ui-spec-editor-unavailable = The spec editor is not available: it could not load. Close SONARITHM and start it again to retry.
+# Preferences (B05-T03): whether completion opens while typing; off by default.
+ui-spec-editor-section = Spec editor
+ui-auto-complete = Show completions while typing
+ui-auto-complete-note = When off, completions open only when you ask, with { $key }. A list that opens while typing can interrupt your screen reader.
+# Undo and redo name which history they stepped (B05-T03): typing in the editor, or the spec.
+ui-undo-text = Undid a text edit.
+ui-redo-text = Redid a text edit.
+ui-undo-spec = Undid spec change: { $label }
+ui-redo-spec = Redid spec change: { $label }
+# The one history also holds chart-point corrections (C02-T11); undoing one says so.
+ui-undo-correction = Undid correction: { $label }
+ui-redo-correction = Redid correction: { $label }
+ui-nothing-to-undo = Nothing to undo.
+ui-nothing-to-redo = Nothing to redo.
+command-spec-edit = Edit the spec
+command-spec-apply = Apply the spec
+command-spec-next-diagnostic = Go to the next diagnostic
+command-spec-previous-diagnostic = Go to the previous diagnostic
+command-spec-format = Format the spec
+command-spec-complete = Show completions
+command-spec-find = Find in the spec
+
+## The inspector (B05-T02; keyboard-and-navigation §5.8, engine-identity §7). Section titles say
+## what they hold first and the engine second. Values come with their unit and range.
+
+ui-section-mapping = Mapping, NUMISONA
+ui-section-concepts = Data concepts, NUMISONA
+ui-section-cues = Context cues, AUDAXIS
+ui-section-mode = Mode
+ui-inspector-no-spec = No spec yet. Make one in the Spec tab.
+ui-inspector-migrated = This spec is from an older version, so it is shown here without editing. Update it with `sonarithm spec migrate` to edit it here.
+ui-inspector-track = Track
+ui-inspector-mark = Mark
+ui-mark-tone = Tone
+ui-mark-glide = Glide
+ui-mark-grain = Grain
+ui-mark-audify = Audification
+ui-mark-sample = Sample
+ui-mark-model = Model
+ui-mark-auto = Automatic
+ui-channel-pitch = Pitch
+ui-channel-duration = Duration
+ui-channel-taps = Taps
+ui-channel-loudness = Loudness
+ui-channel-pan = Pan
+ui-channel-timbre = Timbre
+ui-channel-brightness = Brightness
+ui-channel-rate = Rate
+ui-channel-density = Density
+ui-inspector-field = Data field
+ui-inspector-range = { $name } range
+ui-inspector-range-low = { $name } range low
+ui-inspector-range-high = { $name } range high
+# A range's limits; $from and $to are values with their unit.
+ui-inspector-range-limits = { $from } to { $to }.
+ui-inspector-range-at-least = At least { $from }.
+ui-inspector-range-at-most = At most { $to }.
+ui-inspector-not-a-number = Not a number in { $unit }. Type a number, with or without its unit.
+# A typed value outside the setting's limits, or not whole, was kept as this nearest value.
+ui-inspector-adjusted = Set to { $value }, the nearest allowed value.
+# A value that came from a default; $detail lists the design rules, such as SDR-08.
+ui-inspector-default = Default ({ $detail }).
+ui-inspector-default-plain = Default.
+ui-inspector-reset = Reset { $name } to default
+ui-inspector-reset-done = Reset to default: { $name }.
+# The name of an edit in the undo history; $name is the setting.
+ui-edit-set = Set { $name }
+ui-edit-reset = Reset { $name }
+ui-inspector-refused = Not changed: { $cause }
+ui-inspector-polarity = { $name } polarity
+ui-polarity-auto = Automatic
+ui-polarity-positive = Positive
+ui-polarity-negative = Negative
+ui-polarity-effect-positive = Polarity positive: higher values sound higher.
+ui-polarity-effect-negative = Polarity negative: higher values sound lower.
+ui-polarity-effect-auto-positive = Automatic, from the field's concept: higher values sound higher.
+ui-polarity-effect-auto-negative = Automatic, from the field's concept: higher values sound lower.
+ui-inspector-scale = { $name } scale
+ui-scale-symlog = Symmetric logarithmic
+ui-scale-sqrt = Square root
+ui-scale-pow = Power
+ui-scale-psychophysical = Psychophysical
+ui-scale-quantile = Quantile
+ui-scale-band = Band
+ui-scale-ordinal = Ordinal
+ui-inspector-space = Pitch space
+ui-space-log-frequency = Logarithmic frequency (semitones)
+ui-space-linear-frequency = Linear frequency (hertz)
+ui-space-mel = Mel
+ui-space-erb = ERB rate
+ui-space-bark = Bark
+ui-inspector-concept = Concept of { $name }
+ui-concept-none = No concept
+ui-concept-flagged = Listeners disagree about this concept's direction, or no study exists, so a compile warns.
+ui-inspector-ticks = Ticks
+ui-toggle-auto = Automatic
+ui-toggle-on = On
+ui-toggle-off = Off
+ui-inspector-reference = Reference tone
+ui-reference-none = None
+ui-reference-dynamic-extreme = Running extreme
+ui-reference-static-value = Fixed value
+ui-reference-zero-line = Zero line
+ui-inspector-pace = Pace
+ui-inspector-pace-value =
+    { $value ->
+        [one] { $value } point per second
+       *[other] { $value } points per second
+    }
+ui-inspector-mode =
+    { $mode ->
+        [presentation] Presentation mode.
+        [monitoring] Monitoring mode.
+       *[analysis] Analysis mode.
+    }
+ui-inspector-mode-note = Change the mode in the Spec tab for now.
+
+## The export dialog (B05-T05; FR-100, FR-101; A11Y-17, A11Y-24). The result is said once,
+## with its length, sample rate and loudness; progress is shown, never spoken step by step.
+
+ui-export-title = Export audio
+ui-export-format = Format
+ui-export-wav = WAV, 24-bit
+ui-export-flac = FLAC, 24-bit
+ui-export-choose = Choose file…
+# The file name the save dialog suggests when no dataset is open (no extension).
+ui-export-default-name = sonification
+ui-export-file = File: { $name }
+ui-export-no-file = No file chosen yet. Choose where to save it first.
+ui-export-sample-rate = Sample rate
+ui-export-rate-spec = From the spec
+ui-export-cues = Write the cue sidecar (WebVTT)
+ui-export-cues-note = A text track of the speech and insight cues, with their times, for players and for reading.
+ui-export-level = Keep the rendered level
+ui-export-level-note = Off: the file is normalized to the loudness target. On: it keeps the level as rendered.
+# After an export, Export runs again with the same file.
+ui-export-start = Export
+ui-export-cancel = Cancel export
+ui-close = Close
+# The progress bar's name; it shows once a file is chosen.
+ui-export-progress = Export of { $name }
+ui-export-not-started = Not started
+# The alert dialog when the file exists and the save dialog did not ask about it (the
+# extension was added after it): Cancel is the default.
+ui-export-exists = { $name } already exists. Replace it?
+ui-export-keep = Cancel
+ui-export-replace = Replace
+ui-export-started = Exporting { $name }.
+# $duration is the length in words, $rate the sample rate with its unit, $loudness the
+# integrated loudness with its unit or the word for silence.
+ui-export-done = Exported { $name }: { $duration }, { $rate }, { $loudness }.
+ui-export-done-cues = Cues in { $cues }.
+ui-export-silent = silent
+ui-export-failed = Export failed: { $cause }
+ui-export-refused = Export not started: { $cause }
+ui-export-cancelled = Export cancelled.
+ui-export-duration =
+    { $minutes ->
+        [0]
+            { $seconds ->
+                [one] { $seconds } second
+               *[other] { $seconds } seconds
+            }
+        [one]
+            { $seconds ->
+                [one] { $minutes } minute { $seconds } second
+               *[other] { $minutes } minute { $seconds } seconds
+            }
+       *[other]
+            { $seconds ->
+                [one] { $minutes } minutes { $seconds } second
+               *[other] { $minutes } minutes { $seconds } seconds
+            }
+    }
+
+## The correction view (C02-T11; keyboard-and-navigation §5.12)
+
+ui-points-label = Points of { $name }
+ui-points-loading = Loading points…
+ui-points-none = This chart has no points.
+ui-points-not-chart = This dataset was not read from a chart, so it has no points to correct.
+ui-points-read-only = These points are read-only: open the chart file again to correct them.
+ui-points-column-point = Point
+ui-points-column-series = Series
+ui-points-column-x = x
+ui-points-column-y = Value
+ui-points-column-lowest = Lowest confidence
+ui-points-shown = { $shown } of { $total } points shown
+# The overlay's text alternative; $name is the chart, $count the points marked on it.
+ui-points-overlay = { $name }, with { $count } points marked
+# A point's mark on the overlay: its ID and its value.
+ui-points-mark = { $point }: { $value }
+ui-points-selected = Selected point
+ui-points-none-selected = Select a point in the table.
+ui-points-new-value = New value
+ui-points-correct = Correct value
+ui-points-delete = Delete point
+ui-points-add-heading = Add a point
+ui-points-add-series = Series
+ui-points-add-x = x
+ui-points-add-x-hint = A number, a category label or a date, as the chart's x axis shows it.
+ui-points-add-y = Value
+ui-points-add = Add point
+# Said after a correction, from the new reading; $point is the ID, $value its value.
+ui-points-edited = { $point }: { $value }, edited
+ui-points-deleted = { $point } deleted.
+ui-points-added = Point added to { $series }.
+# Said when the edit just made did not apply (SNR-ENG-386).
+ui-points-not-applied = The correction to { $point } was not applied: the point no longer has the value it was made on.
+ui-points-no-lowest = No point has a lowest-confidence stretch.
+ui-points-file-heading = Correction file
+ui-points-export-path = Export to
+ui-points-export-path-hint = The full path of a .json file, in a folder that exists.
+ui-points-export-notes = Include notes
+ui-points-export-image = Include the image (PNG only)
+ui-points-export = Export
+ui-points-exported = Corrections exported to { $name }.
+ui-points-import-path = Import from
+ui-points-import-path-hint = The full path of a correction file.
+ui-points-preview = Preview
+ui-points-import = Import
+# What an import would do; each count may be 0.
+ui-points-preview-summary =
+    { $applies ->
+        [one] One edit applies
+       *[other] { $applies } edits apply
+    }; { $conflicts ->
+        [one] one conflicts with an edit here
+       *[other] { $conflicts } conflict with edits here
+    }; { $duplicates ->
+        [one] one is here already
+       *[other] { $duplicates } are here already
+    }.
+ui-points-imported =
+    { $applies ->
+        [one] One edit imported.
+       *[other] { $applies } edits imported.
+    }
+ui-points-load-failed = The points could not be loaded.
+# After a delete, the next point takes the focus; $point is the deleted one, $next the next.
+ui-points-deleted-next = { $point } deleted. { $next } selected.
+# Names of corrections in the undo history.
+ui-points-undo-move = Correct { $point } to { $value }
+ui-points-undo-delete = Delete { $point }
+ui-points-undo-add = Add a point to { $series }
+## Live streams (B06-T06; A11Y-16, ADR-0012). $transport is websocket, osc, serial, mqtt
+## or tail; $target is what the app core names (a URL, a port, or a file name alone).
+
+ui-stream-connect = Connect to a live stream
+ui-stream-transport = Source
+ui-stream-transport-name =
+    { $transport ->
+        [websocket] WebSocket
+        [osc] OSC over UDP
+        [serial] Serial port
+        [mqtt] MQTT
+       *[tail] A file that grows
+    }
+ui-stream-url = Address
+ui-stream-url-note = For example ws://localhost:8080 or mqtt://broker:1883.
+ui-stream-port = Port
+ui-stream-port-note = A UDP port number for OSC, or a device such as COM3 or /dev/ttyUSB0 for serial.
+ui-stream-topic = Topic
+ui-stream-path = File to follow
+ui-stream-path-note = The full path of a file that grows, such as a log. Only new lines are read.
+ui-stream-required = Fill this in to continue.
+ui-stream-continue = Continue
+# The consent prompt (ADR-0012): nothing opens until the listener chooses Connect.
+ui-stream-consent-title = Connect to this source?
+ui-stream-consent =
+    SONARITHM will open { $transport ->
+        [websocket] a WebSocket connection to
+        [osc] OSC over UDP, listening on every network interface, on port
+        [serial] the serial port
+        [mqtt] an MQTT subscription at
+       *[tail] the file
+    } { $target }. It only receives data: nothing is sent from this computer. You can pause, hide or stop it in the Streams tab.
+# A file on another computer (\\host\share\…): reading it contacts that host.
+ui-stream-consent-network = SONARITHM will read the file { $target } from another computer, { $host }, over the network, and Windows may sign in to { $host } as you to do so. Only choose Connect if you trust { $host }. You can pause, hide or stop it in the Streams tab.
+ui-stream-consent-topic = Topic: { $topic }.
+ui-stream-connect-action = Connect
+ui-streams-empty = No live stream is open. Connect one with "Connect to a live stream…" in the command palette.
+# One stream in the Streams tab, by its target and transport.
+ui-stream-status =
+    { $target }: { $connection ->
+        [connecting] connecting
+        [connected] receiving
+        [paused] paused, data discarded
+        [reconnecting] lost, trying again
+       *[stopped] stopped
+    }, notices { $notices ->
+        [active] spoken
+        [paused] waiting
+       *[hidden] logged only
+    }. { $received } received, { $invalid } dropped.
+ui-stream-pause = Pause
+ui-stream-hide = Hide notices
+ui-stream-stop = Stop
+# Said when a stream control fails; $detail is the app core's message.
+ui-stream-control-failed =
+    Could not { $action ->
+        [pause] pause
+        [resume] resume
+        [hide] hide the notices of
+        [show] show the notices of
+       *[stop] stop
+    } { $target }. { $detail }

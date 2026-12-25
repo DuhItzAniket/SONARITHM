@@ -1,12 +1,16 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { Client, ReplyFor } from "@sonarithm/ipc";
-import { Button, NumberField } from "@sonarithm/ui";
-import { useEffect, useRef, useState } from "react";
+import type { Client, PatchOp as IpcPatchOp, ReplyFor } from "@sonarithm/ipc";
+import { IpcFailure } from "@sonarithm/ipc";
+import { Button, NumberField, Option, Select } from "@sonarithm/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { Announcer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
+import type { Json } from "../inspector/model.ts";
+import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
+import { audifyTracks, kPatch } from "./apply.ts";
 import styles from "./function.module.css";
 import { audifySummary, bandState, significant } from "./readout.ts";
 
@@ -24,8 +28,13 @@ const K_RANGE = { min: 0.001, max: 1_000_000 } as const;
  * uses the `audify` encoder's own grid, so the readout and a compile agree. Leaving k empty
  * uses the app core's default (SDR-44). When the whole band is outside hearing
  * (`SNR-ENG-462`), the readout is an error, "will not compile", with its reason, and is
- * announced: a compile of such a track refuses it. Applying k to a track waits for the
- * spec editor (C03-T08c).
+ * announced: a compile of such a track refuses it.
+ *
+ * Apply (C03-T08c) writes the readout's k to an audification track of the session spec
+ * that reads this dataset, as one undoable `spec_apply` edit through the spec store, so the
+ * spec editor, undo and the readout agree. With several such tracks a Track select picks
+ * one. When it cannot apply (no such track, or a k that will not compile) it says why in
+ * visible text, never by colour or a tooltip alone.
  */
 export function AudifyCalculator({
   client,
@@ -102,6 +111,59 @@ export function AudifyCalculator({
     wasBlocked.current = blocked;
   }, [state, announcer, t]);
 
+  const spec = useSpecContext();
+  const snapshot = useSpecSnapshot(spec?.store ?? null);
+  const session = useMemo((): Json => {
+    try {
+      return snapshot.text === null
+        ? null
+        : (JSON.parse(snapshot.text) as Json);
+    } catch {
+      return null;
+    }
+  }, [snapshot.text]);
+  const tracks = useMemo(
+    () => audifyTracks(session, dataset),
+    [session, dataset],
+  );
+  const [chosen, setChosen] = useState<string | null>(null);
+  const track =
+    tracks.find((candidate) => candidate.id === chosen) ?? tracks[0] ?? null;
+  const applyNote =
+    track === null
+      ? t.format("ui-audify-apply-no-track")
+      : state === "blocked"
+        ? t.format("ui-audify-apply-blocked")
+        : null;
+  const apply = () => {
+    if (spec === null || track === null || readout === null) return;
+    const patch = kPatch(session, track.index, readout.k).map(
+      (op) => ({ ...op }) as IpcPatchOp,
+    );
+    spec.store
+      .patch(patch, t.format("ui-audify-apply-edit", { track: track.id }))
+      .then(
+        () => {
+          announcer.announce({
+            text: t.format("ui-audify-applied", {
+              track: track.id,
+              k: { number: readout.k, maximumFractionDigits: 3 },
+            }),
+            assertive: false,
+          });
+        },
+        (error: unknown) => {
+          announcer.announce({
+            text: t.format("ui-audify-apply-refused", {
+              detail:
+                error instanceof IpcFailure ? error.message : String(error),
+            }),
+            assertive: true,
+          });
+        },
+      );
+  };
+
   const hertz = ([low, high]: readonly [number, number]) =>
     t.format("ui-audify-hertz-range", {
       low: significant(low),
@@ -163,6 +225,29 @@ export function AudifyCalculator({
               {t.format("ui-audify-will-not-compile")}
             </p>
           )}
+          <div className={styles.row}>
+            {tracks.length > 1 && (
+              <Select
+                label={t.format("ui-audify-apply-track")}
+                value={track?.id ?? null}
+                onChange={(key) => {
+                  if (key !== null) setChosen(String(key));
+                }}
+              >
+                {tracks.map((candidate) => (
+                  <Option key={candidate.id} id={candidate.id}>
+                    {candidate.id}
+                  </Option>
+                ))}
+              </Select>
+            )}
+            <Button isDisabled={applyNote !== null} onPress={apply}>
+              {track === null || tracks.length > 1
+                ? t.format("ui-audify-apply")
+                : t.format("ui-audify-apply-to", { track: track.id })}
+            </Button>
+          </div>
+          {applyNote !== null && <p className={styles.note}>{applyNote}</p>}
         </>
       )}
     </div>

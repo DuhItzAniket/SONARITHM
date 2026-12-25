@@ -167,6 +167,9 @@ Splitters follow the APG window-splitter pattern: arrows resize in 8 px steps, E
 | `transport.faster` / `slower` | Rate up / down one step | Chart explorer | Shift+Up / Shift+Down |
 | `transport.legend` | Play the auditory legend: axes, ranges, units, polarity (SDR-18) | Chart explorer | L |
 | `transport.loop` | Loop on or off | Toolbar, menu, palette | (unbound) |
+| `stream.connect` | Connect to a live stream: the source, then the consent prompt, before anything opens (ADR-0012; B06-T06) | Palette | (unbound) |
+| `transport.back` / `transport.forward` | Seek 5 seconds back or forward: scrubbing without a drag (A11Y-26; B06-T06) | Toolbar, palette | (unbound) |
+| `transport.goToTime` | Go to a typed time, in seconds or minutes and seconds (B06-T06) | Toolbar, palette | (unbound) |
 | `audio.levelUp` / `levelDown` | Sonification level ±1 step | Toolbar slider, menu, palette | (unbound; open question for B07) |
 
 Escape precedence in the explorer: close an open overlay → stop playback → clear the selection → nothing. Because some screen-reader configurations may consume Escape to leave focus mode [CHECK in A02], stopping never depends on Escape alone: Ctrl+Period (Cmd+Period) and the toolbar Stop button always work.
@@ -256,18 +259,23 @@ APG tree pattern via React Aria `Tree`.
 
 Slider announcements always include value, unit and range ("Pitch range maximum, 1400 hertz, 65 to 1480") following Ableton Live's option to speak slider minimum and maximum ([notes 05 §8](../research/notes/05-desktop-frontend-stack.md)).
 
+**As built (B05-T02).** The inspector's ranges and pace are number fields, not sliders (a slider over 20 Hz to 20 kHz is coarse by keyboard and chatty in speech; coordinator, 2026-11-26). Each is a spin button that says its name, its value with the unit in words ("Pitch range high, spin button, 1,400 hertz"), then its description: the limits and any default ("20 Hz to 20,000 Hz. Default (SDR-08)."). Up and Down step, PageUp and PageDown take ten steps, Home and End move the caret; typing takes the unit and SI prefixes ("1.2 kHz" is heard as "1,200 hertz" once committed); Enter or leaving the field commits. An entry that is not a number keeps the last valid value and says why. Polarity is a toggle group: arrows move between Automatic, Positive and Negative, and Space or Enter picks one. Primary+Z in a number field undoes its typing; elsewhere in the inspector it undoes the last spec change, by name.
+
 ### 5.9 Spec editor
 
 The Spec tab uses CodeMirror 6 with its standard editing keys.
 
-| Key | Action |
-|---|---|
-| Primary+Enter | Apply the spec (validate and compile) |
-| F8 / Shift+F8 | Next / previous diagnostic (CodeMirror lint default; verify in B05) |
-| Primary+F | Search panel |
-| Shift+Alt+F (macOS Shift+Option+F) | Format document |
-| Completion | CodeMirror default; on macOS Ctrl+Space switches input source, so an alternative binding is used (verify in B05) |
-| Tab | Moves focus out of the editor by default. Tab indentation is an opt-in preference; when it is on, Escape followed by Tab leaves the editor (CodeMirror behaviour; verify in B05) |
+| Key | Command | Action |
+|---|---|---|
+| Primary+Enter | `spec.apply` | Apply the spec (set it, then compile), and say the outcome |
+| F8 / Shift+F8 | `spec.nextDiagnostic` / `spec.previousDiagnostic` | Next / previous diagnostic, said with its severity, line, column, code and message |
+| Primary+F | `spec.find` | Search panel (CodeMirror's); F3 and Shift+F3 find next and previous; Escape closes it |
+| Shift+Alt+F (macOS Shift+Option+F) | `spec.format` | Format document (one undoable edit) |
+| Primary+I | `spec.complete` | Show completions from the spec schema. Ctrl+Space is never bound (KB-04, input methods) |
+| Primary+Z / Primary+Y, Primary+Shift+Z | CodeMirror | Undo and redo typing, said as "Undid a text edit."; with no typing left to undo, the key reaches the app's `edit.undo` and steps the spec history |
+| Tab | — | Moves focus out of the editor. Tab is not indentation (no opt-in yet) |
+
+**As built (B05-T03).** The bindings above are registry commands in the `editor` scope, so the palette lists them and they can be remapped; CodeMirror keeps its editing and selection keys, and a key it handled never also runs a global command. Completion opens only on request: a list that opens while typing interrupts speech, so opening while typing is off by default (INFER; checked in the OD-30 walkthrough); Preferences › Spec editor turns it on (`editor.autoComplete`). "Edit the spec" (`spec.edit`, unbound) selects the Spec tab and focuses the editor from anywhere. [CHECK] in B07: Primary+I and Shift+Alt+F against NVDA, JAWS and Narrator in focus mode, and Cmd+I and Shift+Option+F with VoiceOver; no default conflict is known.
 
 ### 5.10 Status region
 
@@ -277,6 +285,10 @@ The Spec tab uses CodeMirror 6 with its standard editing keys.
 | Enter on an announcement | Move the cursor to the data node it describes |
 | Enter on a diagnostic | Go to its source (spec range in the editor, or the data node) |
 | Primary+C | Copy the entry text |
+
+**Streams tab (B06-T06).** Each open live stream is a named group with its status in words and three controls: Pause and Hide notices (toggle buttons with a pressed state) and Stop. Tab and Shift+Tab move between them; Space or Enter presses one (A11Y-16, T-14). Turning Pause or Hide notices off leaves the other as it is. After Stop the focus moves to the next stream's Pause, else the previous one's, else the "No live stream is open" text, so it is never lost. A control that fails says why, assertively.
+
+**Scrubbing (B06-T06; A11Y-26).** Scrubbing means moving the playhead to another point in time. Its non-drag alternatives are the transport toolbar's Back 5 seconds and Forward 5 seconds (`transport.back`, `transport.forward`) and Go to time… (`transport.goToTime`), which takes seconds (75) or minutes and seconds (1:15), with a point or the locale's decimal separator. Back and Forward move 5 seconds from where the playhead really is, not from the last position the UI was told about, and quick repeated presses add up. Every seek stays inside the Score; while playback is live, it stays inside the band the app core keeps behind the newest data, from 4 s to 0.5 s before it, which the app core reports as `TransportState.liveBand` (ADR-0017). Go to time shows that range rounded inwards to a tenth of a second; a time outside it is refused in the field and nothing moves. Each seek says, once and politely, the position the app core reports after it ("At 42 seconds"). Seeks have the live kind `transport-position`, so repeated ones keep one history entry (§9.1). None has a default key (§13 rule 10).
 
 ### 5.11 Chart image calibration (C02-T10)
 
@@ -305,6 +317,28 @@ The Spec tab uses CodeMirror 6 with its standard editing keys.
    - **Escape** cancels at either step and returns the focus to where the dialog was opened from.
    - **Marks** on the image tell axes apart by shape and label (squares and "x1", circles and "y1") as well as colour.
 
+### 5.12 Correction view (C02-T11)
+
+The **Points** tab of the Workspace, after Plot, Table and Spec, is there for a dataset read from a chart (ADR-0017 "Chart points and edits"). It adds no global key; every key is a React Aria control's own. Two palette commands, with no default key:
+
+- **"Points"** (`view.points`) selects the tab.
+- **"Next point of lowest confidence"** (`points.nextLowestConfidence`) selects the tab and moves the cursor to the next point, after the cursor, in a series' lowest-confidence stretch: the stretch announcements name (C02-T09, OD-07). The point is said as a move on the plot is.
+
+The Tab order is:
+
+1. **The overlay** (raster charts only): the image with a mark per point. A hollow circle is an estimate, a square an edited point, a filled circle any other, and the cursor's point is ringed. The image is not focusable: its text alternative names the chart and the points marked, and a click chooses the nearest point (A11Y-26).
+2. **The points table:** a React Aria `Table` (APG grid), with the keys of §5.6.
+   - **Columns:** point (`Series 1#3`, the row header), series, x, value, provenance in the words speech uses, and lowest confidence.
+   - **Sorting:** Enter on a header sorts; by provenance, the least certain points come first.
+   - **The cursor:** the focused row is the shared cursor. Focusing it plays the point's cue, and the screen reader reads the row.
+3. **The selected point** (the cursor's): "New value", then **Correct value**, which says the point from the new reading ("Series 1#3: 50, edited"); and **Delete point**. After a delete the focus moves to the next point's row, or to the previous one when the deleted point was the last, and both are said: "Series 1#3 deleted. Series 1#4 selected."
+4. **Add a point:** series (a select), x (a number as the locale writes it; anything else, such as a label, a date or "0x10", is text read in Rust), value, then **Add point**.
+5. **The correction file:** "Export to" (a full path), Include notes, Include the image (PNG only), **Export**; then "Import from", **Preview**, which says what the import would do, then **Import** or **Cancel**.
+
+While a correction is under way, a press of any of its buttons does nothing: no button is disabled under the focus, and a second Delete never deletes another point. The points are read again after every change, here or elsewhere (undo, redo, an import), so a row never names a point that is gone; an edit made on a value that has since changed is refused (`SNR-APP-098`). Each correction is named in the undo history in the interface's language ("Correct Series 1#3 to 50").
+
+A correction that does not apply, and any failure, is said once, as an alert. Points that could not be loaded say so, not that the dataset is not a chart. A reopened project shows its points read-only: the forms are not there until the chart file is opened again.
+
 ## 6. Where am I
 
 W speaks a full orientation report regardless of the verbosity setting (A11Y-07). It reports position, level and neighbours:
@@ -328,6 +362,8 @@ Q opens a query menu (a React Aria `Menu`; type-ahead works). Answers are announ
 | Sum, Count | "Sum of Rainfall: 812 mm." / "Count: 365 points (2 missing)." |
 | Range | "Range of Temperature: 3.1 to 28.7 °C, span 25.6 °C." and the x range |
 | Value at x | Opens the go-to field; answers "On 3 Mar: 9.4 °C" and offers to move there |
+
+**As built (B03-T09, C05-T06).** The menu has Summary first, then two named groups, which screen readers announce as groups: "Values" (Minimum, Maximum, Range, Value at x…), answered on the plot as the explorer keys move, and "Statistics" (Mean, Median, Mode, Standard deviation, Sum, Count), computed from the table. Each statistic sends `nav_query` with its tag (`mean` … `standardDeviation` … `count`). Mode stays enabled for continuous data, and its answer says why it has no value. Type-ahead takes several letters: "med" reaches Median.
 
 Statistics are computed by ECHOMETRIC from the data, never phrased by a language model; L3 trend phrasing appears only from verified facts ([engine catalogue](../product/engines.md); A11Y-02). Natural-language Q&A is a Stage D option (D04).
 
@@ -390,6 +426,8 @@ The estimate wording is always the Provenance part, never a prefix on the value,
 | Earcon text | Boundary, invalid action | Follows its earcon | Spoken in verbose; in terse the earcon alone is played and the text goes to the log (per-earcon override in Preferences). |
 
 Every announcement, whatever its class, is written to the announcement history with a timestamp and a link to its data node. The log is the text equivalent for Deaf and hard-of-hearing users and the review tool for everyone (A11Y-24).
+
+**History of live updates (#502, 2026-11-28).** Announcements the UI makes itself (the palette's result count, the plot's shown range, the table's window and sort, the GPU notice, the spec editor's messages) are written to the history too, through the same announcer. An announcement that updates on every keystroke has a *live kind*: the palette's result count, the plot's shown range (each zoom or pan step) and the table's window (each page). Consecutive announcements of the same live kind replace the previous history entry instead of adding one, so the history keeps the one last heard and is not flooded: typing five characters in the palette leaves one count. Every announcement is still spoken; only the intermediate values of one live update leave the history, never anything else. An entry of another kind in between (a sort, an app-core announcement) ends the run, and everything without a live kind is kept, even when it repeats.
 
 The announcer delivers through the user's screen reader by default (A11Y-19), using the platform mechanism chosen in [08](../architecture/08-interaction-and-accessibility.md): UIA notifications on Windows, `announcementRequested` on macOS, live regions on Linux (A11Y-17). Two platform facts constrain the design ([notes 03 §4](../research/notes/03-accessibility-hci.md)): VoiceOver is reported to sometimes skip queued announcements, and macOS gives no completion callback. Sequencing therefore cannot wait for speech to finish; it uses estimated durations and supersession instead. The exact UIA `NotificationProcessing` semantics were not verified in the research [CHECK].
 
@@ -502,7 +540,7 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | Voice control | OS voice control (Windows Voice Access, macOS Voice Control) can press keys and activate named controls; every command has a visible name in menus and the palette. | Supported by KB-01 |
 | Pointer | Clicking a point moves the cursor there (B04-T06). A drag across the plot zooms to that range; the Plot view toolbar (Zoom in, Zoom out, Reset zoom, Pan left, Pan right) and the commands `view.zoomIn` (Ctrl+Plus), `view.zoomOut` (Ctrl+Minus), `view.zoomReset` (Ctrl+0), `view.panLeft` and `view.panRight` (palette) are its single-pointer and keyboard alternatives. There is no drag scrubbing: a click moves the cursor, and the table and the explorer step it (A11Y-26). | B04-T07 |
 
-**Braille field: review or route (#513 review, 2026-11-28).** In the braille field, the arrow keys, Home and End review the line: they move the caret to read it and never move the cursor. A caret change within 150 ms of one of those keys going down is review and sends nothing. Any other caret change, which is how a screen reader passes on a routing-key press, routes: it sends the cell under the caret as `braille_route`. With no line (braille off, or the cursor on nothing) the field stays, empty, marked unavailable and out of the Tab order, so focus returned to it never falls to the page. TODO(verify) with a real braille display and NVDA, JAWS and VoiceOver (B07, HP-10): that routing keys arrive as caret changes with no arrow key, and that 150 ms separates them.
+**Braille field: review or route (#513 review, 2026-11-28).** In the braille field, the arrow keys, Home and End review the line: they move the caret to read it and never move the cursor. A caret change within 150 ms of one of those keys going down is review and sends nothing. Any other caret change, which is how a screen reader passes on a routing-key press, routes: it sends the cell under the caret as `braille_route`. A routing press on the cell the caret is already on changes nothing, so Enter in the field routes to the caret's cell. With no line (braille off, or the cursor on nothing) the field stays in the accessibility tree, empty, marked unavailable and out of the Tab order, so focus returned to it never falls to the page; it reads as "Braille line, off" and follows the modality however it changes (B, the palette, Preferences › Braille). TODO(verify) with a real braille display and NVDA, JAWS and VoiceOver (B07, HP-10): that routing keys arrive as caret changes with no arrow key, that 150 ms separates them, and that Enter is what a routing press on the caret's own cell needs.
 
 ## 15. Validation
 
@@ -516,5 +554,6 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | Date | Change | By |
 |---|---|---|
 | 2026-10-18 | v0 keymap, NavTree verb mapping, announcement templates, queue policy and earcon catalogue created. Not yet validated. | Kickoff |
+| 2026-11-26 | §5.9 as built (B05-T03): completion is Primary+I (Ctrl+Space breaks KB-04), opening only on request (INFER, OD-30); F8, Shift+F8, Primary+F and Shift+Alt+F are app commands in the `editor` scope; Tab leaves the editor (no Tab-indentation preference yet). An Alt chord on macOS keeps the letter key it was pressed on (Option+Shift+F types "Ï"). Approved by the coordinator. | B05 UI session |
 | 2026-11-01 | §5.5: the toggles' choices are saved over the profile, `mod.reset` added (palette only), the order of "Speech off" and "Speech on" fixed, the no-lockout rule added, and errors and alarms kept audible with speech off (both INFER, OD-30). Approved by the coordinator (B03-T09). | Lane U |
 | 2026-11-01 | KB-04's "no Alt+arrows" scoped to Windows and Linux: Alt+arrows are webview history in WebView2 and WebKitGTK only (WKWebView uses Cmd), and on macOS Option+arrows are Jump (KB-07). The keymap lint follows. Option+arrows with VoiceOver added to the B07 [CHECK] items. No default binding changed. Approved by the coordinator (B03-T09). | Lane U |

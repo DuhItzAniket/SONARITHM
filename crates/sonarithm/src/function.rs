@@ -410,9 +410,17 @@ pub fn function_spec(function: &FunctionSpec, seconds: f64) -> Spec {
         "data": { "source": source },
         "substrate": { "time": time_on_x(function.domain, seconds) },
         "tracks": [{ "id": "f", "mark": "glide", "channels": { "pitch": { "field": "y" } } }],
-        "analysis": { "detect": ["critical-points"], "cue": "earcon" }
+        "analysis": function_analysis(),
     });
     Spec::from_value(&value).with_name("function.spec.json")
+}
+
+/// The `analysis` block of a function's spec: its critical points detected and played as
+/// earcons (07 CURVASONA, A11Y-28). [`function_spec`] uses it, and so does the app core's
+/// Quick spec over a function dataset (C03-T08c), so the two cannot drift.
+#[must_use]
+pub fn function_analysis() -> serde_json::Value {
+    json!({ "detect": ["critical-points"], "cue": "earcon" })
 }
 
 /// An expression read without sampling it: its canonical form, or why it cannot be read

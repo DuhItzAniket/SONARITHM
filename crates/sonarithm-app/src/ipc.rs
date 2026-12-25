@@ -49,12 +49,14 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("spec_set", "spec"),
     ("spec_apply", "spec_patch"),
     ("spec_validate", "validation"),
+    ("spec_effective", "spec_effective"),
     ("compile", "compile"),
     ("transport_state", "transport"),
     ("transport_play", "transport"),
     ("transport_pause", "transport"),
     ("transport_stop", "transport"),
     ("transport_seek", "transport"),
+    ("transport_seek_by", "transport"),
     ("transport_set_speed", "transport"),
     ("transport_set_loop", "transport"),
     ("stop_all", "transport"),
@@ -83,6 +85,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("stream_pause", "streams"),
     ("stream_resume", "streams"),
     ("stream_hide", "streams"),
+    ("stream_set", "streams"),
     ("stream_stop", "streams"),
     ("stream_list", "streams"),
     ("live_start", "transport"),
@@ -104,11 +107,14 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("cursor_get", "cursor"),
     ("function_check", "function_check"),
     ("function_open", "function"),
+    ("function_info", "function_details"),
     ("audify_calculate", "audify_readout"),
     ("chart_raster_open", "raster_chart"),
     ("chart_calibration_check", "calibration_check"),
     ("chart_calibration_apply", "dataset"),
     ("chart_raster_close", "raster_closed"),
+    ("chart_points", "chart_points"),
+    ("chart_point_edit", "corrections"),
     ("nav_move", "nav"),
     ("nav_where", "announce"),
     ("modality_toggle", "effective"),
@@ -133,6 +139,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("announcement", "announcements"),
     ("live_notice", "app"),
     ("cursor", "cursor"),
+    ("corrections_changed", "app"),
 ];
 
 /// A command from the UI (09 §2.1).
@@ -195,6 +202,11 @@ pub enum Request {
         /// The spec as JSON text.
         text: String,
     },
+    /// The session's spec with every data-independent default the compiler applies written
+    /// in, which defaults those are, and NUMISONA's concept table, for the inspector
+    /// (B05-T02, ADR-0017 "Spec effective values"). Changes nothing. Replies
+    /// [`Reply::SpecEffective`].
+    SpecEffective,
     /// Compiles the session's spec against the open datasets. Replies [`Reply::Compile`].
     /// Compiling never starts playback (A11Y-15).
     Compile,
@@ -206,10 +218,19 @@ pub enum Request {
     TransportPause,
     /// Stops and returns to the start.
     TransportStop,
-    /// Moves the playhead.
+    /// Moves the playhead to a position: at most the Score's duration, and while live
+    /// inside `TransportState.liveBand`. The reply's position is where it went.
     TransportSeek {
         /// Seconds from the start of the Score, at most its duration.
         seconds: f64,
+    },
+    /// Moves the playhead by `deltaS` seconds from where it really is now, not from the
+    /// last state the UI saw (B06-T06 review; additive, approved by the coordinator on
+    /// 2026-11-28). Clamped to the Score, and while live to `TransportState.liveBand`;
+    /// the reply's position is where it went.
+    TransportSeekBy {
+        /// Seconds to move: negative is back, positive is forward.
+        delta_s: f64,
     },
     /// Changes the playback speed without changing pitch.
     TransportSetSpeed {
@@ -337,6 +358,17 @@ pub enum Request {
     StreamHide {
         /// The stream's ID.
         id: String,
+    },
+    /// Sets a stream's pause and hide together, so turning one off never lifts the other
+    /// for a moment (B06-T06 review; additive, approved by the coordinator on 2026-11-28).
+    /// Both off resumes it. Replies [`Reply::Streams`].
+    StreamSet {
+        /// The stream's ID.
+        id: String,
+        /// Paused: its data is discarded and its notices wait.
+        paused: bool,
+        /// Hidden: its notices go to the log only.
+        hidden: bool,
     },
     /// Stops and closes a stream. Replies [`Reply::Streams`].
     StreamStop {
@@ -497,6 +529,15 @@ pub enum Request {
         #[serde(default)]
         name: Option<String>,
     },
+    /// The function behind an open dataset, by its ID (C03-T08b; #498 review): its summary
+    /// and critical points, so the Inspector shows them for any function dataset, one opened
+    /// earlier or reopened from a project, not only the last one `function_open` returned.
+    /// Replies [`Reply::FunctionDetails`], whose `function` is `None` for a dataset that is
+    /// not a function.
+    FunctionInfo {
+        /// The dataset's ID.
+        dataset: String,
+    },
     /// The audification calculator (SDR-31) for the series a track with the `audify` mark
     /// would play from a dataset, on the encoder's own grid (C03-T08). Replies
     /// [`Reply::AudifyReadout`].
@@ -531,6 +572,10 @@ pub enum Request {
         /// A pixel position to read the values at (a pixel's centre is `i + 0.5`).
         #[serde(default)]
         at: Option<[f64; 2]>,
+        /// The fit keys whose per-pixel values the dialog already holds; values come for
+        /// any other fit.
+        #[serde(default)]
+        have: FitKeys,
     },
     /// Reads the chart through `calibration` and opens it as a dataset, recording the
     /// calibration in its correction document; the session ends. Replies [`Reply::Dataset`].
@@ -544,6 +589,36 @@ pub enum Request {
     ChartRasterClose {
         /// The session from `chart_raster_open`.
         id: u64,
+    },
+    /// A page of the points of a dataset read from a chart, after its corrections, with
+    /// each point's stable ID and table row (C02-T11; ADR-0017 "Chart points and edits").
+    /// Replies [`Reply::ChartPoints`].
+    ChartPoints {
+        /// The dataset's ID.
+        dataset: String,
+        /// The first point, counted from 0 in table order.
+        #[serde(default)]
+        offset: u32,
+        /// The most points to send; at most 2 000, and 500 when absent.
+        #[serde(default)]
+        limit: Option<u32>,
+        /// Whether to send the image with the first page; true when absent. The view asks
+        /// for it once per dataset.
+        #[serde(default = "yes")]
+        image: bool,
+    },
+    /// Corrects one point of a dataset read from a chart: the app core writes the RFC-0005
+    /// edit with its `was` guard from the point's current value and applies it as
+    /// `corrections_apply` does, as one undoable edit (C02-T11). Replies
+    /// [`Reply::Corrections`].
+    ChartPointEdit {
+        /// The dataset's ID.
+        dataset: String,
+        /// The change.
+        edit: PointEdit,
+        /// A name for the edit in the history; one is made from the change when absent.
+        #[serde(default)]
+        label: Option<String>,
     },
     /// Moves the one cursor with a chart explorer verb (B03-T09, ADR-0017 "Navigation";
     /// keyboard-and-navigation §4.2). Replies [`Reply::Nav`], sends a `cursor` event with
@@ -657,12 +732,14 @@ impl Request {
             Self::SpecSet { .. } => "spec_set",
             Self::SpecApply { .. } => "spec_apply",
             Self::SpecValidate { .. } => "spec_validate",
+            Self::SpecEffective => "spec_effective",
             Self::Compile => "compile",
             Self::TransportState => "transport_state",
             Self::TransportPlay => "transport_play",
             Self::TransportPause => "transport_pause",
             Self::TransportStop => "transport_stop",
             Self::TransportSeek { .. } => "transport_seek",
+            Self::TransportSeekBy { .. } => "transport_seek_by",
             Self::TransportSetSpeed { .. } => "transport_set_speed",
             Self::TransportSetLoop { .. } => "transport_set_loop",
             Self::StopAll => "stop_all",
@@ -691,6 +768,7 @@ impl Request {
             Self::StreamPause { .. } => "stream_pause",
             Self::StreamResume { .. } => "stream_resume",
             Self::StreamHide { .. } => "stream_hide",
+            Self::StreamSet { .. } => "stream_set",
             Self::StreamStop { .. } => "stream_stop",
             Self::StreamList => "stream_list",
             Self::LiveStart { .. } => "live_start",
@@ -712,11 +790,14 @@ impl Request {
             Self::CursorGet => "cursor_get",
             Self::FunctionCheck { .. } => "function_check",
             Self::FunctionOpen { .. } => "function_open",
+            Self::FunctionInfo { .. } => "function_info",
             Self::AudifyCalculate { .. } => "audify_calculate",
             Self::ChartRasterOpen { .. } => "chart_raster_open",
             Self::ChartCalibrationCheck { .. } => "chart_calibration_check",
             Self::ChartCalibrationApply { .. } => "chart_calibration_apply",
             Self::ChartRasterClose { .. } => "chart_raster_close",
+            Self::ChartPoints { .. } => "chart_points",
+            Self::ChartPointEdit { .. } => "chart_point_edit",
             Self::NavMove { .. } => "nav_move",
             Self::NavWhere => "nav_where",
             Self::ModalityToggle { .. } => "modality_toggle",
@@ -756,6 +837,8 @@ pub enum Reply {
     Spec(SpecState),
     /// The spec after a patch.
     SpecPatch(SpecPatchResult),
+    /// The spec as the compiler reads it (B05-T02).
+    SpecEffective(SpecEffective),
     /// The diagnostics of spec text.
     Validation {
         /// Every diagnostic, in the validator's order.
@@ -787,6 +870,13 @@ pub enum Reply {
         dataset: DatasetSummary,
         /// The function and its critical points.
         function: FunctionInfo,
+    },
+    /// The function behind a dataset (C03-T08b), for `function_info`.
+    FunctionDetails {
+        /// The dataset's ID.
+        dataset: String,
+        /// The function and its critical points; `None` when the dataset is not a function.
+        function: Option<FunctionInfo>,
     },
     /// The audification calculator (SDR-31, C03-T08).
     AudifyReadout {
@@ -843,6 +933,8 @@ pub enum Reply {
         /// The session that ended.
         id: u64,
     },
+    /// A page of a chart dataset's points (C02-T11).
+    ChartPoints(ChartPointsPage),
     /// What a chart explorer verb did (B03-T09).
     Nav(NavResult),
     /// One job.
@@ -1064,6 +1156,12 @@ pub enum Event {
     },
     /// The one cursor moved, or the data under it changed (B04-T06, ADR-0017 "Cursor").
     Cursor(CursorState),
+    /// A chart dataset's corrections changed, by an edit, an undo or redo, or an import:
+    /// views of its points read them again (C02-T11).
+    CorrectionsChanged {
+        /// The dataset's ID.
+        dataset: String,
+    },
 }
 
 impl Event {
@@ -1077,7 +1175,8 @@ impl Event {
             | Self::DeviceChanged { .. }
             | Self::AudioFailed { .. }
             | Self::SettingsNotice { .. }
-            | Self::LiveNotice { .. } => Channel::App,
+            | Self::LiveNotice { .. }
+            | Self::CorrectionsChanged { .. } => Channel::App,
             Self::Announcement(_) => Channel::Announcements,
             Self::Cursor(_) => Channel::Cursor,
         }
@@ -1473,6 +1572,11 @@ pub struct StreamOfferInfo {
     pub target: String,
     /// The MQTT topic, if any.
     pub topic: Option<String>,
+    /// The host a file to follow is read from over the network (`\\host\share\…`), so
+    /// the prompt can say that host will be contacted; `null` for a local file and for
+    /// the other transports, whose target says where they connect. Read from the path's
+    /// text alone (B06-T06 review; additive, approved by the coordinator on 2026-11-28).
+    pub host: Option<String>,
 }
 
 /// A profile in the list (ADR-0020).
@@ -1646,6 +1750,99 @@ pub struct RasterAnchor {
     pub value: AnchorText,
 }
 
+/// A page of a chart dataset's points, after its corrections (C02-T11).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ChartPointsPage {
+    /// The dataset's ID.
+    pub dataset: String,
+    /// How many points the dataset has.
+    pub total: u32,
+    /// The first point of this page, in table order.
+    pub offset: u32,
+    /// The points, in table order.
+    pub points: Vec<ChartPointInfo>,
+    /// The chart image, for a chart read from a PNG or JPEG, on the first page only:
+    /// the overlay draws the points on it.
+    pub image: Option<ChartImageInfo>,
+    /// Whether the points can be corrected: the chart file is open. A reopened project
+    /// keeps them read-only until the chart is opened again.
+    pub editable: bool,
+}
+
+/// One point of a chart dataset (C02-T11).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ChartPointInfo {
+    /// The stable ID an edit names it by (RFC-0005 §4): `Series 2#4`, or `+e7` when added.
+    pub id: String,
+    /// Its row in the dataset's table, for the shared cursor.
+    pub row: u32,
+    /// Its series.
+    pub series: String,
+    /// Its x: a number, or a category label or a date (ISO 8601) as text.
+    pub x: AnchorText,
+    /// Its value; `null` where the chart has a gap.
+    pub y: Option<f64>,
+    /// Its provenance class (03 §4): `exact`, `vector`, `cv_estimate`, `user_edited`, ….
+    pub provenance: String,
+    /// Its confidence, when it has one.
+    pub confidence: Option<f32>,
+    /// Whether it lies in its series' lowest-confidence stretch: the stretch announcements
+    /// name ("lowest confidence around …"; C02-T09, OD-07, a relative rule).
+    pub lowest: bool,
+    /// Its pixel position on the chart image through the calibration, for a raster chart.
+    pub at: Option<[f64; 2]>,
+}
+
+/// A raster chart's image for the correction view's overlay (C02-T11).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ChartImageInfo {
+    /// A `data:` URL of the image's bytes, its media type from their signature.
+    pub image: String,
+    /// The width in pixels.
+    pub width_px: u32,
+    /// The height in pixels.
+    pub height_px: u32,
+}
+
+/// One correction of a chart point (C02-T11). The app core writes the RFC-0005 edit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "op", rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum PointEdit {
+    /// Gives a point a new value.
+    Move {
+        /// The point's stable ID.
+        point: String,
+        /// The value the user saw; the edit is refused (`SNR-APP-098`) when the point's
+        /// value is no longer that. `null` for a gap.
+        was: Option<f64>,
+        /// Its new value.
+        y: f64,
+    },
+    /// Adds a point to a series.
+    Add {
+        /// The series.
+        series: String,
+        /// Its x: a number, or a label or date as text.
+        x: AnchorText,
+        /// Its value.
+        y: f64,
+    },
+    /// Removes a point.
+    Delete {
+        /// The point's stable ID.
+        point: String,
+        /// The value the user saw, as for `move`.
+        was: Option<f64>,
+    },
+}
+
 /// An anchor's value: a number, or text the app core reads (a date, a label).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(untagged)]
@@ -1693,6 +1890,19 @@ pub struct AxisValues {
     pub y: Option<AxisTable>,
 }
 
+/// The fit keys whose per-pixel values a calibration dialog holds (C02-T10).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct FitKeys {
+    /// The x axis's fit key, if the dialog holds its values.
+    #[serde(default)]
+    pub x: Option<String>,
+    /// The y axis's fit key.
+    #[serde(default)]
+    pub y: Option<String>,
+}
+
 /// One fitted axis's values at every pixel along it (C02-T10).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1700,8 +1910,8 @@ pub struct AxisValues {
 pub struct AxisTable {
     /// The fit's key: the same while the axis's scale and anchors are the same.
     pub fit: String,
-    /// The values, numbers or dates (ISO 8601) or labels; `null` when this session was
-    /// already sent this fit's values.
+    /// The values, numbers or dates (ISO 8601) or labels; `null` when the dialog said it
+    /// holds this fit (`have`).
     pub values: Option<Vec<AnchorText>>,
 }
 
@@ -1812,7 +2022,8 @@ impl From<&Diagnostic> for DiagnosticInfo {
 pub struct SpecState {
     /// The spec text, or `null` before one is set.
     pub text: Option<String>,
-    /// The undo token of the edit that produced it, when the request was an edit.
+    /// The undo token of the edit that produced it, when the request was an edit. `null` when
+    /// `spec_set` received the text the spec already had: nothing was recorded.
     pub undo_token: Option<u64>,
 }
 
@@ -1830,6 +2041,80 @@ pub struct SpecPatchResult {
     pub diagnostics: Vec<DiagnosticInfo>,
     /// Errors, warnings and infos.
     pub counts: Counts,
+}
+
+/// The session's spec as the compiler reads it (B05-T02): what an inspector shows,
+/// defaults included, without copying a research default into the UI (AGENTS rule 5).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct SpecEffective {
+    /// The spec with every data-independent default written in, in canonical form, from
+    /// the same functions a compile uses (`sonarithm_spec::prepare::effective`). `null`
+    /// before a spec is set, or when the session's text is not a spec.
+    pub text: Option<String>,
+    /// Each value that came from a default: its JSON pointer and the design rules it
+    /// implements.
+    pub defaults: Vec<DefaultInfo>,
+    /// Whether the spec was migrated from an older version in memory. Its pointers then
+    /// differ from the session text's, so an inspector shows it without patching it.
+    pub migrated: bool,
+    /// Why there is no text: the syntax, version or shape diagnostic.
+    pub diagnostics: Vec<DiagnosticInfo>,
+    /// NUMISONA's concept table, by name, for a concept selector.
+    pub concepts: Vec<ConceptInfo>,
+    /// The values each channel accepts, from the validator's own table, so an inspector
+    /// states a range without copying it.
+    pub channels: Vec<ChannelLimitsInfo>,
+}
+
+/// The values one channel accepts (`sonarithm_spec::validate::channel_limits`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ChannelLimitsInfo {
+    /// The channel's key, such as `pitch`.
+    pub channel: String,
+    /// The unit keys a range or value may carry, such as `hz`.
+    pub units: Vec<String>,
+    /// Whether a plain number is accepted.
+    pub plain: bool,
+    /// The lowest value in the base unit (Hz, s, dB or plain), if bounded.
+    pub min: Option<f64>,
+    /// The highest value in the base unit, if bounded.
+    pub max: Option<f64>,
+    /// Whether `min` itself is excluded.
+    pub min_exclusive: bool,
+    /// Whether only whole numbers are accepted.
+    pub integer: bool,
+}
+
+/// A value that came from a default (`SNR-SPEC-080`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct DefaultInfo {
+    /// Where the default was written, as a JSON pointer.
+    pub pointer: String,
+    /// The design rules it implements, such as `SDR-08`.
+    pub rules: Vec<String>,
+}
+
+/// One row of NUMISONA's concept table (SDR-12..14, SDR-41).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ConceptInfo {
+    /// The concept's name, such as `temperature`.
+    pub id: String,
+    /// The table's direction: `positive`, `negative`, `avoid` or `unknown`.
+    pub polarity: String,
+    /// The polarity `auto` gives the concept: `positive` or `negative`.
+    pub auto_polarity: String,
+    /// Whether listeners disagree or no study exists, so a compile warns.
+    pub flagged: bool,
+    /// The design rules the row implements.
+    pub rules: Vec<String>,
 }
 
 /// The result of a compile.
@@ -1908,6 +2193,17 @@ pub enum PlaybackStatus {
     Paused,
 }
 
+/// Where a seek may go while playback is live (B06-T06): the band behind the newest data
+/// that the transport keeps the playhead in. A seek outside it is moved back to it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveBand {
+    /// The earliest position, in seconds.
+    pub start_s: f64,
+    /// The latest position, in seconds.
+    pub end_s: f64,
+}
+
 /// A loop range in seconds.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1940,6 +2236,10 @@ pub struct TransportState {
     pub device: Option<String>,
     /// Whether playback follows a live stream (`live_start`).
     pub live: bool,
+    /// While live, the band behind the newest data the playhead is kept in, so a seek
+    /// (scrubbing, B06-T06) can stay inside it; `None` otherwise. Added in protocol 1
+    /// (additive, approved by the coordinator on 2026-11-28).
+    pub live_band: Option<LiveBand>,
     /// Underruns the output reported since the session started (PB-02, PB-11).
     pub xruns: u64,
     /// Sonification is off (B03-T09): the output is silent until it is turned on again.
@@ -1989,6 +2289,11 @@ pub struct ExportRequest {
     /// Keep the rendered level instead of normalizing loudness.
     #[serde(default)]
     pub preserve_level: bool,
+    /// Replace the audio file if it exists (default yes: the OS save dialog has asked). The UI
+    /// sends `false` when it added the extension itself, because then the dialog asked about
+    /// another name; an existing file is then refused with `SNR-APP-023` (ADR-0033).
+    #[serde(default = "yes")]
+    pub overwrite: bool,
 }
 
 impl ExportRequest {
@@ -2000,6 +2305,7 @@ impl ExportRequest {
             sample_rate: None,
             cues: true,
             preserve_level: false,
+            overwrite: true,
         }
     }
 }
@@ -2190,6 +2496,7 @@ mod tests {
             loaded: true,
             device: None,
             live: false,
+            live_band: None,
             xruns: 0,
             muted: false,
             excluded_tracks: Vec::new(),
@@ -2243,6 +2550,9 @@ mod tests {
             }),
             Event::LiveNotice { error },
             Event::Cursor(CursorState::default()),
+            Event::CorrectionsChanged {
+                dataset: "d1".to_owned(),
+            },
         ];
         assert_eq!(events.len(), EVENTS.len());
         for (event, (name, channel)) in events.iter().zip(EVENTS) {

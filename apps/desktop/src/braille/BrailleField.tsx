@@ -32,6 +32,7 @@ const REVIEW_KEYS: ReadonlySet<string> = new Set([
  * cell as `braille_route`, and on a sparkline the cursor moves there (origin `braille`,
  * not announced, as for the table: OD-30). Arrow keys, Home and End in the field review
  * the line instead: a caret change right after one of them sends nothing (keyboard §14).
+ * Enter routes to the cell under the caret, for a routing key on the caret's own cell.
  * The field never takes the focus by itself.
  *
  * It stays mounted when there is no line (braille off, or no point yet): empty, marked
@@ -87,6 +88,16 @@ export function BrailleField({
     const onKeyDown = (event: KeyboardEvent) => {
       if (REVIEW_KEYS.has(event.key)) {
         reviewUntil.current = performance.now() + REVIEW_WINDOW_MS;
+      } else if (event.key === "Enter" && live.current) {
+        // A routing press on the cell already under the caret changes no selection, so
+        // Enter routes to the caret's cell (keyboard §14; TODO(verify) with a display).
+        const cell = element.selectionStart;
+        if (cell === null) return;
+        event.preventDefault();
+        placed.current = cell;
+        void client
+          .call({ command: "braille_route", args: { cell } })
+          .catch(() => undefined);
       }
     };
     element.addEventListener("selectionchange", onChange);

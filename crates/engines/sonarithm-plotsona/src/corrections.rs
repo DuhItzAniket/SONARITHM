@@ -415,10 +415,14 @@ fn rebuild(chart: &mut ChartData, series_order: &[String], slots: BTreeMap<Strin
         .drain(..)
         .map(|s| (s.name.clone(), s))
         .collect();
-    let mut live: Vec<Slot> = slots.into_values().filter(|s| !s.deleted).collect();
-    live.sort_by_key(|s| s.order);
+    let mut live: Vec<(String, Slot)> = slots.into_iter().filter(|(_, s)| !s.deleted).collect();
+    live.sort_by_key(|(_, s)| s.order);
     for name in series_order {
-        let points: Vec<&Slot> = live.iter().filter(|s| &s.series == name).collect();
+        let (ids, points): (Vec<String>, Vec<&Slot>) = live
+            .iter()
+            .filter(|(_, s)| &s.series == name)
+            .map(|(id, s)| (id.clone(), s))
+            .unzip();
         if points.is_empty() {
             continue;
         }
@@ -432,6 +436,8 @@ fn rebuild(chart: &mut ChartData, series_order: &[String], slots: BTreeMap<Strin
         });
         let keeps_confidences = !series.confidences.is_empty();
         series.points = points.iter().map(|s| s.point.clone()).collect();
+        // The rows' stable IDs, so a correction view names each point as edits do (C02-T11).
+        series.ids = ids;
         series.user_edited = points
             .iter()
             .enumerate()

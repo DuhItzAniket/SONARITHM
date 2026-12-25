@@ -642,3 +642,34 @@ fn b03_t09_cue_is_false_when_playback_drops_it() {
     h.ok(&json!({ "command": "transport_play" }));
     assert_eq!(h.step("next")["cue"], false);
 }
+
+/// #513 review: on a device with no calibrated latency, the backend's report is not
+/// trusted below the measured floor (F-031, F-033; INFER). The null device reports one
+/// buffer, about 5 ms, yet speech still waits at least 123 ms plus the 120 ms cue.
+#[test]
+fn a11y_20_an_uncalibrated_device_holds_speech_for_the_measured_floor() {
+    let mut h = Harness::new("cue-floor");
+    h.compile(&["temp"]);
+    let announcements = |h: &Harness| {
+        h.sink
+            .events()
+            .into_iter()
+            .filter(|event| matches!(event, Event::Announcement(_)))
+            .count()
+    };
+    h.step("into");
+    h.step("into");
+    std::thread::sleep(Duration::from_millis(800));
+    let before = announcements(&h);
+    let start = Instant::now();
+    assert_eq!(h.step("into")["cue"], true);
+    while announcements(&h) == before {
+        assert!(start.elapsed() < Duration::from_secs(5), "no announcement");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        start.elapsed() >= Duration::from_millis(230),
+        "spoke after {:?}",
+        start.elapsed()
+    );
+}

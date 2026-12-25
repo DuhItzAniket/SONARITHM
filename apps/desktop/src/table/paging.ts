@@ -79,7 +79,18 @@ export function provenanceText(
   code: number,
   confidence: number | null,
 ): string {
-  const name = PROVENANCE_CLASSES[code] ?? "exact";
+  return classText(t, PROVENANCE_CLASSES[code] ?? "exact", confidence);
+}
+
+/**
+ * {@link provenanceText} for a class named as the protocol names it (`cv_estimate`,
+ * `user_edited`, …), for views that receive the name rather than its code (C02-T11).
+ */
+export function classText(
+  t: Localizer,
+  name: string,
+  confidence: number | null,
+): string {
   if (name === "exact" || name === "vector" || name === "user_edited") {
     return t.format("ui-table-provenance-plain", { class: name });
   }

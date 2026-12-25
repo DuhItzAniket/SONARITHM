@@ -1,0 +1,56 @@
+/* SPDX-FileCopyrightText: 2026 SONARITHM contributors */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+
+/* The correction view's overlay (C02-T11): the chart image with a mark per point. Shape
+   tells how a point was obtained (DL-X08): an estimate is hollow, an edited point square;
+   the cursor's point is ringed with the focus colour. */
+.overlay {
+  display: block;
+  inline-size: 100%;
+  max-block-size: 60vh;
+  border: var(--border-width) solid var(--border);
+  background: var(--surface-0);
+}
+
+/* Strokes scale with the viewBox, so they keep one screen width. */
+.mark rect,
+.mark circle {
+  vector-effect: non-scaling-stroke;
+  stroke: var(--series-1);
+  stroke-width: 2;
+}
+
+.mark[data-kind="estimate"] circle {
+  fill: var(--surface-0);
+}
+
+.mark[data-kind="exact"] circle,
+.mark[data-kind="edited"] rect {
+  fill: var(--series-1);
+}
+
+.mark .ring {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 3;
+}
+
+@media (forced-colors: active) {
+  .mark rect,
+  .mark circle {
+    stroke: CanvasText;
+  }
+
+  .mark[data-kind="exact"] circle,
+  .mark[data-kind="edited"] rect {
+    fill: CanvasText;
+  }
+
+  .mark[data-kind="estimate"] circle {
+    fill: Canvas;
+  }
+
+  .mark .ring {
+    stroke: Highlight;
+  }
+}

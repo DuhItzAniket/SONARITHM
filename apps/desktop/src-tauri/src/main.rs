@@ -42,6 +42,9 @@ fn main() -> ExitCode {
     };
     let router = Arc::new(Router::default());
     let app = tauri::Builder::default()
+        // The OS save dialog for exports; the capability grants `dialog:allow-save` only
+        // (ADR-0033).
+        .plugin(tauri_plugin_dialog::init())
         .manage(Arc::clone(&router))
         .manage(smoke)
         .setup(move |app| {

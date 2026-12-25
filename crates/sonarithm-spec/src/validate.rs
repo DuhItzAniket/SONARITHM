@@ -18,6 +18,8 @@ use crate::data::{FieldType, Source};
 use crate::json::JsonValue;
 use crate::spec::{Mode, Spec};
 
+pub use channels::{ChannelLimits, channel_limits};
+
 /// The largest seed every JSON implementation round-trips exactly: 2^53 − 1 (RFC-0001 Q7).
 pub const MAX_SEED: u64 = (1 << 53) - 1;
 

@@ -207,14 +207,35 @@ fn longest_run(len: u32, dark: impl Fn(u32) -> bool) -> (u32, u32) {
     best
 }
 
-/// The outermost group of adjacent lines whose dark run spans half of `along`:
-/// `lines` is the number of lines, `last` picks the group with the highest index (the
-/// bottom row) instead of the lowest (the left column).
+/// The thickest group of lines that can be an axis line: 4 lines, or 1 % of the image
+/// across the line when that is more (an axis drawn 1 px wide is 2 or 3 px at 2x with
+/// anti-aliasing). A thicker group is a filled shape, such as an area's fill or a bar (#516).
+fn max_axis_thickness(lines: u32) -> usize {
+    usize::try_from(lines.div_ceil(100).max(4)).unwrap_or(usize::MAX)
+}
+
+/// The largest difference in any channel between the colours of two lines of one group.
+/// An anti-aliased axis's rows differ less than this; an axis and the fill it borders
+/// (an area filled down to its x axis) differ more (#516).
+const SAME_COLOUR: u8 = 40;
+
+/// Whether two mean colours are the same within [`SAME_COLOUR`].
+fn same_colour(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= SAME_COLOUR)
+}
+
+/// The outermost thin, one-colour group of adjacent lines whose dark run spans half of
+/// `along`: `lines` is the number of lines, `last` picks the group with the highest index
+/// (the bottom row) instead of the lowest (the left column), and `colour` is a line's mean
+/// colour over its run. Adjacent lines of different colours are different groups, and a
+/// group thicker than [`max_axis_thickness`] is a filled shape, not a line: it is passed
+/// over and the search goes on (#516).
 fn outer_line(
     lines: u32,
     along: u32,
     last: bool,
     run: impl Fn(u32) -> (u32, u32),
+    colour: impl Fn(u32) -> [u8; 3],
 ) -> Option<AxisLine> {
     let needed = u64::from(along.div_ceil(2));
     let long = |i: u32| u64::from(run(i).1) >= needed.max(2);
@@ -223,13 +244,30 @@ fn outer_line(
     } else {
         Box::new(0..lines)
     };
+    let thickest = max_axis_thickness(lines);
     let mut group: Vec<u32> = Vec::new();
+    let mut group_colour = [0_u8; 3];
     for i in order {
-        if long(i) {
+        let joins = long(i) && (group.is_empty() || same_colour(colour(i), group_colour));
+        if joins {
+            if group.is_empty() {
+                group_colour = colour(i);
+            }
             group.push(i);
-        } else if !group.is_empty() {
+            continue;
+        }
+        // The group ends here: a thin one is the axis; a thick one is a shape, passed over.
+        if !group.is_empty() && group.len() <= thickest {
             break;
         }
+        group.clear();
+        if long(i) {
+            group_colour = colour(i);
+            group.push(i);
+        }
+    }
+    if group.len() > thickest {
+        return None;
     }
     let first = *group.iter().min()?;
     let lastline = *group.iter().max()?;
@@ -247,21 +285,49 @@ fn outer_line(
     })
 }
 
+/// The mean colour of `pixels`, or black when there are none.
+fn mean_colour(pixels: impl Iterator<Item = [u8; 3]>) -> [u8; 3] {
+    let (mut sum, mut count) = ([0_u64; 3], 0_u64);
+    for pixel in pixels {
+        for (total, channel) in sum.iter_mut().zip(pixel) {
+            *total += u64::from(channel);
+        }
+        count += 1;
+    }
+    sum.map(|total| u8::try_from(total.checked_div(count).unwrap_or(0)).unwrap_or(u8::MAX))
+}
+
 /// Finds the axis lines and the plot area (SONARITHM's own method; the documentation has
-/// the user mark them). The x axis is the lowest group of dark rows whose longest dark run
-/// spans at least half the width; the y axis is the leftmost such group of columns. The plot
+/// the user mark them). The x axis is the lowest thin, one-colour group of dark rows whose
+/// longest dark run spans at least half the width; the y axis is the leftmost such group of
+/// columns. A filled area or a bar is not an axis (#516). The plot
 /// area runs from the y axis to the end of the x axis, and from the top of the y axis down
 /// to the x axis.
 ///
 /// # Errors
 ///
-/// `SNR-ENG-305` over the work budget (two passes over the pixels).
+/// `SNR-ENG-305` over the work budget (two passes over the pixels; the colour of a
+/// candidate line reads its run again, within the same order of work).
 pub fn find_axes(raster: &Raster, work: &mut Work) -> Result<Axes, Box<Diagnostic>> {
     work.spend(u64::from(raster.width) * u64::from(raster.height) * 2)?;
     let row_run = |y: u32| longest_run(raster.width, |x| raster.dark(x, y));
     let column_run = |x: u32| longest_run(raster.height, |y| raster.dark(x, y));
-    let x = outer_line(raster.height, raster.width, true, row_run);
-    let y = outer_line(raster.width, raster.height, false, column_run);
+    let row_colour = |y: u32| {
+        let (start, len) = row_run(y);
+        mean_colour((start..start + len).filter_map(|x| raster.pixel(x, y)))
+    };
+    let column_colour = |x: u32| {
+        let (start, len) = column_run(x);
+        mean_colour((start..start + len).filter_map(|y| raster.pixel(x, y)))
+    };
+    let x = outer_line(raster.height, raster.width, true, row_run, row_colour);
+    let y = outer_line(
+        raster.width,
+        raster.height,
+        false,
+        column_run,
+        column_colour,
+    );
     let plot = match (x, y) {
         (Some(x), Some(y)) if x.end > y.position && y.start < x.position => Some(PixelRect {
             min: [y.position, y.start],

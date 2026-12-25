@@ -20,6 +20,7 @@ const PLAYING: TransportState = {
   loaded: true,
   device: "Speakers",
   live: false,
+  liveBand: null,
   xruns: 0,
   muted: false,
   excludedTracks: [],

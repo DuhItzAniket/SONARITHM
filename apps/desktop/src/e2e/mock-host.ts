@@ -9,9 +9,13 @@ import type {
   DiagnosticInfo,
   EffectiveSetting,
   Event,
+  FunctionInfo,
   MockHandlers,
+  NavOutcome,
   Request,
   Settings,
+  StreamInfo,
+  StreamOfferInfo,
   ToggleTarget,
   TransportState,
 } from "@sonarithm/ipc";
@@ -22,6 +26,9 @@ import {
   IpcFailure,
 } from "@sonarithm/ipc";
 import { mockIPC } from "@tauri-apps/api/mocks";
+
+import { mockExport } from "./mock-export.ts";
+import { mockSpec } from "./mock-spec.ts";
 
 /**
  * Tauri's `mockIPC` answering the host's commands from `@sonarithm/ipc`'s in-memory host,
@@ -41,6 +48,7 @@ let transport: TransportState = {
   loaded: false,
   device: null,
   live: false,
+  liveBand: null,
   xruns: 0,
   muted: false,
   excludedTracks: [],
@@ -80,6 +88,7 @@ let settings: Settings = {
   gpu: "default",
   choices: {},
   braille: { mode: "review" },
+  editor: { autoComplete: false },
 };
 
 const MODALITIES = ["sonification", "speech", "braille", "visual"] as const;
@@ -113,14 +122,18 @@ function effective(): EffectiveSetting[] {
 }
 
 /** Says `text` as the app core would; `assertive` for an error. */
-function say(text: string, assertive = false): void {
+function say(
+  text: string,
+  assertive = false,
+  kind: "status" | "stream" = "status",
+): void {
   announced += 1;
   emit({
     event: "announcement",
     seq: announced,
     speech: text,
     display: text,
-    class: "status",
+    class: kind,
     assertive,
     interrupt: false,
     selfVoiced: false,
@@ -208,15 +221,87 @@ function mockDataset(): DatasetSummary | null {
     unit,
     concept: null,
   });
+  // `{ rows, chart: true }`: the dataset was read from a chart, so it has points to correct
+  // (C02-T11) and carries the extraction summary.
+  const chart =
+    typeof wanted === "object" &&
+    wanted !== null &&
+    Reflect.get(wanted, "chart") === true;
   return {
     id: "mock-1",
     name: "Readings",
     rows,
     fields: [field("time", "s"), field("temperature", "°C")],
-    diagnostics: [],
+    diagnostics: chart
+      ? [
+          {
+            severity: "info",
+            code: "SNR-ENG-385",
+            rules: [],
+            message:
+              "6 points: 0 exact, 0 calibrated, 6 estimated, median confidence 0.58",
+            pointer: null,
+          },
+        ]
+      : [],
   };
 }
 const dataset = mockDataset();
+
+/**
+ * The correction view's points (C02-T11): six estimated points of one series on the mock
+ * chart image, with a dip in confidence (rows 2 to 4, the lowest-confidence stretch).
+ * Edits change them as the app core would: a moved point is edited with no confidence, a
+ * deleted one goes, an added one is `+e<n>`.
+ */
+interface MockPoint {
+  id: string;
+  series: string;
+  x: string;
+  y: number | null;
+  provenance: string;
+  confidence: number | null;
+  lowest: boolean;
+}
+const mockPoints: MockPoint[] = [0.9, 0.85, 0.3, 0.25, 0.35, 0.8].map(
+  (confidence, i) => ({
+    id: `Series 1#${String(i)}`,
+    series: "Series 1",
+    x: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"][i] ?? "",
+    y: [10, 30, 60, 45, 80, 70][i] ?? 0,
+    provenance: "cv_estimate",
+    confidence,
+    lowest: i >= 2 && i <= 4,
+  }),
+);
+const mockEdits: { id: string }[] = [];
+// Edit IDs are never reused in a session, as the app core numbers them (ADR-0017).
+let mockNextEdit = 1;
+// How many times a page carried the image: the view asks for it on the first load only.
+let mockImageSends = 0;
+// How to take back each edit, newest last, for an undo from elsewhere (the history).
+
+function correctionsReply() {
+  return { reply: "corrections" as const, ...correctionsState() };
+}
+
+function correctionsState() {
+  return {
+    dataset: dataset?.id ?? "d1",
+    text: JSON.stringify({ format: "sonarithm-corrections", edits: mockEdits }),
+    edits: mockEdits.length,
+    notApplied: [],
+    editable: true,
+    undoToken: mockEdits.length,
+    summary: dataset ?? {
+      id: "d1",
+      name: "rain.png",
+      rows: mockPoints.length,
+      fields: [],
+      diagnostics: [],
+    },
+  };
+}
 
 /** A table page of the mock dataset, encoded as the app core does (ADR-0017 §6). */
 function tablePage(args: {
@@ -381,6 +466,105 @@ function navMove(verb: string): {
 }
 
 /**
+ * Live streams as the app core keeps them (B06-T06): an offer is a one-time token for one
+ * description, and only `stream_connect` with it opens a stream (ADR-0012). A file is
+ * named alone, never with its folders.
+ */
+const offers = new Map<number, StreamOfferInfo>();
+let nextOffer = 1;
+let streams: StreamInfo[] = [];
+let nextStream = 1;
+/** While set, stream controls fail as a lost stream's would (B06-T06 review). */
+let streamsFail = false;
+const streamsReply = () => ({
+  reply: "streams" as const,
+  streams: streams.map((stream) => ({ ...stream })),
+});
+function streamAct(
+  id: string,
+  change: (stream: StreamInfo) => StreamInfo | null,
+): void {
+  const stream = streams.find((s) => s.id === id);
+  if (stream === undefined || streamsFail) {
+    throw new IpcFailure({
+      code: "SNR-APP-070",
+      message: `No open stream has the ID ${id}.`,
+      hint: null,
+      pointer: null,
+    });
+  }
+  const next = change(stream);
+  streams =
+    next === null
+      ? streams.filter((s) => s.id !== id)
+      : streams.map((s) => (s.id === id ? next : s));
+}
+
+/**
+ * N and Shift+N on an open function (C03-T08c, T-18), as the app core answers them once
+ * Quick spec asks for its critical points: the next or previous critical point with a row,
+ * said as the point's text, the cursor on it at the insight level. Off the ends it stays
+ * and plays E-BOUNDARY; without a function it is invalid ("no insights").
+ */
+function insightMove(direction: 1 | -1) {
+  // The explored function: the cursor's, else the one opened last (the Score's data).
+  const datasetId =
+    cursor.dataset !== null && functions.has(cursor.dataset)
+      ? cursor.dataset
+      : ([...functions.keys()].at(-1) ?? null);
+  const points = (functions.get(datasetId ?? "")?.criticalPoints ?? [])
+    .flatMap((point) =>
+      point.row === null ? [] : [{ row: point.row, text: point.text }],
+    )
+    .sort((a, b) => a.row - b.row);
+  const at = cursor.row ?? -1;
+  const target =
+    direction === 1
+      ? points.find((point) => point.row > at)
+      : points.findLast((point) => point.row < at);
+  const outcome: NavOutcome =
+    points.length === 0
+      ? "invalid"
+      : target === undefined
+        ? "boundary"
+        : "moved";
+  if (target !== undefined) say(target.text);
+  const moved =
+    target === undefined ? cursor : moveCursor(target.row, "nav", datasetId);
+  return {
+    reply: "nav" as const,
+    cursor:
+      target === undefined
+        ? moved
+        : {
+            ...moved,
+            path: [
+              ...moved.path,
+              { level: "insight" as const, label: target.text },
+            ],
+          },
+    outcome,
+    edge: outcome === "boundary" ? (direction === 1 ? "last" : "first") : null,
+    reason: outcome === "invalid" ? "noInsights" : null,
+    included: null,
+    earcon:
+      outcome === "boundary"
+        ? "E-BOUNDARY"
+        : outcome === "invalid"
+          ? "E-INVALID"
+          : null,
+    highlight: null,
+    cue: outcome === "moved" && !transport.muted,
+    announced: true,
+  };
+}
+
+/** The spec commands (B05-T03). */
+const spec = mockSpec();
+/** The export job and the save dialog (B05-T05). */
+const exporting = mockExport(emit);
+
+/**
  * The chart image of the calibration flow (C02-T10): a 200 by 120 line chart, axes at
  * x = 20 and y = 100. The mock fits numeric anchors with a straight line and refuses ticks
  * that do not change in one direction, as the app core does; it reads no dates or labels
@@ -508,6 +692,9 @@ function checkExpression(expr: string): {
   };
 }
 
+/** The functions opened so far, by dataset ID, for `function_info`. */
+const functions = new Map<string, FunctionInfo>();
+
 function openFunction(args: {
   readonly expr: string;
   readonly domain: readonly [number, number];
@@ -524,10 +711,11 @@ function openFunction(args: {
     concept: null,
   });
   const [min, max] = args.domain;
-  return {
+  const opened = {
     reply: "function" as const,
     dataset: {
-      id: "f1",
+      // f1, f2, …: each function is its own dataset, as on the host.
+      id: `f${String(functions.size + 1)}`,
       name: `f(x) = ${canonical}`,
       rows,
       fields: [field("x"), field("y"), field("dy")],
@@ -565,6 +753,8 @@ function openFunction(args: {
       ],
     },
   };
+  functions.set(opened.dataset.id, opened.function);
+  return opened;
 }
 
 /**
@@ -600,7 +790,165 @@ function audifyReadout(wanted: number | null) {
   };
 }
 
+/** The dataset a calibrated chart image opens as (C02-T10). */
+function applied() {
+  return {
+    reply: "dataset" as const,
+    ...(dataset ?? {
+      id: "d1",
+      name: "rain.png",
+      rows: 0,
+      fields: [],
+      diagnostics: [],
+    }),
+    name: "rain.png",
+    diagnostics: [
+      {
+        severity: "info",
+        code: "SNR-ENG-385",
+        rules: [],
+        message:
+          "36 points: 0 exact, 0 calibrated, 36 estimated, median confidence 0.82",
+        pointer: null,
+      },
+    ],
+  };
+}
+
 const handlers: MockHandlers = {
+  chart_points: (request) => {
+    const { offset, limit } = request.args;
+    const withImage = offset === 0 && request.args.image;
+    if (withImage) mockImageSends += 1;
+    const points = mockPoints
+      .slice(offset, offset + (limit ?? 500))
+      .map((p, i) => ({
+        ...p,
+        row: offset + i,
+        // On the mock image: x from 20 to 180, y from 100 (0) up to 10 (100).
+        at:
+          p.y === null
+            ? null
+            : ([20.5 + (offset + i) * 32, 100.5 - p.y * 0.9] as [
+                number,
+                number,
+              ]),
+      }));
+    return {
+      reply: "chart_points" as const,
+      dataset: request.args.dataset,
+      total: mockPoints.length,
+      offset,
+      points,
+      image: withImage
+        ? { image: CHART_IMAGE, widthPx: 200, heightPx: 120 }
+        : null,
+      editable: true,
+    };
+  },
+  corrections_export: () => correctionsReply(),
+  corrections_import: (request) => {
+    return {
+      reply: "corrections_import" as const,
+      dataset: request.args.dataset,
+      applies: ["e1", "e2"],
+      conflicts: ["e3"],
+      duplicates: [],
+      calibrationDiffers: false,
+      applied: request.args.confirm,
+      state: request.args.confirm ? correctionsState() : null,
+    };
+  },
+  chart_point_edit: (request) => {
+    const { edit } = request.args;
+    const id = `e${String(mockNextEdit)}`;
+    // The edit's undo and redo, recorded in the one history as the app core does (C02-T11).
+    let undo: () => void;
+    let redo: () => void;
+    if (edit.op === "add") {
+      const added = {
+        id: `+${id}`,
+        series: edit.series,
+        x: String(edit.x),
+        y: edit.y,
+        provenance: "user_edited",
+        confidence: null,
+        lowest: false,
+      };
+      undo = () => {
+        const at = mockPoints.findIndex((p) => p.id === added.id);
+        if (at >= 0) mockPoints.splice(at, 1);
+      };
+      redo = () => {
+        mockPoints.push({ ...added });
+      };
+      redo();
+    } else {
+      const at = mockPoints.findIndex((p) => p.id === edit.point);
+      const found = mockPoints[at];
+      if (found === undefined) {
+        throw new IpcFailure({
+          code: "SNR-APP-097",
+          message: `The dataset has no point \`${edit.point}\`; ask for its points again.`,
+          hint: null,
+          pointer: null,
+        });
+      }
+      // The value the view showed must still be the point's value (SNR-APP-098).
+      if (edit.was !== found.y) {
+        throw new IpcFailure({
+          code: "SNR-APP-098",
+          message: `Point \`${edit.point}\` has changed since it was shown; ask for its points again.`,
+          hint: null,
+          pointer: null,
+        });
+      }
+      const before = { ...found };
+      const after =
+        edit.op === "move"
+          ? {
+              ...found,
+              y: edit.y,
+              provenance: "user_edited",
+              confidence: null,
+              lowest: false,
+            }
+          : null;
+      undo = () => {
+        const now = mockPoints.findIndex((p) => p.id === before.id);
+        if (now >= 0) mockPoints[now] = { ...before };
+        else mockPoints.splice(at, 0, { ...before });
+      };
+      redo = () => {
+        const now = mockPoints.findIndex((p) => p.id === before.id);
+        if (now < 0) return;
+        if (after === null) mockPoints.splice(now, 1);
+        else mockPoints[now] = { ...after };
+      };
+      redo();
+    }
+    mockEdits.push({ id });
+    mockNextEdit += 1;
+    const changed = () => {
+      emit({ event: "corrections_changed", dataset: request.args.dataset });
+    };
+    spec.recordCorrection({
+      label: request.args.label ?? "Correct chart",
+      undo: () => {
+        undo();
+        mockEdits.pop();
+        changed();
+      },
+      redo: () => {
+        redo();
+        mockEdits.push({ id });
+        changed();
+      },
+      state: correctionsState,
+    });
+    changed();
+    return correctionsReply();
+  },
   chart_raster_open: (request) => {
     const name = request.args.path.split(/[\\/]/).pop() ?? "chart.png";
     return {
@@ -671,33 +1019,109 @@ const handlers: MockHandlers = {
       values: { x: table(along(0, 200)), y: table(along(1, 120)) },
     };
   },
-  chart_calibration_apply: () => ({
-    reply: "dataset" as const,
-    ...(dataset ?? {
-      id: "d1",
-      name: "rain.png",
-      rows: 0,
-      fields: [],
-      diagnostics: [],
-    }),
-    name: "rain.png",
-    diagnostics: [
-      {
-        severity: "info",
-        code: "SNR-ENG-385",
-        rules: [],
-        message:
-          "36 points: 0 exact, 0 calibrated, 36 estimated, median confidence 0.82",
-        pointer: null,
-      },
-    ],
-  }),
+  // `window.__SONARITHM_MOCK_SLOW_READ__ = <ms>` delays the read, so a test can cancel it.
+  chart_calibration_apply: async () => {
+    const slow: unknown = Reflect.get(window, "__SONARITHM_MOCK_SLOW_READ__");
+    if (typeof slow === "number") {
+      await new Promise((resolve) => setTimeout(resolve, slow));
+    }
+    return applied();
+  },
   chart_raster_close: (request) => ({
     reply: "raster_closed" as const,
     id: request.args.id,
   }),
+  ...spec.handlers,
+  ...exporting.handlers,
+  stream_offer: (request) => {
+    const { transport, url, port, topic, path } = request.args;
+    const target =
+      transport === "tail"
+        ? ((path ?? "").split(/[\\/]/).pop() ?? "")
+        : (url ?? port ?? "");
+    // As the app core: the host of a network path, read from the text alone.
+    const network =
+      transport === "tail"
+        ? /^[\\/]{2}([^\\/?.][^\\/]*)/.exec(path ?? "")
+        : null;
+    const offer: StreamOfferInfo = {
+      token: nextOffer,
+      transport,
+      target,
+      topic: topic ?? null,
+      host: network?.[1] ?? null,
+    };
+    nextOffer += 1;
+    offers.set(offer.token, offer);
+    return { reply: "stream_offer" as const, ...offer };
+  },
+  stream_connect: (request) => {
+    const offer = offers.get(request.args.token);
+    if (offer === undefined) {
+      throw new IpcFailure({
+        code: "SNR-APP-072",
+        message: "That stream offer was used or is unknown. Ask again.",
+        hint: null,
+        pointer: null,
+      });
+    }
+    offers.delete(offer.token);
+    streams = [
+      ...streams,
+      {
+        id: `s${String(nextStream)}`,
+        transport: offer.transport,
+        target: offer.target,
+        connection: "connected",
+        notices: "active",
+        received: 0,
+        invalid: 0,
+      },
+    ];
+    nextStream += 1;
+    say(`${offer.target} connected.`, false, "stream");
+    return streamsReply();
+  },
+  stream_pause: (request) => {
+    streamAct(request.args.id, (s) => ({
+      ...s,
+      connection: "paused",
+      notices: "paused",
+    }));
+    return streamsReply();
+  },
+  stream_resume: (request) => {
+    streamAct(request.args.id, (s) => ({
+      ...s,
+      connection: "connected",
+      notices: "active",
+    }));
+    return streamsReply();
+  },
+  stream_hide: (request) => {
+    streamAct(request.args.id, (s) => ({ ...s, notices: "hidden" }));
+    return streamsReply();
+  },
+  stream_set: (request) => {
+    const { paused, hidden } = request.args;
+    streamAct(request.args.id, (s) => ({
+      ...s,
+      connection: paused ? "paused" : "connected",
+      notices: hidden ? "hidden" : paused ? "paused" : "active",
+    }));
+    return streamsReply();
+  },
+  stream_stop: (request) => {
+    streamAct(request.args.id, () => null);
+    return streamsReply();
+  },
+  stream_list: () => streamsReply(),
   nav_move: (request) => {
-    const step = navMove(request.args.verb.verb);
+    const verb = request.args.verb.verb;
+    if (verb === "nextInsight" || verb === "previousInsight") {
+      return insightMove(verb === "nextInsight" ? 1 : -1);
+    }
+    const step = navMove(verb);
     return {
       reply: "nav" as const,
       cursor: moveCursor(step.row, "nav"),
@@ -744,6 +1168,11 @@ const handlers: MockHandlers = {
     ...checkExpression(request.args.expr),
   }),
   function_open: (request) => openFunction(request.args),
+  function_info: (request) => ({
+    reply: "function_details" as const,
+    dataset: request.args.dataset,
+    function: functions.get(request.args.dataset) ?? null,
+  }),
   audify_calculate: (request) => audifyReadout(request.args.k),
   cursor_get: () => ({ reply: "cursor" as const, ...cursor }),
   dataset_list: () => ({
@@ -790,6 +1219,34 @@ const handlers: MockHandlers = {
     reply({ ...transport, status: "stopped", positionS: 0 }),
   transport_set_loop: (request) =>
     reply({ ...transport, loopRange: request.args.range }),
+  // As the app core: from the true position (which `setPosition` may have moved without
+  // telling the UI), clamped to the Score.
+  transport_seek_by: (request) => {
+    const positionS = Math.min(
+      transport.durationS,
+      Math.max(0, transport.positionS + request.args.deltaS),
+    );
+    return reply({
+      ...transport,
+      positionS,
+      status:
+        transport.status === "stopped" && positionS > 0
+          ? "paused"
+          : transport.status,
+    });
+  },
+  // As the app core: at most the Score's end, and a stopped transport becomes paused.
+  transport_seek: (request) => {
+    const positionS = Math.min(request.args.seconds, transport.durationS);
+    return reply({
+      ...transport,
+      positionS,
+      status:
+        transport.status === "stopped" && positionS > 0
+          ? "paused"
+          : transport.status,
+    });
+  },
 };
 const host = createMockTransport(handlers, {
   binary: {
@@ -836,6 +1293,9 @@ mockIPC(async (command, payload) => {
         subscribers.delete(args.id);
       }
       return null;
+    case "plugin:dialog|save":
+      // The OS save dialog (ADR-0033): a test sets the path, or leaves it unset to cancel.
+      return exporting.savePath();
     case "announce_native":
       // No native route in the browser: the announcer falls back to live regions.
       throw new Error("No native announcer in the mock host.");
@@ -867,6 +1327,17 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     });
   },
   emit,
+  /**
+   * Undoes the newest history entry from outside the view, as another window's Undo would
+   * (`history_undo` on the one history; a correction says so with `corrections_changed`).
+   */
+  undoCorrection() {
+    void spec.handlers.history_undo?.({ command: "history_undo" });
+  },
+  /** How many `chart_points` pages carried the image. */
+  imageSends(): number {
+    return mockImageSends;
+  },
   /** Moves the cursor as another view would, such as the plot (B04-T06). */
   moveCursor,
   /** The cursor as the mock host holds it. */
@@ -913,8 +1384,23 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   transport(): TransportState {
     return transport;
   },
+  /**
+   * Moves the playhead without telling the UI, as playback does between clock anchors
+   * (B06-T06 review).
+   */
+  setPosition(positionS: number) {
+    transport = { ...transport, positionS };
+  },
+  /** Makes every stream control fail (`true`) or work again (B06-T06 review). */
+  failStreams(on: boolean) {
+    streamsFail = on;
+  },
   /** The settings as the UI last saved them. */
   settings(): Settings {
     return settings;
+  },
+  /** The session's spec text (B05-T03). */
+  specText(): string | null {
+    return spec.text();
   },
 });

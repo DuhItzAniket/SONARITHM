@@ -508,6 +508,17 @@ pub const ANCHORS_OUTSIDE_PLOT: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// A series crosses an edge of the area read: what lies past it is not read (C02-T10).
+pub const SERIES_PAST_AREA: CodeInfo = CodeInfo {
+    code: "SNR-ENG-331",
+    severity: Severity::Warning,
+    summary: "A series reaches past the area read",
+    help: "Anything beyond the outermost anchors is not read. Place anchors on the outermost \
+           ticks, or read the plot area or the whole image instead.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every PLOTSONA code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::Eng,
@@ -537,6 +548,7 @@ pub const CODES: CodeTable = CodeTable {
         RASTER_NEEDS_CALIBRATION,
         RASTER_SERIES_COUNT,
         ANCHORS_OUTSIDE_PLOT,
+        SERIES_PAST_AREA,
         OTHER_CHARTS,
         NO_CACHE,
         EXTERNAL_LINK,

@@ -199,7 +199,7 @@ Versions and licences are those crates.io and PyPI declared on 2026-10-26. `sona
 | `hayro-syntax` | 0.8.0 | `Apache-2.0 OR MIT` | **1.92** | Not used now: its MSRV is above the core MSRV (1.88). Revisit when the MSRV moves; it would replace PLOTSONA's own reader |
 | PLOTSONA's own PDF object reader | — | `MIT OR Apache-2.0` (ours) | 1.88 | **Use:** objects (found by scanning, not through the cross-reference table), object streams, and the `FlateDecode`, `ASCIIHexDecode` and `ASCII85Decode` filters, with object-count, depth, stream-size and operator budgets and a fuzz target (C01-T08). Encrypted PDFs are refused with a diagnostic |
 | `flate2` | 1.1.10 (in the lockfile) | `MIT OR Apache-2.0` | 1.67 | **Use** for `FlateDecode` PDF streams, through the pure-Rust backend already in the tree |
-| `calamine` | 0.37.0 (in the lockfile) | `MIT` | 1.88 | **Use** through `sonarithm-data`'s `xlsx` feature for an Office chart's embedded workbook. Optional in PLOTSONA, so its `wasm32` build keeps the caches-only path |
+| `calamine` | 0.39.0 (in the lockfile; RUSTSEC-2026-0628 fixed, [ADR-0034](../decisions/0034-msrv-1-89.md)) | `MIT` | 1.89 | **Use** through `sonarithm-data`'s `xlsx` feature for an Office chart's embedded workbook. Optional in PLOTSONA, so its `wasm32` build keeps the caches-only path |
 | `serde_json` | 1.0.154 (in the lockfile) | `MIT OR Apache-2.0` | 1.71 | **Use** for Vega, Vega-Lite, Plotly and Highcharts JSON |
 | `html5ever`, `tl` | 0.40.1, 0.7.8 | `MIT OR Apache-2.0`, `MIT` | 1.85, none declared | Not used: PLOTSONA only needs the text of `<script>` blocks in a local HTML file, which a small scanner finds without building a DOM. No script runs ([OD-25](../planning/open-decisions.md#closed-decisions)) |
 

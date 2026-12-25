@@ -142,6 +142,44 @@ proptest! {
     }
 }
 
+/// An image of `width` by `height`: a dark block (an area's fill or a bar) over
+/// `block` = (left, top, right, bottom), and, when `axes` is `Some(grey)`, 1 px axes in that
+/// grey along the block's bottom and left edges.
+fn filled_image(width: u32, height: u32, block: (u32, u32, u32, u32), axes: Option<u8>) -> Raster {
+    let (left, top, right, bottom) = block;
+    let mut pixels = vec![[255_u8; 3]; (width * height) as usize];
+    for y in top..bottom {
+        for x in left..right {
+            // Vega-Lite's area fill, #4c78a8 (luma 112, darker than the threshold).
+            pixels[(y * width + x) as usize] = [0x4c, 0x78, 0xa8];
+        }
+    }
+    if let Some(grey) = axes {
+        for x in left..width {
+            pixels[(bottom * width + x) as usize] = [grey; 3];
+        }
+        for y in 0..=bottom {
+            pixels[(y * width + left - 1) as usize] = [grey; 3];
+        }
+    }
+    Raster::from_rgb(width, height, pixels).unwrap()
+}
+
+/// #516: an area's fill is not an axis. With light axes (#888, luma 136, never dark) no axis
+/// is found and the read falls back to the anchors' box; with dark axes, they are found
+/// beside the fill, not the fill's midline.
+#[test]
+fn a_filled_area_is_not_read_as_axes() {
+    let light = filled_image(400, 300, (40, 30, 380, 260), Some(0x88));
+    let axes = find_axes(&light, &mut Work::new(u64::MAX)).unwrap();
+    assert_eq!((axes.x, axes.y, axes.plot), (None, None, None));
+
+    let dark = filled_image(400, 300, (40, 30, 380, 260), Some(20));
+    let axes = find_axes(&dark, &mut Work::new(u64::MAX)).unwrap();
+    assert_eq!(axes.x.map(|x| x.position), Some(260.5));
+    assert_eq!(axes.y.map(|y| y.position), Some(39.5));
+}
+
 /// C02-T02 acceptance: every calibration can be entered by hand (no OCR): linear, log and
 /// date axes from anchors in pixels, read back exactly at the anchors.
 #[test]

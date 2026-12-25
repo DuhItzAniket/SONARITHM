@@ -173,3 +173,33 @@ export const TextWithError: StoryObj<typeof TextField> = {
     await expect(canvas.queryByRole("alert")).toBeNull();
   },
 };
+
+/**
+ * A text field: its label names it, its note describes it, and leaving a required one
+ * empty shows and links the error (a stream's address, B06-T06).
+ */
+export const TextRequired: StoryObj<typeof TextField> = {
+  render: () => (
+    <TextField
+      label={t.format("ui-stream-url")}
+      description={t.format("ui-stream-url-note")}
+      isRequired
+      validationBehavior="aria"
+      errorMessage={t.format("ui-stream-required")}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.tab();
+    const input = canvas.getByRole("textbox", {
+      name: t.format("ui-stream-url"),
+    });
+    await expect(input).toHaveFocus();
+    await expect(input).toHaveAccessibleDescription(
+      t.format("ui-stream-url-note"),
+    );
+    await expect(input).toBeRequired();
+    await userEvent.keyboard("ws://localhost:8080");
+    await expect((input as HTMLInputElement).value).toBe("ws://localhost:8080");
+  },
+};

@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { Client, DeviceSummary, Settings } from "@sonarithm/ipc";
+import type {
+  Client,
+  DeviceSummary,
+  EffectiveSetting,
+  Settings,
+} from "@sonarithm/ipc";
 import {
   Button,
   DialogActions,
@@ -14,6 +19,8 @@ import {
 } from "@sonarithm/ui";
 import { useEffect, useState } from "react";
 
+import { displayChord } from "../commands/chords.ts";
+import { useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import { KeyboardPreferences } from "./KeyboardPreferences.tsx";
 import styles from "./preferences.module.css";
@@ -45,14 +52,25 @@ export function Preferences({
   isOpen,
   onOpenChange,
   onKeysChange,
+  onSaved,
+  braille = false,
+  onEffective,
 }: {
   readonly client: Client | null;
   readonly isOpen: boolean;
   readonly onOpenChange: (isOpen: boolean) => void;
   /** Called after the keyboard section saved, so the app applies the new keys. */
   readonly onKeysChange?: () => void;
+  /** Called with the settings after each save, for views that follow a setting. */
+  readonly onSaved?: (settings: Settings) => void;
+  /** Whether braille output is on (the effective modality, as B sets it). */
+  readonly braille?: boolean;
+  /** Gets the effective settings after the braille switch changed them. */
+  readonly onEffective?: (settings: readonly EffectiveSetting[]) => void;
 }) {
   const t = useLocalizer();
+  const registry = useCommands();
+  const completeKey = registry.bindings("spec.complete")[0];
   const [settings, setSettings] = useState<Settings | null>(null);
   const [devices, setDevices] = useState<readonly DeviceSummary[]>([]);
   const [volume, setVolume] = useState<number | null>(null);
@@ -163,6 +181,25 @@ export function Preferences({
     );
   };
 
+  /**
+   * Whether the spec editor's completion list opens while typing (B05-T03). Off by default:
+   * a list that opens while typing interrupts speech (INFER, OD-30).
+   */
+  const saveAutoComplete = (autoComplete: boolean) => {
+    if (client === null || settings === null) {
+      return;
+    }
+    const next: Settings = { ...settings, editor: { autoComplete } };
+    client.call({ command: "settings_set", args: { settings: next } }).then(
+      (saved) => {
+        const current = settingsOf(saved);
+        setSettings(current);
+        onSaved?.(current);
+      },
+      () => undefined,
+    );
+  };
+
   return (
     <ModalDialog
       title={t.format("ui-preferences")}
@@ -253,6 +290,27 @@ export function Preferences({
             <h3 id="preferences-braille" className={styles.heading}>
               {t.format("ui-braille")}
             </h3>
+            {/* The same choice as B in the chart explorer (`modality_toggle`), so the two
+                never disagree; the app core refuses to leave no non-visual output. */}
+            <Switch
+              isSelected={braille}
+              isDisabled={client === null}
+              onChange={() => {
+                client
+                  ?.call({
+                    command: "modality_toggle",
+                    args: { modality: "braille" },
+                  })
+                  .then(
+                    (reply) => {
+                      onEffective?.(reply.settings);
+                    },
+                    () => undefined,
+                  );
+              }}
+            >
+              {t.format("ui-braille-output")}
+            </Switch>
             {/* B03-T10: unset by default, since a page cannot read the display's size. */}
             <NumberField
               label={t.format("ui-braille-cells")}
@@ -294,6 +352,27 @@ export function Preferences({
                 );
             }}
           />
+          <section
+            aria-labelledby="preferences-editor"
+            className={styles.section}
+          >
+            <h3 id="preferences-editor" className={styles.heading}>
+              {t.format("ui-spec-editor-section")}
+            </h3>
+            <Switch
+              isSelected={settings?.editor.autoComplete === true}
+              isDisabled={settings === null}
+              description={t.format("ui-auto-complete-note", {
+                key:
+                  completeKey === undefined
+                    ? t.format("keyboard-no-binding")
+                    : displayChord(completeKey, registry.platform),
+              })}
+              onChange={saveAutoComplete}
+            >
+              {t.format("ui-auto-complete")}
+            </Switch>
+          </section>
           <DialogActions>
             <Button onPress={close}>{t.format("ui-close-window")}</Button>
           </DialogActions>

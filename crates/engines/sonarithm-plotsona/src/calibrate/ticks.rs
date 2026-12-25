@@ -315,7 +315,7 @@ pub fn civil_ms(year: i64, month: i64, day: i64) -> i64 {
 /// else the date and the time to the minute (or to the millisecond when it has one).
 /// Howard Hinnant's `civil_from_days`.
 #[must_use]
-pub(crate) fn iso_from_ms(ms: i64) -> String {
+pub fn iso_from_ms(ms: i64) -> String {
     let days = ms.div_euclid(DAY_MS);
     let of_day = ms.rem_euclid(DAY_MS);
     let z = days + 719_468;

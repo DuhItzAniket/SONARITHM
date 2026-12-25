@@ -1,0 +1,46 @@
+/* SPDX-FileCopyrightText: 2026 SONARITHM contributors */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 12rem;
+  color: var(--text-1);
+  font-family: var(--font-sans);
+  font-size: var(--type-13-size);
+  line-height: var(--type-13-line);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.label {
+  color: var(--text-2);
+}
+
+.value {
+  font-variant-numeric: var(--numeric);
+}
+
+.track {
+  overflow: hidden;
+  block-size: var(--space-2);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-1);
+  background: var(--surface-2);
+}
+
+.fill {
+  block-size: 100%;
+  background: var(--accent);
+}
+
+@media (forced-colors: active) {
+  .fill {
+    background: Highlight;
+  }
+}

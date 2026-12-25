@@ -1,0 +1,33 @@
+/* SPDX-FileCopyrightText: 2026 SONARITHM contributors */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 22rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.file,
+.result,
+.error {
+  margin: 0;
+}
+
+.file {
+  color: var(--text-2);
+}
+
+/* A failure is a message in words with a marker, never colour alone (DL-X08). */
+.error {
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--focus-ring-width) solid var(--signal-error);
+  color: var(--text-1);
+}

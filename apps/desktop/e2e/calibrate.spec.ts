@@ -216,3 +216,30 @@ test("c02_t10_escape_ends_the_session_and_returns_the_focus", async ({
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect.poll(() => commands(page)).toContain("chart_raster_close");
 });
+
+test("c02_t10_cancelling_a_slow_read_closes_the_dataset_it_opens", async ({
+  page,
+}) => {
+  // The #517 review: Cancel stays available during a read, and a dataset that opens after
+  // it is closed again, so nothing is left open that the user cancelled.
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_SLOW_READ__", 600);
+  });
+  await page.reload();
+  await expect(
+    page.getByRole("application", { name: /^Chart explorer/ }),
+  ).toBeVisible();
+  await openImage(page);
+  await addAnchor(page, "x axis", [20, 100], "0");
+  await addAnchor(page, "x axis", [180, 100], "10");
+  await addAnchor(page, "y axis", [20, 100], "0");
+  await addAnchor(page, "y axis", [20, 10], "100");
+  const dialog = page.getByRole("dialog", { name: "Calibrate rain.png" });
+  await dialog.getByRole("button", { name: "Read the chart" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => commands(page)).toContain("dataset_close");
+  await expect(polite(page)).not.toContainText("36 points");
+});

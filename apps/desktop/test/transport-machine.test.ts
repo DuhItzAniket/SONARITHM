@@ -22,6 +22,7 @@ const STOPPED: TransportState = {
   loaded: true,
   device: null,
   live: false,
+  liveBand: null,
   xruns: 0,
   muted: false,
   excludedTracks: [],
@@ -44,6 +45,16 @@ function rust(state: TransportState, intent: TransportIntent): TransportState {
       return {
         ...state,
         positionS: intent.seconds,
+        status: state.status === "stopped" ? "paused" : state.status,
+      };
+    case "seekBy":
+      // From the true position, clamped to the Score (B06-T06 review).
+      return {
+        ...state,
+        positionS: Math.min(
+          state.durationS,
+          Math.max(0, state.positionS + intent.deltaS),
+        ),
         status: state.status === "stopped" ? "paused" : state.status,
       };
     case "speed":
@@ -98,6 +109,7 @@ const INTENTS: readonly TransportIntent[] = [
   { kind: "pause" },
   { kind: "stop" },
   { kind: "seek", seconds: 1.5 },
+  { kind: "seekBy", deltaS: -1 },
   { kind: "speed", speed: 2 },
   { kind: "loop", range: { startS: 0, endS: 2 } },
   { kind: "loop", range: null },
@@ -196,6 +208,49 @@ void test("b01_t05 a newer intent replaces one waiting behind the request in fli
   );
   assert.deepEqual(host.commands, ["transport_play", "transport_stop"]);
   assert.equal(status(actor), "stopped");
+  actor.stop();
+});
+
+void test("b06_t06 relative seeks waiting behind a request add up", async () => {
+  const host = fakeHost();
+  const { actor } = start(host);
+  actor.send({ type: "intent", intent: { kind: "play" } });
+  for (let press = 0; press < 3; press += 1) {
+    actor.send({ type: "intent", intent: { kind: "seekBy", deltaS: 1 } });
+  }
+  await waitFor(
+    actor,
+    (s) => s.matches({ request: "idle" }) && host.commands.length === 2,
+  );
+  assert.deepEqual(host.commands, ["transport_play", "transport_seek_by"]);
+  assert.equal(host.state.positionS, 3, "three presses, three seconds");
+  actor.stop();
+});
+
+void test("b06_t06 the position said after a seek is the reply's", async () => {
+  // The app core moves from its true position (2.5 s), not the 1 s the UI last saw.
+  const actor = createActor(transportMachine, {
+    input: {
+      send: (intent) =>
+        Promise.resolve({
+          ...STOPPED,
+          status: "paused" as const,
+          positionS: intent.kind === "seekBy" ? 2.5 + intent.deltaS : 1,
+        }),
+    },
+  }).start();
+  actor.send({ type: "intent", intent: { kind: "state" } });
+  await settled(actor);
+  assert.equal(actor.getSnapshot().context.seeked, null, "not a seek");
+  actor.send({ type: "intent", intent: { kind: "seekBy", deltaS: 1 } });
+  await settled(actor);
+  assert.deepEqual(actor.getSnapshot().context.seeked, {
+    seq: 1,
+    positionS: 3.5,
+  });
+  actor.send({ type: "intent", intent: { kind: "seekBy", deltaS: 1 } });
+  await settled(actor);
+  assert.equal(actor.getSnapshot().context.seeked?.seq, 2, "said again");
   actor.stop();
 });
 

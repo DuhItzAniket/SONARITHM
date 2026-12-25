@@ -19,7 +19,7 @@
 
 | Area | Choice | Version (2026-10-18) | Ring | Licence | Introduced | Notes / alternatives |
 |---|---|---|---|---|---|---|
-| Toolchain | Rust stable, edition 2024 | 1.99.x (CI); core MSRV 1.88 | Adopt | — | A01 | `rust-toolchain.toml` pins CI. Leaf crates declare higher MSRVs |
+| Toolchain | Rust stable, edition 2024 | 1.99.x (CI); core MSRV 1.89 (ADR-0034) | Adopt | — | A01 | `rust-toolchain.toml` pins CI. Leaf crates declare higher MSRVs |
 | Audio I/O | **cpal** | 0.18.2 | Adopt | Apache-2.0 | A05 | Native PipeWire/PulseAudio hosts, xrun reporting. No exclusive mode (#106). 0.19 will break the API, so it sits behind `AudioBackend` |
 | Render graph | **Own graph** (`sonarithm-render`) | — | Adopt | — | A05 | Firewheel 0.14 **Trial** in A02 behind the same trait. kira 0.12 / rodio 0.23 Assess (CLI preview only) |
 | Synthesis | **fundsp** | 0.23 | Adopt | MIT/Apache | A05 | Seeded noise, PolyBLEP, FIR resampling. Custom granular/wavetable/modal nodes |

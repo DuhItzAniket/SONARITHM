@@ -291,6 +291,15 @@ function Calibrate({
   const [checked, setChecked] = useState<Checked | null>(null);
   const [failure, setFailure] = useFailure();
   const [reading, setReading] = useState(false);
+  // Cancel stays available during a read; a dataset that opens after it is closed again
+  // (the #517 review). Set on each mount, as StrictMode mounts twice in development.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   const nextId = useRef(1);
   // Where the focus goes once a deleted anchor's button is gone (APG: never lose it).
   const refocus = useRef<number | "add" | null>(null);
@@ -322,7 +331,13 @@ function Calibrate({
       async (asked) => {
         const reply = await client.call({
           command: "chart_calibration_check",
-          args: { id: image.id, calibration: toCalibration(asked), at: null },
+          args: {
+            id: image.id,
+            calibration: toCalibration(asked),
+            at: null,
+            // The fits whose values it holds: the app core sends values for any other.
+            have: { x: tables.x?.fit ?? null, y: tables.y?.fit ?? null },
+          },
         });
         setChecked({
           state: asked,
@@ -446,10 +461,17 @@ function Calibrate({
       })
       .then(
         (dataset) => {
+          if (gone.current) {
+            void client
+              .call({ command: "dataset_close", args: { id: dataset.id } })
+              .catch(() => undefined);
+            return;
+          }
           setFailure(null);
           onRead(dataset);
         },
         (error: unknown) => {
+          if (gone.current) return;
           setReading(false);
           setFailure(failureText(t, error));
         },
@@ -668,9 +690,9 @@ function Calibrate({
       )}
       <DialogActions>
         <Button onPress={onCancel}>{t.format("ui-cancel")}</Button>
-        <Button onPress={read} isDisabled={reading}>
-          {t.format("ui-calibrate-apply")}
-        </Button>
+        {/* Not disabled while reading: that would drop the focus out of the dialog, and
+            Escape with it; `read` ignores a press while a read is under way. */}
+        <Button onPress={read}>{t.format("ui-calibrate-apply")}</Button>
       </DialogActions>
     </div>
   );

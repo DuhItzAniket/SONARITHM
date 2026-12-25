@@ -281,17 +281,21 @@ fn c02_t10_a_check_gives_every_pixels_value_on_a_fitted_axis() {
     assert!(xs.iter().all(Value::is_string), "{}", xs[0]);
     assert!(ys.iter().all(Value::is_number), "{}", ys[0]);
     assert_eq!(checked["valueAt"], Value::Null, "no `at`, no single value");
-    // The values come once per fit: the same anchors again give the fit's key alone.
-    let again = h.ok(&ask);
-    assert_eq!(again["values"]["x"]["fit"], checked["values"]["x"]["fit"]);
-    assert_eq!(again["values"]["x"]["values"], Value::Null);
-    assert_eq!(again["values"]["y"]["values"], Value::Null);
-    // A changed y axis sends its values again; x, unchanged, does not.
+    // The values come for any fit the dialog does not hold: naming the keys it holds gives
+    // the keys alone, and naming none (a dialog that lost them) gives the values again.
+    let have = json!({ "x": checked["values"]["x"]["fit"], "y": checked["values"]["y"]["fit"] });
+    let held = h.ok(&json!({ "command": "chart_calibration_check", "args": {
+        "id": opened["id"], "calibration": entered(&calibration()), "have": have } }));
+    assert_eq!(held["values"]["x"]["fit"], checked["values"]["x"]["fit"]);
+    assert_eq!(held["values"]["x"]["values"], Value::Null);
+    assert_eq!(held["values"]["y"]["values"], Value::Null);
+    assert!(h.ok(&ask)["values"]["x"]["values"].is_array(), "stateless");
+    // A changed y axis sends its values again; x, held and unchanged, does not.
     let mut moved = entered(&calibration());
     moved["y"]["anchors"][0]["value"] =
         json!(moved["y"]["anchors"][0]["value"].as_f64().unwrap() + 1.0);
     let changed = h.ok(&json!({ "command": "chart_calibration_check", "args": {
-        "id": opened["id"], "calibration": moved } }));
+        "id": opened["id"], "calibration": moved, "have": have } }));
     assert_ne!(changed["values"]["y"]["fit"], checked["values"]["y"]["fit"]);
     assert!(changed["values"]["y"]["values"].is_array());
     assert_eq!(changed["values"]["x"]["values"], Value::Null);
@@ -362,4 +366,33 @@ fn c02_t10_a_stored_calibration_without_an_area_reads_the_anchors_area() {
         Value::Null,
         "the document keeps no area"
     );
+}
+
+/// The #517 review: the anchors' area drops what lies past the outermost anchors, so a check
+/// warns when a series crosses its edge (`SNR-ENG-331`). Anchors on the outermost ticks
+/// raise no warning.
+#[test]
+fn c02_t10_a_series_cut_off_by_the_anchors_area_is_warned_about() {
+    let mut h = Harness::new("raster-past");
+    let png = h.chart("rain.png");
+    let opened = h.open(&png);
+    let codes = |reply: &Value| -> Vec<String> {
+        reply["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|d| d["code"].as_str().map(str::to_owned))
+            .collect()
+    };
+    let full = h.ok(&json!({ "command": "chart_calibration_check", "args": {
+        "id": opened["id"], "calibration": entered(&calibration()) } }));
+    assert!(!codes(&full).contains(&"SNR-ENG-331".to_owned()), "{full}");
+    // Without the first and last months, the box ends inside the line.
+    let mut inner = entered(&calibration());
+    let anchors = inner["x"]["anchors"].as_array_mut().unwrap();
+    anchors.remove(0);
+    anchors.pop();
+    let cut = h.ok(&json!({ "command": "chart_calibration_check", "args": {
+        "id": opened["id"], "calibration": inner } }));
+    assert!(codes(&cut).contains(&"SNR-ENG-331".to_owned()), "{cut}");
 }

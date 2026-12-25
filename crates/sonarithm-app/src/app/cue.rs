@@ -21,7 +21,7 @@ use super::App;
 
 /// The point cue's length, ramps included: sound-design §3.2's proposal (120 ms), short
 /// enough for the announcement to follow promptly. A proposal, not a rule.
-const POINT_CUE: Seconds = Seconds(0.12);
+pub(crate) const POINT_CUE: Seconds = Seconds(0.12);
 
 /// How far a note's onset may sit from its point's time and still be its note.
 const ONSET_TOLERANCE_S: f64 = 1e-9;

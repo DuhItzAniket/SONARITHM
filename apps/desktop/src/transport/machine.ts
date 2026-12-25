@@ -11,8 +11,28 @@ export type TransportIntent =
   | { readonly kind: "pause" }
   | { readonly kind: "stop" }
   | { readonly kind: "seek"; readonly seconds: number }
+  /** A move from where the playhead really is (B06-T06 review): Back and Forward. */
+  | { readonly kind: "seekBy"; readonly deltaS: number }
   | { readonly kind: "speed"; readonly speed: number }
   | { readonly kind: "loop"; readonly range: LoopSpan | null };
+
+/**
+ * The intent to send after the one in flight: the newest replaces an older one, except
+ * that relative seeks add up, so three quick presses of Forward still move 15 seconds.
+ */
+export function queued(
+  waiting: TransportIntent | null,
+  intent: TransportIntent,
+): TransportIntent {
+  if (waiting?.kind === "seekBy" && intent.kind === "seekBy") {
+    return { kind: "seekBy", deltaS: waiting.deltaS + intent.deltaS };
+  }
+  return intent;
+}
+
+/** Whether an intent moves the playhead, so its reply's position is said. */
+const isSeek = (intent: TransportIntent | null) =>
+  intent?.kind === "seek" || intent?.kind === "seekBy";
 
 /** The app-core command for an intent. */
 export function requestFor(intent: TransportIntent): Request {
@@ -27,6 +47,8 @@ export function requestFor(intent: TransportIntent): Request {
       return { command: "transport_stop" };
     case "seek":
       return { command: "transport_seek", args: { seconds: intent.seconds } };
+    case "seekBy":
+      return { command: "transport_seek_by", args: { deltaS: intent.deltaS } };
     case "speed":
       return { command: "transport_set_speed", args: { speed: intent.speed } };
     case "loop":
@@ -50,6 +72,11 @@ export interface TransportContext {
   readonly next: TransportIntent | null;
   /** Why the last intent failed, if it did. */
   readonly failure: string | null;
+  /**
+   * Where the last seek went, from its reply (B06-T06 review): `seq` counts seeks, so the
+   * same position reached twice is said twice.
+   */
+  readonly seeked: { readonly seq: number; readonly positionS: number } | null;
   readonly send: SendIntent;
 }
 
@@ -106,6 +133,7 @@ export const transportMachine = setup({
     current: null,
     next: null,
     failure: null,
+    seeked: null,
     send: input.send,
   }),
   on: {
@@ -140,6 +168,14 @@ export const transportMachine = setup({
               target: "settling",
               actions: assign({
                 authority: ({ event }) => event.output,
+                // Computed from the context before this step, while `current` is the seek.
+                seeked: ({ context, event }) =>
+                  isSeek(context.current)
+                    ? {
+                        seq: (context.seeked?.seq ?? 0) + 1,
+                        positionS: event.output.positionS,
+                      }
+                    : context.seeked,
                 current: null,
                 failure: null,
               }),
@@ -157,7 +193,10 @@ export const transportMachine = setup({
           },
           on: {
             intent: {
-              actions: assign({ next: ({ event }) => event.intent }),
+              actions: assign({
+                next: ({ context, event }) =>
+                  queued(context.next, event.intent),
+              }),
             },
           },
         },

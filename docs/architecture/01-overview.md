@@ -200,7 +200,7 @@ The full rationale is in [engineering/tech-stack.md](../engineering/tech-stack.m
 
 | Layer | Choice |
 |---|---|
-| Language/toolchain | Rust 2024 edition; core MSRV 1.88; CI on latest stable |
+| Language/toolchain | Rust 2024 edition; core MSRV 1.89 ([ADR-0034](../decisions/0034-msrv-1-89.md)); CI on latest stable |
 | Audio I/O | cpal 0.18 behind `AudioBackend` trait |
 | Render graph | SONARITHM-owned graph; Firewheel 0.14 evaluated behind the same trait (A02) |
 | DSP | fundsp 0.23 + custom nodes (granular, wavetable, modal); rubato; rustfft/realfft; ebur128 |
