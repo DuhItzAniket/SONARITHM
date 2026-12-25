@@ -183,7 +183,7 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_path_to_error = "0.1.20"   # JSON pointers for spec shape errors (04 §8 layer 2)
 # `float_roundtrip`: the default parser can be 1 ULP off, which breaks full-precision Score
 # and spec round trips (ADR-0013).
-serde_json = { version = "1.0.145", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }   # RUSTSEC-2026-0649, 0650, 0659
 sha2 = { version = "0.11.0", default-features = false }  # spec hash, Score hash, fingerprints (ADR-0013)
 thiserror = "2.0.17"
 # Optional self-voicing (sonarithm-speech's `system` feature, B03-T07; tech-stack: Trial).
