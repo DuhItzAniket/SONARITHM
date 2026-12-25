@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { AutosaveInfo } from "@sonarithm/ipc";
+import type { AutosaveInfo, ProjectSummary } from "@sonarithm/ipc";
 import { Button, DialogActions, ModalDialog } from "@sonarithm/ui";
 import type { ReactNode, Ref } from "react";
 import { useId, useState } from "react";
@@ -14,7 +14,6 @@ import {
   unsavedText,
 } from "./model.ts";
 import styles from "./project.module.css";
-import type { ProjectSummary } from "./wire.ts";
 
 /**
  * Work that earlier sessions left when they did not close properly: one button to recover

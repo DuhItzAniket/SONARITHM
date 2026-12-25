@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { AutosaveInfo, Client, RecentProject } from "@sonarithm/ipc";
+import type {
+  AutosaveInfo,
+  Client,
+  ProjectSummary,
+  RecentProject,
+} from "@sonarithm/ipc";
 import {
   useCallback,
   useEffect,
@@ -18,8 +23,6 @@ import type { FlowEvents, FlowSnapshot } from "./flow.ts";
 import { ProjectFlow } from "./flow.ts";
 import { windowTitle } from "./model.ts";
 import { outcomeSpeech } from "./speech.ts";
-import type { ProjectSummary } from "./wire.ts";
-import { projectEvent } from "./wire.ts";
 
 /**
  * How long after the start the recovery offer is shown and said. A polite announcement
@@ -125,10 +128,9 @@ export function useProject({
 
   useEffect(() => {
     if (client === null || flow === null) return;
-    const stop = client.subscribe("app", (received) => {
-      const event = projectEvent(received);
-      if (event?.event === "project_changed") flow.accept(event.project);
-      if (event?.event !== "close_requested") return;
+    const stop = client.subscribe("app", (event) => {
+      if (event.event === "project_changed") flow.accept(event.project);
+      if (event.event !== "close_requested") return;
       void flow
         .mayClose(() => {
           void closeWindow("asking").catch(() => undefined);

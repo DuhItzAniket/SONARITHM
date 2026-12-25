@@ -6,10 +6,14 @@
  * project: its name, file, unsaved flag and datasets (09 §3).
  */
 import type { Localizer } from "@sonarithm/i18n";
-import type { DiagnosticInfo, RecentProject } from "@sonarithm/ipc";
+import type {
+  DiagnosticInfo,
+  ProjectDatasetInfo,
+  ProjectSummary,
+  RecentProject,
+} from "@sonarithm/ipc";
 
 import { PROJECT_EXTENSION, fileName, isProject } from "../open/model.ts";
-import type { ProjectDataset, ProjectSummary } from "./wire.ts";
 
 /** The name the app core gives a project that has none yet; it is shown translated. */
 const UNTITLED = "Untitled";
@@ -122,7 +126,7 @@ export function recentEntries(
 /** The project's linked data files that are unavailable. */
 export function unavailable(
   project: ProjectSummary,
-): readonly ProjectDataset[] {
+): readonly ProjectDatasetInfo[] {
   return project.datasets.filter((d) => d.linked && !d.available);
 }
 

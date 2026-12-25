@@ -7,11 +7,10 @@ import type {
   DiagnosticInfo,
   Event,
   MockHandlers,
+  ProjectSummary,
   Request,
 } from "@sonarithm/ipc";
 import { IpcFailure } from "@sonarithm/ipc";
-
-import type { ProjectRequest, ProjectSummary } from "../project/wire.ts";
 
 /** The session the mock project keeps: the mock host's one dataset and its spec. */
 export interface MockSession {
@@ -216,11 +215,7 @@ export function mockProject(session: MockSession): MockProject {
     remember(target);
   };
 
-  const projectHandlers: {
-    readonly [C in ProjectRequest["command"]]: (
-      request: Extract<ProjectRequest, { readonly command: C }>,
-    ) => unknown;
-  } = {
+  const handlers: MockHandlers = {
     project_get: reply,
     project_new: () => {
       load({ name: "Untitled", file: null, spec: null, data: null });
@@ -282,10 +277,6 @@ export function mockProject(session: MockSession): MockProject {
       }
       return reply();
     },
-  };
-
-  const handlers: MockHandlers = {
-    ...(projectHandlers as unknown as MockHandlers),
     project_recent: () => ({
       reply: "recent" as const,
       projects: recent.map((recentName, index) => ({
@@ -355,10 +346,7 @@ export function mockProject(session: MockSession): MockProject {
       const text = JSON.stringify(project);
       if (text === sent) return;
       sent = text;
-      session.emit({
-        event: "project_changed",
-        project,
-      } as unknown as Event);
+      session.emit({ event: "project_changed", project });
     },
   };
 }

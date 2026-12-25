@@ -63,6 +63,7 @@ Owner: `sonarithm-app`.
 | `SNR-APP-098` | error | That chart point has changed since it was shown | Another edit, an undo or an import changed it. Ask for the points again, check the point, then correct it. Nothing was changed. | — |
 | `SNR-APP-099` | warning | A SoundFont is not played until the project is saved | Save the project: a relative instrument path is read from the project's folder. Until then the track plays the mallet. | — |
 | `SNR-APP-100` | warning | An instrument could not be prepared | Check that the file is there and is a SoundFont the message does not refuse. Until then its tracks play the mallet. | — |
+| `SNR-APP-101` | error | Choose how the project stores its data | The project has data that was never saved with it. Choose whether to copy the data into the project file or to link to the data files, then save again. Nothing was written. | — |
 
 ## SNR-COMP
 

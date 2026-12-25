@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { SaveTarget } from "./model.ts";
-import type { ProjectSummary } from "./wire.ts";
+import type { ProjectSummary } from "@sonarithm/ipc";
 
 /** The app core's code for a file that exists and may not be replaced unasked. */
 const FILE_EXISTS = "SNR-APP-023";

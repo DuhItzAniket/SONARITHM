@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { Client, DatasetSummary, RelinkReason } from "@sonarithm/ipc";
+import type {
+  Client,
+  DatasetSummary,
+  ProjectSummary,
+  RelinkReason,
+} from "@sonarithm/ipc";
 import { Button, DialogActions, ModalDialog } from "@sonarithm/ui";
 import { useRef, useState } from "react";
 
@@ -9,7 +14,6 @@ import type { Announcer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
 import type { SaveFailure } from "./flow.ts";
 import styles from "./project.module.css";
-import type { ProjectSummary } from "./wire.ts";
 
 /** What `dataset_relink_check` found, and the dataset it was asked about. */
 export interface RelinkCheck {
@@ -76,7 +80,7 @@ export function useRelink(
           // The app core says that it is relinked, and how to undo it.
           ({ project, dataset }) => {
             setCheck(null);
-            onRelinked(project as ProjectSummary, dataset);
+            onRelinked(project, dataset);
           },
           (error: unknown) => {
             setFailure((last) => ({

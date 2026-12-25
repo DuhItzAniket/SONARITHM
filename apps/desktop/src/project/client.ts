@@ -5,27 +5,24 @@ import type { Client } from "@sonarithm/ipc";
 import { invoke } from "@tauri-apps/api/core";
 
 import type { ProjectPort } from "./flow.ts";
-import { callProject } from "./wire.ts";
 
 /** The project flow's port over the app core's commands (ADR-0017). */
 export function projectPort(client: Client): ProjectPort {
   return {
-    current: () => callProject(client, { command: "project_get" }),
-    create: () => callProject(client, { command: "project_new" }),
-    open: (path) =>
-      callProject(client, { command: "project_open", args: { path } }),
+    current: () => client.call({ command: "project_get" }),
+    create: () => client.call({ command: "project_new" }),
+    open: (path) => client.call({ command: "project_open", args: { path } }),
     openRecent: (index) =>
-      callProject(client, { command: "project_open_recent", args: { index } }),
-    recover: (id) =>
-      callProject(client, { command: "project_recover", args: { id } }),
+      client.call({ command: "project_open_recent", args: { index } }),
+    recover: (id) => client.call({ command: "project_recover", args: { id } }),
     chooseData: (embed) =>
-      callProject(client, {
+      client.call({
         command: "project_data_choice",
         args: { embedData: embed },
       }),
-    save: () => callProject(client, { command: "project_save" }),
+    save: () => client.call({ command: "project_save" }),
     saveAs: (path, { embed, overwrite }) =>
-      callProject(client, {
+      client.call({
         command: "project_save_as",
         args: { path, embedData: embed, overwrite },
       }),

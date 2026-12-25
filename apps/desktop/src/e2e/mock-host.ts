@@ -1544,7 +1544,7 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   },
   /** Asks the UI to close the window, as the close button does (B05-T09). */
   requestClose() {
-    emit({ event: "close_requested" } as unknown as Event);
+    emit({ event: "close_requested" });
   },
   /** What the UI answered: `asking`, then `close` when the window may close. */
   closing(): string[] {

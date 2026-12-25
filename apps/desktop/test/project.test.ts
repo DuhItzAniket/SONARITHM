@@ -20,7 +20,7 @@ import {
   windowTitle,
 } from "../src/project/model.ts";
 import { outcomeSpeech } from "../src/project/speech.ts";
-import type { ProjectSummary } from "../src/project/wire.ts";
+import type { ProjectSummary } from "@sonarithm/ipc";
 
 const dir = new URL(
   "../../../crates/sonarithm-i18n/locales/en-US/",
