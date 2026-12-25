@@ -1046,6 +1046,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-262 · The monitoring soundscape is silent in a real compile, because it is built before the Score has a duration
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** engineering (compiler) · **Status:** new; found by reading, not yet reproduced by a run
+- **Statement:** the compiler runs the context providers before it sets `header.duration`, which is still 0. SONOTRACE's provider uses that duration as the session's length, so its bed gets no glide and every event earcon falls outside the session.
+- **Why the tests pass:** the unit tests and the `monitoring-soundscape` golden give the soundscape a duration themselves. No test compiles a Monitoring stream through the pipeline and looks for its tracks' events.
+- **Consequence for C05-T04:** the insight cues must not assume from the mode that a soundscape sounds. RFC-0009's §3 amendment reads the Score's own earcons instead.
+- **Proposed fix:** set the duration once from the data tracks before the context providers, and again after them; add a facade test of a Monitoring stream.
+- **Evidence:** `crates/sonarithm-compiler/src/pipeline.rs` (`stages`), `crates/engines/sonarithm-sonotrace/src/monitor.rs` (`context_tracks`, `soundscape`)
+- **Evidence level / confidence:** EV-C / Moderate (read, not run)
+- **Affects:** B06-T04, SDR-35
+- **Papers:** none
+
 ### F-261 · Change points cut every trend into a staircase; choosing the slope by PELT's own penalised cost removed it
 
 - **Date:** 2026-12-06 · **Phase:** C05 · **Type:** engineering (detector design) · **Status:** new
