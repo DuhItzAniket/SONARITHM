@@ -290,7 +290,7 @@ impl Processor {
             let Ok(command) = self.commands.pop() else {
                 break;
             };
-            self.graph.apply(command);
+            self.apply(command);
         }
         // One swap at a time, so there are never more than two graphs to weigh against each
         // other: a swap that arrives during a crossfade waits in the ring.
@@ -347,12 +347,17 @@ impl Processor {
         &mut self.graph
     }
 
-    /// Applies a command directly, bypassing the ring (offline drivers).
+    /// Applies a command directly, bypassing the ring (offline drivers). A change of speed
+    /// also reaches the graph that a swap is replacing, so a sound both hold stays in step
+    /// under the crossfade (F-287).
     ///
     /// # Real-time safety
     ///
     /// RT-safe.
     pub fn apply(&mut self, command: Command) {
+        if let (Command::SetSpeed(_), Some(retiring)) = (command, &mut self.retiring) {
+            retiring.graph.apply(command);
+        }
         self.graph.apply(command);
     }
 }

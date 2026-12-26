@@ -374,6 +374,111 @@ fn a_plan_swap_carries_on_notes_earcons_and_live_cues() {
     }
 }
 
+/// One second of `graph()` from 1.03 s at `speed`, set `change` blocks of 240 frames after a
+/// swap to an equal graph (before it, in the same block, for 0), and the same without a swap.
+fn change_near_a_swap(graph: &dyn Fn() -> Graph, change: usize, speed: f64) -> [Vec<f32>; 2] {
+    [false, true].map(|swap| {
+        let (mut control, mut audio) = realtime(graph());
+        control.send(Command::Play);
+        let mut out = vec![0.0; 2 * 240];
+        for _ in 0..206 {
+            audio.process(&mut out, None);
+        }
+        let mut heard = Vec::with_capacity(48_000);
+        for block in 0..200 {
+            if swap && block == 0 {
+                control.swap(graph()).map_err(|_| "ring full").unwrap();
+            }
+            if block == change {
+                control.send(Command::SetSpeed(speed));
+            }
+            audio.process(&mut out, None);
+            heard.extend(out.iter().step_by(2));
+        }
+        assert_eq!(control.state().swaps, u64::from(swap));
+        heard
+    })
+}
+
+/// F-287: a change of speed in the block of a plan swap, or during its crossfade, reaches the
+/// voices of both graphs, so a sound both hold goes on as it does without the swap.
+#[test]
+fn f_287_a_change_of_speed_during_a_plan_swap_keeps_the_sound() {
+    let sound = |instrument: &'static str, event: fn() -> ScoreEvent| {
+        move || one_track("sound", TrackRole::Data, instrument, 6.0, vec![event()])
+    };
+    let held = || ScoreEvent::Note(Note::new(Seconds(1.0), Seconds(3.0), Cents(0.0)));
+    let audified = || {
+        #[expect(clippy::cast_possible_truncation, reason = "samples are f32")]
+        let samples = (0..192_000)
+            .map(|i| {
+                let i = f64::from(i);
+                (0.5 * sonarithm_core::math::sin(i * (0.02 + i * 1e-7))) as f32
+            })
+            .collect();
+        ScoreEvent::Audify(sonarithm_core::Audify::new(Seconds(0.0), 48_000.0, samples))
+    };
+    let (sine, mallet) = (sound("sine", held), sound("mallet", held));
+    // Resampled once: that takes far longer than playing it.
+    let series = sound("sine", audified)().plan().clone();
+    let series = || Graph::new(series.clone(), GraphConfig::new(256));
+    let cases: [(&str, &dyn Fn() -> Graph); 4] = [
+        ("a note", &sine),
+        ("a mallet note", &mallet),
+        ("an audification", &series),
+        ("a steady glide", &bed),
+    ];
+    for (what, graph) in cases {
+        // The crossfade is over in the fifth block.
+        for change in [0, 1, 2, 3, 6] {
+            for speed in [0.5, 1.5, 2.0] {
+                let [kept, swapped] = change_near_a_swap(graph, change, speed);
+                let what = format!("{what}, speed {speed} after {change} blocks");
+                assert_same_sound(&what, &kept, &swapped);
+            }
+        }
+    }
+}
+
+/// F-287, F-263: a release that a change of speed made shorter goes on through a swap that
+/// comes before it is over.
+#[test]
+fn f_287_a_shortened_release_goes_on_through_a_plan_swap() {
+    let graph = || {
+        let note = Note::new(Seconds(1.0), Seconds(0.5), Cents(0.0));
+        one_track(
+            "sound",
+            TrackRole::Data,
+            "sine",
+            4.0,
+            vec![ScoreEvent::Note(note)],
+        )
+    };
+    let [kept, swapped] = [false, true].map(|swap| {
+        let (mut control, mut audio) = realtime(graph());
+        control.send(Command::Play);
+        let mut out = vec![0.0; 2 * 240];
+        let mut heard = Vec::new();
+        for block in 0..330 {
+            // 2 400 frames before the end, 480 before the release: 600 are left at speed 4.
+            if block == 290 {
+                control.send(Command::SetSpeed(4.0));
+            }
+            if swap && block == 291 {
+                control.swap(graph()).map_err(|_| "ring full").unwrap();
+            }
+            audio.process(&mut out, None);
+            if block >= 290 {
+                heard.extend(out.iter().step_by(2));
+            }
+        }
+        heard
+    });
+    assert_same_sound("the end of a note", &kept, &swapped);
+    // The limiter's delay, and the 600 frames.
+    assert!(kept[702..].iter().all(|s| s.abs() < 1e-6), "it has ended");
+}
+
 /// F-263: a sound the new plan does not hold fades out, without a step.
 #[test]
 fn a_plan_swap_fades_out_a_track_the_new_plan_drops() {

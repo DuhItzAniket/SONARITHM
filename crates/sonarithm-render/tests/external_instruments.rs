@@ -328,6 +328,39 @@ fn c04_t04_notes_start_and_end_at_their_exact_frames() {
     assert_eq!(graph.stats().skipped, 0);
 }
 
+/// F-287: a held external note is released at its score frame also after the speed changed, and
+/// keeps its pitch. Nothing was needed for it: the release was always on the transport's
+/// score position.
+#[test]
+fn f_287_external_notes_end_at_their_score_frame_after_a_change_of_speed() {
+    for (speed, ends) in [(0.5, 42_000), (1.5, 34_000), (2.0, 33_000)] {
+        let (instrument, log) = fake("lead", 1);
+        let score = score(1.0, vec![track("lead", "lead", vec![note(0.5, 0.25, 0.0)])]);
+        let plan = planned(&score, &[("lead", &instrument)]).plan;
+        let mut graph = Graph::new(plan, GraphConfig::offline(100));
+        graph.apply(Command::Play);
+        // The note sounds from frame 24 000 to 36 000 of the score.
+        run(&mut graph, 30_000, 100);
+        graph.apply(Command::SetSpeed(speed));
+        run(&mut graph, 30_000, 100);
+        assert_eq!(
+            calls(&log),
+            [
+                Call::On {
+                    frame: 24_000,
+                    slot: 0,
+                    hz: hz(0.0)
+                },
+                Call::Off {
+                    frame: ends,
+                    slot: 0
+                },
+            ],
+            "speed {speed}"
+        );
+    }
+}
+
 /// C04-T04: the output does not depend on the render block size, with an external track
 /// beside a built-in one and onsets that fall inside blocks.
 #[test]
