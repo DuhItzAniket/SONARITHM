@@ -852,7 +852,21 @@ mod tests {
     /// the unit. While a series' alarm stays on, the next one is logged and not spoken.
     #[test]
     fn sdr_35_live_alarms_are_spoken_once_with_speech_off_and_a_series_out() {
-        let dir = TempDir::new("nav-live-alarms");
+        live_alarms("nav-live-alarms", None);
+    }
+
+    /// The same with a window of 25 rows (1.25 s) that slides: an alarm's row has another
+    /// number in each window, and has left the window when the playhead, 2 s behind, comes
+    /// to it. It is still said, and once: a true alarm is never dropped (08 §4).
+    #[test]
+    fn sdr_35_an_alarm_is_said_after_its_row_has_left_the_window() {
+        live_alarms("nav-live-alarms-sliding", Some(25));
+    }
+
+    /// Plays a live stream with alarms, with the newest `window` rows or all of them, and
+    /// checks what is said.
+    fn live_alarms(label: &str, window: Option<u32>) {
+        let dir = TempDir::new(label);
         let (mut app, sink) = on_the_first_filter(&dir);
         assert!(!toggle(&mut app), "temp is out");
         let file = dir.path().join("live.ndjson");
@@ -865,6 +879,10 @@ mod tests {
         let text = spec["args"]["text"].as_str().unwrap();
         let mut monitoring: Value = serde_json::from_str(text).unwrap();
         monitoring["mode"] = json!("monitoring");
+        if let Some(rows) = window {
+            // The time field counts rows.
+            monitoring["data"]["source"]["window"] = json!({ "s": rows });
+        }
         monitoring["data"]["fields"] =
             json!({ "temp": { "unit": "°C" }, "rain": { "unit": "mm" } });
         monitoring["playback"] =
@@ -879,42 +897,47 @@ mod tests {
             send(&mut app, &request);
         }
         // 20 rows a second, as the pace plays them, after three seconds at once. `temp` has
-        // outliers at rows 5, before playback starts, 70 and 110, `rain` at row 70 too: two
+        // outliers at rows 5, before playback starts, 130 and 170, `rain` at row 130 too: two
         // conditions start in the same window, at the same moment.
         let mut out = std::fs::OpenOptions::new()
             .append(true)
             .open(&file)
             .unwrap();
+        let alarms = || -> Vec<_> {
+            sink.events()
+                .into_iter()
+                .filter_map(|event| match event {
+                    Event::Announcement(info) if info.speech.starts_with("Alarm") => Some(info),
+                    _ => None,
+                })
+                .collect()
+        };
         let start = Instant::now();
         let mut written = 0_u32;
         let mut playing = false;
-        let mut position = 0.0;
-        while position < 6.6 {
-            assert!(start.elapsed() < Duration::from_secs(20), "at {position} s");
+        // Two more windows after the last alarm, in which nothing may be said again.
+        let mut all_said = None;
+        while all_said.is_none_or(|at: Instant| at.elapsed() < Duration::from_millis(2_200)) {
+            assert!(start.elapsed() < Duration::from_secs(25), "{:?}", alarms());
             let due = 60 + u32::try_from(start.elapsed().as_millis() / 50).unwrap();
             for day in written..due {
                 let spike = |at: &[u32]| if at.contains(&day) { 1_000 } else { day % 3 };
-                let (temp, rain) = (spike(&[5, 70, 110]), spike(&[70]));
+                let (temp, rain) = (spike(&[5, 130, 170]), spike(&[130]));
                 writeln!(out, "{}", json!({ "day": day, "temp": temp, "rain": rain })).unwrap();
             }
             written = due;
             std::thread::sleep(Duration::from_millis(20));
             let state = send(&mut app, &json!({ "command": "transport_state" }));
-            position = state["positionS"].as_f64().unwrap();
-            if !playing && position > 0.5 {
+            if !playing && state["positionS"].as_f64().unwrap() > 0.5 {
                 send(&mut app, &json!({ "command": "transport_play" }));
                 playing = true;
             }
+            if all_said.is_none() && alarms().len() >= 3 {
+                all_said = Some(Instant::now());
+            }
         }
         send(&mut app, &json!({ "command": "live_stop" }));
-        let alarms: Vec<_> = sink
-            .events()
-            .into_iter()
-            .filter_map(|event| match event {
-                Event::Announcement(info) if info.speech.starts_with("Alarm") => Some(info),
-                _ => None,
-            })
-            .collect();
+        let alarms = alarms();
         let said: Vec<(&str, bool)> = alarms
             .iter()
             .map(|info| (info.speech.as_str(), info.muted))

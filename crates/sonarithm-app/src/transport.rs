@@ -595,7 +595,9 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                 let _ = reply.send(Ok(self.state()));
             }
             Message::LiveScore(session, score, alarms, first_row) => {
-                if self.model.live == Some(session) && self.live_score(score) {
+                if self.model.live == Some(session) {
+                    self.live_score(score);
+                    // Also when the Score was not taken: its alarms are true all the same.
                     self.alarms.window(alarms, first_row);
                 }
             }
@@ -1146,13 +1148,12 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     /// Takes the newest live window's Score: swapped in while the device is open, kept for
     /// `play` otherwise. While playing, the playhead moves only when it has left the band
     /// behind the newest data; a transport that is not playing waits at the live edge.
-    /// Returns whether it took the Score.
-    fn live_score(&mut self, score: Arc<Score>) -> bool {
+    fn live_score(&mut self, score: Arc<Score>) {
         if let Some(player) = &mut self.player {
             match player.swap(Score::clone(&score)) {
                 Ok(()) => {}
                 // The next window comes within a second.
-                Err(sonarithm_audio::PlayerError::SwapBusy) => return false,
+                Err(sonarithm_audio::PlayerError::SwapBusy) => return,
                 Err(err) => {
                     self.sink.emit(Event::LiveNotice {
                         error: IpcError::new(
@@ -1160,7 +1161,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                             format!("A live window could not be planned: {err}."),
                         ),
                     });
-                    return false;
+                    return;
                 }
             }
         }
@@ -1179,7 +1180,6 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             }
             self.anchor();
         }
-        true
     }
 
     /// Speaks and logs a device change or loss in words (HS-05). Device loss is one of the
@@ -1434,6 +1434,25 @@ mod tests {
             said(&sink)[2..],
             [logged("Alarm: heat 7"), logged("Alarm: load 7")]
         );
+    }
+
+    /// 08 §4: a window whose Score cannot be swapped in, because the last swap still runs,
+    /// has true alarms all the same. The next window may not hold them any more.
+    #[test]
+    fn sdr_35_a_window_that_cannot_be_swapped_in_still_alarms() {
+        let (mut control, sink) = monitoring();
+        control.open().unwrap();
+        let score = || Arc::new(sonarithm_render::fixtures::benchmark_score(8.0, 1));
+        for row in 5..10 {
+            let alarms = vec![alarm(&format!("condition {row}"), row)];
+            control.handle(Message::LiveScore(1, score(), alarms, u64::from(row)));
+        }
+        control.model.status = PlaybackStatus::Playing;
+        control.model.position_s = 4.0;
+        control.alarms.due(Some(4.0));
+        control.model.position_s = 20.0;
+        control.speak();
+        assert_eq!(said(&sink).len(), 5, "{:?}", said(&sink));
     }
 
     /// A speech engine that refuses every text until `works` is set.

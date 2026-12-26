@@ -11,7 +11,7 @@
 ## What was done
 
 - **The text** names what happened, the series and the value with its unit, and qualifies an estimate (AUDAXIS's `Composer::alarm`).
-- **When.** The transport says an alarm once its earcon has sounded. Windows overlap, so an alarm comes back in each one; it is said once. One found late, or skipped by a jump to the live edge, is said at once.
+- **When.** The transport says an alarm once its earcon has sounded. Windows overlap, so an alarm comes back in each one; it is said once. One found late, or skipped by a jump to the live edge, is said at once. One whose row has left a short window before the playhead comes to it is still said, and so is one from a window whose Score could not be swapped in. The first version dropped both; a live test with a window of 1.25 s showed the first.
 - **Repeats.** While a condition stays on, its next alarms are logged and not spoken (`RateLimiter::alarm`). An alarm that self-voicing could not speak does not count as said.
 - **One path.** The streams themselves make no alarm events, so an alarm cannot be announced twice.
 - **Hidden streams.** Their notices now reach the announcement log. Before, they were only in an internal history.
@@ -19,7 +19,18 @@
 
 ## Results
 
-@@RESULTS@@
+Built on Windows (HW-01), offline, on `c05-t14-excluded-cues` (`2e91c813`), then merged with the next batch (`14ce9501`), which changes no Rust.
+
+| Check | Result |
+|---|---|
+| Workspace tests | 1,710 passed at `fd86cace`, 8 ignored; the app core's again after the last two fixes |
+| Lints, rustdoc, doctests, dependency rules, licences | Pass |
+| Generated files | Only the `muted` comment in the protocol's TypeScript |
+| MSRV, WebAssembly build, locked fuzz manifests | Pass; the fuzz targets were not built or run |
+| Golden audio and replication | Unchanged: all 17 cases identical at every block size, and all 129 files match |
+| Allocation tests and the 60 s soak | No allocating or late callbacks |
+| Desktop debug build, lints and tests; Python wheel and tests | Pass (31 and 28 tests); the app was not launched |
+| Frontend types, lints and unit tests | Pass; E2E not run, since no frontend code changed on this branch |
 
 ## Decisions
 

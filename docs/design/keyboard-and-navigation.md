@@ -484,7 +484,7 @@ The estimate wording is always the Provenance part, never a prefix on the value,
 
 **Alarms (E-ALARM; 2026-12-26, INFER, approved by the coordinator).** A configured alarm of a live stream is said as "Alarm: outlier. humidity. 95 percent. estimated": what happened, the series, and the value with its unit and, for an estimate, its qualifier. Its text is assertive and is spoken during playback.
 
-1. **Once.** An alarm is spoken after its `E-ALARM` has sounded (600 ms; cue, then speech), or at once if it was first found when the playhead had passed it. The same alarm in a later window of the stream is not said again. Alarms from before playback started are not said.
+1. **Once.** An alarm is spoken after its `E-ALARM` has sounded (600 ms; cue, then speech), or at once if it was first found when the playhead had passed it. The same alarm in a later window of the stream is not said again. One whose row has already left a short window is still said. Alarms from before playback started are not said.
 2. **A condition can stay on.** A condition is one detector on one series. Its first alarm is spoken. While it stays on, each alarm within 10 s of the one before, the next ones are written to the log with their full text and are not spoken; `E-ALARM` still sounds for each. After 10 s without one, the next is spoken again. An alarm that could not be spoken, because self-voicing failed, does not count: the next one is spoken.
 3. **Always.** Speech off, a hidden or paused stream and an excluded series change none of this. Several conditions that start together are each spoken; no other text replaces one.
 

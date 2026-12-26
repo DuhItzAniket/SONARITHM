@@ -37,7 +37,8 @@ pub(crate) struct LiveAlarm {
 /// The alarms of the live session.
 #[derive(Debug, Default)]
 pub(crate) struct Alarms {
-    /// The newest window's alarms that are not said yet, in time order.
+    /// The alarms that are not said yet, in time order: the newest window's, and those
+    /// whose row left the window before the playhead came to them.
     waiting: Vec<LiveAlarm>,
     /// The alarms said, or from before playback started: condition and row.
     done: BTreeSet<(String, u64)>,
@@ -52,10 +53,12 @@ impl Alarms {
     }
 
     /// Takes the alarms of the newest window, whose rows start at `first_row`. An alarm the
-    /// window no longer has does not sound any more, so it is not said either.
+    /// newer data takes back does not sound any more, so it is not said either. One whose
+    /// row has only left the window is still true: it waits for the playhead and is said.
     pub(crate) fn window(&mut self, alarms: Vec<LiveAlarm>, first_row: u64) {
         self.done.retain(|(_, row)| *row >= first_row);
-        self.waiting = alarms;
+        self.waiting.retain(|alarm| alarm.row < first_row);
+        self.waiting.extend(alarms);
         self.waiting
             .retain(|alarm| !self.done.contains(&(alarm.condition.clone(), alarm.row)));
         self.waiting
@@ -144,6 +147,22 @@ mod tests {
         assert_eq!(rows(&alarms.due(Some(7.0))), [12]);
         alarms.window(vec![alarm(40, 20.0), alarm(30, 15.0), alarm(50, 25.0)], 5);
         assert_eq!(rows(&alarms.due(Some(22.0))), [30, 40]);
+    }
+
+    /// 08 §4: a window shorter than the playhead's lag slides past an alarm before the
+    /// playhead comes to it. It is said all the same, once.
+    #[test]
+    fn an_alarm_whose_row_left_the_window_is_still_said() {
+        let mut alarms = Alarms::default();
+        alarms.window(vec![alarm(10, 5.0)], 0);
+        assert_eq!(rows(&alarms.due(Some(3.0))), Vec::<u64>::new());
+        for first_row in [11, 30] {
+            alarms.window(Vec::new(), first_row);
+            assert_eq!(rows(&alarms.due(Some(4.0))), Vec::<u64>::new());
+        }
+        assert_eq!(rows(&alarms.due(Some(5.0))), [10]);
+        alarms.window(Vec::new(), 31);
+        assert_eq!(rows(&alarms.due(Some(6.0))), Vec::<u64>::new());
     }
 
     /// What newer data takes back no longer sounds, so it is not said.
