@@ -9,7 +9,12 @@ import type { Outcome } from "./flow.ts";
 import { projectNotes, projectName, unavailable } from "./model.ts";
 
 /** What is said for an outcome of the project flow, once. File names only (rule 9). */
-export function outcomeSpeech(t: Localizer, outcome: Outcome): Announcement {
+export function outcomeSpeech(
+  t: Localizer,
+  outcome: Outcome,
+  /** For a project just opened or recovered: what else to say of it, such as its stream. */
+  more: string | null = null,
+): Announcement {
   const status = (text: string): Announcement => ({ text, assertive: false });
   // Done, but something is missing: polite, and heard with speech off all the same.
   const partly = (text: string, missing: boolean): Announcement =>
@@ -31,13 +36,22 @@ export function outcomeSpeech(t: Localizer, outcome: Outcome): Announcement {
             });
       // Each unavailable file has its own note, so only further ones are worth a word.
       return partly(
-        notes > count ? `${text} ${t.format("ui-project-opened-notes")}` : text,
+        [
+          text,
+          ...(notes > count ? [t.format("ui-project-opened-notes")] : []),
+          ...(more === null ? [] : [more]),
+        ].join(" "),
         count > 0 ||
           projectNotes(outcome.project).some((d) => d.severity !== "info"),
       );
     }
     case "recovered":
-      return status(t.format("ui-recovery-recovered"));
+      return status(
+        [
+          t.format("ui-recovery-recovered"),
+          ...(more === null ? [] : [more]),
+        ].join(" "),
+      );
     case "saved": {
       const text = t.format(
         outcome.draft ? "ui-project-save-done-draft" : "ui-project-save-done",

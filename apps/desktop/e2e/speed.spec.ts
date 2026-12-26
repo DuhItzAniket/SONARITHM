@@ -8,10 +8,10 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { expectNoSeriousViolations } from "./axe.ts";
+import { startListening, stopListening } from "./live.ts";
 
 interface SpeedMock {
   loadScore(durationS: number): void;
-  monitor(on: boolean): void;
   transport(): { speed: number };
   commands(): string[];
   hold(command: string): void;
@@ -64,7 +64,10 @@ test("fr_050_the_speed_menu_works_from_the_keyboard", async ({
 }) => {
   await expect(button(page)).toHaveText("Speed: normal");
   // One Tab stop with the rest of the toolbar: the arrows reach it.
-  await page.getByRole("button", { name: "Go to time" }).focus();
+  const goToTime = page.getByRole("button", { name: "Go to time" });
+  // A button that is still disabled takes no focus.
+  await expect(goToTime).toBeEnabled();
+  await goToTime.focus();
   await page.keyboard.press("ArrowRight");
   await expect(button(page)).toBeFocused();
   await page.keyboard.press("Enter");
@@ -155,11 +158,9 @@ test("fr_050_live_sound_has_no_speed_and_says_why", async ({
 }) => {
   const why =
     "The playback speed cannot be changed while a live stream is heard.";
-  const monitor = (on: boolean) =>
-    page.evaluate((live) => {
-      (Reflect.get(window, "__SONARITHM_MOCK__") as SpeedMock).monitor(live);
-    }, on);
-  await monitor(true);
+  await startListening(page);
+  // Connecting has shown the Streams tab; the log is checked below.
+  await page.getByRole("tab", { name: "Announcements" }).press("Enter");
   await expect(button(page)).toHaveAttribute("aria-disabled", "true");
   await expect(button(page)).toHaveAccessibleDescription(why);
   await expect(page.getByRole("banner").getByText(why)).toBeVisible();
@@ -179,7 +180,7 @@ test("fr_050_live_sound_has_no_speed_and_says_why", async ({
   ).toHaveCount(2);
   expect(await asked(page)).toBe(0);
 
-  await monitor(false);
+  await stopListening(page);
   // The refused press does not open the menu after all.
   await page.waitForTimeout(300);
   await expect(page.getByRole("menu")).toHaveCount(0);

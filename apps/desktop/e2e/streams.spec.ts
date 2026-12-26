@@ -31,6 +31,14 @@ async function openConnect(page: Page): Promise<void> {
   ).toBeVisible();
 }
 
+/** After a connection the new stream's "Listen live" has the focus. */
+const expectReady = (page: Page, name: string) =>
+  expect(
+    page
+      .getByRole("group", { name, exact: true })
+      .getByRole("button", { name: "Listen live" }),
+  ).toBeFocused();
+
 /** Fills the address and continues to the consent prompt. */
 async function describe(page: Page, address: string): Promise<void> {
   const dialog = page.getByRole("dialog", { name: "Connect to a live stream" });
@@ -115,12 +123,13 @@ test("t_14_pause_hide_and_stop_a_live_stream_by_keyboard", async ({ page }) => {
   await expect(consent.getByRole("button", { name: "Connect" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect.poll(() => commands(page)).toContain("stream_connect");
+  await expectReady(page, "ws://localhost:8080");
   // The Streams tab of the status region.
   const tab = page.getByRole("tab", { name: "Streams" });
   await tab.focus();
   await page.keyboard.press("Enter");
   const stream = page.getByRole("group", { name: /ws:\/\/localhost:8080/ });
-  await expect(stream).toContainText("receiving, notices spoken");
+  await expect(stream).toContainText("Receiving, notices spoken");
   const pause = stream.getByRole("button", { name: "Pause" });
   const hide = stream.getByRole("button", { name: "Hide notices" });
   await expect(pause).toHaveAttribute("aria-pressed", "false");
@@ -129,7 +138,7 @@ test("t_14_pause_hide_and_stop_a_live_stream_by_keyboard", async ({ page }) => {
   await pause.focus();
   await page.keyboard.press("Space");
   await expect(pause).toHaveAttribute("aria-pressed", "true");
-  await expect(stream).toContainText("paused, data discarded, notices waiting");
+  await expect(stream).toContainText("Paused, data discarded, notices waiting");
   // Hide notices too, then resume: still hidden, receiving again.
   await hide.focus();
   await page.keyboard.press("Space");
@@ -138,7 +147,7 @@ test("t_14_pause_hide_and_stop_a_live_stream_by_keyboard", async ({ page }) => {
   await page.keyboard.press("Space");
   await expect(pause).toHaveAttribute("aria-pressed", "false");
   await expect(hide).toHaveAttribute("aria-pressed", "true");
-  await expect(stream).toContainText("receiving, notices logged only");
+  await expect(stream).toContainText("Receiving, notices logged only");
   expect(await seriousViolations(page)).toEqual([]);
   // Stop closes it, and the focus goes to the empty-state text, not to the page.
   await stream.getByRole("button", { name: "Stop" }).focus();
@@ -165,6 +174,7 @@ async function connect(page: Page, address: string): Promise<void> {
   await expect(consent.getByRole("button", { name: "Connect" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(consent).toBeHidden();
+  await expectReady(page, address);
 }
 
 async function streamsTab(page: Page): Promise<void> {
@@ -182,7 +192,9 @@ test("b06_t06_stop_moves_the_focus_to_the_next_stream", async ({ page }) => {
   await first.getByRole("button", { name: "Stop" }).focus();
   await page.keyboard.press("Enter");
   await expect(first).toBeHidden();
-  await expect(second.getByRole("button", { name: "Pause" })).toBeFocused();
+  await expect(
+    second.getByRole("button", { name: "Listen live" }),
+  ).toBeFocused();
 });
 
 test("b06_t06_a_failed_stream_control_is_said", async ({ page }) => {
@@ -224,4 +236,62 @@ test("b06_t06_connect_pressed_twice_sends_the_token_once", async ({ page }) => {
       .getByRole("dialog", { name: "Connect to a live stream" })
       .getByRole("textbox", { name: "Address" }),
   ).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("b06_t06_the_closing_prompt_gives_the_focus_to_no_other_control", async ({
+  page,
+}) => {
+  await openConnect(page);
+  await describe(page, "ws://localhost:8080");
+  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.evaluate(() => {
+    const names: string[] = [];
+    Reflect.set(window, "__FOCUSED__", names);
+    document.addEventListener("focusin", (event) => {
+      const target = event.target as HTMLElement;
+      if (target.closest('[role="dialog"]') !== null) {
+        names.push(target.textContent);
+      }
+    });
+  });
+  await page.keyboard.press("Enter");
+  await expect(
+    page
+      .getByRole("group", { name: "ws://localhost:8080" })
+      .getByRole("button", { name: "Listen live" }),
+  ).toBeFocused();
+  // The dialog's first form came back for a moment, and a screen reader read it.
+  expect(
+    await page.evaluate(() => Reflect.get(window, "__FOCUSED__") as string[]),
+  ).toEqual([]);
+});
+
+test("b06_t06_a_key_pressed_as_the_prompt_closes_keeps_the_focus_where_it_went", async ({
+  page,
+}) => {
+  await openConnect(page);
+  await describe(page, "ws://localhost:8080");
+  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
+  // The person goes on the moment the prompt is gone, before the browser draws a frame.
+  await page.evaluate(() => {
+    const seen = new MutationObserver(() => {
+      if (document.querySelector('[role="dialog"]') !== null) return;
+      seen.disconnect();
+      const tab = document.querySelector<HTMLElement>('[role="tab"]');
+      tab?.focus();
+      tab?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Shift", bubbles: true }),
+      );
+    });
+    seen.observe(document.body, { childList: true, subtree: true });
+  });
+  await consent.getByRole("button", { name: "Connect" }).press("Enter");
+  await expect(
+    page.getByRole("group", { name: "ws://localhost:8080" }),
+  ).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("tab", { name: "Plot" })).toBeFocused();
 });

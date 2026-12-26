@@ -75,6 +75,9 @@ async function openSpecTab(page: Page) {
 test.beforeEach(async ({ page }) => {
   await page.addInitScript((spec) => {
     Reflect.set(window, "__SONARITHM_MOCK_SPEC__", spec);
+    // Browsers keep 250 entries unless told otherwise, and the development server sends
+    // each module on its own, so the editor's would not be among them.
+    performance.setResourceTimingBufferSize(5_000);
   }, BROKEN);
   await page.goto("/e2e.html");
   await expect(

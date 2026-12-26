@@ -71,16 +71,6 @@ const NO_SENDER: Readonly<Record<string, Unreached>> = {
     "B05-T10",
     "A profile cannot be taken to another computer.",
   ),
-  live_start: gap("B06-T06", "A live stream cannot be heard."),
-  live_stop: gap("B06-T06", "Follows live_start."),
-  stream_fields: gap(
-    "B06-T06",
-    "Follows live_start: what a stream could be heard as is not offered.",
-  ),
-  spec_live: gap(
-    "B06-T06",
-    "Follows live_start: the spec for a live stream has to be typed by hand.",
-  ),
   job_list: deliberate(
     "B01-T01",
     "The export dialog follows its job by job_progress and job_done.",
@@ -103,10 +93,6 @@ const NO_SENDER: Readonly<Record<string, Unreached>> = {
 
 /** Events, and the meter frames, that no code of the UI reads. */
 const NO_READER: Readonly<Record<string, Unreached>> = {
-  live_notice: gap(
-    "B06-T06",
-    "A live window that cannot be played is never reported.",
-  ),
   meters: gap(
     "B01-T04",
     "The output level and limiting are not shown, so nobody can see that sound is going out.",

@@ -169,6 +169,8 @@ Splitters follow the APG window-splitter pattern: arrows resize in 8 px steps, E
 | `transport.legend` | Play the auditory legend: axes, ranges, units, polarity (SDR-18) | Chart explorer | L |
 | `transport.loop` | Loop on or off | Toolbar, menu, palette | (unbound) |
 | `stream.connect` | Connect to a live stream: the source, then the consent prompt, before anything opens (ADR-0012; B06-T06) | Palette | (unbound) |
+| `stream.listen` | Listen live: start or end listening to a stream (§5.16) | Streams tab, palette | (unbound) |
+| `stream.setUp` | Set up live listening: choose again what to hear of a stream (§5.16) | Palette | (unbound) |
 | `transport.back` / `transport.forward` | Seek 5 seconds back or forward: scrubbing without a drag (A11Y-26; B06-T06) | Toolbar, palette | (unbound) |
 | `transport.goToTime` | Go to a typed time, in seconds or minutes and seconds (B06-T06) | Toolbar, palette | (unbound) |
 | `audio.levelUp` / `levelDown` | Sonification level ±1 step | Toolbar slider, menu, palette | (unbound; open question for B07) |
@@ -300,7 +302,7 @@ The Spec tab uses CodeMirror 6 with its standard editing keys.
 | Enter on a diagnostic | Go to its source (spec range in the editor, or the data node) |
 | Primary+C | Copy the entry text |
 
-**Streams tab (B06-T06).** Each open live stream is a named group with its status in words and three controls: Pause and Hide notices (toggle buttons with a pressed state) and Stop. Tab and Shift+Tab move between them; Space or Enter presses one (A11Y-16, T-14). Turning Pause or Hide notices off leaves the other as it is. After Stop the focus moves to the next stream's Pause, else the previous one's, else the "No live stream is open" text, so it is never lost. A control that fails says why, assertively.
+**Streams tab (B06-T06).** Each open live stream is a group named by its address, with its status in words and four controls: Listen live (§5.16), Pause and Hide notices (toggle buttons with a pressed state) and Stop. After a connection the tab is shown and the focus is on the new stream's Listen live. Tab and Shift+Tab move between them; Space or Enter presses one (A11Y-16, T-14). Turning Pause or Hide notices off leaves the other as it is. After Stop the focus moves to the next stream's Listen live, else the previous one's, else the "No live stream is open" text, so it is never lost. A control that fails says why, assertively.
 
 **Scrubbing (B06-T06; A11Y-26).** Scrubbing means moving the playhead to another point in time. Its non-drag alternatives are the transport toolbar's Back 5 seconds and Forward 5 seconds (`transport.back`, `transport.forward`) and Go to time… (`transport.goToTime`), which takes seconds (75) or minutes and seconds (1:15), with a point or the locale's decimal separator. Back and Forward move 5 seconds from where the playhead really is, not from the last position the UI was told about, and quick repeated presses add up. Every seek stays inside the Score; while playback is live, it stays inside the band the app core keeps behind the newest data, from 4 s to 0.5 s before it, which the app core reports as `TransportState.liveBand` (ADR-0017). Go to time shows that range rounded inwards to a tenth of a second; a time outside it is refused in the field and nothing moves. Each seek says, once and politely, the position the app core reports after it ("At 42 seconds"). Seeks have the live kind `transport-position`, so repeated ones keep one history entry (§9.1). None has a default key (§13 rule 10).
 
@@ -419,6 +421,32 @@ An opened data file or function makes no sound until a spec says which value to 
 - **The chart explorer's** description says "Nothing to explore yet. Choose what to hear first." instead of the hint, and any of its movement keys, W and the query menu answer with it. When a second file is opened, the keys still explore the data that plays, and the description says so.
 
 Such an answer is said with speech off too (§5.5), and the next press replaces it (§9.1).
+
+### 5.16 Listening to a live stream
+
+**Listen live** is the first control of each stream in the Streams tab, and `stream.listen` in the palette. It is a toggle button, pressed while the app core says that this stream is the one heard. One stream is heard at a time.
+
+1. **The first press opens a setup** when the project's spec does not play that stream; the button's description says so: "Asks what to hear first." The dialog, "Listen to ws://localhost:8080", has **Value to hear** (fields with numbers), **Time** (a field that counts seconds, or "As it arrives"), **Lowest value** and **Highest value**, and **Chime for unusual values**. The app core suggests all of them from the rows received (ADR-0017 "Listen live").
+2. **The focus starts on Listen live**, described by what it will do: "Plays load along t. This replaces the project's spec; Undo brings the old spec back. The project saves the stream's name and address, without any password. The data that comes is not saved." So Enter alone is enough. The range is checked only on this press.
+3. **Before there is enough data** the focus is on **Cancel**, described by "Waiting for data from …". "The first data has come. You can choose what to hear now." is said once, and the focus stays. The fields are filled once; later rows change nothing in them.
+4. **A project that plays a stream, opened with another address,** offers "Keep this project's sound settings", which is chosen, or "Choose again".
+5. The dialog closes once listening has started, so the button it returns to is already pressed. When it cannot start, the setup is undone and the dialog stays open, with an alert: "The sound could not be made, and nothing was changed. …" **Cancel** while it starts undoes the setup too, and a sound that was made before plays again. A person who keeps the project's sound is not told of the first data.
+
+While listening: **Play** and **Pause** act on the live sound, before its first data too, and **Stop**, like the pressed button, ends it. The connection stays open. The Stop button is unavailable then, so the focus moves to that stream's Listen live (KB-05). Loop, the speed and the export are unavailable and say so, and the chart explorer answers each key with "The explorer is not available while you listen live. Stop listening first." The plot, the table and the points say above their data "This is rain.png, not the live stream."
+
+**The old sound comes back.** When listening ends and the spec is no longer a stream's, or when Undo then takes the stream's spec away, the spec is compiled once, so Play works. Undo while the stream is still heard adds "The live sound goes on until you stop listening."
+
+**Changes to the spec** are not heard while listening. The first one in the Inspector or of the mode says so, once for each time of listening: "You will hear changes to the sound when you stop listening and start again." Apply in the Spec tab says the same of itself.
+
+**Silence and a lost connection** do not end the listening. The stream's status says "No new data." or "Lost, trying again", and the app core announces both.
+
+**Notices about the live sound** (`live_notice`) are shown below the status of the stream that is heard, as text with their code: "Notice: SNR-SPEC-049: This live spec has no window, …". The last one stays until the next one or the end of the listening. A window that cannot be played (`SNR-APP-074`) is said by the app core, as an error; any other notice is said by the page, politely and once. No button is described by the notice, so a screen reader does not read it again each time.
+
+**Opening a project that plays a stream** never connects (ADR-0012). It says what to do, in one message with "live opened.": "It plays the live stream ws://localhost:8080. To hear it, use "Connect to a live stream…" in the command palette." A file is saved by its name alone, so its message asks for the full path again. A stream that is still connected is named with "Listen live" instead. Play's description says that the project plays a live stream. Save as and the unsaved-changes question say: "Data from the live stream … is not saved, only where it comes from."
+
+**Choosing another sound ends the listening,** whether that sound can be made or not: the app core stops listening for the compile of any spec that is not a stream's. So while a stream is heard, the description of "Make the sound" (§5.15) goes on: "You will stop hearing the live stream." When no sound can be made, the alert says what has changed: "The sound could not be made, and you no longer hear the live stream. The spec was not changed. …"
+
+**With several streams,** `stream.listen` ends the one that is heard, else it goes to the Streams tab; `stream.setUp` asks which. With none, both open the connect dialog.
 
 ## 6. Where am I
 
@@ -664,4 +692,5 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-26 | §5.15 added: choosing what to hear, and what Play and the explorer say before there is a sound; §3 and §5.13 follow. Asked for by the coordinator (F-291). | Lane U session |
 | 2026-12-26 | §5.7 as built: the list of open data with Show and Close. §5.14: saves name the files they include or link to, and a plain Save asks before it copies a new one (F-300, F-301). Asked for by the coordinator. | B05 UI session |
 | 2026-12-26 | §6: dates are shown and typed as dates everywhere. §7: every question is answered at every level, and a refusal is spoken in terse mode (F-293). Asked for by the coordinator. | Lane U session |
+| 2026-12-26 | §5.16 added: listening to a live stream; §5.3 and §5.10 follow. Designed by the Lane U session, approved by the coordinator. | B05 UI session |
 | 2026-12-26 | §9.2 item 3: status and stream messages may be spoken whenever nothing sounds, also while a live stream waits or has run dry (INFER). Approved by the coordinator. | ECHOMETRIC lane |

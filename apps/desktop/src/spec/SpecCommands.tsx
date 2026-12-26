@@ -4,6 +4,7 @@
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useCommand } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
+import { streamRead } from "../streams/model.ts";
 import { useSpecContext } from "./context.ts";
 import type { PlacedDiagnostic } from "./speech.ts";
 import {
@@ -26,10 +27,16 @@ import {
 export function SpecCommands({
   announcer,
   showSpec,
+  live,
+  onStepped,
 }: {
   readonly announcer: RoutedAnnouncer;
   /** Selects the Spec tab, so the editor renders. */
   readonly showSpec: () => void;
+  /** Whether a live stream is listened to: its sound does not follow the spec. */
+  readonly live: boolean;
+  /** Undo or Redo has changed the spec. */
+  readonly onStepped: () => void;
 }) {
   const t = useLocalizer();
   const context = useSpecContext();
@@ -100,6 +107,17 @@ export function SpecCommands({
           editor.resetHistory();
         })
         .then((outcome) => {
+          // A stream's spec is only checked here: listening plays it.
+          if (
+            outcome.kind === "applied" &&
+            outcome.report.ok &&
+            streamRead(store.snapshot().text) !== null
+          ) {
+            say(
+              t.format("ui-spec-applied-stream", { on: live ? "yes" : "no" }),
+            );
+            return;
+          }
           const text = applySpeech(t, outcome);
           if (outcome.kind !== "applied") say(text, true);
           else if (outcome.report.ok) say(text);
@@ -143,10 +161,18 @@ export function SpecCommands({
   const history = (step: "undo" | "redo") => {
     const store = context?.store;
     if (store === undefined) return;
+    const played = streamRead(store.snapshot().text) !== null;
     void (step === "undo" ? store.undo() : store.redo()).then((outcome) => {
       const text = historySpeech(t, step, outcome);
-      if (outcome.kind === "failed") sayError(text);
-      else sayStep(text);
+      if (outcome.kind === "failed") {
+        sayError(text);
+        return;
+      }
+      // The step took the stream's spec away, but the stream is still heard.
+      const goesOn =
+        live && played && streamRead(store.snapshot().text) === null;
+      sayStep(goesOn ? `${text}. ${t.format("ui-history-live")}` : text);
+      if (outcome.kind === "stepped" && !outcome.correction) onStepped();
     });
   };
   useCommand("edit.undo", () => {

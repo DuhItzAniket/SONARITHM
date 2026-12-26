@@ -121,6 +121,7 @@ export function useSpecContext(): SpecContextValue | null {
 const NO_SPEC: SpecSnapshot = {
   text: null,
   revision: 0,
+  patches: 0,
   applied: null,
   session: 0,
   scores: 0,
@@ -144,6 +145,14 @@ export function useScores(store: SpecStore | null): number {
   return useSyncExternalStore(
     store?.subscribe ?? noop,
     () => store?.snapshot().scores ?? 0,
+  );
+}
+
+/** Only how often the spec was changed with a patch, by the Inspector or the mode. */
+export function useSpecPatches(store: SpecStore | null): number {
+  return useSyncExternalStore(
+    store?.subscribe ?? noop,
+    () => store?.snapshot().patches ?? 0,
   );
 }
 

@@ -95,6 +95,15 @@ test("f_300 each choice of a save names its data", () => {
     link: "Included all the same, because there is no file to link to: f(x) = x.",
   });
   assert.equal(dataChoice(t, new Map(), [], []).embed, "");
+  // What came from a live stream is kept by neither choice.
+  const live = dataChoice(t, dataLabels(t, [A]), [A], [], "ws://localhost:1");
+  for (const text of [live.embed, live.link]) {
+    assert.ok(
+      text.endsWith(
+        "Data from the live stream ws://localhost:1 is not saved, only where it comes from.",
+      ),
+    );
+  }
 });
 
 test("f_300 unavailable data is never said to be included", () => {

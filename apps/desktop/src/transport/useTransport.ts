@@ -34,6 +34,8 @@ export interface TransportView {
   readonly state: TransportState | null;
   /** Sends an intent; the status changes only when the app core reports it. */
   readonly intend: (intent: TransportIntent) => void;
+  /** Takes a state that another command than the transport's own replied with. */
+  readonly take: (state: TransportState) => void;
   /** Where the last seek went, from its reply; `seq` counts seeks. */
   readonly seeked: { readonly seq: number; readonly positionS: number } | null;
   /** The speed the last change gave; `null` in `speed` when it was refused. */
@@ -102,11 +104,16 @@ export function useTransport(
     actor.current?.send({ type: "intent", intent });
   }, []);
 
+  const take = useCallback((state: TransportState) => {
+    actor.current?.send({ type: "authority", state });
+  }, []);
+
   const value = snapshot?.value as { status: ShownStatus } | undefined;
   return {
     status: value?.status ?? "unknown",
     state: snapshot?.context.authority ?? null,
     intend,
+    take,
     seeked: snapshot?.context.seeked ?? null,
     sped: snapshot?.context.sped ?? null,
     askedSpeed: snapshot === null ? null : askedSpeed(snapshot.context),

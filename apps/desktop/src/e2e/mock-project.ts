@@ -37,6 +37,7 @@ export interface MockProject {
 const CHANGES = new Set<string>([
   "spec_set",
   "spec_apply",
+  "spec_live",
   "history_undo",
   "history_redo",
   "dataset_open",
@@ -78,6 +79,36 @@ const SPEC = JSON.stringify(
   2,
 );
 
+/** Projects that play a live stream, by a word in the file's name. */
+const STREAMS = [
+  ["live-file", { transport: "tail", path: "sensor.csv" }],
+  ["live", { transport: "websocket", url: "ws://localhost:8080" }],
+] as const;
+/** `pace`: without it new rows have no fixed place, so the app core refuses to play it live. */
+const streamSpec = (source: object, pace: boolean, window: boolean) =>
+  JSON.stringify(
+    {
+      specVersion: "0.4",
+      name: "mine",
+      mode: "monitoring",
+      data: {
+        source: {
+          kind: "stream",
+          ...source,
+          ...(window ? { window: { s: 30 } } : {}),
+        },
+      },
+      substrate: {
+        time: { field: "t", ...(pace ? { pace: { secondsPerUnit: 1 } } : {}) },
+      },
+      tracks: [
+        { id: "load", mark: "tone", channels: { pitch: { field: "load" } } },
+      ],
+    },
+    null,
+    2,
+  );
+
 /**
  * The app core's project commands (ADR-0017 "Project state, saving and closing"), with the
  * rules the UI depends on: new data needs a choice before a plain Save, `overwrite: false`
@@ -86,7 +117,7 @@ const SPEC = JSON.stringify(
  * Tests set, before the page loads: `__SONARITHM_MOCK_RECENT__` (file names, newest
  * first), `__SONARITHM_MOCK_RECOVERY__` (autosaves) and `__SONARITHM_MOCK_EXISTING__`
  * (file names that exist). A project whose name has "missing" in it is refused, one with
- * "unavailable" has linked data that changed, and `__SONARITHM_MOCK_SAVE_FAILS__` makes
+ * "unavailable" has linked data that changed, one with "live" plays a stream, and `__SONARITHM_MOCK_SAVE_FAILS__` makes
  * every save fail. `__SONARITHM_MOCK_RECOVERY_DELAY__` delays the replies about recovery,
  * in milliseconds, and `__SONARITHM_MOCK_OPEN_DELAY__` the reply of `project_open`, whose
  * project is already the session's by then.
@@ -202,11 +233,19 @@ export function mockProject(session: MockSession): MockProject {
       );
     }
     const lost = opened.includes("unavailable");
+    const plays = STREAMS.find(([word]) => opened.includes(word))?.[1];
     load({
       name: stem(opened),
       file: opened,
-      spec: SPEC,
-      data: lost ? null : data("temps.csv"),
+      spec:
+        plays === undefined
+          ? SPEC
+          : streamSpec(
+              plays,
+              !opened.includes("no-pace"),
+              !opened.includes("no-window"),
+            ),
+      data: lost || plays !== undefined ? null : data("temps.csv"),
     });
     if (lost) {
       unavailable = { id: "d1", name: "sensor.csv" };

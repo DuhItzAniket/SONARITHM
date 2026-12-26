@@ -4,6 +4,7 @@
 import type { DatasetSummary, FieldSummary } from "@sonarithm/ipc";
 
 import { readsDataset } from "../spec/recompile.ts";
+import { streamRead } from "../streams/model.ts";
 
 /**
  * "Choose what to hear" (11 §1): which fields `spec_quick` can take, and which it starts
@@ -96,7 +97,14 @@ export function choicesOf(
 }
 
 /** Why there is nothing to play or explore, or that it is not the data shown. */
-export type Nothing = "no-data" | "no-spec" | "not-compiled" | "other-data";
+export type Nothing =
+  | "no-data"
+  | "no-spec"
+  | "not-compiled"
+  | "other-data"
+  | "live"
+  /** The spec plays a live stream, and nobody listens to it now. */
+  | "stream";
 
 /** Whether `text` plays an open dataset other than `id`. */
 function readsAnother(text: string, id: string): boolean {
@@ -120,10 +128,15 @@ export function nothingYet(
   dataset: DatasetSummary | null,
   text: string | null,
   loaded: boolean | undefined,
+  /** Whether a live stream is listened to: Play acts on it, and no view shows its rows. */
+  live = false,
 ): Nothing | null {
+  if (live) return "live";
   if (loaded === undefined) return null;
   if (!loaded) {
-    if (text !== null) return "not-compiled";
+    if (text !== null) {
+      return streamRead(text) === null ? "not-compiled" : "stream";
+    }
     return dataset === null ? "no-data" : "no-spec";
   }
   // A Score of a file opened earlier stays until something else is chosen.
