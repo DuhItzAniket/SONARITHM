@@ -234,6 +234,8 @@ The tokens are CSS custom properties on the root element, in the `tokens` cascad
 | `light` | light | light | high contrast light | high contrast light |
 | `highContrastDark` / `highContrastLight` | that theme | that theme | that theme | that theme |
 
+The person chooses it in Preferences › Display › Theme: Same as the system, Light, Dark, High contrast light or High contrast dark. The choice is shown at once and kept. The text under it says that a Windows contrast theme always wins.
+
 The rules apply in order, so a webview without a media feature keeps the theme chosen so far (dark by default). Forced colours and reduced motion sit in a later sublayer (`tokens.system`) and so override every theme.
 
 - `forced-colors: active` (Windows High Contrast, via WebView2) maps tokens to system colours: surfaces → `Canvas`; text → `CanvasText`; disabled text → `GrayText`; borders → `CanvasText` or `ButtonBorder`; accent and selection → `Highlight` / `HighlightText`; focus → `Highlight` with the same 2 px geometry; buttons → `ButtonFace` / `ButtonText`. The generated tokens map surfaces to `Canvas`, text and both borders to `CanvasText`, accent, focus and the playhead to `Highlight`, the other signals to `CanvasText`, and the overlay shadow to `none`; `GrayText`, `HighlightText` and the button colours are for components (B02-T04).

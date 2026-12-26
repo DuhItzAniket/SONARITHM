@@ -33,6 +33,16 @@ const SYSTEM_DEFAULT = "system-default";
 /** The sonification volume range in dB (settings.rs: −60 to 0 dB, A11Y-15). */
 const VOLUME = { min: -60, max: 0 } as const;
 
+/** The names of the values of the `theme` setting (design-language §5.4), in their order. */
+const THEME_NAMES = {
+  system: "ui-theme-system",
+  light: "ui-theme-light",
+  dark: "ui-theme-dark",
+  highContrastLight: "ui-theme-high-contrast-light",
+  highContrastDark: "ui-theme-high-contrast-dark",
+} as const satisfies Record<Settings["theme"], string>;
+const THEMES = Object.keys(THEME_NAMES) as (keyof typeof THEME_NAMES)[];
+
 /** The calibrated latency range in milliseconds (settings.rs `LATENCY_RANGE_S`: 0 to 1 s). */
 const LATENCY_MS = { min: 0, max: 1000 } as const;
 
@@ -185,6 +195,11 @@ export function Preferences({
     });
   };
 
+  /** Shows the chosen theme at once (`onSaved`), and keeps it. */
+  const saveTheme = (theme: Settings["theme"]) => {
+    save((current) => ({ ...current, theme }), onSaved);
+  };
+
   const saveGpu = (highPerformance: boolean) => {
     save((current) => ({
       ...current,
@@ -279,6 +294,22 @@ export function Preferences({
             <h3 id="preferences-display" className={styles.heading}>
               {t.format("ui-display")}
             </h3>
+            <Select
+              label={t.format("ui-theme")}
+              description={t.format("ui-theme-note")}
+              value={settings?.theme ?? "system"}
+              onChange={(key) => {
+                const theme = THEMES.find((name) => name === key);
+                if (theme !== undefined) saveTheme(theme);
+              }}
+              isDisabled={settings === null}
+            >
+              {THEMES.map((name) => (
+                <Option key={name} id={name}>
+                  {t.format(THEME_NAMES[name])}
+                </Option>
+              ))}
+            </Select>
             <Switch
               isSelected={settings?.gpu === "highPerformance"}
               isDisabled={!GPU_CHOOSABLE || settings === null}

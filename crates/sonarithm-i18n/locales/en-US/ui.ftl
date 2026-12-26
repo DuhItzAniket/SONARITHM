@@ -43,6 +43,32 @@ ui-go-to-time-note = Seconds, or minutes and seconds such as 1:15, from { $from 
 ui-go-to-time-invalid = Type seconds, or minutes and seconds such as 1:15.
 ui-go-to-time-outside = Choose a time from { $from } to { $to } seconds.
 ui-go-to-time-action = Go
+# The playback speed (FR-050): the button, its menu's items and what is said after a change.
+# The button does not start with "Play", which is another button (WCAG 2.5.3).
+# $speed is how many times as fast as compiled, 0.25 to 4; 1 is the Score as it is.
+ui-speed =
+    { $speed ->
+        [1] Speed: normal
+       *[other] Speed: { $speed } times
+    }
+ui-speed-option =
+    { $speed ->
+        [1] Normal
+       *[other] { $speed } times
+    }
+ui-speed-is =
+    { $speed ->
+        [1] Playback speed normal
+       *[other] Playback speed { $speed } times normal
+    }
+# The heading over the menu's items.
+ui-speed-pitch = Pitch stays the same, except for audified data
+# Faster or Slower at the last step.
+ui-speed-fastest = Playback speed { $speed } times normal, the fastest
+ui-speed-slowest = Playback speed { $speed } times normal, the slowest
+# Why the speed is unavailable: shown beside the button, and said when it is pressed.
+ui-speed-live = The playback speed cannot be changed while a live stream is heard.
+ui-speed-failed = The playback speed could not be changed.
 # Said once after each seek.
 ui-transport-at = At { $seconds } seconds
 # A control's name with its shortcut, for tooltips; $name is the name, $key the binding.
@@ -304,6 +330,13 @@ ui-volume-note = Sets the level of SONARITHM's sound only; the system volume doe
 ui-output-latency = Measured output latency
 ui-output-latency-note = For the selected device, from a loopback or cable test. The playhead uses it instead of the system's estimate; leave it empty to use the estimate.
 ui-display = Display
+ui-theme = Theme
+ui-theme-note = A Windows contrast theme always wins over this setting.
+ui-theme-system = Same as the system
+ui-theme-light = Light
+ui-theme-dark = Dark
+ui-theme-high-contrast-light = High contrast, light
+ui-theme-high-contrast-dark = High contrast, dark
 ui-gpu-high-performance = Use the high-performance GPU for plots
 ui-gpu-restart-hint = Takes effect after a restart.
 ui-gpu-unavailable = Only Windows lets SONARITHM choose the GPU; this system makes its own choice.
@@ -400,6 +433,9 @@ command-transport-loop = Loop on or off
 command-transport-back = Back 5 seconds
 command-transport-forward = Forward 5 seconds
 command-transport-go-to-time = Go to a time…
+command-transport-faster = Play faster
+command-transport-slower = Play slower
+command-transport-normal-speed = Play at normal speed
 command-transport-stop-all = Stop all audio
 command-view-next-region = Next region
 command-view-prev-region = Previous region
@@ -578,6 +614,10 @@ ui-chunk-failed = { $name } could not load: { $cause } Close SONARITHM and start
 ui-recompile-held = Corrections are kept and will be heard after live monitoring stops.
 # The compile after a correction paused playback; may be followed by ui-recompile-warnings.
 ui-recompile-paused = Playback paused to use the corrected values.
+# The same two after another change that needs a compile: a file relinked, or a project saved
+# to another folder, which its SoundFonts are read from.
+ui-recompile-held-change = The change is kept and will be heard after live monitoring stops.
+ui-recompile-paused-change = Playback paused to use the change.
 # A chart's corrections changed (an edit, an undo or redo, an import), so the applied spec was
 # compiled again with them. Said only for new warnings and failures; $detail and $cause are the
 # first diagnostic's code and message.

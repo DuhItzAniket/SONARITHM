@@ -211,6 +211,7 @@ test("f246 success is silent, new warnings and failures are said", () => {
       t,
       {
         kind: "done",
+        cause: "corrections",
         result: { kind: "compiled", report: next, before },
         paused,
       },
@@ -242,7 +243,12 @@ test("f246 success is silent, new warnings and failures are said", () => {
   assert.match(
     recompileSpeech(
       t,
-      { kind: "done", result: { kind: "failed", error }, paused: false },
+      {
+        kind: "done",
+        cause: "corrections",
+        result: { kind: "failed", error },
+        paused: false,
+      },
       true,
     )?.text ?? "",
     /still have the old values\. No answer\.$/,
@@ -263,10 +269,13 @@ test("f246 success is silent, new warnings and failures are said", () => {
       assertive: false,
     },
   );
-  assert.deepEqual(recompileSpeech(t, { kind: "held" }, true), {
-    text: "Corrections are kept and will be heard after live monitoring stops.",
-    assertive: false,
-  });
+  assert.deepEqual(
+    recompileSpeech(t, { kind: "held", cause: "corrections" }, true),
+    {
+      text: "Corrections are kept and will be heard after live monitoring stops.",
+      assertive: false,
+    },
+  );
   // A second one of a kind at one place is new.
   assert.equal(newWarnings(before, report(true, [old, old])).length, 1);
   assert.equal(newWarnings(null, before).length, 1);
@@ -596,4 +605,39 @@ test("f246 the last project's late compile is not the new project's report", asy
   const result = await first;
   assert.ok(result?.kind === "compiled");
   assert.equal(result.before, null);
+});
+
+test("f246 a compile after a relink or a save waits for live monitoring too, in its own words", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const { now, said, count, own, rest } = scene();
+    now.monitoring = true;
+    own.request("change");
+    await rest();
+    assert.equal(count.compiles, 0);
+    assert.deepEqual(said, [
+      "The change is kept and will be heard after live monitoring stops.",
+    ]);
+    now.monitoring = false;
+    own.resume();
+    await rest();
+    assert.equal(count.compiles, 1);
+    now.playing = true;
+    own.request("change");
+    await rest();
+    assert.equal(said.at(-1), "Playback paused to use the change.");
+    // A correction in the same burst: it is about the corrections.
+    now.playing = true;
+    own.request();
+    own.request("change");
+    await rest();
+    assert.equal(said.at(-1), PAUSED);
+    // And only that burst.
+    now.playing = true;
+    own.request("change");
+    await rest();
+    assert.equal(said.at(-1), "Playback paused to use the change.");
+  } finally {
+    mock.timers.reset();
+  }
 });

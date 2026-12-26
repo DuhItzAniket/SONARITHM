@@ -58,6 +58,7 @@ fn sample_args(style: UnitStyle) -> Args {
         .number("applies", 3.0)
         .number("rows", 12.0)
         .number("row", 3.0)
+        .number("speed", 1.5)
         .number("conflicts", 1.0)
         .number("duplicates", 0.0)
         .text("point", "29")

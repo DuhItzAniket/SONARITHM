@@ -77,7 +77,18 @@ export interface TransportContext {
    * same position reached twice is said twice.
    */
   readonly seeked: { readonly seq: number; readonly positionS: number } | null;
+  /** The speed the last change gave, from its reply; `null` in `speed` when it was refused. */
+  readonly sped: { readonly seq: number; readonly speed: number | null } | null;
   readonly send: SendIntent;
+}
+
+/** The speed asked for and not yet answered: the next step counts from there. */
+export function askedSpeed({
+  current,
+  next,
+}: Pick<TransportContext, "current" | "next">): number | null {
+  if (next?.kind === "speed") return next.speed;
+  return current?.kind === "speed" ? current.speed : null;
 }
 
 export type TransportEvent =
@@ -134,6 +145,7 @@ export const transportMachine = setup({
     next: null,
     failure: null,
     seeked: null,
+    sped: null,
     send: input.send,
   }),
   on: {
@@ -176,6 +188,13 @@ export const transportMachine = setup({
                         positionS: event.output.positionS,
                       }
                     : context.seeked,
+                sped: ({ context, event }) =>
+                  context.current?.kind === "speed"
+                    ? {
+                        seq: (context.sped?.seq ?? 0) + 1,
+                        speed: event.output.speed,
+                      }
+                    : context.sped,
                 current: null,
                 failure: null,
               }),
@@ -183,6 +202,10 @@ export const transportMachine = setup({
             onError: {
               target: "settling",
               actions: assign({
+                sped: ({ context }) =>
+                  context.current?.kind === "speed"
+                    ? { seq: (context.sped?.seq ?? 0) + 1, speed: null }
+                    : context.sped,
                 current: null,
                 failure: ({ event }) =>
                   event.error instanceof Error
