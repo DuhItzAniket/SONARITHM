@@ -34,8 +34,8 @@ use sonarithm_core::engine::{
 };
 use sonarithm_core::score::{Mode, TrackRole};
 use sonarithm_core::{
-    Breakpoint, Cents, Db, Earcon, EarconKind, EngineId, Glide, InstrumentRef, RowRef, Score,
-    ScoreEvent, ScoreTrack, Seconds, TrackId,
+    AnalyzerId, Breakpoint, Cents, Db, Earcon, EarconKind, EngineId, Glide, InstrumentRef, RowRef,
+    Score, ScoreEvent, ScoreTrack, Seconds, TrackId,
 };
 use sonarithm_data::DataBundle;
 use sonarithm_spec::Spec;
@@ -75,6 +75,8 @@ pub struct MonitorEvent {
     /// The event's first row, which its earcon carries. It links the earcon to the
     /// insight's marker, whose label is the text equivalent (A11Y-08, A11Y-24).
     pub src: Option<RowRef>,
+    /// The detector that found it.
+    pub detector: Option<AnalyzerId>,
     /// What happened: the annotation's label, such as `outlier`.
     pub label: String,
     /// The data track whose series it is about, when the detector read one.
@@ -90,6 +92,7 @@ impl MonitorEvent {
             salience,
             alarm,
             src: None,
+            detector: None,
             label: String::new(),
             track: None,
         }
@@ -102,11 +105,12 @@ impl MonitorEvent {
         self
     }
 
-    /// The same event, named `label` and about the series of `track`.
+    /// The same event, with the detector, the name and the series of `annotation`.
     #[must_use]
-    pub fn about(mut self, label: impl Into<String>, track: Option<TrackId>) -> Self {
-        self.label = label.into();
-        self.track = track;
+    pub fn about(mut self, annotation: &Annotation) -> Self {
+        self.detector = Some(annotation.source.clone());
+        self.label.clone_from(&annotation.label);
+        self.track.clone_from(&annotation.track);
         self
     }
 }
@@ -282,7 +286,7 @@ pub fn events(
                         generation: range.generation,
                         row: range.start,
                     })
-                    .about(annotation.label.clone(), annotation.track.clone()),
+                    .about(annotation),
             )
         })
         .collect()

@@ -37,6 +37,7 @@ use sonarithm_render::graph::SPEED_RANGE;
 use sonarithm_render::{Command, DUCK_LEVEL, GainTarget, LoopRange, PlanConfig};
 use sonarithm_speech::Speaker;
 
+use crate::alarms::{Alarms, LiveAlarm};
 use crate::codes;
 use crate::events::EventSink;
 use crate::ipc::meters::MeterFrame;
@@ -184,7 +185,7 @@ enum Message {
     StreamList(Reply<Vec<crate::ipc::StreamInfo>>),
     StreamReader(String, Reply<sonarithm_stream::TableReader>),
     Live(Option<u64>, Reply<TransportState>),
-    LiveScore(u64, Arc<Score>),
+    LiveScore(u64, Arc<Score>, Vec<LiveAlarm>, u64),
     LiveNotice(u64, IpcError),
     Unplug,
     Shutdown,
@@ -361,11 +362,15 @@ pub(crate) struct LiveFeed {
 
 impl LiveFeed {
     /// The newest window's Score, on the stream's timeline, without the series the
-    /// explorer's filters took out.
-    pub(crate) fn score(&self, score: Score) {
-        let _ = self
-            .sender
-            .send(Message::LiveScore(self.session, Arc::new(score)));
+    /// explorer's filters took out; with its configured alarms and its first row's number
+    /// in the stream.
+    pub(crate) fn score(&self, score: Score, alarms: Vec<LiveAlarm>, first_row: u64) {
+        let _ = self.sender.send(Message::LiveScore(
+            self.session,
+            Arc::new(score),
+            alarms,
+            first_row,
+        ));
     }
 
     /// A problem to tell the user about (`SNR-APP-074`).
@@ -429,6 +434,8 @@ struct Control<B: AudioBackend, F: Fn() -> B> {
     metering: bool,
     sequencer: Sequencer,
     streams: LiveStreams,
+    /// The live windows' alarms, until they have sounded.
+    alarms: Alarms,
     speaker_source: Option<SpeakerSource>,
     /// The self-voicing speaker, made on first use; `Err` once making it failed.
     speaker: Option<Result<Box<dyn Speaker>, ()>>,
@@ -452,6 +459,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         Self {
             sequencer: Sequencer::new(config.speech),
             streams: LiveStreams::new(),
+            alarms: Alarms::default(),
             speaker_source,
             speaker: None,
             epoch: Instant::now(),
@@ -579,15 +587,16 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             }
             Message::Live(session, reply) => {
                 self.model.live = session;
+                self.alarms.clear();
                 if session.is_none() {
                     let _ = self.act(Action::Pause);
                 }
                 self.anchor();
                 let _ = reply.send(Ok(self.state()));
             }
-            Message::LiveScore(session, score) => {
-                if self.model.live == Some(session) {
-                    self.live_score(score);
+            Message::LiveScore(session, score, alarms, first_row) => {
+                if self.model.live == Some(session) && self.live_score(score) {
+                    self.alarms.window(alarms, first_row);
                 }
             }
             Message::LiveNotice(session, error) => {
@@ -616,6 +625,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     fn load(&mut self, score: Option<Arc<Score>>) {
         self.close();
         self.model.live = None;
+        self.alarms.clear();
         self.score = score;
         let duration = self.duration();
         if self.score.is_none() {
@@ -1136,12 +1146,13 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     /// Takes the newest live window's Score: swapped in while the device is open, kept for
     /// `play` otherwise. While playing, the playhead moves only when it has left the band
     /// behind the newest data; a transport that is not playing waits at the live edge.
-    fn live_score(&mut self, score: Arc<Score>) {
+    /// Returns whether it took the Score.
+    fn live_score(&mut self, score: Arc<Score>) -> bool {
         if let Some(player) = &mut self.player {
             match player.swap(Score::clone(&score)) {
                 Ok(()) => {}
                 // The next window comes within a second.
-                Err(sonarithm_audio::PlayerError::SwapBusy) => return,
+                Err(sonarithm_audio::PlayerError::SwapBusy) => return false,
                 Err(err) => {
                     self.sink.emit(Event::LiveNotice {
                         error: IpcError::new(
@@ -1149,7 +1160,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                             format!("A live window could not be planned: {err}."),
                         ),
                     });
-                    return;
+                    return false;
                 }
             }
         }
@@ -1168,6 +1179,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             }
             self.anchor();
         }
+        true
     }
 
     /// Speaks and logs a device change or loss in words (HS-05). Device loss is one of the
@@ -1201,6 +1213,11 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             self.sequencer.push(announcement, now);
         }
         let playing = self.model.status == PlaybackStatus::Playing;
+        let playhead = (playing && self.model.live.is_some()).then_some(self.model.position_s);
+        for alarm in self.alarms.due(playhead) {
+            let announcement = self.streams.alarm(alarm, now_s);
+            self.sequencer.push(announcement, now);
+        }
         let speaking = match (&self.speaker, self.sequencer.config().route) {
             (Some(Ok(speaker)), SpeechRoute::SelfVoicing) => speaker.is_speaking(),
             _ => None,

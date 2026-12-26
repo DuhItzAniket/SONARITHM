@@ -540,7 +540,7 @@ impl App {
         })?;
         let (effective, _) = self.effective_spec(text)?;
         let plan = crate::live::plan(&effective)?;
-        let reader = self.transport.stream_reader(stream)?;
+        let reader = self.transport.stream_reader(stream.clone())?;
         self.live = None;
         let session = self.next_live;
         self.next_live += 1;
@@ -558,6 +558,11 @@ impl App {
             self.snr.clone(),
             plan,
             excluded,
+            crate::live::Said {
+                stream,
+                settings: self.composer_settings(),
+                localizer: Localizer::new(LOCALE).ok(),
+            },
             self.open_datasets(),
             reader,
             feed,

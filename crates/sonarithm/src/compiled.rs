@@ -105,7 +105,18 @@ impl Compiled {
     /// an alarm sounds even when its series is left out of playback (RFC-0009 §3).
     #[must_use]
     pub fn alarm_log(&self) -> Vec<String> {
-        monitor::alarm_log(&self.monitor_events())
+        monitor::alarm_log(&self.alarms())
+    }
+
+    /// The configured alarms that sound as `E-ALARM` in a Monitoring Score, in time order:
+    /// when, which detector, which series and which row. A host that plays the Score says
+    /// each one (08 §4, keyboard §11).
+    #[must_use]
+    pub fn alarms(&self) -> Vec<monitor::MonitorEvent> {
+        let mut alarms = self.monitor_events();
+        alarms.retain(|event| event.alarm);
+        alarms.sort_by(|a, b| a.t.0.total_cmp(&b.t.0));
+        alarms
     }
 
     /// The events the monitoring soundscape sounds: none in a Score without one.

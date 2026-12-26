@@ -602,6 +602,7 @@ mod tests {
     use serde_json::{Value, json};
     use sonarithm_core::{Score, ScoreEvent, TrackId};
 
+    use crate::ipc::Event;
     use crate::testing::TempDir;
     use crate::{App, AppConfig, AudioOutput, CollectingSink};
 
@@ -729,9 +730,10 @@ mod tests {
     }
 
     /// An app with both series compiled and the explorer on the first filter, of `temp`.
-    fn on_the_first_filter(dir: &TempDir) -> App {
+    fn on_the_first_filter(dir: &TempDir) -> (App, CollectingSink) {
         let config = AppConfig::new(dir.path().join("config")).with_audio(AudioOutput::null());
-        let mut app = App::new(config, Arc::new(CollectingSink::new())).unwrap();
+        let sink = CollectingSink::new();
+        let mut app = App::new(config, Arc::new(sink.clone())).unwrap();
         let lines: Vec<String> = rows()
             .map(|(day, temp, rain)| format!("{day},{temp},{rain}"))
             .collect();
@@ -746,7 +748,7 @@ mod tests {
         ] {
             send(&mut app, &request);
         }
-        app
+        (app, sink)
     }
 
     /// The rows of the insight cues of `score`, and the tracks its markers name.
@@ -775,7 +777,7 @@ mod tests {
     #[test]
     fn a11y_24_toggling_a_filter_twice_gives_back_the_compiled_score() {
         let dir = TempDir::new("nav-insight-cues");
-        let mut app = on_the_first_filter(&dir);
+        let (mut app, _) = on_the_first_filter(&dir);
         let canonical = app.compiled.as_ref().unwrap().score().clone();
         assert_eq!(insights(&canonical), (vec![10, 20], vec!["temp", "rain"]));
 
@@ -795,7 +797,7 @@ mod tests {
     #[test]
     fn a11y_24_a_live_window_leaves_out_the_excluded_series_insights() {
         let dir = TempDir::new("nav-live-insights");
-        let mut app = on_the_first_filter(&dir);
+        let (mut app, _) = on_the_first_filter(&dir);
         assert!(!toggle(&mut app));
 
         let file = dir.path().join("live.ndjson");
@@ -842,6 +844,89 @@ mod tests {
                 .all(|track| track.id.as_str() != "temp")
         );
         send(&mut app, &json!({ "command": "live_stop" }));
+    }
+
+    /// Keyboard §9.1 and §11, 08 §4, SDR-35: the configured alarms of a live stream are
+    /// spoken while it plays, with speech off, and for a series a filter took out too. Each
+    /// is said once although the windows overlap, and names its series and its value with
+    /// the unit. While a series' alarm stays on, the next one is not spoken.
+    #[test]
+    fn sdr_35_live_alarms_are_spoken_once_with_speech_off_and_a_series_out() {
+        let dir = TempDir::new("nav-live-alarms");
+        let (mut app, sink) = on_the_first_filter(&dir);
+        assert!(!toggle(&mut app), "temp is out");
+        let file = dir.path().join("live.ndjson");
+        std::fs::write(&file, "").unwrap();
+        let offer =
+            json!({ "command": "stream_offer", "args": { "transport": "tail", "path": file } });
+        let token = send(&mut app, &offer)["token"].clone();
+        let mut spec =
+            outliers_spec(&json!({ "kind": "stream", "transport": "tail", "path": file }));
+        let text = spec["args"]["text"].as_str().unwrap();
+        let mut monitoring: Value = serde_json::from_str(text).unwrap();
+        monitoring["mode"] = json!("monitoring");
+        monitoring["data"]["fields"] =
+            json!({ "temp": { "unit": "°C" }, "rain": { "unit": "mm" } });
+        monitoring["playback"] =
+            json!({ "monitor": { "alarms": [{ "detector": "outliers", "salience": "high" }] } });
+        spec["args"]["text"] = json!(monitoring.to_string());
+        for request in [
+            json!({ "command": "modality_toggle", "args": { "modality": "speech" } }),
+            json!({ "command": "stream_connect", "args": { "token": token } }),
+            spec,
+            json!({ "command": "live_start", "args": { "stream": "s1" } }),
+        ] {
+            send(&mut app, &request);
+        }
+        // 20 rows a second, as the pace plays them, after three seconds at once. `temp` has
+        // outliers at rows 5, before playback starts, 70 and 110, `rain` at row 80.
+        let mut out = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
+        let start = Instant::now();
+        let mut written = 0_u32;
+        let mut playing = false;
+        let mut position = 0.0;
+        while position < 6.6 {
+            assert!(start.elapsed() < Duration::from_secs(20), "at {position} s");
+            let due = 60 + u32::try_from(start.elapsed().as_millis() / 50).unwrap();
+            for day in written..due {
+                let spike = |at: &[u32]| if at.contains(&day) { 1_000 } else { day % 3 };
+                let (temp, rain) = (spike(&[5, 70, 110]), spike(&[80]));
+                writeln!(out, "{}", json!({ "day": day, "temp": temp, "rain": rain })).unwrap();
+            }
+            written = due;
+            std::thread::sleep(Duration::from_millis(20));
+            let state = send(&mut app, &json!({ "command": "transport_state" }));
+            position = state["positionS"].as_f64().unwrap();
+            if !playing && position > 0.5 {
+                send(&mut app, &json!({ "command": "transport_play" }));
+                playing = true;
+            }
+        }
+        send(&mut app, &json!({ "command": "live_stop" }));
+        let alarms: Vec<_> = sink
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Announcement(info) if info.speech.starts_with("Alarm") => Some(info),
+                _ => None,
+            })
+            .collect();
+        let spoken: Vec<&str> = alarms
+            .iter()
+            .filter(|info| !info.muted)
+            .map(|info| info.speech.as_str())
+            .collect();
+        assert_eq!(
+            spoken,
+            [
+                "Alarm: outlier. temp. 1,000 degrees C",
+                "Alarm: outlier. rain. 1,000 millimeters"
+            ]
+        );
+        assert!(alarms.iter().all(|info| info.assertive), "{alarms:?}");
     }
 
     /// Serialized bytes, for a bit-for-bit comparison (`serde_json` writes every `f64` so that

@@ -20,11 +20,15 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use sonarithm::{Datasets, Snapshot, Sonarithm, Spec};
+use sonarithm::{Compiled, Datasets, Snapshot, Sonarithm, Spec};
+use sonarithm_audaxis::announce::{Composer, Settings};
 use sonarithm_core::{Seconds, TrackId};
+use sonarithm_i18n::Localizer;
+use sonarithm_render::EarconSound;
 use sonarithm_spec::{Pace, Source};
 use sonarithm_stream::TableReader;
 
+use crate::alarms::LiveAlarm;
 use crate::codes;
 use crate::ipc::IpcError;
 use crate::transport::LiveFeed;
@@ -114,6 +118,16 @@ pub(crate) fn plan(effective: &str) -> Result<LivePlan, IpcError> {
     })
 }
 
+/// How the worker words the stream's alarms.
+pub(crate) struct Said {
+    /// The stream's ID.
+    pub(crate) stream: String,
+    /// The listener's verbosity when monitoring started.
+    pub(crate) settings: Settings,
+    /// The catalogue; without it no alarm has a text.
+    pub(crate) localizer: Option<Localizer>,
+}
+
 /// The worker thread; it stops when dropped.
 pub(crate) struct LiveWorker {
     stop: Sender<()>,
@@ -133,6 +147,7 @@ impl LiveWorker {
         snr: Sonarithm,
         plan: LivePlan,
         excluded: BTreeSet<TrackId>,
+        said: Said,
         datasets: Datasets,
         reader: TableReader,
         feed: LiveFeed,
@@ -142,6 +157,7 @@ impl LiveWorker {
             snr,
             plan,
             excluded,
+            said,
             datasets,
             reader,
             feed,
@@ -187,6 +203,7 @@ struct Run {
     plan: LivePlan,
     /// The data tracks no window plays.
     excluded: BTreeSet<TrackId>,
+    said: Said,
     datasets: Datasets,
     reader: TableReader,
     feed: LiveFeed,
@@ -219,7 +236,8 @@ impl Run {
             Ok(compiled) => {
                 let mut score = compiled.playback_score(&self.excluded);
                 score.offset(Seconds(offset));
-                self.feed.score(score);
+                let alarms = self.alarms(&compiled, window.first_seq(), offset);
+                self.feed.score(score, alarms, window.first_seq());
                 self.last_error = None;
             }
             Err(err) => {
@@ -232,6 +250,36 @@ impl Run {
                 }
             }
         }
+    }
+
+    /// The configured alarms of a window that starts at row `first` of the stream and at
+    /// `offset` on its timeline, with their texts (08 §4). Those of an excluded series are
+    /// among them: they still sound (RFC-0009 §3).
+    fn alarms(&self, compiled: &Compiled, first: u64, offset: f64) -> Vec<LiveAlarm> {
+        let (Some(localizer), Some(tree)) = (&self.said.localizer, compiled.nav()) else {
+            return Vec::new();
+        };
+        let composer = Composer::new(localizer, self.said.settings.clone());
+        let length = EarconSound::Alarm.duration().0;
+        compiled
+            .alarms()
+            .into_iter()
+            .filter_map(|event| {
+                let (detector, row) = (event.detector?, event.src?);
+                let track = event.track.as_ref();
+                let announcement = composer.alarm(tree, &detector, track, row).ok()??;
+                Some(LiveAlarm {
+                    stream: self.said.stream.clone(),
+                    condition: match track {
+                        Some(track) => format!("{detector} {track}"),
+                        None => detector.to_string(),
+                    },
+                    row: first + row.row,
+                    sounded_s: offset + event.t.0 + length,
+                    announcement,
+                })
+            })
+            .collect()
     }
 
     /// Where `window` starts on the stream's timeline, in Score seconds.
