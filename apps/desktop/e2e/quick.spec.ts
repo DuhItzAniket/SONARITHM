@@ -489,7 +489,7 @@ test("listen_live_choosing_another_sound_says_first_that_it_ends_the_listening",
   await run(page, TITLE);
   await expect(make(page)).toBeFocused();
   await expect(make(page)).toHaveAccessibleDescription(
-    `Plays temperature along time, from temps.csv. This replaces the project's spec; Undo brings the old spec back. ${ENDS}`,
+    `Plays temperature along time, from temps.csv. This replaces the project's spec; Undo brings the old spec back. ${ENDS} This also changes the mode from Monitoring to Analysis.`,
   );
   // Only the choice ends it, not the dialog.
   expect(await live(page)).toBe(true);
