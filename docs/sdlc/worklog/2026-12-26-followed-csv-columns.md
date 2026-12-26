@@ -6,7 +6,7 @@
 ## Context and phase
 
 - Lane U found, while building "Listen live", that a followed CSV file has no column names, so the setup would offer `v1`.
-- Branch `stream-csv-columns`, from 18d88003. **No code was compiled or run**: another lane had the builder.
+- Branch `stream-csv-columns`, from 18d88003. No code was compiled or run there, because another lane had the builder. AXONOTE's lane compiled it unchanged in next-batch-b the same day: the three F-253 tests fail on the old code and pass with the fix, and all 237 tests of `sonarithm-data` and `sonarithm-stream` pass after two small fixes (header detection, F-256, and the setup of one test).
 
 ## What was done
 
@@ -26,11 +26,12 @@
 
 ## Findings to log
 
-- F-253, logged.
+- F-253 and F-256, logged.
 
 ## Next steps
 
-- [ ] With the builder: first run the two `f_253_…` tests in `tests/adapters.rs` on 3b0a3eb3 (they must fail), then everything on the branch; Clippy; `cargo doc`; the fuzz target for some minutes.
+- [x] The F-253 tests on the old and the new code, and all tests of both crates.
+- [ ] The importer's own F-256 test; the `stream_line` fuzz target for some minutes.
 - [ ] `StreamInfo.repaired`, on top of `live-stream-spec`, once part C has compiled.
 - [ ] Decide on a warning for values such as `1,234` in the importer and the stream.
 - [ ] An RFC for CSV options on a stream source.

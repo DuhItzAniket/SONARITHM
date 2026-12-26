@@ -1842,14 +1842,26 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-253 · A followed file could give wrong values: a half-written line was read from its middle, and an empty cell moved the values after it
 
-- **Date:** 2026-12-26 · **Phase:** B06 (B06-T02's file tail and serial adapters) · **Type:** engineering (data integrity) · **Status:** fixed in the code; the tests have not been run yet
+- **Date:** 2026-12-26 · **Phase:** B06 (B06-T02's file tail and serial adapters) · **Type:** engineering (data integrity) · **Status:** fixed and tested
 - **Statement:** two faults in `sonarithm-stream` changed values without any sign. (1) Following starts at the end of the file. If the file ended in half a line, such as `4,4` of `4,40`, the rest of that line was read as a row of its own: `v0 = 0`. (2) Empty cells were dropped before the columns were counted, so `1,,3` gave `v0 = 1`, `v1 = 3`, and the third column's value was heard and shown as the second's. A serial port had the second fault too.
 - **Also found, without wrong values:** a line that is not UTF-8 made the reader reconnect at the same place for ever; a truncated file was not noticed, and its new lines were skipped after a reconnect; a line that could not be read was not counted; the header was never used, so columns were called `v0`, `v1`, …; and `v10` came before `v2`.
 - **How it was found:** by reading the code, by Lane U (the names, the empty cell and the order) and by maintenance (the rest), while preparing "Listen live". The existing tests used whole lines without empty cells.
 - **The fix:** a followed file starts at its last complete line, an empty cell between two delimiters is a missing value in its own column, and followed CSV files are read by the file importer's rules ([07](../architecture/07-engines.md)).
 - **Evidence:** `crates/sonarithm-stream/tests/adapters.rs::f_253_a_line_half_written_at_the_start_is_read_whole`, `…::f_253_an_empty_cell_moves_no_other_value`; `src/decode.rs::f_253_an_empty_cell_keeps_its_place`, written before the fix
-- **Evidence level / confidence:** EV-C / Moderate (read from the code; to become Strong when the tests have failed on the old code and passed on the new)
+- **Evidence level / confidence:** EV-C / Strong (all three tests failed on the old code and passed with the fix, run by AXONOTE's lane on 2026-12-26)
 - **Affects:** B06-T02, FR-005, AGENTS.md rule 7; any live sound from a followed file or a serial port
+
+### F-256 · A CSV or spreadsheet without a header lost its first row when that row had a decimal above whole numbers
+
+- **Date:** 2026-12-26 · **Phase:** A04 (A04-T02's header detection), B06 · **Type:** engineering (data integrity) · **Status:** fixed and tested
+- **Statement:** a first row counts as a header when one of its values does not fit the type of the column below it. A column of `4` and `5` is one of whole numbers, and `3.5` did not fit those. So `2026-12-26,ok,3.5` above `2026-12-27,ok,4` became the column names "2026-12-26", "ok" and "3.5". The first row was not data any more, and only the information message about the file's format said "first row is the header".
+- **How it was found:** AXONOTE's lane ran the tests of followed CSV files for the first time. A followed file learns its columns from as few as two lines, where this is likely. An opened file needs whole numbers in all of the first 100 rows below.
+- **The fix:** above whole numbers, any number is data. That already held for `1,2,3` above decimals.
+- **The other way round:** a header of decimals above whole numbers, such as `site,0.5,1.5` above `a,1,2`, is now read as data, as `site,1,2` was before. Nothing in the file tells the two apart; the CSV and spreadsheet option `header` does.
+- **Reach:** none of the 81 CSV and TSV files in the repository has such a first row. A saved project that links one opens with that data unavailable, because its table differs.
+- **Evidence:** `crates/sonarithm-data/src/source/csv/lines.rs::numbers_without_a_header_are_data_at_once`, which failed before the fix; `src/source/csv.rs::f_256_a_first_row_with_a_decimal_above_whole_numbers_is_data` for opened files, not run yet
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** A04-T02, B06-T02, FR-001, AGENTS.md rule 7
 
 ### F-290 · A function opened in the desktop app had no critical-point insights, because Quick spec never asked for them
 
