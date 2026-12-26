@@ -8,79 +8,85 @@ import {
   Radio,
   RadioGroup,
 } from "@sonarithm/ui";
-import { useState } from "react";
+import type { ReactNode } from "react";
+import { useId, useState } from "react";
 
 import { useLocalizer } from "../i18n.ts";
-import type { DataChoice } from "./model.ts";
+import type { DataChoice } from "./data.ts";
 import styles from "./project.module.css";
 
 /**
  * Whether the data goes into the project file or is only linked, with what each means in
- * plain words, since it decides who can read the data (RFC-0002 §15). Data that came from
- * no file is saved either way, and this says so instead of promising a link. It is the
- * first control of its dialog, so the focus starts on the chosen radio, where the arrows
- * change the choice (F-236).
+ * plain words and which data it is, by name, since it decides who can read the data
+ * (RFC-0002 §15, F-300). It is the first control of its dialog, so the focus starts on the
+ * chosen radio, whose description names the data, and the arrows change the choice (F-236).
+ * Without a choice the words are there with the ID `noteId`, for the dialog's first control
+ * to be described by.
  */
 export function DataChoiceFields({
   choice,
   embed,
   onChange,
+  noteId,
 }: {
   readonly choice: DataChoice;
   readonly embed: boolean;
   readonly onChange: (embed: boolean) => void;
+  readonly noteId: string;
 }) {
   const t = useLocalizer();
   const [startsOn] = useState(embed);
+  if (!choice.offered) {
+    return choice.embed === "" ? null : (
+      <p id={noteId} className={styles.text}>
+        {choice.embed}
+      </p>
+    );
+  }
   return (
-    <>
-      {choice.offered && (
-        <RadioGroup
-          label={t.format("ui-project-data")}
-          value={embed ? "embed" : "link"}
-          onChange={(value) => {
-            onChange(value === "embed");
-          }}
-        >
-          <Radio
-            value="embed"
-            description={t.format("ui-project-embed-note")}
-            // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
-            autoFocus={startsOn}
-          >
-            {t.format("ui-project-embed")}
-          </Radio>
-          <Radio
-            value="link"
-            description={t.format("ui-project-link-note")}
-            // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
-            autoFocus={!startsOn}
-          >
-            {t.format("ui-project-link")}
-          </Radio>
-        </RadioGroup>
-      )}
-      {choice.always > 0 && (
-        <p className={styles.text}>
-          {t.format("ui-project-data-always", {
-            count: { number: choice.always },
-          })}
-        </p>
-      )}
-    </>
+    <RadioGroup
+      label={t.format("ui-project-data")}
+      value={embed ? "embed" : "link"}
+      onChange={(value) => {
+        onChange(value === "embed");
+      }}
+    >
+      <Radio
+        value="embed"
+        description={choice.embed}
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+        autoFocus={startsOn}
+      >
+        {t.format("ui-project-embed")}
+      </Radio>
+      <Radio
+        value="link"
+        description={choice.link}
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+        autoFocus={!startsOn}
+      >
+        {t.format("ui-project-link")}
+      </Radio>
+    </RadioGroup>
   );
 }
 
 /** The form; mounted with the dialog, so each question starts afresh. */
 function DataForm({
   choice,
+  startsEmbedded,
+  children,
   onAnswer,
 }: {
   readonly choice: DataChoice;
+  readonly startsEmbedded: boolean;
+  readonly children: ReactNode;
   readonly onAnswer: (embed: boolean | null) => void;
 }) {
   const t = useLocalizer();
-  const [embed, setEmbed] = useState(true);
+  const note = useId();
+  const [embed, setEmbed] = useState(startsEmbedded);
+  const none = choice.embed === "";
   return (
     <form
       className={styles.form}
@@ -89,8 +95,16 @@ function DataForm({
         onAnswer(embed);
       }}
     >
-      <p className={styles.text}>{t.format("ui-project-data-body")}</p>
-      <DataChoiceFields choice={choice} embed={embed} onChange={setEmbed} />
+      <p className={styles.text}>
+        {t.format(none ? "ui-project-data-none" : "ui-project-data-body")}
+      </p>
+      <DataChoiceFields
+        choice={choice}
+        embed={embed}
+        onChange={setEmbed}
+        noteId={note}
+      />
+      {children}
       <DialogActions>
         <Button
           onPress={() => {
@@ -99,26 +113,38 @@ function DataForm({
         >
           {t.format("ui-cancel")}
         </Button>
-        <Button type="submit">{t.format("ui-project-save")}</Button>
+        <Button
+          type="submit"
+          {...(choice.offered || none ? {} : { "aria-describedby": note })}
+        >
+          {t.format("ui-project-save")}
+        </Button>
       </DialogActions>
     </form>
   );
 }
 
 /**
- * The question a plain Save asks once, when the project has data that was never saved with
- * it (`SNR-APP-101`): nothing is copied into a file, or linked, unasked.
+ * The question a plain Save asks when the project has data that its file does not hold yet
+ * and that nobody has chosen for (`SNR-APP-101`), or that would be copied into the file
+ * (F-301): nothing is copied into a file unasked.
  */
 export function DataChoiceDialog({
   isOpen,
   name,
   choice,
+  startsEmbedded,
+  children,
   onAnswer,
 }: {
   readonly isOpen: boolean;
   /** The project file's name. */
   readonly name: string;
   readonly choice: DataChoice;
+  /** Whether "Include the data" is chosen at first. */
+  readonly startsEmbedded: boolean;
+  /** What to do about data the spec does not read. */
+  readonly children: ReactNode;
   readonly onAnswer: (embed: boolean | null) => void;
 }) {
   const t = useLocalizer();
@@ -131,7 +157,15 @@ export function DataChoiceDialog({
         if (!open) onAnswer(null);
       }}
     >
-      {() => <DataForm choice={choice} onAnswer={onAnswer} />}
+      {() => (
+        <DataForm
+          choice={choice}
+          startsEmbedded={startsEmbedded}
+          onAnswer={onAnswer}
+        >
+          {children}
+        </DataForm>
+      )}
     </ModalDialog>
   );
 }

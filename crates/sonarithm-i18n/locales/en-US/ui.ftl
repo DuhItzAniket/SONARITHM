@@ -1007,6 +1007,9 @@ ui-project-opened-unavailable =
 ui-project-opened-notes = The Project region has notes about it.
 ui-project-save-done = { $name } saved.
 ui-project-save-done-draft = { $name } saved, without the edits in the Spec tab that are not applied.
+# Said after "saved" for data that is new in the file, when no question named it before.
+ui-project-save-included = It now includes the data of: { $names }.
+ui-project-save-linked = It now links to: { $names }.
 ui-project-failed = The project was not saved. { $cause }
 ui-project-open-failed = The project was not opened. { $cause }
 # The window was asked to close while a dialog waits for an answer.
@@ -1020,17 +1023,20 @@ ui-project-no-spec = This project has no spec yet, so it cannot be saved. "Choos
 ui-project-save-as-title = Save the project as
 ui-project-data = Data in the project
 ui-project-embed = Include the data
-ui-project-embed-note = The data is copied into the project file. Anyone you give the file to can read it.
+# What each choice does. $names lists data by file name: "a.csv, b.csv" (F-300).
+ui-project-embed-note = Includes the data of: { $names }. Anyone you give the file to can read it.
+# Linked data that could not be verified is never copied (RFC-0002 §4).
+ui-project-embed-missing = Unavailable, so only linked: { $names }.
 ui-project-link = Link to the data files
-ui-project-link-note = The project keeps only where the files are, starting from its own folder, so it can hold folder names. It needs those files to stay where they are, unchanged. Anyone you give it to needs them too.
-# Data that came from no file, such as a function or recovered work.
-ui-project-data-always =
-    { $count ->
-        [one] One dataset came from no file, so it is saved in the project either way.
-       *[other] { $count } datasets came from no file, so they are saved in the project either way.
-    }
+ui-project-link-note = Links to: { $names }. The project keeps only where the files are, starting from its own folder, so it can hold folder names. It needs those files to stay where they are, unchanged. Anyone you give it to needs them too.
+# Data with no known file, such as a function or data kept in the project itself.
+ui-project-link-always = Included all the same, because there is no file to link to: { $names }.
+# Data a save would include or link although the spec plays none of it.
+ui-project-unused = The spec does not use: { $names }.
+ui-project-leave-out = To leave out data that the spec does not use, close it. Your files stay as they are.
 # Save met data that was never saved with this project.
 ui-project-data-title = Include the new data in { $name }?
+ui-project-data-none = There is no new data any more. Save changes the rest of the project.
 ui-project-data-body = The project has data that has not been saved with it before. Your choice is used for this save and the next ones. Data already saved stays as it is.
 ui-project-path = File
 ui-project-path-hint = The full path of the project file. It ends in .sonarithm.
@@ -1053,6 +1059,45 @@ ui-project-discard = Discard
 ui-project-unavailable = Unavailable data
 ui-project-relink = Check and relink this file
 ui-project-notes = Notes
+
+# The open data (F-300). $name is a file's name, never a path.
+ui-data-title = Open data
+# Two open files share a name, so each says which it is, in the order they were opened.
+ui-data-same = { $name } ({ $index } of { $total })
+# $current is whether the Plot and Table tabs show it.
+ui-data-rows =
+    { $current ->
+        [yes] { $rows ->
+            [one] One row. Shown now.
+           *[other] { $rows } rows. Shown now.
+        }
+       *[no] { $rows ->
+            [one] One row.
+           *[other] { $rows } rows.
+        }
+    }
+ui-data-show = Show
+ui-data-show-name = Show { $name }
+ui-data-close = Close
+ui-data-close-name = Close { $name }
+ui-data-closed = { $name } closed.
+ui-data-closed-shows = { $name } closed. { $other } is shown now.
+# The question before a close that loses something: one sentence for each thing lost.
+ui-data-close-title = Close { $name }?
+ui-data-loss-spec = The spec plays this data. It cannot make the sound again without it.
+ui-data-loss-corrections =
+    { $count ->
+        [one] Its correction is lost.
+       *[other] Its { $count } corrections are lost.
+    }
+ui-data-loss-calibration = Its calibration is lost.
+ui-data-loss-only-copy = SONARITHM knows no file to open it from again.
+# $saved is whether the project's file holds the data.
+ui-data-close-final =
+    { $saved ->
+        [yes] Undo does not bring it back. The project file keeps it until you save.
+       *[no] Undo does not bring it back.
+    }
 
 # Checking a linked file the project could not verify (RFC-0008 §6, ADR-0017). $rows is the
 # file's row count now, $total the one the project recorded.

@@ -12,7 +12,6 @@ import { SOURCE_LOCALE, createLocalizer } from "@sonarithm/i18n";
 import type { Outcome, ProjectPort } from "../src/project/flow.ts";
 import { ProjectFlow } from "../src/project/flow.ts";
 import {
-  dataChoice,
   plainMessage,
   projectNotes,
   recentEntries,
@@ -122,6 +121,11 @@ function setup(
 /** Lets the flow reach its next question. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+const shown = (flow: ProjectFlow) => {
+  const { project: now, prompt } = flow.snapshot();
+  return { project: now, prompt };
+};
+
 const kind = (flow: ProjectFlow) => flow.snapshot().prompt?.kind ?? null;
 
 const refusal = (code: string, message: string) =>
@@ -178,7 +182,7 @@ for (const [name, run] of [
     flow.answerUnsaved("cancel");
     assert.equal(await done, false);
     assert.deepEqual([calls, outcomes, replaced], [[], [], []]);
-    assert.deepEqual(flow.snapshot(), { project: CHANGED, prompt: null });
+    assert.deepEqual(shown(flow), { project: CHANGED, prompt: null });
   });
 
   test(`${name} goes on after Save, in that order, and after Don't save`, async () => {
@@ -404,11 +408,11 @@ test("the title and the state say unsaved changes in words", () => {
 test("outcomes are said by file name, with what is missing", () => {
   const say = (outcome: Outcome) => outcomeSpeech(t, outcome).text;
   assert.equal(
-    say({ kind: "saved", project: project(), draft: false }),
+    say({ kind: "saved", project: project(), draft: false, added: [] }),
     "Temperatures.sonarithm saved.",
   );
   assert.equal(
-    say({ kind: "saved", project: project(), draft: true }),
+    say({ kind: "saved", project: project(), draft: true, added: [] }),
     "Temperatures.sonarithm saved, without the edits in the Spec tab that are not applied.",
   );
   const missing = {
@@ -459,7 +463,7 @@ test("rfc_0002_15 Save asks once about new data, and Cancel writes nothing", asy
   flow.answerData(null);
   assert.equal(await done, false);
   assert.deepEqual([calls, outcomes], [[], []]);
-  assert.deepEqual(flow.snapshot(), { project: NEW_DATA, prompt: null });
+  assert.deepEqual(shown(flow), { project: NEW_DATA, prompt: null });
   done = flow.save();
   await settled();
   flow.answerData(false);
@@ -584,7 +588,12 @@ test("a save names the file it could not link to", () => {
   });
   // Polite, and an error: it is spoken with speech off too (keyboard §5.5).
   assert.deepEqual(
-    outcomeSpeech(t, { kind: "saved", project: saved, draft: false }),
+    outcomeSpeech(t, {
+      kind: "saved",
+      project: saved,
+      draft: false,
+      added: [],
+    }),
     {
       text: "Temperatures.sonarithm saved. No link to `a.csv`.",
       assertive: false,
@@ -592,7 +601,12 @@ test("a save names the file it could not link to", () => {
     },
   );
   assert.equal(
-    outcomeSpeech(t, { kind: "saved", project: project(), draft: false }).error,
+    outcomeSpeech(t, {
+      kind: "saved",
+      project: project(),
+      draft: false,
+      added: [],
+    }).error,
     undefined,
   );
 });
@@ -646,23 +660,4 @@ test("b05_t09 a project is called by the file that is open", () => {
   assert.equal(windowTitle(t, copied), "Copy of Old - SONARITHM");
   const recovered = project({ name: "Rainfall", fileName: null });
   assert.equal(windowTitle(t, recovered), "Rainfall - SONARITHM");
-});
-
-test("data that came from no file is never offered as a link", () => {
-  const data = (canLink: boolean) => ({
-    id: "d1",
-    name: "a",
-    linked: false,
-    canLink,
-    available: true,
-  });
-  assert.deepEqual(dataChoice(project()), { offered: false, always: 0 });
-  assert.deepEqual(dataChoice(project({ datasets: [data(false)] })), {
-    offered: false,
-    always: 1,
-  });
-  assert.deepEqual(
-    dataChoice(project({ datasets: [data(true), data(false)] })),
-    { offered: true, always: 1 },
-  );
 });

@@ -66,12 +66,18 @@ import { FileMenu } from "../project/FileMenu.tsx";
 import { nothingYet } from "../quick/model.ts";
 import { QuickSpecDialog } from "../quick/QuickSpecDialog.tsx";
 import { exploreReason, nextStep, playReason } from "../quick/speech.ts";
-import { keepFocusOn } from "../project/focus.ts";
+import { focusIfLost, keepFocusOn } from "../project/focus.ts";
 import { recentEntries, unavailable } from "../project/model.ts";
 import { PickDialog } from "../project/PickDialog.tsx";
 import { ProjectPanel } from "../project/ProjectPanel.tsx";
+import {
+  CloseDataDialog,
+  OpenDataList,
+  showButtonId,
+} from "../project/OpenData.tsx";
 import { ProjectPrompts } from "../project/ProjectPrompts.tsx";
 import { RelinkDialog, useRelink } from "../project/Relink.tsx";
+import { useOpenData } from "../project/useOpenData.ts";
 import { useProject } from "../project/useProject.ts";
 import { PointsView } from "../points/PointsView.tsx";
 import { SUMMARY_CODE } from "../points/model.ts";
@@ -169,8 +175,8 @@ export function App({
     stops.current += 1;
     void client?.call({ command: "stop_all" }).catch(() => undefined);
   });
-  // The dataset the Table tab shows: the first open one, until the project tree chooses
-  // (B03). Rust owns the list (09 §3).
+  // The dataset the workspace shows: the first open one at the start, then the one opened
+  // last or chosen in the Project region (F-300). Rust owns the list (09 §3).
   const [dataset, setDataset] = useState<DatasetSummary | null>(null);
   // Counts the projects the session has held (B05-T09): what follows the project is read
   // again at a new one.
@@ -477,6 +483,21 @@ export function App({
     },
   });
   const { flow, recent } = project;
+  // Every open dataset (F-300): the Project region lists them, and a save names them.
+  const openData = useOpenData({
+    client,
+    announcer,
+    project: project.project,
+    session,
+    saved: project.saved,
+    specText,
+    shown: dataset,
+    onClosed: (id, next) => {
+      // A compile that waits for corrections would read data that is gone.
+      if (readsDataset(specText, id)) recompiler.current?.cancel();
+      setDataset((shown) => (shown?.id === id ? next : shown));
+    },
+  });
   const [discarding, setDiscarding] = useState(false);
   useCommand("file.new", () => {
     void flow?.create();
@@ -663,6 +684,21 @@ export function App({
             }}
             onRelink={relinking.start}
           >
+            <OpenDataList
+              datasets={openData.datasets}
+              labels={openData.labels}
+              shown={dataset?.id ?? null}
+              onShow={setDataset}
+              onClose={(id) => {
+                openData.close(id, (next) => {
+                  focusIfLost(() =>
+                    next === null
+                      ? projectHeading.current
+                      : document.getElementById(showButtonId(next.id)),
+                  );
+                });
+              }}
+            />
             {dataset === null && (
               <p className={styles.status}>{t.format("ui-workspace-empty")}</p>
             )}
@@ -670,7 +706,10 @@ export function App({
         }
         workspace={
           <Tabs
-            selectedKey={workspaceTab}
+            // The Points tab goes when data that is not from a chart is shown.
+            selectedKey={
+              workspaceTab === "points" && !isChart ? "plot" : workspaceTab
+            }
             onSelectionChange={setWorkspaceTab}
             // The editor scrolls, not the workspace, so the tabs stay in view (F-236).
             fill={workspaceTab === "spec"}
@@ -933,6 +972,13 @@ export function App({
         flow={flow}
         project={project.project}
         prompt={project.prompt}
+        saved={project.saved}
+        data={openData}
+      />
+      {/* Over a save dialog, that one shows the question. */}
+      <CloseDataDialog
+        question={project.prompt === null ? openData.question : null}
+        onAnswer={openData.answer}
       />
       <Preferences
         client={client}

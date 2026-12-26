@@ -268,6 +268,23 @@ if (dataset !== null) datasets.set(dataset.id, dataset);
 const openDataset = (id: string): DatasetSummary | null =>
   id === dataset?.id ? dataset : (datasets.get(id) ?? null);
 
+/** Every open dataset, in the order they were opened. */
+const allOpen = (): DatasetSummary[] =>
+  [...datasets.keys()].flatMap((id) => openDataset(id) ?? []);
+/** Refuses a dataset that is not open, as the app core does. */
+function requireOpen(id: string): DatasetSummary {
+  const summary = openDataset(id);
+  if (summary !== null) return summary;
+  throw new IpcFailure({
+    code: "SNR-APP-002",
+    message: `No open dataset has the ID ${id}.`,
+    hint: null,
+    pointer: null,
+  });
+}
+const isChart = (summary: DatasetSummary | null) =>
+  summary?.diagnostics.some((d) => d.code === "SNR-ENG-385") === true;
+
 /** The extraction summary the mock says for an opened chart file (C01-T13). */
 const OPENED_CHART_SUMMARY =
   "36 points: 0 exact, 36 calibrated, 0 estimated, median confidence 0.99";
@@ -443,18 +460,19 @@ function correctionsState() {
 }
 
 /** The value on row `i`: the point's for a chart, else a made-up temperature. */
-function valueOn(i: number): number {
-  const chart = dataset?.diagnostics.some((d) => d.code === "SNR-ENG-385");
-  return (chart === true ? mockPoints[i]?.y : null) ?? 15 + (i % 7);
+function valueOn(id: string, i: number): number {
+  const chart = isChart(openDataset(id));
+  return (chart ? mockPoints[i]?.y : null) ?? 15 + (i % 7);
 }
 
 /** A table page of the mock dataset, encoded as the app core does (ADR-0017 §6). */
 function tablePage(args: {
+  readonly dataset: string;
   readonly offset: number;
   readonly limit: number;
   readonly sort: { readonly descending: boolean } | null;
 }): ArrayBuffer {
-  const total = dataset?.rows ?? 0;
+  const total = openDataset(args.dataset)?.rows ?? 0;
   const count = Math.max(0, Math.min(args.limit, total - args.offset));
   const index = Array.from({ length: count }, (_, i) =>
     args.sort?.descending === true
@@ -474,7 +492,7 @@ function tablePage(args: {
       {
         name: "temperature",
         dataType: "f64",
-        values: index.map(valueOn),
+        values: index.map((i) => valueOn(args.dataset, i)),
       },
       {
         name: "__snr_prov",
@@ -552,10 +570,11 @@ function moveCursor(
  * thins the rows rather than computing M4, which is enough for the cursor's tests.
  */
 function viewTile(
+  id: string,
   pxWidth: number,
   range: { readonly start: number; readonly end: number } | null,
 ): ArrayBuffer {
-  const total = dataset?.rows ?? 0;
+  const total = openDataset(id)?.rows ?? 0;
   // x is row / 10, so a range of x is a range of rows (B04-T07).
   const first = range === null ? 0 : Math.max(0, Math.ceil(range.start * 10));
   const last =
@@ -573,7 +592,7 @@ function viewTile(
     columns: [
       { name: "row", dataType: "i64", values: rows.map((r) => BigInt(r)) },
       { name: "x", dataType: "f64", values: rows.map((r) => r / 10) },
-      { name: "y", dataType: "f64", values: rows.map(valueOn) },
+      { name: "y", dataType: "f64", values: rows.map((r) => valueOn(id, r)) },
     ],
   });
 }
@@ -792,11 +811,11 @@ function sendClock(): void {
 const exporting = mockExport(emit, () => transport.loaded);
 /** The project commands and their events (B05-T09). */
 const project = mockProject({
-  dataset: () => dataset,
-  setDataset: (next) => {
-    dataset = next;
+  datasets: allOpen,
+  setDatasets: (next) => {
+    dataset = next.at(-1) ?? null;
     datasets.clear();
-    if (next !== null) datasets.set(next.id, next);
+    for (const summary of next) datasets.set(summary.id, summary);
   },
   spec: () => spec.text(),
   loadSpec: (text) => {
@@ -1040,19 +1059,25 @@ function audifyReadout(wanted: number | null) {
   };
 }
 
-/** The dataset a calibrated chart image opens as (C02-T10). */
+/** The charts read from a calibrated image: closing one loses its calibration. */
+const calibrated = new Set<string>();
+
+/** The dataset a calibrated chart image opens as (C02-T10): a new one, as on the host. */
 function applied() {
-  return {
-    reply: "dataset" as const,
-    ...(dataset ?? {
-      id: "d1",
-      name: "rain.png",
-      rows: 0,
-      fields: [],
-      diagnostics: [],
-      chartSpec: null,
-    }),
+  opened += 1;
+  const summary: DatasetSummary = {
+    id: `d${String(opened)}`,
     name: "rain.png",
+    rows: 36,
+    fields: ["time", "temperature"].map((name) => ({
+      name,
+      dataType: "Float64",
+      fieldType: name === "time" ? "temporal" : "quantitative",
+      role: null,
+      unit: null,
+      concept: null,
+    })),
+    chartSpec: null,
     diagnostics: [
       {
         severity: "info",
@@ -1064,6 +1089,10 @@ function applied() {
       },
     ],
   };
+  dataset = summary;
+  datasets.set(summary.id, summary);
+  calibrated.add(summary.id);
+  return { reply: "dataset" as const, ...summary };
 }
 
 const handlers: MockHandlers = {
@@ -1447,8 +1476,47 @@ const handlers: MockHandlers = {
   cursor_get: () => ({ reply: "cursor" as const, ...cursor }),
   dataset_list: () => ({
     reply: "datasets" as const,
-    datasets: [...datasets.keys()].flatMap((id) => openDataset(id) ?? []),
+    datasets: allOpen(),
   }),
+  // As the app core: the compiled Score stays, and a cursor on the data goes.
+  dataset_close: ({ args }) => {
+    requireOpen(args.id);
+    datasets.delete(args.id);
+    functions.delete(args.id);
+    if (dataset?.id === args.id) dataset = allOpen().at(-1) ?? null;
+    if (cursor.dataset === args.id) {
+      cursor = {
+        ...cursor,
+        seq: cursor.seq + 1,
+        dataset: null,
+        row: null,
+        path: [],
+        origin: null,
+        braille: null,
+      };
+      emit({ event: "cursor", ...cursor });
+    }
+    return { reply: "datasets" as const, datasets: allOpen() };
+  },
+  corrections_get: ({ args }) => {
+    const summary = requireOpen(args.dataset);
+    if (isChart(summary)) {
+      // The mock's corrections are the shown chart's; an image has its calibration too.
+      const calibration = calibrated.has(args.dataset) ? { axes: [] } : null;
+      return {
+        ...correctionsReply(),
+        dataset: args.dataset,
+        edits: args.dataset === dataset?.id ? mockEdits.length : 0,
+        text: JSON.stringify({ format: "sonarithm-corrections", calibration }),
+      };
+    }
+    throw new IpcFailure({
+      code: "SNR-APP-086",
+      message: `\`${summary.name}\` was not opened from a chart.`,
+      hint: null,
+      pointer: null,
+    });
+  },
   stop_all: () =>
     reply(
       transport.status === "playing"
@@ -1541,7 +1609,11 @@ const host = createMockTransport(handlers, {
         : new ArrayBuffer(0),
     view_get: (request) =>
       request.command === "view_get"
-        ? viewTile(request.args.pxWidth, request.args.range)
+        ? viewTile(
+            request.args.dataset,
+            request.args.pxWidth,
+            request.args.range,
+          )
         : new ArrayBuffer(0),
   },
 });
@@ -1686,6 +1758,11 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   /** Makes the next `times` requests of `command` for rows fail with `code`. */
   fail(command: string, times = 1, code = "SNR-DATA-001") {
     failing.set(command, { code, times });
+  },
+  /** Closes all data behind the UI's back, so its next close is refused. */
+  forgetData() {
+    datasets.clear();
+    dataset = null;
   },
   /** Drops files on the window, as the host forwards a native drop (C01-T13). */
   drop(paths: string[]) {
