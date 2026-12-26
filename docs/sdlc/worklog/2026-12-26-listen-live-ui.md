@@ -27,6 +27,11 @@
 | Closing the consent prompt gave the focus to "Select an item" for a moment | the dialog went back to its first form while it closed | it starts afresh when it opens |
 | The test that CodeMirror loads on demand failed each time | browsers keep 250 resource entries, and the development server had loaded 244 before the editor | the test asks for a larger buffer |
 
+## Checks
+
+- Browser tests in Chromium and WebKit: 617 of 622 passed in the full run, and 2 were skipped as before. The other 3 were tests: two used the removed `monitor()`, and one focused a button that was still disabled. They pass now, with every test of their two files.
+- 239 unit tests, lint, types and axe pass.
+
 ## Open
 
 - `loadScore()` in the mock host still loads a Score that no command made; the transport, scrub and points tests use it.

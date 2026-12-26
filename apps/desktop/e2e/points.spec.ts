@@ -9,6 +9,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { expectNoSeriousViolations } from "./axe.ts";
+import { startListening, stopListening } from "./live.ts";
 
 async function primary(page: Page): Promise<"Meta" | "Control"> {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
@@ -792,39 +793,10 @@ const HELD =
  */
 async function monitor(page: Page, on: boolean): Promise<void> {
   if (!on) {
-    await run(page, "Listen live");
-    await expect.poll(() => live(page)).toBe(false);
+    await stopListening(page);
     return;
   }
-  await run(page, "Connect to a live stream");
-  await page
-    .getByRole("dialog", { name: "Connect to a live stream" })
-    .getByRole("textbox", { name: "Address" })
-    .fill("ws://localhost:8080");
-  await page.keyboard.press("Enter");
-  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
-  await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  const button = page
-    .getByRole("group", { name: "ws://localhost:8080" })
-    .getByRole("button", { name: "Listen live" });
-  await expect(button).toBeFocused();
-  await page.evaluate(() => {
-    const rows = Array.from({ length: 10 }, (_, i) => ({ t: i, v: i % 3 }));
-    (
-      Reflect.get(window, "__SONARITHM_MOCK__") as {
-        arrive(id: string, rows: object[], overS: number): void;
-      }
-    ).arrive("s1", rows, 9);
-  });
-  await page.keyboard.press("Enter");
-  await page
-    .getByRole("dialog", { name: "Listen to ws://localhost:8080" })
-    .getByRole("button", { name: "Listen live" })
-    .press("Enter");
-  await expect(button).toBeFocused();
-  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await startListening(page);
   await run(page, "Undo");
   await expect
     .poll(() =>
@@ -838,6 +810,7 @@ async function monitor(page: Page, on: boolean): Promise<void> {
     )
     .not.toContain('"stream"');
 }
+
 /** Answers the question about the unsaved spec that listening has left. */
 const dontSave = (page: Page) =>
   page
