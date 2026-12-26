@@ -115,7 +115,8 @@ The contract has two halves (F-036):
 - **Silent transport.** A graph that makes no sound at the swap is not faded over, so playback that starts right after it keeps its full onset.
 - **Voice handover.** An event that both plans hold and that is sounding goes on in the new graph from the same phase, filter state and envelope, with the new plan's pitch, length and breakpoints. The old voice plays on under the crossfade in step with it, so the sound holds its level. Without this, a glide would restart, a mallet note would be struck again and an earcon would play again.
   - **Which event is the same:** on the track with the same ID, a note with the same instrument or an earcon of the same kind that starts at the same score frame (give or take one frame of rounding), and the glide or audification that is sounding, whose start moves with a live window.
-  - **Not handed over:** voices already fading out, an event that was ending and no longer is, and external (SoundFont) notes. The first two start part-way through under the crossfade; external notes stop, as after a seek.
+  - **Not handed over:** voices already fading out, an event that was ending and that the new plan makes longer, and external (SoundFont) notes. The first two start part-way through under the crossfade; external notes stop, as after a seek.
+  - **After a change of speed (F-287):** a release that has begun is finished as it was going, although the new plan at the new speed might not be there yet. A glide or audification whose release the change had brought forward, and that goes on in the next window, rises again from its level.
   - **Live cues and earcons** go on as they are.
   - **Real time:** voices are `Copy` and pools are preallocated, so nothing allocates. The search is bounded by the plans' tracks and voice pools.
 
