@@ -8,6 +8,7 @@ use sonarithm_core::{
 };
 
 use super::*;
+use crate::earcon::EarconSound;
 use crate::graph::{Cue, GainTarget, GraphConfig};
 use crate::plan::{Instrument, PlanConfig, RenderPlan};
 
@@ -237,6 +238,9 @@ fn a_plan_swap_does_not_restart_a_sounding_glide() {
 /// not struck again, and an earcon does not play again from its beginning.
 #[test]
 fn a_plan_swap_carries_on_notes_earcons_and_live_cues() {
+    /// A name, the graph played and swapped in, and a command sent just before.
+    type Case<'a> = (&'a str, &'a dyn Fn() -> Graph, Option<Command>);
+
     let mallet = || {
         let note = Note::new(Seconds(1.0), Seconds(0.8), Cents(0.0));
         one_track(
@@ -269,11 +273,16 @@ fn a_plan_swap_carries_on_notes_earcons_and_live_cues() {
         from_a_second(graph(), command, 1, swaps)
     };
     let sine = || graph(4);
-    let cases: [(&str, &dyn Fn() -> Graph, Option<Command>); 4] = [
+    let cases: [Case<'_>; 5] = [
         ("a mallet note", &mallet, None),
         ("a sine note", &sine, None),
         ("an earcon", &earcon, None),
         ("a live cue", &sine, Some(cue)),
+        (
+            "a live earcon",
+            &sine,
+            Some(Command::Earcon(EarconSound::Landmark)),
+        ),
     ];
     for (what, graph, command) in cases {
         assert_same_sound(
