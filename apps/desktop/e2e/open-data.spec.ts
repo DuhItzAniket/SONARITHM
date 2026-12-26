@@ -58,7 +58,18 @@ async function enter(page: Page, control: Locator): Promise<void> {
   await page.keyboard.press("Enter");
 }
 
+/**
+ * Waits until a closed dialog has given the focus back. That is about a tenth of a second
+ * later, and it would take the focus from a control that a test focuses before that, faster
+ * than any person.
+ */
+const givenBack = (page: Page) =>
+  expect
+    .poll(() => page.evaluate(() => document.activeElement !== document.body))
+    .toBe(true);
+
 async function openFile(page: Page, path: string): Promise<void> {
+  await givenBack(page);
   await press(page, "O");
   const field = page
     .getByRole("dialog", { name: "Open a project, data or chart file" })
@@ -67,6 +78,7 @@ async function openFile(page: Page, path: string): Promise<void> {
   await page.keyboard.type(path);
   await page.keyboard.press("Enter");
   await expect(field).toHaveCount(0);
+  await givenBack(page);
 }
 
 /** Makes a sound of the shown data with "Choose what to hear". */
@@ -79,6 +91,7 @@ async function choose(page: Page): Promise<void> {
   ).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(polite(page)).toContainText("Ready to play");
+  await givenBack(page);
 }
 
 const saveAs = (page: Page) =>
@@ -91,6 +104,7 @@ async function saveTo(page: Page, path: string): Promise<void> {
   await field.fill(path);
   await field.press("Enter");
   await expect(saveAs(page)).toHaveCount(0);
+  await givenBack(page);
 }
 
 test.beforeEach(async ({ page }) => {
