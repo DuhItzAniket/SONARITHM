@@ -251,8 +251,7 @@ impl App {
         }
         let mut settings = self.settings.clone();
         settings.active_profile = id;
-        self.store.save(&settings)?;
-        self.settings = settings;
+        self.change_settings(settings)?;
         self.transport.configure(self.output_config())?;
         self.notice_reserved_profile_keys();
         Ok(self.profile_list(&[]))
@@ -415,8 +414,7 @@ impl App {
         if self.settings.active_profile.as_deref() != Some(id.as_str()) {
             let mut settings = self.settings.clone();
             settings.active_profile = Some(id);
-            self.store.save(&settings)?;
-            self.settings = settings;
+            self.change_settings(settings)?;
         }
         self.compile()
     }

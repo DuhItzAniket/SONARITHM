@@ -1199,8 +1199,19 @@ pub enum SettingsNotice {
     },
     /// A project's profile sets keys, which are never applied (keyboard §13).
     ProjectKeys,
-    /// The settings could not be written.
+    /// The settings could not be written. Changes last until the app closes.
     NotSaved,
+}
+
+impl SettingsNotice {
+    /// Whether it says that changes to the settings last only until the app closes.
+    pub(crate) fn unsaved(&self) -> bool {
+        match self {
+            Self::Restored { kept, .. } | Self::Reset { kept, .. } => !kept,
+            Self::Newer | Self::Unreadable | Self::NotSaved => true,
+            Self::KeysRefused { .. } | Self::ProjectKeys => false,
+        }
+    }
 }
 
 /// Where refused keys were set.

@@ -118,7 +118,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-26 | No protocol change: filters will also take out the excluded series' markers and insight cues ("Filters and playback"; [RFC-0009](../rfcs/0009-echometric-insights-in-the-score.md) §3, task C05-T14, implemented 2026-12-26). Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | No new field, command or event: an announcement is also `muted` when it repeats an alarm that is still on, or is a hidden stream's notice ("Modality toggles"; keyboard §9.1). Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | No protocol change: after `project_save_as`, `ProjectSummary.name` follows the new file when it was "Untitled" or the old file's name (RFC-0002 §15). Approved by the coordinator under the owner's delegation |
-| 2026-12-26 | `settings_notices` added, with the `settings_notices` reply, and `notice` in the `settings_notice` event ("Settings notices"; F-239, F-286, task B01-T08). A settings file that cannot be used is kept before it is replaced. Approved by the coordinator under the owner's delegation, 2026-12-26; additive |
+| 2026-12-26 | `settings_notices` added, with the `settings_notices` reply, and `notice` in the `settings_notice` event ("Settings notices"; F-239, F-286, task B01-T08). A settings file that cannot be used is kept before it is replaced, and changes that cannot be saved apply for the session instead of failing. Approved by the coordinator under the owner's delegation, 2026-12-26; additive |
 
 #### Cursor
 
@@ -470,6 +470,8 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 | `not_saved` | none | The settings could not be written | `SNR-APP-010` |
 
 **The kept copy.** A settings file that cannot be used is copied before anything replaces it: to `settings.damaged.json` in the same folder, then `settings.damaged-2.json` up to `-5`. Each copy is written in full and read back before it gets its name. The same bytes are kept once, and with five copies a new one replaces the last, so the first survives. `keptAs` is the copy's file name, never its folder (§7), or `null` when `kept` is `false`; then the file has not been replaced, and each save tries the copy again first. A file that cannot be read is tried again for up to 450 ms.
+
+**Changes that cannot be saved apply for the session.** `settings_set`, `device_select`, `modality_toggle`, `choices_reset`, `profile_activate` and `profile_flip_polarity` used to fail when the settings file could not be written, so with a newer file on disk nobody could turn speech off. They now take effect until the app closes, and refuse only values that cannot be used. That changes will not last is said once: by `restored` or `reset` with `kept: false`, `newer` or `unreadable` at the start, or else by `not_saved` at the first change that could not be saved. It is said again only after a save has worked in between.
 
 #### Meter frames
 
