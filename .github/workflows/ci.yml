@@ -377,14 +377,14 @@ jobs:
       matrix:
         # Playwright's --shard=N/total puts every E2E test in exactly one shard. To add a
         # shard, extend this list; nothing else changes.
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
     permissions:
       contents: read
-    # In one job, 861 E2E tests took 32 minutes (run 51952088769): Chromium 8, WebKit 10 and
-    # Firefox 12.5. For 1008 tests, three shards should take about 12, 13 and 15 minutes.
+    # In three shards, 1011 E2E tests took 10, 12 and 18 minutes (run 51988818704). From the
+    # same test times, four should take about 9, 7, 10 and 14.
     timeout-minutes: 30
     env:
       # Firefox refuses to start when $HOME belongs to another user (the runner's).
@@ -399,8 +399,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The `packages/ui` tests (2 minutes) run once, in shard 1, whose E2E tests are Chromium's
-      # and the quickest.
+      # The `packages/ui` tests (2 minutes) run once, in shard 1, whose E2E tests are all
+      # in Chromium, the quickest browser.
       # Every Storybook story renders and passes axe (a violation fails its test).
       - if: matrix.shard == 1
         run: pnpm -C packages/ui test:stories
