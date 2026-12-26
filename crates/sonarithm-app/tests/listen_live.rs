@@ -180,6 +180,33 @@ fn sdr_38_a_live_sound_is_single_notes_or_continuous() {
     assert_eq!(mark(&mut h), "glide");
 }
 
+/// B05's real-app run: someone who opens the setup again, as the notice about the range says,
+/// finds what they chose, and the range of the data. Another stream starts afresh.
+#[test]
+fn sdr_38_the_setup_of_a_played_stream_starts_with_its_sound() {
+    let mut h = Harness::new("listen-live-again");
+    let file = h.follow("sensor.ndjson");
+    let _feed = FileFeed::start(&file, 50.0);
+    let first = h.suggestion("s1")["suggested"].clone();
+    // Fifty rows a second are heard as one continuous sound, along the time.
+    assert_eq!(
+        (&first["mark"], &first["time"], &first["events"]),
+        (&json!("glide"), &json!("t"), &json!(false))
+    );
+    let chosen = json!({
+        "y": "v", "time": null, "domain": [-50, 50], "events": true, "mark": "tone"
+    });
+    h.spec_live("s1", &chosen).unwrap();
+    let again = h.suggestion("s1")["suggested"].clone();
+    for key in ["y", "time", "events", "mark"] {
+        assert_eq!(again[key], chosen[key], "{key}: {again}");
+    }
+    assert!(again["domain"][1].as_f64().unwrap() < 5.0, "{again}");
+    // Undone, the choice is gone with the spec.
+    h.ok(&json!({ "command": "history_undo" }));
+    assert_eq!(h.suggestion("s1")["suggested"]["mark"], "glide");
+}
+
 /// Finding 2: the setup's domain is in the spec, whatever the caller leaves out.
 #[test]
 fn listen_live_2_a_live_spec_has_a_fixed_domain() {

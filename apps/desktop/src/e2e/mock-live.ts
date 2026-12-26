@@ -181,6 +181,35 @@ export function mockLive(session: LiveSession): MockLive {
       (source.topic ?? null) === stream.topic
     );
   };
+  /** A setup that is opened again starts with what the spec plays, in the data's range. */
+  const again = (
+    stream: StreamInfo,
+    suggested: LiveSound | null,
+    fields: readonly StreamFieldInfo[],
+  ): LiveSound | null => {
+    const text = session.spec();
+    if (suggested === null || text === null || !plays(stream, text)) {
+      return suggested;
+    }
+    const spec = JSON.parse(text) as {
+      readonly substrate?: { readonly time?: { readonly field?: string } };
+      readonly tracks: readonly {
+        readonly mark: string;
+        readonly channels: { readonly pitch?: { readonly field?: string } };
+      }[];
+      readonly analysis?: unknown;
+    };
+    const [track, second] = spec.tracks;
+    const y = track?.channels.pitch?.field;
+    const domain = fields.find(({ name }) => name === y)?.domain;
+    const mark = track?.mark;
+    if (second !== undefined || y === undefined || domain == null) {
+      return suggested;
+    }
+    if (mark !== "tone" && mark !== "glide") return suggested;
+    const time = spec.substrate?.time?.field ?? null;
+    return { y, time, domain, events: spec.analysis !== undefined, mark };
+  };
   const unknown = (id: string) =>
     refuse("SNR-APP-070", `No open stream has the ID ${id}.`);
   const find = (id: string) => streams.find((s) => s.id === id) ?? unknown(id);
@@ -356,7 +385,7 @@ export function mockLive(session: LiveSession): MockLive {
         rows: feed.rows.length,
         rowsPerS: feed.overS >= 1 ? (feed.rows.length - 1) / feed.overS : null,
         fields: [...fields],
-        suggested: suggest(feed, fields),
+        suggested: again(find(args.id), suggest(feed, fields), fields),
       };
     },
     spec_live: ({ args }) => {

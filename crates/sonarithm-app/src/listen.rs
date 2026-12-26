@@ -16,7 +16,8 @@ use arrow_array::{Array, BooleanArray, Float64Array};
 use serde_json::{Value, json};
 use sonarithm::Snapshot;
 use sonarithm_spec::data::Transport;
-use sonarithm_spec::{Mark, Source};
+use sonarithm_spec::sections::{Cue, Detector};
+use sonarithm_spec::{Mark, Pace, Source};
 use sonarithm_stream::ConnectionState;
 
 use crate::codes;
@@ -290,10 +291,14 @@ pub(crate) fn describe(
     rows: Option<&Snapshot>,
     arrivals: &Arrivals,
     preferred: Option<LiveMark>,
+    playing: Option<LiveSound>,
 ) -> StreamFieldsInfo {
     let fields = rows.map_or_else(Vec::new, |rows| read(rows, arrivals));
     let mark = mark(None, preferred, arrivals.rate());
-    let suggested = suggest(&fields, mark).filter(|_| arrivals.settled());
+    let suggested = playing
+        .and_then(|sound| chosen_before(sound, &fields))
+        .or_else(|| suggest(&fields, mark))
+        .filter(|_| arrivals.settled());
     StreamFieldsInfo {
         id,
         rows: rows.map_or(0, Snapshot::num_rows),
@@ -303,7 +308,7 @@ pub(crate) fn describe(
     }
 }
 
-/// How a value is heard: as the listener chose in the setup, else as the profile prefers
+/// How a value is heard: as the listener chose in the setup, or before, else as the profile prefers
 /// (SDR-38), else single notes up to [`TONES_UP_TO`] rows a second and one continuous sound
 /// above (SDR-19).
 fn mark(chosen: Option<LiveMark>, preferred: Option<LiveMark>, rate: Option<f64>) -> LiveMark {
@@ -311,6 +316,52 @@ fn mark(chosen: Option<LiveMark>, preferred: Option<LiveMark>, rate: Option<f64>
         Some(rate) if rate > TONES_UP_TO => LiveMark::Glide,
         _ => LiveMark::Tone,
     })
+}
+
+/// What `text`, a spec that plays a stream, lets be heard, as far as the setup can show it:
+/// `None` for one with several tracks or another mark, which was written by hand. Its domain
+/// is not read, because the setup takes that from the data.
+pub(crate) fn sound_of(text: &str) -> Option<LiveSound> {
+    let spec = sonarithm_spec::parse(text).ok()?;
+    let [track] = spec.tracks.as_slice() else {
+        return None;
+    };
+    let mark = match track.mark {
+        Mark::Tone => LiveMark::Tone,
+        Mark::Glide => LiveMark::Glide,
+        _ => return None,
+    };
+    let time = spec.substrate.and_then(|substrate| substrate.time);
+    Some(LiveSound {
+        y: track.channels.pitch.as_ref()?.field.clone()?,
+        // Any other pace plays the rows as they arrive.
+        time: time
+            .filter(|time| matches!(time.pace, Some(Pace::SecondsPerUnit(_))))
+            .and_then(|time| time.field),
+        domain: [0.0; 2],
+        events: spec.analysis.is_some_and(|analysis| {
+            analysis.detect == [Detector::Outliers]
+                && matches!(analysis.cue, None | Some(Cue::Earcon))
+        }),
+        mark: Some(mark),
+    })
+}
+
+/// `playing`, what the session's spec plays of this stream, with the range of what has come:
+/// someone who sets it up again keeps what they chose. `None` when the stream does not have
+/// its fields.
+fn chosen_before(playing: LiveSound, fields: &[Read]) -> Option<LiveSound> {
+    let of = |name: &str| {
+        fields
+            .iter()
+            .find(|read| read.info.name == name)
+            .and_then(|read| read.info.domain)
+    };
+    let domain = of(&playing.y)?;
+    if let Some(time) = &playing.time {
+        of(time)?;
+    }
+    Some(LiveSound { domain, ..playing })
 }
 
 /// The first field with numbers that moves both ways, along the time if there is one. A
@@ -771,6 +822,7 @@ mod tests {
             Some(&rows(&messages)),
             &arrived(12, 1.0),
             None,
+            None,
         );
         assert_eq!(info.rows, 12);
         assert!((info.rows_per_s.unwrap() - 1.0).abs() < 1e-9);
@@ -799,6 +851,7 @@ mod tests {
             Some(&rows(&messages)),
             &arrived(10, 1.0),
             None,
+            None,
         );
         assert_eq!(field(&info, "at").kind, StreamFieldKind::Text);
         assert_eq!(field(&info, "ok").kind, StreamFieldKind::Boolean);
@@ -811,21 +864,21 @@ mod tests {
     #[test]
     fn listen_live_setup_suggests_nothing_without_numbers_or_before_it_can_tell() {
         let text = rows(&[json!({ "state": "open" }), json!({ "state": "shut" })]);
-        let info = describe("s1".to_owned(), Some(&text), &arrived(20, 1.0), None);
+        let info = describe("s1".to_owned(), Some(&text), &arrived(20, 1.0), None, None);
         assert_eq!(info.suggested, None);
-        let none = describe("s1".to_owned(), None, &Arrivals::default(), None);
+        let none = describe("s1".to_owned(), None, &Arrivals::default(), None, None);
         assert_eq!((none.rows, none.fields.len()), (0, 0));
         assert_eq!((none.rows_per_s, none.suggested), (None, None));
         // The first row alone does not tell the time from the value…
         let one = rows(&[json!({ "v": 3.0 })]);
         let mut first = arrived(1, 1.0);
         assert_eq!(
-            describe("s1".to_owned(), Some(&one), &first, None).suggested,
+            describe("s1".to_owned(), Some(&one), &first, None, None).suggested,
             None
         );
         // …but nobody waits more than ten seconds.
         first.observe(11.0, 1, ConnectionState::Connected);
-        let suggested = describe("s1".to_owned(), Some(&one), &first, None).suggested;
+        let suggested = describe("s1".to_owned(), Some(&one), &first, None, None).suggested;
         assert_eq!(suggested.unwrap().domain, [2.0, 4.0]);
     }
 
@@ -914,7 +967,7 @@ mod tests {
     #[test]
     fn listen_live_2_the_spec_always_writes_the_domain() {
         for time in [None, Some("t")] {
-            let fields = describe("s1".to_owned(), None, &Arrivals::default(), None);
+            let fields = describe("s1".to_owned(), None, &Arrivals::default(), None, None);
             let text = spec_text(&file(), &sound(time), &fields, None).unwrap();
             assert!(crate::live::plan(&text).is_ok(), "{text}");
             let spec = spec(&text);
@@ -930,7 +983,7 @@ mod tests {
     #[test]
     fn listen_live_4_the_pace_and_the_mark_follow_the_stream() {
         let written = |time: Option<&str>, every: f64, preferred| {
-            let fields = describe("s1".to_owned(), None, &arrived(40, every), None);
+            let fields = describe("s1".to_owned(), None, &arrived(40, every), None, None);
             let spec = spec(&spec_text(&file(), &sound(time), &fields, preferred).unwrap());
             (
                 spec["substrate"]["time"]["pace"].clone(),
@@ -968,7 +1021,13 @@ mod tests {
             (0.1, Some(tone), tone),
             (0.5, Some(glide), glide),
         ] {
-            let fields = describe("s1".to_owned(), Some(&rows), &arrived(40, every), preferred);
+            let fields = describe(
+                "s1".to_owned(),
+                Some(&rows),
+                &arrived(40, every),
+                preferred,
+                None,
+            );
             let mark = |mark: Option<LiveMark>| {
                 let sound = LiveSound {
                     mark,
@@ -990,9 +1049,82 @@ mod tests {
         }
     }
 
+    /// SDR-38: a setup that is opened again starts with what was chosen before, in the range of
+    /// what has come since. A spec that the setup cannot show is no choice.
+    #[test]
+    fn sdr_38_a_setup_starts_again_with_what_was_chosen() {
+        let messages: Vec<Value> = (0_u32..12)
+            .map(|n| json!({ "t": f64::from(n), "a": f64::from(n % 4), "b": f64::from(n % 5) }))
+            .collect();
+        let rows = rows(&messages);
+        let arrivals = arrived(12, 1.0);
+        let info = |playing| {
+            describe(
+                "s1".to_owned(),
+                Some(&rows),
+                &arrivals,
+                Some(LiveMark::Tone),
+                playing,
+            )
+        };
+        let first = info(None).suggested.unwrap();
+        assert_eq!((first.y.as_str(), first.mark), ("a", Some(LiveMark::Tone)));
+        let chosen = LiveSound {
+            y: "b".to_owned(),
+            time: None,
+            domain: [1.0, 2.0],
+            events: true,
+            mark: Some(LiveMark::Glide),
+        };
+        let text = spec_text(&file(), &chosen, &info(None), None).unwrap();
+        let again = info(sound_of(&text)).suggested.unwrap();
+        let expected = LiveSound {
+            domain: field(&info(None), "b").domain.unwrap(),
+            ..chosen.clone()
+        };
+        assert_eq!(again, expected);
+        // With a time it is kept too.
+        let timed = LiveSound {
+            time: Some("t".to_owned()),
+            events: false,
+            ..chosen
+        };
+        let text = spec_text(&file(), &timed, &info(None), None).unwrap();
+        let again = info(sound_of(&text)).suggested.unwrap();
+        assert_eq!((again.time.as_deref(), again.events), (Some("t"), false));
+
+        // Written by hand: more tracks, another mark, or fields that the stream does not have.
+        let written: Value = serde_json::from_str(&text).unwrap();
+        let by_hand = |change: &dyn Fn(&mut Value)| {
+            let mut spec = written.clone();
+            change(&mut spec);
+            info(sound_of(&spec.to_string())).suggested.unwrap()
+        };
+        assert_eq!(
+            by_hand(&|spec| {
+                let mut second = spec["tracks"][0].clone();
+                second["id"] = json!("second");
+                spec["tracks"].as_array_mut().unwrap().push(second);
+            }),
+            first
+        );
+        assert_eq!(
+            by_hand(&|spec| spec["tracks"][0]["mark"] = json!("grain")),
+            first
+        );
+        assert_eq!(
+            by_hand(&|spec| spec["tracks"][0]["channels"]["pitch"]["field"] = json!("gone")),
+            first
+        );
+        assert_eq!(
+            by_hand(&|spec| spec["substrate"]["time"]["field"] = json!("gone")),
+            first
+        );
+    }
+
     #[test]
     fn listen_live_chimes_are_the_outliers_detector() {
-        let fields = describe("s1".to_owned(), None, &Arrivals::default(), None);
+        let fields = describe("s1".to_owned(), None, &Arrivals::default(), None, None);
         let text = |events| {
             let sound = LiveSound {
                 events,
@@ -1007,7 +1139,7 @@ mod tests {
     #[test]
     fn a_sound_the_stream_cannot_play_is_refused_by_name() {
         let rows = rows(&[json!({ "v": 1.0, "name": "a" })]);
-        let fields = describe("s1".to_owned(), Some(&rows), &arrived(1, 1.0), None);
+        let fields = describe("s1".to_owned(), Some(&rows), &arrived(1, 1.0), None, None);
         let refusal = |sound: LiveSound| {
             let err = spec_text(&file(), &sound, &fields, None).unwrap_err();
             assert_eq!(err.code, "SNR-APP-073");

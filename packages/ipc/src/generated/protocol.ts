@@ -2826,7 +2826,9 @@ fields: Array<StreamFieldInfo>,
 /**
  * What the setup starts with. `None` when no field has numbers, and until rows have
  * come long enough to tell how fast and which field is the time: about 2 seconds, at
- * most 10 after the first row. A setup that fills its fields once waits for it.
+ * most 10 after the first row. A setup that fills its fields once waits for it. When the
+ * session's spec plays this stream already, it is what that spec plays, in the range of
+ * what has come; not for a spec the setup cannot show, such as one with two tracks.
  */
 suggested: LiveSound | null, };
 

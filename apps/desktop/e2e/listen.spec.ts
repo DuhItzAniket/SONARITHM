@@ -938,3 +938,45 @@ test("listen_live_a_fast_stream_starts_with_one_continuous_sound", async ({
   await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
   expect((await spec(page))?.tracks[0]?.mark).toBe("glide");
 });
+
+test("listen_live_the_setup_starts_again_with_what_was_chosen", async ({
+  page,
+}) => {
+  await connect(page, URL);
+  await expect(listenLive(page)).toBeFocused();
+  const both = rows().map((row, i) => ({ ...row, heat: 20 + (i % 3) }));
+  await mock(page, "arrive", "s1", both, 9);
+  await page.keyboard.press("Enter");
+  const dialog = setup(page);
+  const value = dialog.getByRole("button", { name: /Value to hear/ });
+  await expect(value).toContainText("load");
+  await value.press("Enter");
+  await page.getByRole("option", { name: "heat" }).press("Enter");
+  await dialog.getByRole("radio", { name: "Single notes" }).focus();
+  await page.keyboard.press("ArrowDown");
+  await dialog
+    .getByRole("switch", { name: "Chime for unusual values" })
+    .press("Space");
+  await type(dialog.getByRole("textbox", { name: "Highest value" }), "21");
+  await dialog.getByRole("button", { name: "Listen live" }).press("Enter");
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
+  // As the notice about the range says.
+  await run(page, "Set up live listening");
+  await expect(value).toContainText("heat");
+  await expect(
+    dialog.getByRole("radio", { name: "One continuous sound" }),
+  ).toBeChecked();
+  await expect(
+    dialog.getByRole("switch", { name: "Chime for unusual values" }),
+  ).toBeChecked();
+  // The range is the data's, which is why the setup was opened.
+  await expect(
+    dialog.getByRole("textbox", { name: "Highest value" }),
+  ).toHaveValue("22");
+  await dialog.getByRole("button", { name: "Listen live" }).press("Enter");
+  await expect(dialog).toHaveCount(0);
+  expect((await spec(page))?.tracks[0]).toMatchObject({
+    mark: "glide",
+    channels: { pitch: { field: "heat", scale: { domain: [20, 22] } } },
+  });
+});
