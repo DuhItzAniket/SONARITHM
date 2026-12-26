@@ -209,6 +209,9 @@ pub struct Loaded {
     /// Info diagnostics for every inference, warnings for every value that was changed or
     /// ignored, in a deterministic order.
     pub diagnostics: Diagnostics,
+    /// The columns kept as text because their numbers, such as `1,234`, could be 1234 or
+    /// 1.234 (`SNR-DATA-038`), in the source's order.
+    pub unsettled_numbers: Vec<String>,
 }
 
 /// Reads a source held in memory. `locator` names it in diagnostics and in the bundle's
@@ -227,8 +230,14 @@ pub fn read_bytes(
 ) -> Result<Loaded, DataError> {
     options.limits.check_bytes(bytes.len())?;
     let name = table_name(locator);
+    let mut unsettled_numbers = Vec::new();
     let (table, diagnostics) = match format {
-        Format::Csv | Format::Tsv => self::csv::read_csv(bytes, &name, format, options)?,
+        Format::Csv | Format::Tsv => {
+            let (table, diagnostics, unsettled) =
+                self::csv::read_csv(bytes, &name, format, options)?;
+            unsettled_numbers = unsettled;
+            (table, diagnostics)
+        }
         Format::Json | Format::Ndjson => self::json::read_json(bytes, &name, format, options)?,
         #[cfg(feature = "xlsx")]
         Format::Xlsx | Format::Ods => self::spreadsheet::read_sheet(bytes, format, options)?,
@@ -244,7 +253,11 @@ pub fn read_bytes(
         Format::Xlsx | Format::Ods => return Err(DataError::UnsupportedFormat { format }),
     };
     let source = SourceDescriptor::new(SourceKind::File(format), locator, format.as_str());
-    finish(&table, diagnostics, source, options)
+    let loaded = finish(&table, diagnostics, source, options)?;
+    Ok(Loaded {
+        unsettled_numbers,
+        ..loaded
+    })
 }
 
 /// Reads Arrow data handed over in memory, such as a data frame from Python through the
@@ -532,6 +545,7 @@ fn finish(
     Ok(Loaded {
         bundle: DataBundle::single(options.bundle, source, table),
         diagnostics,
+        unsettled_numbers: Vec::new(),
     })
 }
 

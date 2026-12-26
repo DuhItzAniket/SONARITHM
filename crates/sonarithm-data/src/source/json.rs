@@ -178,9 +178,10 @@ pub(super) fn read_json(
     );
     let text_options = TextOptions {
         decimal_comma: false,
+        unsettled_commas: false,
         date_format: json.date_format.clone(),
     };
-    let table = text_table(
+    let (table, _) = text_table(
         name,
         &names,
         &columns,

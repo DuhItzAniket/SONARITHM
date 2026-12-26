@@ -54,8 +54,11 @@ pub struct CsvOptions {
     pub header: Option<bool>,
     /// The text encoding as a WHATWG label, such as `windows-1252`; detected when `None`.
     pub encoding: Option<String>,
-    /// Read `,` as the decimal separator (10 §2: locale-aware decimals are opt-in).
-    pub decimal_comma: bool,
+    /// What a comma in a number is (10 §2: locale-aware decimals are opt-in): `true` for
+    /// the decimal separator, `false` for a thousands separator. `None`, the default, reads
+    /// it as a thousands separator too, but keeps a column as text (`SNR-DATA-038`) when
+    /// its numbers, such as `1,234`, could be either and commas do not separate the fields.
+    pub decimal_comma: Option<bool>,
     /// A `strftime`-style format for dates that are not ISO-8601, such as `%d.%m.%Y`.
     pub date_format: Option<String>,
 }
@@ -91,7 +94,15 @@ impl CsvOptions {
     /// The same options reading `,` as the decimal separator.
     #[must_use]
     pub fn with_decimal_comma(mut self) -> Self {
-        self.decimal_comma = true;
+        self.decimal_comma = Some(true);
+        self
+    }
+
+    /// The same options reading `,` in a number as a thousands separator in every column,
+    /// also where it could be a decimal one.
+    #[must_use]
+    pub fn with_thousands_comma(mut self) -> Self {
+        self.decimal_comma = Some(false);
         self
     }
 
@@ -101,29 +112,38 @@ impl CsvOptions {
         self.date_format = Some(format.into());
         self
     }
+
+    /// How the values are read when `delimiter` separates them. Where it is a comma, a
+    /// quoted `"1,234"` is hardly a decimal number, so nothing is unsettled.
+    fn text_options(&self, delimiter: u8) -> TextOptions {
+        TextOptions {
+            decimal_comma: self.decimal_comma == Some(true),
+            unsettled_commas: self.decimal_comma.is_none() && delimiter != b',',
+            date_format: self.date_format.clone(),
+        }
+    }
 }
 
-/// Reads CSV or TSV into a table and the diagnostics that describe what was assumed.
+/// Reads CSV or TSV into a table, the diagnostics that describe what was assumed, and the
+/// names of the columns kept as text because of their commas.
 pub(super) fn read_csv(
     bytes: &[u8],
     name: &str,
     format: Format,
     options: &ReadOptions,
-) -> Result<(Table, Diagnostics), DataError> {
+) -> Result<(Table, Diagnostics, Vec<String>), DataError> {
     let csv = &options.csv;
     let mut diagnostics = Diagnostics::new();
     let (text, notes) = decode(bytes, csv.encoding.as_deref())?;
     diagnostics.extend(notes);
     let delimiter = delimiter(csv, format, &text)?;
-    let text_options = TextOptions {
-        decimal_comma: csv.decimal_comma,
-        date_format: csv.date_format.clone(),
-    };
+    let text_options = csv.text_options(delimiter);
     let Some(mut parsed) = parse(&text, delimiter, format, options)? else {
         let schema = Arc::new(Schema::empty());
         return Ok((
             Table::new(options.table, name, schema, Vec::new())?,
             diagnostics,
+            Vec::new(),
         ));
     };
     let first_record = std::mem::take(&mut parsed.first);
@@ -144,7 +164,7 @@ pub(super) fn read_csv(
         width: names.len(),
         rows: parsed.rows,
     };
-    let table = text_table(
+    let (table, unsettled) = text_table(
         name,
         &names,
         &parsed.columns,
@@ -153,7 +173,7 @@ pub(super) fn read_csv(
         &mut diagnostics,
     )?;
     diagnostics.extend(dialect_diagnostics(&shape, &parsed, renamed, options));
-    Ok((table, diagnostics))
+    Ok((table, diagnostics, unsettled))
 }
 
 /// The delimiter: the option, tab for TSV, or a sniffed one.
@@ -518,10 +538,7 @@ mod tests {
 
     #[test]
     fn semicolon_delimiters_with_decimal_commas() {
-        let csv = CsvOptions {
-            decimal_comma: true,
-            ..CsvOptions::default()
-        };
+        let csv = CsvOptions::new().with_decimal_comma();
         let (table, _) = read_with("a;b\n1,5;2\n2,5;3\n".as_bytes(), csv);
         let a = table.column("a").unwrap();
         assert_eq!(
@@ -540,7 +557,41 @@ mod tests {
             let temp = table.column("temp").unwrap();
             assert_eq!(temp.data_type(), &DataType::Utf8, "{text}");
             assert_eq!(temp.as_string::<i32>().value(0), "1,234");
+            assert_eq!(loaded.unsettled_numbers, ["temp"]);
+            let warning = loaded
+                .diagnostics
+                .iter()
+                .find(|d| d.code.as_str() == "SNR-DATA-038")
+                .unwrap();
+            assert!(warning.message.contains("`temp`"), "{}", warning.message);
         }
+    }
+
+    #[test]
+    fn commas_that_are_declared_or_settled_give_numbers() {
+        let text = "t;temp\n1;1,234\n2;950\n";
+        for (csv, first) in [
+            (CsvOptions::new().with_decimal_comma(), 1.234),
+            (CsvOptions::new().with_thousands_comma(), 1234.0),
+        ] {
+            let (table, codes) = read_with(text.as_bytes(), csv);
+            let temp = table.column("temp").unwrap();
+            let value = match temp.data_type() {
+                DataType::Int64 => temp.as_primitive::<Int64Type>().value(0).to_string(),
+                _ => temp.as_primitive::<Float64Type>().value(0).to_string(),
+            };
+            assert_eq!(value, first.to_string());
+            assert_eq!(codes, ["SNR-DATA-010"]);
+        }
+        // Between commas, a quoted comma separates thousands, as before.
+        let (table, codes) = read("t,temp\n1,\"1,234\"\n2,950\n");
+        let temp = table.column("temp").unwrap();
+        assert_eq!(temp.as_primitive::<Int64Type>().value(0), 1234);
+        assert_eq!(codes, ["SNR-DATA-010"]);
+        // The first row is still told from a header when the column stays text.
+        let (table, codes) = read("1;1,234;a\n2;2,500;b\n");
+        assert_eq!((table.num_rows(), table.num_fields()), (2, 3));
+        assert!(codes.iter().any(|c| c == "SNR-DATA-038"), "{codes:?}");
     }
 
     #[test]
@@ -636,6 +687,12 @@ mod tests {
         let options: CsvOptions =
             serde_json::from_str(r#"{"delimiter": ";", "decimalComma": true}"#).unwrap();
         assert_eq!(options.delimiter, Some(';'));
+        assert_eq!(
+            options,
+            CsvOptions::new().with_delimiter(';').with_decimal_comma()
+        );
+        let options: CsvOptions = serde_json::from_str(r#"{"decimalComma": false}"#).unwrap();
+        assert_eq!(options, CsvOptions::new().with_thousands_comma());
         assert!(serde_json::from_str::<CsvOptions>(r#"{"delim": ";"}"#).is_err());
     }
 
