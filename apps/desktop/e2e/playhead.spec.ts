@@ -7,7 +7,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { expectNoSeriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 import { startListening, stopListening } from "./live.ts";
 
 interface Mock {
@@ -118,7 +118,6 @@ test.beforeEach(async ({ page }) => {
 
 test("b04_t04_the_playhead_stands_at_the_x_value_that_is_heard", async ({
   page,
-  browserName,
 }) => {
   await expect(head(page)).toBeHidden();
   await load(page, UNEVEN);
@@ -132,7 +131,7 @@ test("b04_t04_the_playhead_stands_at_the_x_value_that_is_heard", async ({
       Math.abs((await left(page, "playhead")) - (await left(page, "cursor"))),
     )
     .toBeLessThan(1);
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   // Presentational: no name, no Tab stop.
   await expect(head(page)).not.toHaveAttribute("tabindex");
 

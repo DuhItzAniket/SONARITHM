@@ -6,7 +6,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { expectNoSeriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 
 interface Mock {
   commands(): string[];
@@ -115,7 +115,6 @@ test.beforeEach(async ({ page }) => {
 
 test("t_14_connect_set_up_listen_pause_and_stop_by_keyboard", async ({
   page,
-  browserName,
 }) => {
   await connect(page, URL);
   // The new stream's "Listen live" has the focus, and says that it asks first.
@@ -133,7 +132,7 @@ test("t_14_connect_set_up_listen_pause_and_stop_by_keyboard", async ({
   await expect(start).toHaveAccessibleDescription(
     "Plays load along t. The project saves the stream's name and address, without any password. The data that comes is not saved.",
   );
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("Enter");
   await expect(setup(page)).toHaveCount(0);
   // The focus is back on the button, which is pressed now.
@@ -178,7 +177,6 @@ test("t_14_connect_set_up_listen_pause_and_stop_by_keyboard", async ({
 
 test("listen_live_the_setup_waits_for_the_first_data_and_then_stays", async ({
   page,
-  browserName,
 }) => {
   await connect(page, URL);
   await expect(listenLive(page)).toBeFocused();
@@ -191,7 +189,7 @@ test("listen_live_the_setup_waits_for_the_first_data_and_then_stays", async ({
   await expect(
     setup(page).getByRole("button", { name: "Listen live" }),
   ).toHaveCount(0);
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   // One row does not tell the time from the value.
   await mock(page, "arrive", "s1", rows(1), 0);
   await mock(page, "arrive", "s1", rows(4).slice(1), 3);
@@ -212,10 +210,7 @@ test("listen_live_the_setup_waits_for_the_first_data_and_then_stays", async ({
   expect(await mock(page, "commands")).not.toContain("spec_live");
 });
 
-test("listen_live_every_choice_reaches_the_spec", async ({
-  page,
-  browserName,
-}) => {
+test("listen_live_every_choice_reaches_the_spec", async ({ page }) => {
   await connect(page, URL);
   await mock(
     page,
@@ -251,7 +246,7 @@ test("listen_live_every_choice_reaches_the_spec", async ({
   await expect(dialog.getByRole("alert")).toHaveText(
     "The lowest value must be below the highest.",
   );
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   expect(await mock(page, "commands")).not.toContain("spec_live");
   await type(low, "19.5");
   await start.press("Enter");
@@ -493,7 +488,6 @@ test("listen_live_a_reopened_file_asks_for_its_full_path", async ({ page }) => {
 
 test("listen_live_a_stream_with_another_address_can_keep_the_projects_sound", async ({
   page,
-  browserName,
 }) => {
   await openProject(page, "C:/work/live.sonarithm");
   const moved = "ws://localhost:9000";
@@ -508,7 +502,7 @@ test("listen_live_a_stream_with_another_address_can_keep_the_projects_sound", as
   // No rows are needed for that, so Enter alone is enough.
   const start = dialog.getByRole("button", { name: "Listen live" });
   await expect(start).toBeFocused();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   // Choosing again needs them.
   await keep.focus();
   await page.keyboard.press("ArrowDown");
@@ -622,7 +616,6 @@ test("listen_live_with_speech_off_the_first_data_is_only_logged", async ({
 
 test("listen_live_a_start_that_fails_gives_the_old_spec_back", async ({
   page,
-  browserName,
 }) => {
   await openProject(page, "C:/work/live-no-pace.sonarithm");
   const before = await mock(page, "specText");
@@ -638,7 +631,7 @@ test("listen_live_a_start_that_fails_gives_the_old_spec_back", async ({
     "The sound could not be made, and nothing was changed. The spec cannot play live: its pace gives new rows no fixed place.",
   );
   await expect(start).toBeFocused();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   expect(await mock(page, "specText")).toBe(before);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -740,7 +733,6 @@ const NO_WINDOW =
 
 test("listen_live_a_spec_without_a_window_is_said_once_and_shown_beside_its_stream", async ({
   page,
-  browserName,
 }) => {
   await openProject(page, "C:/work/live-no-window.sonarithm");
   await connect(page, "ws://localhost:9000");
@@ -755,7 +747,7 @@ test("listen_live_a_spec_without_a_window_is_said_once_and_shown_beside_its_stre
   await expect(stream(page, "ws://localhost:9000")).not.toContainText("Notice");
   // No button is described by it: it has been said, and stays as text.
   await expect(listenLive(page)).toHaveAccessibleDescription("");
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   // More rows change nothing; it was said once, politely, without the code.
   await mock(page, "arrive", "s2", rows(), 18);
   await page.getByRole("tab", { name: "Announcements" }).press("Enter");
@@ -844,7 +836,6 @@ test("listen_live_another_stream_starts_without_the_last_ones_notice", async ({
 
 test("listen_live_the_setup_says_when_its_range_leaves_values_out", async ({
   page,
-  browserName,
 }) => {
   await connect(page, URL);
   await expect(listenLive(page)).toBeFocused();
@@ -857,7 +848,7 @@ test("listen_live_the_setup_says_when_its_range_leaves_values_out", async ({
   const outside =
     "You will hear the range 12 to 72. The data so far goes from 12.5 to 900, and values outside the range sound at its nearest end.";
   await expect(start).toHaveAccessibleDescription(new RegExp(outside));
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   // A range that holds them all leaves nothing to say, and one that is too narrow does.
   await type(dialog.getByRole("textbox", { name: "Highest value" }), "900");
   await expect(dialog.getByText("You will hear the range")).toHaveCount(0);
@@ -901,7 +892,6 @@ test("listen_live_values_outside_the_range_are_said_by_the_app_core_and_shown", 
 
 test("listen_live_single_notes_or_one_continuous_sound_is_chosen_by_keyboard", async ({
   page,
-  browserName,
 }) => {
   await connect(page, URL);
   await expect(listenLive(page)).toBeFocused();
@@ -916,7 +906,7 @@ test("listen_live_single_notes_or_one_continuous_sound_is_chosen_by_keyboard", a
   await expect(continuous).toHaveAccessibleDescription(
     "The pitch slides from value to value.",
   );
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   // One Tab stop, after the time; the arrow keys choose.
   await setup(page).getByRole("button", { name: /Time/ }).focus();
   await page.keyboard.press("Tab");

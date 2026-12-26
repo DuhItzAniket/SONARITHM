@@ -5,7 +5,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { expectNoSeriousViolations, seriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 import { startOutsideRegions } from "./keyboard.ts";
 
 interface Mock {
@@ -71,7 +71,6 @@ test("t_13_stop_all_audio_from_every_region_and_from_a_dialog", async ({
 
 test("fr_118_preferences_choose_the_device_and_set_the_volume_by_keyboard", async ({
   page,
-  browserName,
 }) => {
   const opener = await focused(page);
   await page.keyboard.press(`${await primary(page)}+Comma`);
@@ -96,7 +95,7 @@ test("fr_118_preferences_choose_the_device_and_set_the_volume_by_keyboard", asyn
     dialog.getByText("the system volume does not change", { exact: false }),
   ).toBeVisible();
 
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 
   // Escape closes it and the focus goes back where it was. React Aria restores the focus in
   // the animation frame after the dialog unmounts, so wait for it (WebKit in CI read too early).
@@ -162,7 +161,6 @@ test("f_044_a_gpu_fallback_at_start_up_is_said_in_words", async ({ page }) => {
 
 test("b04_t04_preferences_store_the_measured_latency_of_the_selected_device", async ({
   page,
-  browserName,
 }) => {
   await page.keyboard.press(`${await primary(page)}+Comma`);
   const dialog = page.getByRole("dialog", { name: "Preferences" });
@@ -183,5 +181,5 @@ test("b04_t04_preferences_store_the_measured_latency_of_the_selected_device", as
   await expect
     .poll(async () => (await audio(page)).calibratedLatencyS)
     .toEqual({});
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 });

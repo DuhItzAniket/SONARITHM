@@ -99,10 +99,7 @@ test("pb_07_codemirror_loads_only_when_the_spec_tab_opens", async ({
   expect(await loaded()).toBe(true);
 });
 
-test("t_12_edit_the_spec_find_and_fix_a_diagnostic", async ({
-  page,
-  browserName,
-}) => {
+test("t_12_edit_the_spec_find_and_fix_a_diagnostic", async ({ page }) => {
   const mod = await primary(page);
   await openSpecTab(page);
   // Tab from the tab list reaches the editor: one Tab stop, named, with its summary.
@@ -140,17 +137,7 @@ test("t_12_edit_the_spec_find_and_fix_a_diagnostic", async ({
   expect(await specText(page)).toContain('"field": "temperature"');
   await expect(editor(page)).toBeFocused();
 
-  // Firefox skips only this scan: Playwright 1.65's Firefox crashes when axe runs after a
-  // named lookup (F-226; remove with #487).
-  if (browserName === "firefox") {
-    test.info().annotations.push({
-      type: "fixme",
-      description:
-        "axe scan skipped in Firefox: microsoft/playwright#43967 (Mozilla bug 2090055); remove with #487",
-    });
-  } else {
-    expect(await seriousViolations(page)).toEqual([]);
-  }
+  expect(await seriousViolations(page)).toEqual([]);
 });
 
 test("enter_on_a_diagnostic_goes_to_its_place_in_the_editor", async ({

@@ -8,8 +8,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-// The calibration dialog's axe scan is skipped in Firefox by the shared helper (F-226, #487).
-import { expectNoSeriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 
 async function primary(page: Page): Promise<"Meta" | "Control"> {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
@@ -104,7 +103,6 @@ test.beforeEach(async ({ page }) => {
 
 test("c02_t10_a_chart_image_is_calibrated_and_read_by_keyboard_alone", async ({
   page,
-  browserName,
 }) => {
   await openImage(page);
   const dialog = page.getByRole("dialog", { name: "Calibrate rain.png" });
@@ -113,7 +111,7 @@ test("c02_t10_a_chart_image_is_calibrated_and_read_by_keyboard_alone", async ({
       name: "rain.png, a chart image of 200 by 120 pixels",
     }),
   ).toBeVisible();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 
   // The crosshair's sliders: arrows step a pixel, and each says where it is.
   const x = dialog.getByRole("slider", { name: "Crosshair x (pixels)" });

@@ -8,7 +8,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { expectNoSeriousViolations, seriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 
 interface Mock {
   commands(): string[];
@@ -66,7 +66,6 @@ test.beforeEach(async ({ page }) => {
 
 test("c03_t08b_the_expression_is_checked_after_a_pause_and_marks_where_it_stops", async ({
   page,
-  browserName,
 }) => {
   await newFunction(page);
   await page.keyboard.type("x^2 +");
@@ -81,8 +80,7 @@ test("c03_t08b_the_expression_is_checked_after_a_pause_and_marks_where_it_stops"
     /at character.*at character/,
   );
   await expect(dialog(page).getByRole("alert")).toHaveCount(0);
-  // Named lookups precede this scan: F-226 (Firefox skips it).
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   // Enter with the mark says it and opens nothing.
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toBeVisible();
@@ -264,7 +262,6 @@ test("a11y_10_enter_on_a_point_moves_the_one_cursor_and_the_list_marks_it", asyn
 
 test("t_18_find_a_functions_zeros_and_extrema_with_n_and_shift_n", async ({
   page,
-  browserName,
 }) => {
   // T-18 by keyboard alone: open a function, choose what to hear, go to the explorer, and N
   // walks its critical points in x order, each said; the list marks the one under the cursor
@@ -308,12 +305,11 @@ test("t_18_find_a_functions_zeros_and_extrema_with_n_and_shift_n", async ({
   await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
   // The explorer kept the focus throughout.
   await expect(explorer).toBeFocused();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 });
 
 test("c03_t08c_k_applies_to_the_audification_track_as_one_edit", async ({
   page,
-  browserName,
 }) => {
   await openCubic(page);
   await page.getByRole("button", { name: "Audification calculator" }).click();
@@ -364,12 +360,11 @@ test("c03_t08c_k_applies_to_the_audification_track_as_one_edit", async ({
     };
   });
   expect(applied.tracks[0]?.audify?.k).toBe(2200);
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 });
 
 test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", async ({
   page,
-  browserName,
 }) => {
   await openCubic(page);
   const inspector = page.getByRole("complementary", { name: "Inspector" });
@@ -408,8 +403,7 @@ test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", a
   await expect(readout.nth(2)).toHaveText("None");
   // Small band edges keep their digits (0.0001 Hz to 0.05 Hz, not 0 to 0.1).
   await expect(readout.nth(1)).toHaveText("0.0001 to 0.05 Hz");
-  // Named lookups precede this scan: F-226 (Firefox skips it).
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 });
 
 test("c03_t08b_a_second_function_shows_its_own_critical_points", async ({

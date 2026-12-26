@@ -8,7 +8,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { expectNoSeriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 
 async function primary(page: Page): Promise<"Meta" | "Control"> {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
@@ -91,10 +91,9 @@ test.beforeEach(async ({ page }) => {
 
 test("c01_t13_a_chart_opens_says_its_summary_and_reaches_table_and_explorer", async ({
   page,
-  browserName,
 }) => {
   await typePath(page, "C:/Users/someone/charts/rain.svg");
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toHaveCount(0);
   // The app core says the summary, once; the history keeps it (A11Y-24).

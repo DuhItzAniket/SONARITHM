@@ -8,7 +8,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { expectNoSeriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 import { startListening, stopListening } from "./live.ts";
 
 async function primary(page: Page): Promise<"Meta" | "Control"> {
@@ -59,7 +59,6 @@ test.beforeEach(async ({ page }) => {
 
 test("c02_t11_a_low_confidence_point_is_found_heard_corrected_and_said_as_edited", async ({
   page,
-  browserName,
 }) => {
   await run(page, "Points");
   const table = page.getByRole("grid", { name: "Points of Readings" });
@@ -67,7 +66,7 @@ test("c02_t11_a_low_confidence_point_is_found_heard_corrected_and_said_as_edited
   await expect(
     page.getByRole("img", { name: "Readings, with 6 points marked" }),
   ).toBeVisible();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 
   // Sorting by provenance puts the least certain point first.
   await table.getByRole("columnheader", { name: /^Provenance/ }).focus();

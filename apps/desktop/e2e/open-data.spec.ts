@@ -6,7 +6,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { expectNoSeriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 
 interface Mock {
   commands(): string[];
@@ -118,7 +118,6 @@ test.beforeEach(async ({ page }) => {
 
 test("f_300_every_open_file_is_listed_and_any_of_them_can_be_shown", async ({
   page,
-  browserName,
 }) => {
   await openFile(page, "C:/Users/someone/one/temps.csv");
   await expect(items(page)).toHaveCount(1);
@@ -144,7 +143,7 @@ test("f_300_every_open_file_is_listed_and_any_of_them_can_be_shown", async ({
   // Pressing it again keeps it shown.
   await page.keyboard.press("Enter");
   await expect(rain).toHaveAttribute("aria-pressed", "true");
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   // The workspace shows it, with the tab a chart has.
   await enter(page, page.getByRole("tab", { name: "Table" }));
   await expect(page.getByRole("tabpanel", { name: "Table" })).toContainText(
@@ -190,7 +189,6 @@ test("f_300_closing_a_file_that_can_be_opened_again_asks_nothing", async ({
 
 test("f_300_closing_the_data_the_spec_plays_asks_and_says_what_is_lost", async ({
   page,
-  browserName,
 }) => {
   await openFile(page, "C:/data/a.csv");
   await openFile(page, "C:/data/b.csv");
@@ -203,7 +201,7 @@ test("f_300_closing_the_data_the_spec_plays_asks_and_says_what_is_lost", async (
   );
   await expect(ask).toContainText("Undo does not bring it back.");
   await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(ask).toHaveCount(0);
   await expect(close(page, "b.csv")).toBeFocused();
@@ -234,7 +232,6 @@ test("f_300_closing_data_that_only_the_project_holds_asks", async ({
 
 test("f_300_save_as_names_the_data_and_offers_to_leave_out_what_is_not_used", async ({
   page,
-  browserName,
 }) => {
   await openFile(page, "C:/data/private.csv");
   await openFile(page, "C:/data/temps.csv");
@@ -247,7 +244,7 @@ test("f_300_save_as_names_the_data_and_offers_to_leave_out_what_is_not_used", as
   await expect(include).toHaveAccessibleDescription(
     "Includes the data of: private.csv, temps.csv. Anyone you give the file to can read it. The spec does not use: private.csv.",
   );
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("Tab");
   const leave = saveAs(page).getByRole("button", { name: "Close private.csv" });
   await expect(leave).toBeFocused();
@@ -299,7 +296,6 @@ test("f_300_leaving_out_data_that_would_be_lost_asks_over_the_save_dialog", asyn
 
 test("f_301_a_plain_save_names_a_new_file_before_it_is_copied", async ({
   page,
-  browserName,
 }) => {
   await openFile(page, "C:/data/temps.csv");
   await choose(page);
@@ -316,7 +312,7 @@ test("f_301_a_plain_save_names_a_new_file_before_it_is_copied", async ({
   await expect(include).toHaveAccessibleDescription(
     "Includes the data of: private.csv. Anyone you give the file to can read it. The spec does not use: private.csv.",
   );
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(ask).toHaveCount(0);
   expect(await mock(page, "commands")).not.toContain("project_save");

@@ -7,7 +7,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { expectNoSeriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 import { startListening } from "./live.ts";
 
 const TITLE = "Choose what to hear";
@@ -95,7 +95,6 @@ async function start(page: Page): Promise<void> {
 
 test("a_csv_is_opened_chosen_from_and_played_by_keyboard_alone", async ({
   page,
-  browserName,
 }) => {
   await start(page);
   await openFile(page, "C:/Users/someone/temps.csv");
@@ -122,7 +121,7 @@ test("a_csv_is_opened_chosen_from_and_played_by_keyboard_alone", async ({
   await expect(make(page)).toHaveAccessibleDescription(
     "Plays temperature along time, from temps.csv.",
   );
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toHaveCount(0);
   await expect(polite(page)).toContainText(
@@ -155,7 +154,7 @@ test("a_csv_is_opened_chosen_from_and_played_by_keyboard_alone", async ({
     .toBe(1);
   await page.keyboard.press(`${await primary(page)}+Shift+Space`);
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 });
 
 test("a11y_18_play_says_why_it_does_nothing_and_what_to_do", async ({
@@ -195,7 +194,6 @@ test("a11y_18_play_says_why_it_does_nothing_and_what_to_do", async ({
 
 test("t_18_a_function_is_chosen_and_its_critical_points_are_reached", async ({
   page,
-  browserName,
 }) => {
   await start(page);
   await openFunction(page);
@@ -234,7 +232,7 @@ test("t_18_a_function_is_chosen_and_its_critical_points_are_reached", async ({
   await expect(make(page)).toHaveAccessibleDescription(
     "Plays x along y, from f(x) = cos(x).",
   );
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   // Escape changes nothing; opened again, the choices start again.
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
@@ -250,7 +248,6 @@ test("t_18_a_function_is_chosen_and_its_critical_points_are_reached", async ({
 
 test("a_table_with_nothing_to_hear_says_so_when_opened_and_in_the_dialog", async ({
   page,
-  browserName,
 }) => {
   await start(page);
   const none =
@@ -262,7 +259,7 @@ test("a_table_with_nothing_to_hear_says_so_when_opened_and_in_the_dialog", async
   await expect(close).toBeFocused();
   await expect(close).toHaveAccessibleDescription(none);
   await expect(make(page)).toHaveCount(0);
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toHaveCount(0);
   // One column of numbers has nothing to be played along (`spec_quick` refuses it).
@@ -364,10 +361,7 @@ test("b03_t09_with_speech_off_the_result_is_only_logged_but_a_failure_is_said", 
   expect(await specText(page)).toBe(before);
 });
 
-test("a_failure_keeps_the_dialog_and_another_try_works", async ({
-  page,
-  browserName,
-}) => {
+test("a_failure_keeps_the_dialog_and_another_try_works", async ({ page }) => {
   await start(page);
   await openFile(page, "C:/data/temps.csv");
   await page.evaluate(() => {
@@ -382,7 +376,7 @@ test("a_failure_keeps_the_dialog_and_another_try_works", async ({
   await expect(alert).not.toContainText(/SNR-|Spec applied/);
   await expect(make(page)).toBeFocused();
   expect(await specText(page)).toBeNull();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.evaluate(() => {
     Reflect.set(window, "__SONARITHM_MOCK_COMPILE_ERROR__", 0);
   });
@@ -501,7 +495,6 @@ test("listen_live_choosing_another_sound_says_first_that_it_ends_the_listening",
 
 test("listen_live_a_choice_that_fails_says_that_the_listening_has_ended", async ({
   page,
-  browserName,
 }) => {
   await start(page);
   await openFile(page, "C:/data/temps.csv");
@@ -524,7 +517,7 @@ test("listen_live_a_choice_that_fails_says_that_the_listening_has_ended", async 
   );
   expect(await specText(page)).toBe(before);
   expect(await live(page)).toBe(false);
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   // Another try fails as it does without a stream.
   await page.keyboard.press("Enter");
   await expect(alert).toContainText("nothing was changed");
