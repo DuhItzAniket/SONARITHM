@@ -255,6 +255,7 @@ ui-explorer-nothing =
     { $reason ->
         [no-data] Nothing to explore yet. Open a file first.
         [not-compiled] Nothing to explore yet. Apply the spec in the Spec tab first.
+        [live] The arrow keys do not follow the live stream you are listening to.
         [other-data] The arrow keys explore the data that plays now, not { $name }. Choose what to hear to change that.
        *[no-spec] Nothing to explore yet. Choose what to hear first.
     }
@@ -478,6 +479,8 @@ command-mod-braille-mode = Braille review line or sparkline
 command-mod-visual = Visual highlight on or off
 command-mod-reset = Reset the toggles to the profile's defaults
 command-stream-connect = Connect to a live stream…
+command-stream-listen = Listen live
+command-stream-set-up = Set up live listening…
 # The palette's result count, announced as it filters; $count is a number.
 command-results =
     { $count ->
@@ -605,6 +608,12 @@ ui-spec-applied-not-compiled =
         [one] Spec applied, not compiled: { $errors } error. First: { $detail }
        *[other] Spec applied, not compiled: { $errors } errors. First: { $detail }
     }
+# A spec that plays a live stream; $on is whether one is listened to now.
+ui-spec-applied-stream =
+    { $on ->
+        [yes] Spec applied. You will hear the change when you stop listening and start again.
+       *[no] Spec applied. "Listen live" in the Streams tab plays it.
+    }
 ui-spec-not-applied = Spec not applied: { $cause }
 # Apply set the spec (Undo steps it back), but the compile could not run at all.
 ui-spec-applied-compile-failed = Spec applied, but it could not be compiled: { $cause }
@@ -652,6 +661,8 @@ ui-redo-spec = Redid spec change: { $label }
 # The one history also holds chart-point corrections (C02-T11); undoing one says so.
 ui-undo-correction = Undid correction: { $label }
 ui-redo-correction = Redid correction: { $label }
+# Added when Undo or Redo takes away the spec of the live stream that is heard.
+ui-history-live = The live sound goes on until you stop listening.
 ui-nothing-to-undo = Nothing to undo.
 ui-nothing-to-redo = Nothing to redo.
 command-spec-edit = Edit the spec
@@ -938,19 +949,32 @@ ui-stream-consent-network = SONARITHM will read the file { $target } from anothe
 ui-stream-consent-topic = Topic: { $topic }.
 ui-stream-connect-action = Connect
 ui-streams-empty = No live stream is open. Connect one with "Connect to a live stream…" in the command palette.
-# One stream in the Streams tab, by its target and transport.
+# A stream of a broker: its address and topic.
+ui-stream-name = { $target }, topic { $topic }
+# One stream in the Streams tab, below its name. First whether it is the one heard.
+ui-stream-listening =
+    { $state ->
+        [waiting] Listening live, waiting for data.
+        [paused] Listening live, paused.
+       *[playing] Listening live.
+    }
+# No row has come for 10 seconds while connected.
+ui-stream-quiet = No new data.
 ui-stream-status =
-    { $target }: { $connection ->
-        [connecting] connecting
-        [connected] receiving
-        [paused] paused, data discarded
-        [reconnecting] lost, trying again
-       *[stopped] stopped
+    { $connection ->
+        [connecting] Connecting
+        [connected] Receiving
+        [paused] Paused, data discarded
+        [reconnecting] Lost, trying again
+       *[stopped] Stopped
     }, notices { $notices ->
         [active] spoken
         [paused] waiting
        *[hidden] logged only
     }. { $received } received, { $invalid } dropped.
+ui-stream-listen = Listen live
+# The description of "Listen live" while the project's spec does not play that stream.
+ui-stream-listen-setup = Asks what to hear first.
 ui-stream-pause = Pause
 ui-stream-hide = Hide notices
 ui-stream-stop = Stop
@@ -961,8 +985,45 @@ ui-stream-control-failed =
         [resume] resume
         [hide] hide the notices of
         [show] show the notices of
+        [listen] listen to
+        [stop-listening] stop listening to
        *[stop] stop
     } { $target }. { $detail }
+
+## Setting up "Listen live" (ADR-0017). $name is the stream, $field the value to hear and $x
+## the time field; both are data.
+
+ui-listen-title = Listen to { $name }
+ui-listen-which = Set up which stream?
+ui-listen-waiting = Waiting for data from { $name }. A few seconds of it show what can be heard.
+# Said once when the choices appear, while the focus stays on Cancel.
+ui-listen-arrived = The first data has come. You can choose what to hear now.
+ui-listen-no-numbers = Nothing from { $name } can be heard: it has no field with numbers.
+# A project that plays a stream was opened again, and the stream has another address now.
+ui-listen-sound = Sound
+ui-listen-keep = Keep this project's sound settings
+ui-listen-keep-note = Only the stream they are used for changes.
+ui-listen-choose = Choose again
+ui-listen-choose-note = From the data that comes from this stream.
+ui-listen-value = Value to hear
+ui-listen-time = Time
+ui-listen-time-hint = A field that counts seconds, or the moment each value arrives.
+ui-listen-as-it-arrives = As it arrives
+ui-listen-low = Lowest value
+ui-listen-high = Highest value
+ui-listen-range-hint = Values outside this range sound at its nearest end.
+ui-listen-range-wrong = The lowest value must be below the highest.
+ui-listen-events = Chime for unusual values
+ui-listen-events-hint = A short sound marks a value that is far from the others.
+# What Listen live will do, read with it.
+ui-listen-plays = Plays { $field } along { $x }.
+ui-listen-plays-arriving = Plays { $field } as it arrives.
+ui-listen-replaces = This replaces the project's spec; Undo brings the old spec back.
+ui-listen-saves = The project saves the stream's name and address, without any password. The data that comes is not saved.
+
+# Above the plot, the table and the points while a live stream is heard.
+ui-live-other-data = This is { $name }, not the live stream.
+ui-live-not-shown = The live stream's data is not shown here.
 
 ## Opening a data or chart file (C01-T13; keyboard-and-navigation §5.13). Only file names
 ## are shown or said, never paths.

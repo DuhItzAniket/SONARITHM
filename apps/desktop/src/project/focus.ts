@@ -14,13 +14,27 @@ const SETTLED_MS = 150;
 export function focusIfLost(find: () => HTMLElement | null): void {
   setTimeout(() => {
     const { activeElement } = document;
-    if (activeElement !== null && activeElement !== document.body) return;
+    // Some browsers leave the focus on a button that has been disabled under it.
+    if (
+      activeElement !== null &&
+      activeElement !== document.body &&
+      !activeElement.matches(":disabled")
+    ) {
+      return;
+    }
     const target = find();
     target?.focus();
     // The Project region may be collapsed or, in a narrow window, not shown.
     if (target === null || document.activeElement !== target) {
       document.querySelector("main")?.focus();
     }
+  }, SETTLED_MS);
+}
+
+/** Focuses what `find` finds once the dialog that is closing has given the focus back. */
+export function focusAfterDialog(find: () => HTMLElement | null): void {
+  setTimeout(() => {
+    find()?.focus();
   }, SETTLED_MS);
 }
 

@@ -96,7 +96,8 @@ export function choicesOf(
 }
 
 /** Why there is nothing to play or explore, or that it is not the data shown. */
-export type Nothing = "no-data" | "no-spec" | "not-compiled" | "other-data";
+export type Nothing =
+  "no-data" | "no-spec" | "not-compiled" | "other-data" | "live";
 
 /** Whether `text` plays an open dataset other than `id`. */
 function readsAnother(text: string, id: string): boolean {
@@ -120,7 +121,10 @@ export function nothingYet(
   dataset: DatasetSummary | null,
   text: string | null,
   loaded: boolean | undefined,
+  /** Whether a live stream is listened to: Play acts on it, and no view shows its rows. */
+  live = false,
 ): Nothing | null {
+  if (live) return "live";
   if (loaded === undefined) return null;
   if (!loaded) {
     if (text !== null) return "not-compiled";

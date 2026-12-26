@@ -45,7 +45,11 @@ import { FunctionInspector } from "../function/FunctionInspector.tsx";
 import { DatasetPlot } from "../plot/DatasetPlot.tsx";
 import { useCursor } from "../cursor/useCursor.ts";
 import { StreamConnectDialog } from "../streams/StreamConnectDialog.tsx";
-import { StreamsPanel } from "../streams/StreamsPanel.tsx";
+import { ListenCommands } from "../streams/ListenCommands.tsx";
+import { LiveNote } from "../streams/LiveNote.tsx";
+import { newStream, streamRead } from "../streams/model.ts";
+import { listenButtonId, StreamsPanel } from "../streams/StreamsPanel.tsx";
+import { useListening } from "../streams/useListening.ts";
 import { useStreams } from "../streams/useStreams.ts";
 import { DatasetTable } from "../table/DatasetTable.tsx";
 import { Inspector } from "../inspector/Inspector.tsx";
@@ -56,6 +60,7 @@ import { EditorBridge, SpecContext, useSpecText } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
 import {
+  datasetRead,
   readsDataset,
   recompileSpeech,
   specRecompiler,
@@ -67,7 +72,11 @@ import { FileMenu } from "../project/FileMenu.tsx";
 import { nothingYet } from "../quick/model.ts";
 import { QuickSpecDialog } from "../quick/QuickSpecDialog.tsx";
 import { exploreReason, nextStep, playReason } from "../quick/speech.ts";
-import { focusIfLost, keepFocusOn } from "../project/focus.ts";
+import {
+  focusAfterDialog,
+  focusIfLost,
+  keepFocusOn,
+} from "../project/focus.ts";
 import { recentEntries, unavailable } from "../project/model.ts";
 import { PickDialog } from "../project/PickDialog.tsx";
 import { ProjectPanel } from "../project/ProjectPanel.tsx";
@@ -174,7 +183,10 @@ export function App({
   // earcons and self-voicing, through the app core's `stop_all` (B01-T08).
   useCommand("transport.stopAll", () => {
     stops.current += 1;
-    void client?.call({ command: "stop_all" }).catch(() => undefined);
+    void client
+      ?.call({ command: "stop_all" })
+      .then(transportView.take)
+      .catch(() => undefined);
   });
   // The dataset the workspace shows: the first open one at the start, then the one opened
   // last or chosen in the Project region (F-300). Rust owns the list (09 §3).
@@ -352,7 +364,12 @@ export function App({
   }, [monitoring]);
   // What stands between the data shown and its sound: Play and the explorer say it.
   const specText = useSpecText(spec?.store ?? null);
-  const nothing = nothingYet(dataset, specText, transportView.state?.loaded);
+  const nothing = nothingYet(
+    dataset,
+    specText,
+    transportView.state?.loaded,
+    monitoring,
+  );
   // A key the explorer cannot act on yet says why, with speech off too; the next press
   // replaces it.
   const exploreRefused = (error: unknown) => {
@@ -501,6 +518,33 @@ export function App({
       setDataset((shown) => (shown?.id === id ? next : shown));
     },
   });
+  // Nothing is loaded after listening has ended, nor after Undo has brought back the spec
+  // that a live setup replaced. The spec is compiled once then, if its data is open, so
+  // that Play works again.
+  const compileIfSilent = () => {
+    const text = spec?.store.snapshot().text ?? null;
+    const state = playback.current;
+    const read = datasetRead(text);
+    if (
+      text !== null &&
+      streamRead(text) === null &&
+      state?.loaded === false &&
+      !state.live &&
+      !leaving.current &&
+      (read === null || openData.datasets.some(({ id }) => id === read))
+    ) {
+      recompiler.current?.request("change");
+    }
+  };
+  const silent = useRef(compileIfSilent);
+  useEffect(() => {
+    silent.current = compileIfSilent;
+  });
+  const wasMonitoring = useRef(false);
+  useEffect(() => {
+    if (wasMonitoring.current && !monitoring) silent.current();
+    wasMonitoring.current = monitoring;
+  }, [monitoring]);
   const [discarding, setDiscarding] = useState(false);
   useCommand("file.new", () => {
     void flow?.create();
@@ -610,7 +654,20 @@ export function App({
     setNextLowest((n) => n + 1);
   });
   // Live streams (B06-T06): the connect dialog asks before anything opens (ADR-0012).
-  const streams = useStreams(client);
+  const streams = useStreams(client, specText);
+  const [statusTab, setStatusTab] = useState<Key>("announcements");
+  const listening = useListening({
+    client,
+    announcer,
+    transport: transportView,
+    store: spec?.store ?? null,
+    beforePlay,
+    dropCompile: () => {
+      recompiler.current?.cancel();
+    },
+  });
+  const listenButton = (id: string) => () =>
+    document.getElementById(listenButtonId(id));
   const [connectOpen, setConnectOpen] = useState(false);
   useCommand("stream.connect", () => {
     setConnectOpen(true);
@@ -664,12 +721,18 @@ export function App({
               <TransportBar
                 transport={transportView}
                 nothing={
-                  nothing === null || nothing === "other-data"
+                  nothing === null ||
+                  nothing === "other-data" ||
+                  nothing === "live"
                     ? null
                     : playReason(t, nothing)
                 }
                 announcer={announcer}
                 playRef={playButton}
+                onLiveStopped={(id) => {
+                  setStatusTab("streams");
+                  focusIfLost(() => listenButton(id)() ?? playButton.current);
+                }}
               />
             </div>
           </>
@@ -724,6 +787,7 @@ export function App({
               {isChart && <Tab id="points">{t.format("ui-tab-points")}</Tab>}
             </TabList>
             <TabPanel id="plot">
+              <LiveNote live={monitoring} name={dataset?.name ?? null} />
               {client !== null && dataset !== null ? (
                 <>
                   <Explorer
@@ -760,6 +824,7 @@ export function App({
               )}
             </TabPanel>
             <TabPanel id="table">
+              <LiveNote live={monitoring} name={dataset?.name ?? null} />
               {client !== null && dataset !== null ? (
                 <DatasetTable
                   client={client}
@@ -799,6 +864,7 @@ export function App({
             </TabPanel>
             {isChart && client !== null && dataset !== null && (
               <TabPanel id="points">
+                <LiveNote live={monitoring} name={dataset.name} />
                 <PointsView
                   // A new dataset is a new view: nothing of the last one's points remains.
                   key={dataset.id}
@@ -839,7 +905,7 @@ export function App({
             {gpuFallback && (
               <p className={styles.status}>{t.format("ui-gpu-fallback")}</p>
             )}
-            <Tabs>
+            <Tabs selectedKey={statusTab} onSelectionChange={setStatusTab}>
               <TabList label={t.format("ui-region-status")}>
                 <Tab id="announcements">{t.format("ui-tab-announcements")}</Tab>
                 <Tab id="diagnostics">{t.format("ui-tab-diagnostics")}</Tab>
@@ -870,6 +936,8 @@ export function App({
                 <StreamsPanel
                   client={client}
                   streams={streams.streams}
+                  transport={transportView.state}
+                  onListen={listening.toggle}
                   onChange={streams.set}
                   announcer={announcer}
                 />
@@ -885,7 +953,12 @@ export function App({
         onQueryMenu={openQueryMenu}
         onRefused={exploreRefused}
       />
-      <SpecCommands announcer={announcer} showSpec={showSpec} />
+      <SpecCommands
+        announcer={announcer}
+        showSpec={showSpec}
+        live={monitoring}
+        onStepped={compileIfSilent}
+      />
       <ModeCommands announcer={announcer} />
       <FunctionCommands
         client={client}
@@ -924,7 +997,28 @@ export function App({
         client={client}
         isOpen={connectOpen}
         onOpenChange={setConnectOpen}
-        onConnected={streams.set}
+        onConnected={(next) => {
+          // What to do next with a new stream: its "Listen live" has the focus.
+          const added = newStream(streams.streams, next);
+          streams.set(next);
+          if (added === null) return;
+          setStatusTab("streams");
+          focusAfterDialog(listenButton(added.id));
+        }}
+      />
+      <ListenCommands
+        client={client}
+        announcer={announcer}
+        streams={streams.streams}
+        heard={transportView.state?.liveStream ?? null}
+        listening={listening}
+        connect={() => {
+          setConnectOpen(true);
+        }}
+        showStreams={(id) => {
+          setStatusTab("streams");
+          focusAfterDialog(listenButton(id));
+        }}
       />
       <OpenFileDialog
         isOpen={openFileOpen}

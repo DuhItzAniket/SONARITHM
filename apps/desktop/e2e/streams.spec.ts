@@ -117,7 +117,7 @@ test("t_14_pause_hide_and_stop_a_live_stream_by_keyboard", async ({ page }) => {
   await tab.focus();
   await page.keyboard.press("Enter");
   const stream = page.getByRole("group", { name: /ws:\/\/localhost:8080/ });
-  await expect(stream).toContainText("receiving, notices spoken");
+  await expect(stream).toContainText("Receiving, notices spoken");
   const pause = stream.getByRole("button", { name: "Pause" });
   const hide = stream.getByRole("button", { name: "Hide notices" });
   await expect(pause).toHaveAttribute("aria-pressed", "false");
@@ -126,7 +126,7 @@ test("t_14_pause_hide_and_stop_a_live_stream_by_keyboard", async ({ page }) => {
   await pause.focus();
   await page.keyboard.press("Space");
   await expect(pause).toHaveAttribute("aria-pressed", "true");
-  await expect(stream).toContainText("paused, data discarded, notices waiting");
+  await expect(stream).toContainText("Paused, data discarded, notices waiting");
   // Hide notices too, then resume: still hidden, receiving again.
   await hide.focus();
   await page.keyboard.press("Space");
@@ -135,7 +135,7 @@ test("t_14_pause_hide_and_stop_a_live_stream_by_keyboard", async ({ page }) => {
   await page.keyboard.press("Space");
   await expect(pause).toHaveAttribute("aria-pressed", "false");
   await expect(hide).toHaveAttribute("aria-pressed", "true");
-  await expect(stream).toContainText("receiving, notices logged only");
+  await expect(stream).toContainText("Receiving, notices logged only");
   expect(await seriousViolations(page)).toEqual([]);
   // Stop closes it, and the focus goes to the empty-state text, not to the page.
   await stream.getByRole("button", { name: "Stop" }).focus();
@@ -179,7 +179,9 @@ test("b06_t06_stop_moves_the_focus_to_the_next_stream", async ({ page }) => {
   await first.getByRole("button", { name: "Stop" }).focus();
   await page.keyboard.press("Enter");
   await expect(first).toBeHidden();
-  await expect(second.getByRole("button", { name: "Pause" })).toBeFocused();
+  await expect(
+    second.getByRole("button", { name: "Listen live" }),
+  ).toBeFocused();
 });
 
 test("b06_t06_a_failed_stream_control_is_said", async ({ page }) => {

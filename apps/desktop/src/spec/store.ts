@@ -8,6 +8,7 @@ import type {
   DiagnosticInfo,
   HistoryState,
   IpcError,
+  LiveSound,
   PatchOp,
   SpecEffective,
   SpecPatchResult,
@@ -257,6 +258,27 @@ export class SpecStore {
       return { kind: "notApplied", error: ipcError(error) };
     }
     return this.compileSet(text ?? "");
+  }
+
+  /**
+   * The app core's spec for a live stream (`spec_live`, one undoable edit), with `sound`, or
+   * `null` to keep the sound of the spec there is. It is not compiled: listening does that,
+   * window by window. Resolves with the refusal, if any.
+   */
+  async live(choice: {
+    readonly stream: string;
+    readonly sound: LiveSound | null;
+  }): Promise<IpcError | null> {
+    try {
+      const { text } = await this.client.call({
+        command: "spec_live",
+        args: { ...choice },
+      });
+      this.setText(text);
+      return null;
+    } catch (error) {
+      return ipcError(error);
+    }
   }
 
   private async setAndCompile(
