@@ -1661,6 +1661,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** 08 §4; keyboard §5.5 and §5.9; OD-30; A11Y-17
 - **Papers:** none yet
 
+### F-239 · What the app core offered and no control reached: every layer passed its own tests, and the mock host hid the gap between them
+
+- **Date:** 2026-12-26 · **Phase:** B05 (B01, B03, B06 and C03 code) · **Type:** engineering (test coverage) · **Status:** recorded; the gaps have owners in the test's lists
+- **Statement:** of the protocol's 86 commands, 18 have no sender in the desktop UI, and of its 14 events and the meter frames, 6 have no reader. 11 of the commands and 3 of the others leave a user without something that is built and tested in the app core: a quick spec for a data file or function, profiles and presets (SDR-15 and SDR-38, both MUST), live sound, the playback speed (FR-050), notices about the settings, notices about live windows, and the level meter. The rest are left out on purpose.
+- **Why no test noticed:** the app core's tests send the command themselves. The UI's tests used hooks of the mock host that do what no user can: load a Score, start live monitoring. The mock also played and explored without a spec, which the app core refuses. One command had looked reachable in a text search, because the transport machine has a case for it that no control uses.
+- **Also found, outside what the test covers:** no view lists the datasets a session holds or closes one, and a save includes them all; the `theme` setting is read by nothing; the playhead's clock is in a module that nothing imports, so the plot shows no playhead; `settings_notice` is sent at the start before the page listens, so a reader alone will not show it.
+- **Fix:** `apps/desktop/test/reachability.test.ts` fails for a command without a sender or an event without a reader, and for a listed exception that is no longer needed. It reads the modules the app loads, not the mock host or the smoke run. It cannot see a control that covers only part of what a command is for, a setting without a control, or a sender in a function that nothing calls.
+- **Evidence:** that test, run with an entry taken out and with an entry too many (both fail); the other gaps were read in the code and not reproduced in the app
+- **Evidence level / confidence:** EV-B / Strong for the lists; EV-C / Moderate for the other gaps
+- **Affects:** FR-032, FR-044, FR-050; SDR-15, SDR-38; A11Y-12; testing-strategy §12; the notes of v0.4.0
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)
