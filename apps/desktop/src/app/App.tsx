@@ -61,6 +61,7 @@ import {
   specRecompiler,
 } from "../spec/recompile.ts";
 import { SpecStore } from "../spec/store.ts";
+import { DiscardDialog } from "../project/DiscardDialog.tsx";
 import { FileMenu } from "../project/FileMenu.tsx";
 import { keepFocusOn } from "../project/focus.ts";
 import { recentEntries, unavailable } from "../project/model.ts";
@@ -214,13 +215,17 @@ export function App({
   const [visual, setVisual] = useState(true);
   // Braille output (B, B03-T10): the braille field says when it is off.
   const [braille, setBraille] = useState(false);
+  // Speech (T): the spec editor's status line is read by itself while it is on (F-238).
+  const [speech, setSpeech] = useState(true);
   // The toggles as the app core has them, at the start and after each change. The UI's own
   // announcements follow speech (T) as the app core's do.
   const showEffective = useCallback(
     (settings: readonly EffectiveSetting[]) => {
       setVisual(visualOn(settings));
       setBraille(brailleOn(settings));
-      announcer.setSpeech(speechOn(settings));
+      const speaks = speechOn(settings);
+      setSpeech(speaks);
+      announcer.setSpeech(speaks);
     },
     [announcer],
   );
@@ -439,6 +444,7 @@ export function App({
     },
   });
   const { flow, recent } = project;
+  const [discarding, setDiscarding] = useState(false);
   useCommand("file.new", () => {
     void flow?.create();
   });
@@ -610,7 +616,9 @@ export function App({
             onRecover={(id) => {
               void flow?.recover(id);
             }}
-            onDiscard={project.discardOffers}
+            onDiscard={() => {
+              setDiscarding(true);
+            }}
             onRelink={relinking.start}
           >
             {dataset === null && (
@@ -690,6 +698,7 @@ export function App({
                   >
                     <SpecEditor
                       announcer={announcer}
+                      speech={speech}
                       autoComplete={autoComplete}
                     />
                   </Suspense>
@@ -844,6 +853,16 @@ export function App({
         }}
       />
       <RelinkDialog relinking={relinking} />
+      <DiscardDialog
+        isOpen={discarding}
+        sessions={project.offers.length}
+        onAnswer={(discard) => {
+          setDiscarding(false);
+          if (discard) project.discardOffers();
+          // The button that asked may be folded away by now.
+          else keepFocus();
+        }}
+      />
       <ProjectPrompts
         flow={flow}
         project={project.project}
