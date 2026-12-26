@@ -21,10 +21,11 @@
 //! Read with the operating system's own tools, as the stream soak does, so no unsafe code or
 //! new dependency is needed: CIM through PowerShell on Windows, `/proc` on Linux, `ps` on
 //! macOS. Sampling is slow (a process listing each time), which is fine at a few seconds
-//! apart.
+//! apart. The tool that lists the processes is itself a child of the app (PowerShell takes
+//! about 70 MB of private memory), so it is left out of the sum, by its process ID.
 
 use std::collections::BTreeMap;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 
 /// One process and its memory, in bytes.
@@ -81,7 +82,9 @@ pub(crate) struct Tree {
 }
 
 /// The memory of `root` and of every process under it, or `None` if `root` is not listed.
-pub(crate) fn tree(processes: &[ProcessMemory], root: u32) -> Option<Tree> {
+/// `probe`, the process started to take the listing, is not counted, nor is anything under
+/// it.
+pub(crate) fn tree(processes: &[ProcessMemory], root: u32, probe: Option<u32>) -> Option<Tree> {
     let host = processes.iter().find(|p| p.pid == root)?;
     let mut children: BTreeMap<u32, Vec<&ProcessMemory>> = BTreeMap::new();
     for process in processes {
@@ -100,6 +103,9 @@ pub(crate) fn tree(processes: &[ProcessMemory], root: u32) -> Option<Tree> {
             break;
         }
         for child in children.get(&pid).into_iter().flatten() {
+            if probe == Some(child.pid) {
+                continue;
+            }
             total = total.add(Usage::of(child));
             members.push((*child).clone());
             stack.push(child.pid);
@@ -112,27 +118,51 @@ pub(crate) fn tree(processes: &[ProcessMemory], root: u32) -> Option<Tree> {
     })
 }
 
+/// The processes running at one moment.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Listing {
+    pub(crate) processes: Vec<ProcessMemory>,
+    /// The process started to take this listing, where one was: it is listed too.
+    pub(crate) probe: Option<u32>,
+}
+
+/// Runs `command` to its end: its process ID and what it wrote.
+fn probe(command: &mut Command) -> Option<(u32, String)> {
+    let child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let pid = child.id();
+    let out = child.wait_with_output().ok()?;
+    Some((pid, String::from_utf8_lossy(&out.stdout).into_owned()))
+}
+
 /// Every process with its parent and memory, or `None` if the listing failed.
-pub(crate) fn processes() -> Option<Vec<ProcessMemory>> {
+pub(crate) fn processes() -> Option<Listing> {
     if cfg!(target_os = "linux") {
-        linux_processes()
+        Some(Listing {
+            processes: linux_processes()?,
+            probe: None,
+        })
     } else if cfg!(windows) {
-        let out = Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { \"$($_.IDProcess)|$($_.CreatingProcessID)|$($_.Name)|$($_.WorkingSet)|$($_.PrivateBytes)|$($_.WorkingSetPrivate)\" }",
-            ])
-            .output()
-            .ok()?;
-        Some(parse_windows(&String::from_utf8_lossy(&out.stdout)))
+        let (pid, text) = probe(Command::new("powershell").args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { \"$($_.IDProcess)|$($_.CreatingProcessID)|$($_.Name)|$($_.WorkingSet)|$($_.PrivateBytes)|$($_.WorkingSetPrivate)\" }",
+        ]))?;
+        Some(Listing {
+            processes: parse_windows(&text),
+            probe: Some(pid),
+        })
     } else {
-        let out = Command::new("ps")
-            .args(["-A", "-o", "pid=,ppid=,rss=,comm="])
-            .output()
-            .ok()?;
-        Some(parse_ps(&String::from_utf8_lossy(&out.stdout)))
+        let (pid, text) = probe(Command::new("ps").args(["-A", "-o", "pid=,ppid=,rss=,comm="]))?;
+        Some(Listing {
+            processes: parse_ps(&text),
+            probe: Some(pid),
+        })
     }
 }
 
@@ -250,6 +280,8 @@ pub(crate) struct Peaks {
     /// The processes in the sample where the judged total peaked, largest first.
     pub(crate) breakdown: Vec<ProcessMemory>,
     judged_peak: u64,
+    /// The judged total of every sample, in the order they were taken.
+    judged_totals: Vec<u64>,
 }
 
 fn max_option(a: Option<u64>, b: Option<u64>) -> Option<u64> {
@@ -270,6 +302,7 @@ impl Peaks {
             max_option(self.total_private_resident, sample.total.private_resident);
         self.samples += 1;
         let judged = judged(sample.total);
+        self.judged_totals.push(judged);
         if judged >= self.judged_peak {
             self.judged_peak = judged;
             let mut members = sample.members.clone();
@@ -286,12 +319,27 @@ impl Peaks {
     pub(crate) fn judged_peak(&self) -> u64 {
         self.judged_peak
     }
+
+    /// The median of the judged total over every sample, or `None` without one. It shows
+    /// whether the peak lasted; PB-10 is judged on the peak.
+    pub(crate) fn judged_median(&self) -> Option<u64> {
+        let mut totals = self.judged_totals.clone();
+        totals.sort_unstable();
+        let upper = *totals.get(totals.len() / 2)?;
+        if totals.len() % 2 == 1 {
+            return Some(upper);
+        }
+        let lower = *totals.get(totals.len() / 2 - 1)?;
+        Some(lower.midpoint(upper))
+    }
 }
 
 impl MemoryPeaks {
     /// Takes one sample of this process and its descendants.
     pub(crate) fn sample(&self) {
-        let Some(sample) = processes().and_then(|all| tree(&all, std::process::id())) else {
+        let Some(sample) =
+            processes().and_then(|all| tree(&all.processes, std::process::id(), all.probe))
+        else {
             return;
         };
         self.0
@@ -334,19 +382,43 @@ mod tests {
             p(13, 1, 7, Some(5)),    // unrelated
             p(14, 13, 3, Some(1)),   // unrelated
         ];
-        let tree = tree(&all, 10).unwrap();
+        let tree = tree(&all, 10, None).unwrap();
         assert_eq!(tree.host.resident, 100);
         assert_eq!(tree.total.resident, 175);
         assert_eq!(tree.total.private, Some(120));
         assert_eq!(tree.total.private_resident, Some(40 + 15 + 5));
         assert_eq!(tree.members.len(), 3);
-        assert_eq!(super::tree(&all, 99), None);
+        assert_eq!(super::tree(&all, 99, None), None);
+    }
+
+    #[test]
+    fn pb_10_the_probe_and_what_is_under_it_are_not_counted() {
+        let named = |name: &str, process: ProcessMemory| ProcessMemory {
+            name: name.to_owned(),
+            ..process
+        };
+        let all = [
+            named("sonarithm-desktop", p(10, 1, 100, Some(80))),
+            named("msedgewebview2", p(11, 10, 50, Some(30))),
+            named("powershell", p(20, 10, 90, Some(70))), // the probe
+            named("conhost", p(21, 20, 9, Some(7))),      // the probe's console
+            named("powershell", p(30, 10, 5, Some(3))),   // started by the app for itself
+        ];
+        let counted = tree(&all, 10, Some(20)).unwrap();
+        assert_eq!(counted.total.private, Some(80 + 30 + 3));
+        assert_eq!(counted.total.resident, 100 + 50 + 5);
+        let mut pids: Vec<u32> = counted.members.iter().map(|m| m.pid).collect();
+        pids.sort_unstable();
+        assert_eq!(pids, [10, 11, 30]);
+        // Without the probe's ID, both are in the sum.
+        let everything = tree(&all, 10, None).unwrap();
+        assert_eq!(everything.total.private, Some(80 + 30 + 70 + 7 + 3));
     }
 
     #[test]
     fn pb_10_a_missing_private_figure_makes_the_sum_unknown_and_the_resident_sum_judged() {
         let all = [p(10, 1, 100, Some(80)), p(11, 10, 50, None)];
-        let tree = tree(&all, 10).unwrap();
+        let tree = tree(&all, 10, None).unwrap();
         assert_eq!(tree.total.private, None);
         assert_eq!(judged(tree.total), 150);
     }
@@ -371,8 +443,18 @@ mod tests {
     #[test]
     fn pb_10_peaks_keep_each_figure_and_the_breakdown_at_the_judged_peak() {
         let mut peaks = Peaks::default();
-        let low = tree(&[p(10, 1, 300, Some(100)), p(11, 10, 50, Some(40))], 10).unwrap();
-        let high = tree(&[p(10, 1, 200, Some(150)), p(11, 10, 60, Some(90))], 10).unwrap();
+        let low = tree(
+            &[p(10, 1, 300, Some(100)), p(11, 10, 50, Some(40))],
+            10,
+            None,
+        )
+        .unwrap();
+        let high = tree(
+            &[p(10, 1, 200, Some(150)), p(11, 10, 60, Some(90))],
+            10,
+            None,
+        )
+        .unwrap();
         peaks.add(&low);
         peaks.add(&high);
         assert_eq!(peaks.samples, 2);
@@ -388,12 +470,30 @@ mod tests {
     }
 
     #[test]
-    fn pb_10_this_process_is_listed() {
+    fn pb_10_the_median_is_the_middle_sample() {
+        let mut peaks = Peaks::default();
+        assert_eq!(peaks.judged_median(), None);
+        let mut add = |private| {
+            peaks.add(&tree(&[p(10, 1, 1000, Some(private))], 10, None).unwrap());
+            peaks.judged_median()
+        };
+        assert_eq!(add(400), Some(400));
+        assert_eq!(add(100), Some(250));
+        // One high sample moves the peak and not the median.
+        assert_eq!(add(900), Some(400));
+        assert_eq!(peaks.judged_peak(), 900);
+        assert_eq!(peaks.samples, 3);
+    }
+
+    #[test]
+    fn pb_10_this_process_is_listed_and_the_probe_is_left_out() {
         // The OS listing works where the tests run, and finds this process.
         let all = processes().unwrap_or_default();
-        let found = tree(&all, std::process::id());
+        assert_eq!(all.probe.is_none(), cfg!(target_os = "linux"));
+        let found = tree(&all.processes, std::process::id(), all.probe);
         assert!(
-            matches!(&found, Some(t) if t.host.resident > 0),
+            matches!(&found, Some(t) if t.host.resident > 0
+                && t.members.iter().all(|m| Some(m.pid) != all.probe)),
             "{found:?}"
         );
     }
