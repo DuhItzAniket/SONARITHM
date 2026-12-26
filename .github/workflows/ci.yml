@@ -371,13 +371,21 @@ jobs:
   frontend-browser:
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    name: frontend-browser (${{ matrix.shard }}/${{ strategy.job-total }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Playwright's --shard=N/total puts every E2E test in exactly one shard. To add a
+        # shard, extend this list; nothing else changes.
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
     permissions:
       contents: read
-    # 861 browser tests took 26 minutes on one runner and more than 30 on the next.
-    timeout-minutes: 50
+    # In one job, 861 E2E tests took 32 minutes (run 51952088769): Chromium 8, WebKit 10 and
+    # Firefox 12.5. For 1008 tests, three shards should take about 12, 13 and 15 minutes.
+    timeout-minutes: 30
     env:
       # Firefox refuses to start when $HOME belongs to another user (the runner's).
       HOME: /root
@@ -391,14 +399,19 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The `packages/ui` tests (2 minutes) run once, in shard 1, whose E2E tests are Chromium's
+      # and the quickest.
       # Every Storybook story renders and passes axe (a violation fails its test).
-      - run: pnpm -C packages/ui test:stories
+      - if: matrix.shard == 1
+        run: pnpm -C packages/ui test:stories
       # Negative test: the seeded unnamed button must fail the axe gate with `button-name`.
-      - run: pnpm -C packages/ui test:seeded
+      - if: matrix.shard == 1
+        run: pnpm -C packages/ui test:seeded
       # Screenshot baselines (`packages/ui/test/visual/__screenshots__`). Without committed
       # baselines the job writes them, uploads them and fails, so they can be reviewed and
       # committed from the artifact.
       - name: Screenshot baselines
+        if: matrix.shard == 1
         run: |
           if [ -z "$(find packages/ui/test/visual/__screenshots__ -name '*.png' 2>/dev/null)" ]; then
             pnpm -C packages/ui test:visual --update || true
@@ -406,7 +419,7 @@ jobs:
             exit 1
           fi
           pnpm -C packages/ui test:visual
-      - if: always()
+      - if: always() && matrix.shard == 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: visual-baselines
@@ -418,11 +431,12 @@ jobs:
       # line. Reported, not gated: WebGL here is SwiftShader on a shared runner. HW-01 and
       # the three webviews are B04-T08's.
       - name: Dense layer frame times
+        if: matrix.shard == 1
         run: |
           pnpm -C packages/ui test:perf
           echo '### Dense layer frame times (PB-08, SwiftShader, not gated)' >> "$GITHUB_STEP_SUMMARY"
           { echo '```json'; cat packages/ui/.perf/dense-frames.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      - if: always()
+      - if: always() && matrix.shard == 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dense-frame-times
@@ -430,7 +444,7 @@ jobs:
           if-no-files-found: ignore
       # Keyboard-only flows and axe in Chromium, WebKit and Firefox, with the seeded focus trap
       # and axe violation as negative tests.
-      - run: pnpm -C apps/desktop test:e2e
+      - run: pnpm -C apps/desktop test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           CI: "true"
       # A failed E2E run keeps Playwright's per-test output (error-context.md, traces,
@@ -440,7 +454,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-test-results
+          name: e2e-test-results-${{ matrix.shard }}
           path: |
             apps/desktop/test-results
             apps/desktop/playwright-report

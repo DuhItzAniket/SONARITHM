@@ -56,6 +56,7 @@ This table lists CI jobs. The authoritative list of test types per phase is [tes
 | `semver` | ubuntu | `cargo semver-checks` on published library crates (needs a published baseline) | A07 |
 | `python` | ubuntu, windows, macos | Build the wheel with maturin, install it, run the pytest smoke suite | A07 |
 | `frontend` | ubuntu, windows, macos | `pnpm install --frozen-lockfile`, lint, typecheck, Vitest browser-mode tests, Storybook axe checks and Playwright with Tauri IPC mocking (both from B02) | B01 |
+| `frontend-browser` | ubuntu, 3 shards | The browser tests in the pinned Playwright image ([testing strategy §12](testing-strategy.md)). Playwright's `--shard=N/3` puts each E2E test in exactly one shard, by test count: today shard 1 is Chromium, 2 WebKit and 3 Firefox. Shard 1 also runs the `packages/ui` tests. A failed shard uploads `e2e-test-results-N`. When the longest shard nears 20 minutes, extend the `shard` list; the total follows from it | B02 (split 2026-12-26) |
 | `licenses-npm` | ubuntu | `pnpm -r licenses list --json` (and `--prod` for the shipped packages) checked by `.github/scripts/npm_licences.py` against the allowlist, with the development-only licences only for packages that do not ship ([supply chain](supply-chain-and-licensing.md#npm-licence-checking)). Runs whenever the frontend jobs do | 2026-11 (planned for B01) |
 | `reuse` | ubuntu | `reuse lint` ([supply chain](supply-chain-and-licensing.md#reuse-and-spdx-headers)); runs in `docs.yml` | A01 |
 | `fuzz` | ubuntu | Pull requests only: `cargo +nightly fuzz run <target>` for 120 s, one matrix entry per target of a changed crate (the `fuzz` output of `changes`), with a crash's input uploaded as `fuzz-artifacts-<target>`. See [Fuzzing on PRs](#change-scoped-jobs) | A03 (moved from `nightly.yml` 2026-11-26) |
@@ -93,20 +94,20 @@ A file that code reads at run time, not through `include_str!` or `include_bytes
 | `cancelled` | any | Fails |
 | `changes` itself not `success` | — | Fails |
 
-**Jobs per PR**, counted from the workflows. A matrix job counts once per entry, and a job skipped by `if:` takes no runner. Rows marked "with `wheels`" include the 10 jobs of `wheels.yml`, which runs on every PR under `crates/**`. "Before" is before change scoping (#491); "after" is today, with the smoke fuzz in `ci` and no `nightly` jobs on PRs (2026-11-26).
+**Jobs per PR**, counted from the workflows. A matrix job counts once per entry, and a job skipped by `if:` takes no runner. Rows marked "with `wheels`" include the 10 jobs of `wheels.yml`, which runs on every PR under `crates/**`. "Before" is before change scoping (#491); "after" is today, with the smoke fuzz in `ci` and no `nightly` jobs on PRs (2026-11-26), and with `frontend-browser` in three shards (2026-12-26).
 
 | PR changes | `ci` | `docs` | `codeql` + `dco` + `pr-title` | `nightly` | Total before | Total after |
 |---|---|---|---|---|---|---|
 | Docs only | 2 | 5 | 5 | 0 | 37 | 12 |
-| Frontend only | 8 | 5 | 5 | 0 | 37 | 18 |
-| Rust, no fuzzed crate (with `wheels`) | 29 | 5 | 5 | 0 | 47 | 49 |
-| Rust in `sonarithm-data` (with `wheels`) | 29 + 4 fuzz | 5 | 5 | 0 | 74 | 53 |
-| Rust in PLOTSONA (with `wheels`) | 29 + 9 fuzz | 5 | 5 | 0 | 74 | 58 |
-| Rust in `sonarithm-core` only (with `wheels`) | 29 + 21 fuzz | 5 | 5 | 0 | 74 | 70 |
-| `Cargo.lock` only (with `wheels`) | 29 + 21 fuzz | 5 | 5 | 0 | 47 | 70 |
-| Dependency bump, root `Cargo.toml` and `Cargo.lock` (with `wheels` and the `release-plz` dry run) | 29 + 21 fuzz | 5 | 5 | 0 | 48 | 71 |
-| `ci.yml` or `ci_scope.py` | 29 + 21 fuzz | 5 | 5 | 0 | 37 | 60 |
-| Other `.github/**` only | 29 | 5 | 5 | 0 | 37 | 39 |
+| Frontend only | 10 | 5 | 5 | 0 | 37 | 20 |
+| Rust, no fuzzed crate (with `wheels`) | 31 | 5 | 5 | 0 | 47 | 51 |
+| Rust in `sonarithm-data` (with `wheels`) | 31 + 4 fuzz | 5 | 5 | 0 | 74 | 55 |
+| Rust in PLOTSONA (with `wheels`) | 31 + 9 fuzz | 5 | 5 | 0 | 74 | 60 |
+| Rust in `sonarithm-core` only (with `wheels`) | 31 + 21 fuzz | 5 | 5 | 0 | 74 | 72 |
+| `Cargo.lock` only (with `wheels`) | 31 + 21 fuzz | 5 | 5 | 0 | 47 | 72 |
+| Dependency bump, root `Cargo.toml` and `Cargo.lock` (with `wheels` and the `release-plz` dry run) | 31 + 21 fuzz | 5 | 5 | 0 | 48 | 73 |
+| `ci.yml` or `ci_scope.py` | 31 + 21 fuzz | 5 | 5 | 0 | 37 | 62 |
+| Other `.github/**` only | 31 | 5 | 5 | 0 | 37 | 41 |
 
 ## Required status checks
 
