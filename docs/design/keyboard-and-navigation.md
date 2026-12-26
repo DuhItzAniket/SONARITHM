@@ -220,7 +220,7 @@ The Table tab is a React Aria `Table` following the APG grid pattern (A11Y-03).
 |---|---|
 | Arrows | Move between cells; row and column headers are announced |
 | Home / End | First / last cell in the row |
-| Primary+Home / Primary+End | First / last cell of the whole table, loading that window. The last one pressed wins, also while a window is still loading. The arrows, Page Up, Page Down, Home and End pressed while it loads start from the cell it goes to, and only the cell they end on is read |
+| Primary+Home / Primary+End | First / last cell of the whole table, loading that window. The last one pressed wins, also while a window is still loading. The arrows, Page Up, Page Down, Home and End pressed while it loads start from the cell it goes to, and only the cell they end on is read. Leaving the table meanwhile keeps the focus where you went, and nothing is said |
 | PageUp / PageDown | Previous / next page of rows; on the first or last loaded row, the previous or next window of rows (B04-T05) |
 | Space | Play or pause from the focused row |
 | Enter (on a column header) | Sort |

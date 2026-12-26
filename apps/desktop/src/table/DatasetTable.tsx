@@ -16,7 +16,7 @@ import {
 
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useCommand, useCommands } from "../commands/context.tsx";
-import { FocusReturn } from "../cursor/moves.ts";
+import { FocusReturn, inDialog } from "../cursor/moves.ts";
 import { useCursorMoves } from "../cursor/useCursorMoves.ts";
 import { useLocalizer } from "../i18n.ts";
 import { GoToRow } from "./GoToRow.tsx";
@@ -37,6 +37,10 @@ interface Move {
   readonly start: number;
   /** The cell the focus goes to; keys pressed meanwhile change it, within the window. */
   target: CellPlace;
+  /** Whether a key in the table asked for it; "Go to row…" can be asked for elsewhere. */
+  readonly fromTable: boolean;
+  /** Whether the person has gone elsewhere since: then it takes no focus and says nothing. */
+  left: boolean;
 }
 
 /** The field a column ID sorts by (`field:<name>`, paging.ts). */
@@ -118,6 +122,8 @@ function frame(): Promise<void> {
  * - Primary+Home and Primary+End go to the first and last cell of the whole table.
  * - A key pressed while such a move loads starts from where the move goes: the focus lands
  *   once, on the last cell asked for, and only that cell is read (F-247).
+ * - A person who has left the table while a move loads stays where they are, and hears no
+ *   range; the window still changes (F-247).
  * - "Go to row…" (command palette) loads the window holding a row and focuses it.
  * - Enter on a column header sorts through `table_page`, starting again at row 1.
  *
@@ -216,36 +222,59 @@ export function DatasetTable({
     ).catch(() => undefined);
   }, [load, dataset]);
 
-  /** Loads the window that holds `target`, says its range, and focuses `target` in it. */
+  /** Loads the window that holds `target`, focuses `target` in it and says its range. */
   const moveTo = useCallback(
-    (target: CellPlace) => {
+    (target: CellPlace, fromTable: boolean) => {
       const start = windowStart(target.row);
       if (moving.current?.start === start) {
         // That window is on its way: only the cell is another.
         moving.current.target = target;
         return;
       }
-      moving.current = { start, target };
-      const loading = load(start, sort);
-      const id = loadId.current;
-      void loading.then(
-        (next) => {
-          // A newer load replaced this one: these rows are not shown.
-          if (id !== loadId.current) return;
-          announcer.announce({
-            text: rangeText(t, next.start, next.rows.length, dataset.rows),
-            assertive: false,
-            // Each page replaces the last window in the history (keyboard §9.1).
-            live: "table-window",
-          });
+      const move: Move = { start, target, fromTable, left: false };
+      moving.current = move;
+      void load(start, sort).then(
+        () => {
+          // A click beside the controls gives the focus to nothing. Asked before the rows are
+          // drawn, since a focused row that goes with the old window does the same.
+          if (
+            fromTable &&
+            container.current?.contains(document.activeElement) !== true
+          ) {
+            move.left = true;
+          }
         },
         () => undefined,
       );
     },
-    [announcer, dataset.rows, load, sort, t],
+    [load, sort],
   );
 
-  // Once a window has rendered, put the focus where the move asked for it.
+  // Whether the person leaves the table, or comes back, while a move is under way.
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      const move = moving.current;
+      const element = container.current;
+      if (move === null || !(event.target instanceof Node)) return;
+      if (element?.contains(event.target) === true) {
+        move.left = false;
+      } else if (
+        move.fromTable ||
+        // Not the "Go to row" dialog giving the focus back as it closes.
+        (event.relatedTarget instanceof Element &&
+          !inDialog(event.relatedTarget))
+      ) {
+        move.left = true;
+      }
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+    };
+  }, []);
+
+  // Once a window has rendered, put the focus where the move asked for it, and say which rows
+  // are shown.
   useEffect(() => {
     const move = moving.current;
     const element = container.current;
@@ -262,6 +291,7 @@ export function DatasetTable({
         await frame();
         // Done, or a newer move has its own focus to give.
         if (moving.current !== move) return;
+        if (move.left) break;
         const rowElement = element.querySelector<HTMLElement>(
           `[role="row"][aria-rowindex="${String(rowOf() + 2)}"]`,
         );
@@ -278,8 +308,15 @@ export function DatasetTable({
         }
       }
       moving.current = null;
+      if (move.left) return;
+      announcer.announce({
+        text: rangeText(t, window.start, window.rows.length, dataset.rows),
+        assertive: false,
+        // Each page replaces the last window in the history (keyboard §9.1).
+        live: "table-window",
+      });
     })();
-  }, [window]);
+  }, [window, announcer, dataset.rows, t]);
 
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
     const element = container.current;
@@ -330,7 +367,7 @@ export function DatasetTable({
     if (target !== null) {
       event.preventDefault();
       event.stopPropagation();
-      moveTo(target);
+      moveTo(target, true);
     }
   };
 
@@ -480,7 +517,7 @@ export function DatasetTable({
         onOpenChange={setGoToOpen}
         total={dataset.rows}
         onGo={(row) => {
-          moveTo({ row: row - 1, column: lastColumn.current });
+          moveTo({ row: row - 1, column: lastColumn.current }, false);
         }}
       />
     </div>
