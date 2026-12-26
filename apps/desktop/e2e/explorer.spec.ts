@@ -82,7 +82,7 @@ test("b03_t09_the_explorer_is_a_named_and_described_tab_stop", async ({
   page,
 }) => {
   await expect(explorer(page)).toHaveAccessibleDescription(
-    "Arrow keys move through the chart. Press H for its keys.",
+    "Arrow keys move through the chart. Press F1 for help.",
   );
   await expect(explorer(page)).toHaveAttribute("tabindex", "0");
   await expect(explorer(page)).not.toHaveAttribute("aria-activedescendant");

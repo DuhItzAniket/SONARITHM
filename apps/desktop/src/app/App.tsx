@@ -31,6 +31,9 @@ import { useKeymapSettings } from "../commands/useKeymapSettings.ts";
 import { KeyboardReference } from "../commands/KeyboardReference.tsx";
 import type { Scope } from "../commands/scopes.ts";
 import { activeScopes } from "../commands/scopes.ts";
+import type { HelpRequest } from "../help/HelpDialog.tsx";
+import { HelpDialog } from "../help/HelpDialog.tsx";
+import { helpTopic } from "../help/topics.ts";
 import { useLocalizer } from "../i18n.ts";
 import { Preferences } from "../preferences/Preferences.tsx";
 import { ChartImageDialog } from "../calibrate/ChartImageDialog.tsx";
@@ -191,9 +194,16 @@ export function App({
   useCommand("help.keyboard", () => {
     setReferenceScopes(activeScopes(document.activeElement).scopes);
   });
-  // H in the chart explorer: its own keys first (keyboard §5.4).
+  // F1 (keyboard §5.17). Pressed in the help itself it changes nothing.
+  const [help, setHelp] = useState<HelpRequest | null>(null);
+  useCommand("help.context", () => {
+    const place = document.activeElement;
+    const inDialog = activeScopes(place).modal === true;
+    setHelp((open) => open ?? { topic: helpTopic(place), inDialog });
+  });
+  // H and F1 in the chart explorer (keyboard §5.4).
   useCommand("help.explorer", () => {
-    setReferenceScopes(["explorer", "global"]);
+    setHelp((open) => open ?? { topic: "explorer", inDialog: false });
   });
   // Stop all audio from any scope, even in a dialog (A11Y-15, T-13): sonification,
   // earcons and self-voicing, through the app core's `stop_all` (B01-T08).
@@ -764,7 +774,7 @@ export function App({
               }}
             />
             {/* The File menu comes first, but F6 lands on Play (keyboard §3). */}
-            <div data-lands-first="">
+            <div data-lands-first="" data-help="transport">
               <TransportBar
                 transport={transportView}
                 nothing={
@@ -873,7 +883,7 @@ export function App({
                 startText
               )}
             </TabPanel>
-            <TabPanel id="table">
+            <TabPanel id="table" data-help="table">
               <LiveNote live={monitoring} name={dataset?.name ?? null} />
               {client !== null && dataset !== null ? (
                 <DatasetTable
@@ -886,7 +896,7 @@ export function App({
                 startText
               )}
             </TabPanel>
-            <TabPanel id="spec" shouldForceMount={specOpened}>
+            <TabPanel id="spec" shouldForceMount={specOpened} data-help="spec">
               {client !== null ? (
                 <ChunkBoundary
                   fallback={chunkFailed(t.format("ui-spec-editor"))}
@@ -913,7 +923,7 @@ export function App({
               )}
             </TabPanel>
             {isChart && client !== null && dataset !== null && (
-              <TabPanel id="points">
+              <TabPanel id="points" data-help="points">
                 <LiveNote live={monitoring} name={dataset.name} />
                 <PointsView
                   // A new dataset is a new view: nothing of the last one's points remains.
@@ -965,10 +975,10 @@ export function App({
                 <Tab id="diagnostics">{t.format("ui-tab-diagnostics")}</Tab>
                 <Tab id="streams">{t.format("ui-tab-streams")}</Tab>
               </TabList>
-              <TabPanel id="announcements">
+              <TabPanel id="announcements" data-help="announcements">
                 <AnnouncementLog entries={log} />
               </TabPanel>
-              <TabPanel id="diagnostics">
+              <TabPanel id="diagnostics" data-help="diagnostics">
                 <ChunkBoundary
                   fallback={chunkFailed(t.format("ui-tab-diagnostics"))}
                 >
@@ -986,7 +996,7 @@ export function App({
                   </Suspense>
                 </ChunkBoundary>
               </TabPanel>
-              <TabPanel id="streams">
+              <TabPanel id="streams" data-help="streams">
                 <StreamsPanel
                   client={client}
                   streams={streams.streams}
@@ -1162,6 +1172,12 @@ export function App({
         isOpen={paletteOpen}
         onOpenChange={setPaletteOpen}
         announcer={announcer}
+      />
+      <HelpDialog
+        request={help}
+        onClose={() => {
+          setHelp(null);
+        }}
       />
       <KeyboardReference
         scopes={referenceScopes}

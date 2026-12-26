@@ -1,0 +1,47 @@
+/* SPDX-FileCopyrightText: 2026 SONARITHM contributors */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+
+/* Context help (F1): text, then keys as the Shift+F1 reference shows them. */
+.help {
+  inline-size: 32rem;
+  max-inline-size: 100%;
+}
+
+.text {
+  margin-block: 0 var(--space-3);
+  font-size: var(--type-13-size);
+  line-height: var(--type-13-line);
+}
+
+.heading {
+  margin-block: 0 var(--space-1);
+  font-size: var(--type-13-size);
+  font-weight: var(--weight-semibold);
+  line-height: var(--type-13-line);
+}
+
+.keys {
+  margin: 0;
+  margin-block-end: var(--space-3);
+}
+
+.row {
+  display: flex;
+  gap: var(--space-4);
+  justify-content: space-between;
+  padding-block: var(--space-1);
+  border-block-end: var(--border-width) solid var(--border);
+  font-size: var(--type-13-size);
+  line-height: var(--type-13-line);
+}
+
+.row dd {
+  margin: 0;
+}
+
+.key {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--type-12-size);
+  text-align: end;
+}

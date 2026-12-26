@@ -137,7 +137,7 @@ test("a_csv_is_opened_chosen_from_and_played_by_keyboard_alone", async ({
   await run(page, "Go to the chart explorer");
   await expect(explorer(page)).toBeFocused();
   await expect(explorer(page)).toHaveAccessibleDescription(
-    "Arrow keys move through the chart. Press H for its keys.",
+    "Arrow keys move through the chart. Press F1 for help.",
   );
   await page.keyboard.press("ArrowRight");
   await expect
@@ -302,7 +302,7 @@ test("replacing_a_spec_is_stated_first_and_is_one_undo", async ({ page }) => {
   await expect(polite(page)).toHaveText(/Ready to play: temperature/);
   expect(await specText(page)).toContain('"id": "d2"');
   await expect(explorer(page)).toHaveAccessibleDescription(
-    "Arrow keys move through the chart. Press H for its keys.",
+    "Arrow keys move through the chart. Press F1 for help.",
   );
   await run(page, "Undo");
   await expect.poll(() => specText(page)).toBe(before);

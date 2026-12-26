@@ -153,13 +153,14 @@ test("kb_01_every_registered_command_runs_from_the_palette", async ({
       )
       .toBe(id);
     // These open a dialog of their own, just after the palette closes: the palette again,
-    // the key references (help.explorer is the explorer's, B03-T09), Preferences, and
+    // help and the key reference (help.explorer is the explorer's, B03-T09), Preferences,
     // the explorer's value dialogs (G, Primary+F), Open chart image (C02-T10), New
     // function (C03-T08b), Choose what to hear, Export audio (B05-T05), the stream connect dialog (B06-T06) and
     // Open a project, data or chart file (C01-T13).
     if (
       [
         "app.palette",
+        "help.context",
         "help.keyboard",
         "help.explorer",
         "app.preferences",

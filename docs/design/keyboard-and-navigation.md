@@ -37,7 +37,7 @@ Precedence, highest first: overlay → text input or editor → focused widget s
 - the command palette (React Aria Autocomplete; the result count is announced);
 - the Shift+F1 reference.
 
-While a dialog or menu is open, only overlay commands and `transport.stopAll` run, so no command moves focus out from under a modal. A text field keeps every key without Ctrl, Alt or Meta, except function keys. A lint test (`apps/desktop/test/commands.test.ts`) checks every default binding against KB-02, KB-03, KB-04 and the reserved keys of §13 rule 6, on Windows, Linux and macOS. The palette lists a command once its feature registers a handler (KB-01).
+While a dialog or menu is open, only overlay commands and `transport.stopAll` run, so no command moves focus out from under a modal. The one exception is help: F1 (`help.context`) also works in a dialog, where it opens over it and gives the focus back to it (§5.17). It does not work in an open menu or list. A text field keeps every key without Ctrl, Alt or Meta, except function keys. A lint test (`apps/desktop/test/commands.test.ts`) checks every default binding against KB-02, KB-03, KB-04 and the reserved keys of §13 rule 6, on Windows, Linux and macOS. The palette lists a command once its feature registers a handler (KB-01).
 
 **The chart explorer** is a single Tab stop inside the Plot tab. Tab and Shift+Tab leave it. Its keys only work when the screen reader passes keys through (NVDA and JAWS focus or forms mode, Narrator scan mode off, VoiceOver Quick Nav off, Orca focus mode). The explorer therefore exposes a role that makes NVDA and JAWS switch automatically; which role, and how Narrator and Orca behave with it, is decided in [08](../architecture/08-interaction-and-accessibility.md) and verified in the A02 spike and B07 [CHECK]. Help and the tutorial explain how to switch modes manually.
 
@@ -193,7 +193,7 @@ Movement keys are in section 4.2. The remaining explorer commands:
 | `query.menu` | Open the query menu (section 7) | Q |
 | `map.flipPolarity` | Flip polarity of the current series (undoable; SDR-15) | P |
 | `plot.zoomToNode` / `plot.zoomOut` | Zoom the plot to the current node or selection / zoom out one step (keyboard alternative to drag zoom; A11Y-26) | Z / Shift+Z |
-| `help.explorer` | Explorer help (same as F1 here) | H |
+| `help.explorer` | Explorer help, the same as F1 here (§5.17) | H |
 | — | Leave the explorer (reserved; not remappable) | Tab / Shift+Tab |
 
 Letters used in the explorer: B, C, D, F, G, H, I, L, N, P, Q, R, S, T, V, W, X, Y, Z. Free: A, J, K, M, O, U. Reserved: E (edges, for networks).
@@ -448,6 +448,22 @@ While listening: **Play** and **Pause** act on the live sound, before its first 
 
 **With several streams,** `stream.listen` ends the one that is heard, else it goes to the Streams tab; `stream.setUp` asks which. With none, both open the connect dialog.
 
+### 5.17 Help for the focused element
+
+F1 (`help.context`; also "Help for the focused element" in the palette) opens a dialog about the place that has the focus (KB-09, A11Y-30). In the explorer H does the same (`help.explorer`).
+
+**What it says:** "Help: Table", then what the place is and what it is for, in a few sentences, then its keys. The keys that its control has by itself come first, then its commands with their bindings as they are now, so a remapped key is right here too. A command without a key, or whose key works only elsewhere, says "In the command palette". On the page the last line names the key for all shortcuts, "After you close this help, Shift+F1 lists all shortcuts here."; it is left out over a dialog, where Shift+F1 does nothing.
+
+**Which place:** the nearest one around the focused element, else its region, else the app as a whole. The places are the transport, the chart explorer, the braille line, the plot, the table, the points, the spec editor, the function and the speed-up, the edge that resizes a region, the announcements, the diagnostics, the streams, the command palette and dialogs in general. Dialogs have no help of their own yet.
+
+**The explorer's help starts with the reading mode** (§2): what to switch in each screen reader when the arrow keys do not move through the chart. The help of the plot, the workspace and the app ends with it, because then the focus may not be where the listener thinks. The hint of the explorer names the key for help as it is bound now, "Press F1 for help."; it named H before, which does nothing when the single keys are off (KB-02).
+
+**Focus and speech:** the focus is on the dialog itself, as for the Shift+F1 list, and the text is read as any dialog's is. Nothing is announced, so speech off changes nothing. The dialog has no `aria-describedby`: F-237 suggests that NVDA would then read the text twice (INFER). [CHECK] in B07 with every screen reader: what is read when it opens, whether every line can be reached, and whether F1 pressed in browse mode or scan mode reaches the app. Escape or Close gives the focus back to where F1 was pressed; the shared cursor does not move, and a field keeps its text.
+
+**Over a dialog** F1 opens the help on top, and Escape closes the help alone. Pressed in the help itself it changes nothing. Pressed in the key recorder it is recorded like any other key.
+
+Help items in a menu come with the native menu bar ([09 §3](../architecture/09-desktop-app.md)).
+
 ## 6. Where am I
 
 W speaks a full orientation report regardless of the verbosity setting (A11Y-07). It reports position, level and neighbours:
@@ -695,3 +711,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-26 | §5.16 added: listening to a live stream; §5.3 and §5.10 follow. Designed by the Lane U session, approved by the coordinator. | B05 UI session |
 | 2026-12-26 | §9.2 item 3: two messages about the live sound itself do not wait for a pause (F-311, F-313; INFER). Approved by the coordinator. | ECHOMETRIC lane |
 | 2026-12-26 | §9.2 item 3: status and stream messages may be spoken whenever nothing sounds, also while a live stream waits or has run dry (INFER). Approved by the coordinator. | ECHOMETRIC lane |
+| 2026-12-27 | §5.17 added: help for the focused element. §2: F1 also works in a dialog. The explorer's hint names F1. Approved by the coordinator. | Lane U session |

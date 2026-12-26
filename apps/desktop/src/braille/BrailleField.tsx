@@ -116,7 +116,7 @@ export function BrailleField({
       ? t.format("ui-braille-hint", { mode })
       : t.format(on ? "ui-braille-waiting" : "ui-braille-off");
   return (
-    <div className={styles.braille} data-braille-line="">
+    <div className={styles.braille} data-braille-line="" data-help="braille">
       <input
         ref={field}
         className={styles.field}

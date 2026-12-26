@@ -283,7 +283,7 @@ export function DatasetPlot({
   }
   const whole = view === null;
   return (
-    <div ref={box} className={styles.plot}>
+    <div ref={box} className={styles.plot} data-help="plot">
       <div className={styles.controls}>
         <Toolbar label={t.format("ui-plot-view")}>
           <Button onPress={zoomIn} isDisabled={full === null}>
