@@ -166,6 +166,8 @@ export class SpecStore {
     const { text } = await this.client.call({ command: "spec_get" });
     this.validation += 1;
     this.made = null;
+    // A compile still running is the last project's: its report is not this one's.
+    this.compileTicket += 1;
     this.setText(text, {
       session: this.state.session + 1,
       applied: null,

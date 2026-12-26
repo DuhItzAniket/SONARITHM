@@ -33,12 +33,14 @@ export function readsDataset(text: string | null, id: string): boolean {
   }
 }
 
-/** When a {@link Recompiler} may compile. */
+/** When a {@link Recompiler} may compile, and what is told when it may not. */
 export interface Hold {
   /** Whether a compile must wait now, for `resume`. */
   readonly held: () => boolean;
   /** Called each time a compile finds that it must wait. */
   readonly onHeld: () => void;
+  /** Called when everything asked for is dropped: nothing remembered of it may be used. */
+  readonly onCancel: () => void;
 }
 
 /** One compile at the end of a burst of requests, never two at a time. */
@@ -91,6 +93,7 @@ export class Recompiler<T> {
     this.cancelled += 1;
     this.waiting = false;
     this.stopTimer();
+    this.hold?.onCancel();
   }
 
   private startTimer(): void {
@@ -157,7 +160,8 @@ interface Made {
 /**
  * Compiles `store`'s applied spec again on request and tells `say`. A result that is
  * replaced before it is said keeps its place: the next one is compared with the compile
- * before both, so a warning that came with the first is still new.
+ * before both, so a warning that came with the first is still new. Nothing is kept past
+ * `cancel`: what follows is another project's.
  */
 export function specRecompiler(
   store: Pick<SpecStore, "compileAgain">,
@@ -174,21 +178,28 @@ export function specRecompiler(
       const result = await store.compileAgain();
       if (result === null) return null;
       if (result.kind === "failed") return { result, paused: false };
-      unsaid ??= { before: result.before };
       return {
-        result: { ...result, before: unsaid.before },
+        result,
         // A failed compile leaves the Score that plays.
         paused: playing && result.report.ok,
       };
     },
     (made, replaced) => {
       if (made === null) return;
+      const { result, paused } = made;
       if (replaced) {
-        if (made.paused) say({ kind: "paused" });
+        if (result.kind === "compiled") unsaid ??= { before: result.before };
+        if (paused) say({ kind: "paused" });
         return;
       }
-      unsaid = null;
-      say({ kind: "done", ...made });
+      if (result.kind === "failed") {
+        say({ kind: "done", result, paused });
+        return;
+      }
+      const before = unsaid === null ? result.before : unsaid.before;
+      // A failure says no warnings: one that waits to be said waits on.
+      if (result.report.ok) unsaid = null;
+      say({ kind: "done", result: { ...result, before }, paused });
     },
     {
       held: () => now.leaving() || now.monitoring(),
@@ -196,6 +207,10 @@ export function specRecompiler(
         if (told || now.leaving()) return;
         told = true;
         say({ kind: "held" });
+      },
+      onCancel: () => {
+        unsaid = null;
+        told = false;
       },
     },
   );

@@ -38,6 +38,16 @@ const focusedCell = (page: Page) =>
     };
   });
 
+/** Holds back the table's pages, or answers those held and later ones at once. */
+const pages = (page: Page, method: "hold" | "release") =>
+  page.evaluate((name) => {
+    const mock = Reflect.get(window, "__SONARITHM_MOCK__") as Record<
+      "hold" | "release",
+      (command: string) => void
+    >;
+    mock[name]("table_page");
+  }, method);
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript((rows) => {
     Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows });
@@ -188,14 +198,7 @@ test("b04_t05_f247_home_reaches_row_1_though_the_browser_scrolls_back_to_the_old
 test("b04_t05_f247_home_pressed_before_end_has_loaded_wins", async ({
   page,
 }) => {
-  const table = (method: "hold" | "release") =>
-    page.evaluate((name) => {
-      const mock = Reflect.get(window, "__SONARITHM_MOCK__") as Record<
-        "hold" | "release",
-        (command: string) => void
-      >;
-      mock[name]("table_page");
-    }, method);
+  const table = (method: "hold" | "release") => pages(page, method);
   const key = await primary(page);
   await grid(page).getByRole("rowheader").first().focus();
   await page.keyboard.press("ArrowRight");
@@ -234,6 +237,112 @@ test("b04_t05_f247_home_pressed_before_end_has_loaded_wins", async ({
   await expect
     .poll(() => focusedCell(page))
     .toEqual({ row: "1,000,000", column: "4" });
+});
+
+test("b04_t05_f247_keys_pressed_while_a_jump_loads_start_from_where_it_goes", async ({
+  page,
+}) => {
+  const key = await primary(page);
+  await grid(page).getByRole("rowheader").first().focus();
+  // Every cell that takes the focus, as a screen reader would read it, and every range said.
+  await page.evaluate(() => {
+    const read: string[] = [];
+    Reflect.set(window, "__READ__", read);
+    document.addEventListener("focusin", (event) => {
+      const cell = event.target as HTMLElement;
+      const row = cell.closest('[role="row"]');
+      read.push(
+        `${row?.querySelector('[role="rowheader"]')?.textContent ?? "-"}:${cell.closest("[aria-colindex]")?.getAttribute("aria-colindex") ?? "-"}`,
+      );
+    });
+    const region = document.querySelector(
+      '[data-announcer] [aria-live="polite"]',
+    );
+    if (region !== null) {
+      new MutationObserver(() => {
+        if (region.textContent !== "") read.push(region.textContent);
+      }).observe(region, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
+  });
+  const read = async () => {
+    // Long enough for a second one to be read, were there any.
+    await page.waitForTimeout(500);
+    return page.evaluate(() => {
+      const all = Reflect.get(window, "__READ__") as string[];
+      return all.splice(0).sort();
+    });
+  };
+  /** What was read once a cell has the focus and the range has been said. */
+  const landed = async () => {
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const all = Reflect.get(window, "__READ__") as string[];
+          return [
+            all.some((text) => /^[\d,]+:\d+$/.test(text)),
+            all.some((text) => text.startsWith("Rows ")),
+          ];
+        }),
+      )
+      .toEqual([true, true]);
+    return read();
+  };
+  /** Presses `keys` while the page the first one asks for is on its way. */
+  const press = async (...keys: string[]) => {
+    await pages(page, "hold");
+    for (const name of keys) await page.keyboard.press(name);
+    expect(await read()).toEqual([]);
+    await pages(page, "release");
+  };
+
+  await press(`${key}+End`, "ArrowUp", "ArrowUp", "ArrowLeft");
+  await expect
+    .poll(() => focusedCell(page))
+    .toEqual({ row: "999,998", column: "3" });
+  expect(await landed()).toEqual([
+    "999,998:3",
+    "Rows 999,001 to 1,000,000 of 1,000,000",
+  ]);
+
+  // To the first window, and back over its edge before it has come: one window, once.
+  await press(`${key}+Home`, "ArrowRight", `${key}+End`, `${key}+Home`, "End");
+  await expect.poll(() => focusedCell(page)).toEqual({ row: "1", column: "4" });
+  expect(await landed()).toEqual(["1:4", "Rows 1 to 1,000 of 1,000,000"]);
+
+  // The arrows work as ever once it has landed.
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => focusedCell(page)).toEqual({ row: "2", column: "4" });
+
+  expect(await read()).toEqual(["2:4"]);
+
+  // A page down from where the jump goes, not from the row still shown.
+  await press(`${key}+End`, `${key}+Home`, "PageDown");
+  const [cell, range, ...more] = await landed();
+  expect(Number(cell?.split(":")[0])).toBeGreaterThan(5);
+  expect(range).toBe("Rows 1 to 1,000 of 1,000,000");
+  expect(more).toEqual([]);
+
+  // Over the edge of a window and back, twice, before either has come.
+  await page.keyboard.press(`${key}+Shift+P`);
+  await page.keyboard.type("Go to row");
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("dialog", { name: "Go to row" })
+    .getByRole("textbox", { name: "Row number" })
+    .fill("1000");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await focusedCell(page)).row).toBe("1,000");
+  await landed();
+  await press("ArrowDown", "ArrowUp", "ArrowDown", "ArrowDown");
+  await expect.poll(async () => (await focusedCell(page)).row).toBe("1,002");
+  expect(await landed()).toEqual([
+    expect.stringMatching(/^1,002:/),
+    "Rows 1,001 to 2,000 of 1,000,000",
+  ]);
 });
 
 test("b04_t05_enter_on_a_header_sorts_and_says_so", async ({ page }) => {

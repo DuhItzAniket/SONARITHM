@@ -79,7 +79,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
-- In the Table tab, Ctrl+Home and Ctrl+End (Cmd on macOS) always reach the first and last cell of the whole table. Before, Home right after End could leave the focus on row 1,000, and the first of the two won when the second was pressed while rows were loading (F-247).
+- In the Table tab, Ctrl+Home and Ctrl+End (Cmd on macOS) always reach the first and last cell of the whole table. Before, Home right after End could leave the focus on row 1,000, and the first of the two won when the second was pressed while rows were loading. Arrow and page keys pressed meanwhile now start from the cell the jump goes to (F-247).
 - Live playback no longer drops 20 dB and swells back about once a second, each time a new window of the stream arrives. The old and new windows crossfade, and stay within the −1 dBTP limit together (F-263).
 - Dialogs fit the window. Before, the text and the buttons of most dialogs, such as Save as, Relink and Open, were cut off at the side. They now fit down to 320 pixels and with text at 200 %, and a long file name breaks instead of widening the dialog.
 - The keyboard focus starts where you can use it: in the Project region when the app opens, no longer on the bar that resizes it, and on the first control of a dialog. In Save as, the arrow keys change the data choice at once.
