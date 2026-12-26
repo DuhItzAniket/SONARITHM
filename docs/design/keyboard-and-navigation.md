@@ -173,6 +173,7 @@ Splitters follow the APG window-splitter pattern: arrows resize in 8 px steps, E
 | `stream.setUp` | Set up live listening: choose again what to hear of a stream (§5.16) | Palette | (unbound) |
 | `transport.back` / `transport.forward` | Seek 5 seconds back or forward: scrubbing without a drag (A11Y-26; B06-T06) | Toolbar, palette | (unbound) |
 | `transport.goToTime` | Go to a typed time, in seconds or minutes and seconds (B06-T06) | Toolbar, palette | (unbound) |
+| `transport.level` | Say whether sound goes out, and its level: one answer, over the sound (§9.2 item 4) | Palette | (unbound) |
 | `audio.levelUp` / `levelDown` | Sonification level ±1 step | Toolbar slider, menu, palette | (unbound; open question for B07) |
 
 Escape precedence in the explorer: close an open overlay → stop playback → clear the selection → nothing. Because some screen-reader configurations may consume Escape to leave focus mode [CHECK in A02], stopping never depends on Escape alone: Ctrl+Period (Cmd+Period) and the toolbar Stop button always work.
@@ -565,7 +566,7 @@ The announcer delivers through the user's screen reader by default (A11Y-19), us
 1. **Cue, then speech.** On each step the point cue starts first (key press to cue onset within the 50 ms p95 budget, [architecture §7](../architecture/01-overview.md)), and the announcement follows the cue. They are sequenced, not overlapped (A11Y-20; [architecture §6.2](../architecture/01-overview.md)).
 2. **Key repeat.** While an arrow key auto-repeats, only cues play; the position is announced when the key is released (proposal).
 3. **During playback** the cursor follows the playhead silently. Landmarks crossed during playback play the landmark earcon and are logged, not spoken. On pause, the current value is announced (A11Y-09). Status and stream messages wait for the pause, or until nothing sounds: a live stream that waits for its first data, or has run dry (INFER, 2026-12-26). Errors and alarms never wait. Nor does a message about the live sound itself, which nobody would hear otherwise while it plays: that many values are outside the range that is heard, at most once for each end, track and listening, and that some were not played, once for a listening. They are polite, interrupt nothing, and the sound is ducked under them (INFER, 2026-12-26).
-4. **Responses during playback.** A user command that speaks (W, R, Q) pauses playback by default; "duck instead of pause" is a preference. When ducking, sonification sits about 20 dB below speech (A11Y-20).
+4. **Responses during playback.** A user command that speaks (W, R, Q) pauses playback by default; "duck instead of pause" is a preference. When ducking, sonification sits about 20 dB below speech (A11Y-20). One exception (INFER, 2026-12-27): the answer of `transport.level` is said over the sound, which neither pauses nor ducks, because it is about the sound that plays and the UI cannot duck. A later version asks the app core, which can.
 5. **Self-voicing.** With optional self-voicing, SONARITHM controls both streams and enforces the same order directly.
 
 ## 10. Braille
@@ -695,3 +696,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-26 | §5.16 added: listening to a live stream; §5.3 and §5.10 follow. Designed by the Lane U session, approved by the coordinator. | B05 UI session |
 | 2026-12-26 | §9.2 item 3: two messages about the live sound itself do not wait for a pause (F-311, F-313; INFER). Approved by the coordinator. | ECHOMETRIC lane |
 | 2026-12-26 | §9.2 item 3: status and stream messages may be spoken whenever nothing sounds, also while a live stream waits or has run dry (INFER). Approved by the coordinator. | ECHOMETRIC lane |
+| 2026-12-27 | §5.3: `transport.level`, without a default key. §9.2 item 4: its answer is said over the sound (INFER). Approved by the coordinator. | PLOTSONA lane |
