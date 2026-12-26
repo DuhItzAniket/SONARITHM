@@ -1064,6 +1064,11 @@ fn f_254_a_linked_column_that_is_text_now_is_reported_with_the_reason() {
         warning["message"],
         "The linked data `log.csv` has not changed, but no longer matches the project: this version of SONARITHM keeps the numbers in `temp` as text, because values such as 1,234 could be 1234 or 1.234, so it is unavailable. Choose Check and relink this file to read it again."
     );
+    let check = ok(
+        &mut app,
+        &json!({ "command": "dataset_relink_check", "args": { "id": "d1" } }),
+    );
+    assert_eq!(check["reason"], "readDifferently");
     ok(
         &mut app,
         &json!({ "command": "dataset_relink", "args": { "id": "d1" } }),
@@ -1106,6 +1111,21 @@ fn a_linked_file_that_is_read_differently_is_not_reported_as_changed() {
         opened["diagnostics"][0]["message"],
         "The linked data `temps.csv` has not changed, but no longer matches the project, because this version of SONARITHM reads it differently, so it is unavailable. Choose Check and relink this file to read it again."
     );
+    let check = |app: &mut App| {
+        ok(
+            app,
+            &json!({ "command": "dataset_relink_check", "args": { "id": "d1" } }),
+        )
+    };
+    let found = check(&mut app);
+    assert_eq!(found["reason"], "readDifferently");
+    assert_eq!(found["rows"], found["recordedRows"]);
+    // The check reads the file as it is now: once its bytes differ, it has changed.
+    let file = dir.path().join("temps.csv");
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes.push(b'\n');
+    std::fs::write(&file, bytes).unwrap();
+    assert_eq!(check(&mut app)["reason"], "changed");
 }
 
 /// F-254: embedded data keeps the columns it was saved with. It is never read from a CSV

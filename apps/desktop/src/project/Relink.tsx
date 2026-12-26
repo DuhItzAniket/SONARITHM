@@ -15,6 +15,13 @@ import { useLocalizer } from "../i18n.ts";
 import type { SaveFailure } from "./flow.ts";
 import styles from "./project.module.css";
 
+/** The dialog's first sentence, by why the data could not be verified (RFC-0008 §12, §13). */
+const LEAD = {
+  olderBuild: "ui-relink-older",
+  changed: "ui-relink-changed",
+  readDifferently: "ui-relink-read-differently",
+} as const satisfies Record<RelinkReason, string>;
+
 /** What `dataset_relink_check` found, and the dataset it was asked about. */
 export interface RelinkCheck {
   readonly id: string;
@@ -120,11 +127,7 @@ export function RelinkDialog({ relinking }: { readonly relinking: Relinking }) {
         check !== null && (
           <div className={styles.form}>
             <p className={styles.text}>
-              {t.format(
-                check.reason === "changed"
-                  ? "ui-relink-changed"
-                  : "ui-relink-older",
-              )}{" "}
+              {t.format(LEAD[check.reason])}{" "}
               {t.format("ui-relink-rows", {
                 rows: { number: check.rows },
                 total: { number: check.recordedRows },

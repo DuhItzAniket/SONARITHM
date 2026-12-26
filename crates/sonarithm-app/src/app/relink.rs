@@ -18,7 +18,7 @@ use sonarithm_i18n::Args;
 use super::{App, Open, file_name, summarize, unknown_dataset};
 use crate::codes;
 use crate::ipc::{IpcError, RelinkReason, Reply};
-use crate::project::{self, ProjectDataset};
+use crate::project::{self, ProjectDataset, Relink};
 
 impl App {
     /// The unavailable linked dataset `id`, with the folder its link starts from:
@@ -79,7 +79,7 @@ impl App {
                 .primary()
                 .map_or(0, sonarithm_data::Table::num_rows),
             recorded_rows: dataset.rows,
-            reason: reason(dataset),
+            reason: reason(dataset, &read),
         })
     }
 
@@ -142,10 +142,13 @@ impl App {
     }
 }
 
-/// Why `dataset` could not be verified: saved before RFC-0008, or its file changed.
-fn reason(dataset: &ProjectDataset) -> RelinkReason {
+/// Why `dataset` could not be verified: saved before RFC-0008, read as another table from
+/// the same file, or its file changed.
+fn reason(dataset: &ProjectDataset, read: &Relink) -> RelinkReason {
     if dataset.fingerprint_scheme == sonarithm_core::score::FINGERPRINT_SCHEME_1 {
         RelinkReason::OlderBuild
+    } else if dataset.file.as_ref() == Some(&read.file) && dataset.fingerprint != read.fingerprint {
+        RelinkReason::ReadDifferently
     } else {
         RelinkReason::Changed
     }

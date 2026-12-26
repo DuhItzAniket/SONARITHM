@@ -1284,6 +1284,7 @@ ui-data-close-final =
 ui-relink-title = Relink { $name }?
 ui-relink-older = This data could not be verified against the project: the project has no record of the file's contents to compare it with.
 ui-relink-changed = This file has changed since the project was saved.
+ui-relink-read-differently = This file has not changed since the project was saved, but this version of SONARITHM reads it differently.
 ui-relink-rows = It has { $rows } rows now; the project recorded { $total }.
 ui-relink-rows-differ = The number of rows has changed.
 ui-relink-effect = If you relink it, SONARITHM uses the file as it is now. Relinking changes the project: save it to keep the link, or close it without saving to undo.

@@ -1455,6 +1455,9 @@ pub enum RelinkReason {
     OlderBuild,
     /// The file's size or SHA-256 no longer matches the recorded ones.
     Changed,
+    /// The file matches its recorded size and SHA-256, but this version reads another table
+    /// from it (RFC-0008 §13).
+    ReadDifferently,
 }
 
 /// Where a cursor move came from (B04-T06, ADR-0017 "Cursor"). It decides what is spoken:

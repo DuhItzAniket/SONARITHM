@@ -643,3 +643,33 @@ test("b05_t09_changed_linked_data_is_checked_then_relinked", async ({
   // The note about it has gone with it.
   await expect(region(page)).not.toContainText("has changed since");
 });
+
+test("rfc_0008_unchanged_linked_data_that_is_read_differently_is_not_called_changed", async ({
+  page,
+  browserName,
+}) => {
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_READ_DIFFERENTLY__", true);
+  });
+  await start(page);
+  await openFile(page, "C:/work/unavailable.sonarithm");
+  await expect(region(page)).toContainText(
+    "The linked data sensor.csv has not changed, but no longer matches the project, because this version of SONARITHM reads it differently",
+  );
+  const relink = region(page).getByRole("button", {
+    name: "Check and relink this file",
+  });
+  await relink.focus();
+  await page.keyboard.press("Enter");
+  const ask = question(page, "Relink sensor.csv?");
+  await expect(ask).toContainText(
+    "This file has not changed since the project was saved, but this version of SONARITHM reads it differently. It has 3 rows now; the project recorded 3.",
+  );
+  await expect(ask).not.toContainText("has changed");
+  await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await expectNoSeriousViolations(page, browserName);
+  await ask.getByRole("button", { name: "Relink" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(relink).toHaveCount(0);
+  await expect(region(page)).toContainText("Unsaved changes");
+});
