@@ -50,6 +50,19 @@ const WINDOW_S: u32 = sonarithm_spec::defaults::DEFAULT_LIVE_WINDOW_S;
 /// Up to this many rows a second each is a tone of its own; above it, a glide (SDR-19:
 /// single tones blur above about 8 points per second).
 const TONES_UP_TO: f64 = 8.0;
+/// A value more than this many interquartile ranges outside the middle half of a field's
+/// values is far from the others, and is left out of the suggested range (F-312, INFER).
+const FAR: f64 = 3.0;
+/// …unless more than this share of the values are far, or more than one: then they are a
+/// second level, not lone extremes (INFER).
+const FAR_SHARE: f64 = 0.05;
+/// Fewer values than this have no middle half worth the name.
+const FAR_MIN: usize = 10;
+/// Room on each side of the suggested range, as a share of its width, while the rows span
+/// less than [`YOUNG_S`]: the lowest and highest value have hardly come yet (F-311, INFER).
+const ROOM: f64 = 0.25;
+/// See [`ROOM`], in seconds.
+const YOUNG_S: f64 = 10.0;
 /// The pace before a rate can be measured: one row a second.
 const UNMEASURED_RATE: f64 = 1.0;
 
@@ -64,6 +77,8 @@ pub(crate) struct Arrivals {
     rows: u64,
     /// When the first row came.
     first: Option<f64>,
+    /// When the last row came.
+    last: Option<f64>,
     /// When the last row came, or the stream connected; `None` while it is not connected.
     since: Option<f64>,
     /// When the last row came, since the stream last connected.
@@ -93,6 +108,7 @@ impl Arrivals {
         self.rows = rows;
         self.since = Some(now);
         self.first.get_or_insert(now);
+        self.last = Some(now);
         if let Some(before) = self.row.replace(now) {
             if self.gaps.len() == GAPS {
                 self.gaps.pop_front();
@@ -151,6 +167,11 @@ impl Arrivals {
         self.rows > 0 && self.quiet()
     }
 
+    /// Whether the rows have come for so short a time that their range says little yet.
+    fn young(&self) -> bool {
+        !matches!((self.first, self.last), (Some(first), Some(last)) if last - first >= YOUNG_S)
+    }
+
     /// Whether enough is known to suggest a sound.
     fn settled(&self) -> bool {
         self.ends(SETTLED_S).is_some()
@@ -168,6 +189,8 @@ fn count(rows: u64) -> f64 {
 /// What the rows of a number field show.
 #[derive(Debug, Default)]
 struct Numbers {
+    /// The finite values, oldest first.
+    values: Vec<f64>,
     range: Option<[f64; 2]>,
     /// The value on each row where the arrivals begin and end, for the rise between them.
     ends: [Option<f64>; 2],
@@ -189,6 +212,7 @@ fn numbers(rows: &Snapshot, column: usize, ends: Option<(u64, u64)>) -> Numbers 
             if let Some(v) = value {
                 let [low, high] = found.range.unwrap_or([v, v]);
                 found.range = Some([low.min(v), high.max(v)]);
+                found.values.push(v);
             }
             steady &= value.is_some() && !matches!((last, value), (Some(a), Some(b)) if b < a);
             last = value.or(last);
@@ -249,7 +273,7 @@ fn read(rows: &Snapshot, arrivals: &Arrivals) -> Vec<Read> {
                     name: field.name().clone(),
                     kind,
                     range: found.range,
-                    domain: found.range.map(rounded),
+                    domain: suggested_range(found.values, arrivals.young()),
                     time,
                 },
                 rises: found.rises,
@@ -295,6 +319,60 @@ fn suggest(fields: &[Read]) -> Option<LiveSound> {
         domain: value.info.domain?,
         events: false,
     })
+}
+
+/// The range to hear `values` in. Lone values far from all others do not stretch it, so that
+/// one spike does not press everything else into a few notes; it sounds at the range's end
+/// (F-312). While the rows are `young` there is room on both sides, but not across zero: a
+/// field without a negative value is not offered one. `None` without values.
+pub(crate) fn suggested_range(mut values: Vec<f64>, young: bool) -> Option<[f64; 2]> {
+    values.sort_by(f64::total_cmp);
+    let full = [*values.first()?, *values.last()?];
+    let [mut low, mut high] = without_far(&values).unwrap_or(full);
+    if young && high > low {
+        let room = (high - low) * ROOM;
+        // The sign of all values counts, also of those left out.
+        let (least, most) = (
+            if full[0] >= 0.0 { 0.0 } else { f64::MIN },
+            if full[1] <= 0.0 { 0.0 } else { f64::MAX },
+        );
+        low = (low - room).max(least);
+        high = (high + room).min(most);
+    }
+    Some(rounded([low, high]))
+}
+
+/// The range of `sorted` without its lone extremes; `None` when there are none to leave out.
+fn without_far(sorted: &[f64]) -> Option<[f64; 2]> {
+    let count = sorted.len();
+    if count < FAR_MIN {
+        return None;
+    }
+    let (lower, upper) = (*sorted.get(count / 4)?, *sorted.get(count - 1 - count / 4)?);
+    let middle = upper - lower;
+    // Most values are equal: how far another one is cannot be told.
+    if middle <= 0.0 {
+        return None;
+    }
+    let from = sorted.partition_point(|v| *v < lower - FAR * middle);
+    let to = sorted.partition_point(|v| *v <= upper + FAR * middle);
+    let far = count - (to - from);
+    #[expect(clippy::cast_precision_loss, reason = "row counts stay far below 2^52")]
+    let few = far == 1 || far as f64 <= FAR_SHARE * count as f64;
+    (far > 0 && few).then_some([*sorted.get(from)?, *sorted.get(to - 1)?])
+}
+
+/// The finite numbers of `field` in `rows`, oldest first.
+pub(crate) fn values_of(rows: &Snapshot, field: &str) -> Vec<f64> {
+    let Some((column, _)) = rows.schema().column_with_name(field) else {
+        return Vec::new();
+    };
+    rows.batches()
+        .iter()
+        .filter_map(|batch| batch.column(column).as_any().downcast_ref::<Float64Array>())
+        .flat_map(|values| values.iter().flatten())
+        .filter(|value| value.is_finite())
+        .collect()
 }
 
 /// `range` rounded outwards to a step of 1, 0.1, 10 and so on that fits its width, so the
@@ -668,12 +746,12 @@ mod tests {
 
     #[test]
     fn listen_live_setup_starts_with_the_value_over_the_seconds() {
-        let messages: Vec<Value> = (0_u32..10)
+        let messages: Vec<Value> = (0_u32..12)
             .zip([15.2, 21.7, 18.0].into_iter().cycle())
             .map(|(i, v)| json!({ "n": i, "t": f64::from(i) + 100.0, "v": v }))
             .collect();
-        let info = describe("s1".to_owned(), Some(&rows(&messages)), &arrived(10, 1.0));
-        assert_eq!(info.rows, 10);
+        let info = describe("s1".to_owned(), Some(&rows(&messages)), &arrived(12, 1.0));
+        assert_eq!(info.rows, 12);
         assert!((info.rows_per_s.unwrap() - 1.0).abs() < 1e-9);
         assert_eq!(field(&info, "v").range, Some([15.2, 21.7]));
         // `n` counts the rows, so at one row a second it cannot be told from seconds.
@@ -723,6 +801,68 @@ mod tests {
         first.observe(11.0, 1, ConnectionState::Connected);
         let suggested = describe("s1".to_owned(), Some(&one), &first).suggested;
         assert_eq!(suggested.unwrap().domain, [2.0, 4.0]);
+    }
+
+    /// F-312: lone values far from the others do not stretch the suggested range.
+    #[test]
+    fn a_lone_extreme_does_not_stretch_the_suggested_range() {
+        let sine = |every: u32| -> Vec<f64> {
+            (1..=300_u32)
+                .map(|n| match n % every {
+                    0 => 400.0,
+                    _ => 50.0 + 21.0 * (f64::from(n) * 0.125).sin(),
+                })
+                .collect()
+        };
+        for every in [20, 50, 300] {
+            assert_eq!(
+                suggested_range(sine(every), false),
+                Some([20.0, 80.0]),
+                "one in {every}"
+            );
+        }
+        // One value in ten is not lone: the listener is to hear it as what it is.
+        assert_eq!(suggested_range(sine(10), false), Some([0.0, 400.0]));
+        // Nor can one be told among a few values.
+        let few = vec![50.0, 51.0, 52.0, 400.0];
+        assert_eq!(suggested_range(few, false), Some([0.0, 400.0]));
+        assert_eq!(suggested_range(Vec::new(), true), None);
+    }
+
+    /// F-312: a state that is mostly the same, and two levels, keep their whole range.
+    #[test]
+    fn states_and_levels_keep_their_whole_range() {
+        let of = |common: f64, other: f64, others: usize| {
+            let mut values = vec![common; 100 - others];
+            values.extend(std::iter::repeat_n(other, others));
+            suggested_range(values, false).unwrap()
+        };
+        // Most values are equal, so nothing says how far another one is.
+        assert_eq!(of(0.0, 1.0, 1), [0.0, 1.0]);
+        assert_eq!(of(0.0, 1.0, 20), [0.0, 1.0]);
+        assert_eq!(of(20.0, 90.0, 50), [20.0, 90.0]);
+        // Two noisy levels, one of them much rarer.
+        let levels: Vec<f64> = (0..100_u32)
+            .map(|n| f64::from(n % 5) * 0.1 + if n % 8 == 0 { 100.0 } else { 10.0 })
+            .collect();
+        assert_eq!(suggested_range(levels, false), Some([10.0, 110.0]));
+    }
+
+    /// F-311: while few seconds of rows have come there is room on both sides, but none beyond
+    /// zero for a field that has no value there.
+    #[test]
+    fn a_young_range_has_room_that_does_not_cross_zero() {
+        let young = |low: f64, high: f64| suggested_range(vec![low, high], true).unwrap();
+        assert_eq!(young(40.0, 80.0), [30.0, 90.0]);
+        assert_eq!(young(2.0, 42.0), [0.0, 60.0]);
+        assert_eq!(young(-42.0, -2.0), [-60.0, 0.0]);
+        assert_eq!(young(-10.0, 30.0), [-20.0, 40.0]);
+        // A single value gets its room from the rounding, young or not.
+        assert_eq!(young(5.0, 5.0), [4.0, 6.0]);
+        // Rows count for ten seconds, whatever their number.
+        assert!(arrived(40, 0.2).young());
+        assert!(!arrived(60, 0.2).young());
+        assert!(!arrived(2, 60.0).young());
     }
 
     #[test]

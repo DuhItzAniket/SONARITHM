@@ -17,7 +17,7 @@
 
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sonarithm::{Compiled, Datasets, Snapshot, Sonarithm, Spec};
 use sonarithm_audaxis::announce::{Composer, Settings};
@@ -28,13 +28,15 @@ use sonarithm_i18n::Localizer;
 use sonarithm_render::EarconSound;
 use sonarithm_spec::codes::DEFAULT_LIVE_WINDOW;
 use sonarithm_spec::defaults::DEFAULT_LIVE_WINDOW_S;
+use sonarithm_spec::track::Domain;
 use sonarithm_spec::{Pace, Source};
 use sonarithm_stream::TableReader;
 
 use crate::alarms::LiveAlarm;
 use crate::codes;
 use crate::ipc::IpcError;
-use crate::transport::LiveFeed;
+use crate::listen;
+use crate::transport::{AboutSound, LiveFeed};
 
 /// How often the worker compiles the newest window.
 pub(crate) const PERIOD: Duration = Duration::from_secs(1);
@@ -58,6 +60,17 @@ const KEPT_S: f64 = DEFAULT_LIVE_WINDOW_S as f64 + 3.0 * LAG;
 /// and lasts longer.
 const LAST_SOUND_S: f64 = 60.0;
 
+/// Many values are outside the range that is heard when at least this share of the newest
+/// ones, and [`OUTSIDE_MIN`] of them, are outside at one end (F-311, INFER).
+const OUTSIDE_SHARE: f64 = 0.1;
+/// See [`OUTSIDE_SHARE`].
+const OUTSIDE_MIN: usize = 3;
+/// The newest values are those of the window, and at least this many, for a slow sensor. Fewer
+/// say nothing yet (INFER).
+const NEWEST_MIN: u64 = 10;
+/// …nor does a listening that has just begun (INFER).
+const JUDGED_AFTER: Duration = Duration::from_secs(10);
+
 /// How a live spec spaces rows in time (its pace, 07 NUMISONA `encode`).
 #[derive(Clone, Debug, PartialEq)]
 enum Timing {
@@ -77,8 +90,96 @@ pub(crate) struct LivePlan {
     window: Window,
     /// [`RESTART_BACK`] in the time field's units.
     back: f64,
+    /// The fields heard as pitch in a range the spec writes.
+    ranged: Vec<Ranged>,
     /// What the user should know about the spec: that the window is the default.
     pub(crate) warning: Option<Diagnostic>,
+}
+
+/// A track whose pitch has a written range. A value outside sounds at its nearest end.
+#[derive(Clone, Debug, PartialEq)]
+struct Ranged {
+    field: String,
+    /// The lowest and highest value.
+    range: [f64; 2],
+    /// The ends, low and high, that were said to have many values beyond them.
+    said: [bool; 2],
+}
+
+/// The tracks that say what values they can tell apart. Those with a filter or a transform are
+/// left out, because the stream's rows are not what they play.
+fn ranged(spec: &sonarithm_spec::Spec) -> Vec<Ranged> {
+    if !spec.transform.is_empty() {
+        return Vec::new();
+    }
+    spec.tracks
+        .iter()
+        .filter(|track| track.filter.is_none())
+        .filter_map(|track| {
+            let pitch = track.channels.pitch.as_ref()?;
+            let Some(Domain::Range([a, b])) = pitch.scale.as_ref()?.domain else {
+                return None;
+            };
+            Some(Ranged {
+                field: pitch.field.clone()?,
+                range: [a.min(b), a.max(b)],
+                said: [false; 2],
+            })
+        })
+        .collect()
+}
+
+/// Many of a field's newest values are outside the range that is heard, so they all sound as
+/// the same note (F-311).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct OutOfRange {
+    pub(crate) field: String,
+    /// Whether they are below and above it.
+    pub(crate) ends: [bool; 2],
+    /// The range that is heard.
+    pub(crate) range: [f64; 2],
+    /// The range the setup would suggest now, if most of those values are inside it.
+    pub(crate) better: Option<[f64; 2]>,
+}
+
+impl Ranged {
+    /// Whether `newest`, the newest values heard, are often outside at an end that was not said
+    /// yet; `all` gives every value kept, for the suggestion.
+    fn judge(&mut self, newest: &[f64], all: impl FnOnce() -> Vec<f64>) -> Option<OutOfRange> {
+        let [low, high] = self.range;
+        #[expect(clippy::cast_precision_loss, reason = "row counts stay far below 2^52")]
+        let many = |count: usize| {
+            count >= OUTSIDE_MIN && count as f64 >= OUTSIDE_SHARE * newest.len() as f64
+        };
+        let beyond = [
+            newest.iter().filter(|v| **v < low).count(),
+            newest.iter().filter(|v| **v > high).count(),
+        ];
+        let ends = [
+            many(beyond[0]) && !self.said[0],
+            many(beyond[1]) && !self.said[1],
+        ];
+        if ends == [false; 2] {
+            return None;
+        }
+        self.said = [self.said[0] || ends[0], self.said[1] || ends[1]];
+        let better = listen::suggested_range(all(), false).filter(|[from, to]| {
+            let gone = |v: &&f64| (ends[0] && **v < low) || (ends[1] && **v > high);
+            let outside = newest.iter().filter(gone).count();
+            let inside = newest
+                .iter()
+                .filter(gone)
+                .filter(|v| *from <= **v && **v <= *to)
+                .count();
+            2 * inside > outside
+        });
+        Some(OutOfRange {
+            field: self.field.clone(),
+            ends,
+            range: self.range,
+            better,
+        })
+    }
 }
 
 /// Which rows a window compiles (`data.source.window`).
@@ -186,6 +287,7 @@ pub(crate) fn plan(effective: &str) -> Result<LivePlan, IpcError> {
         time: field,
         window,
         back,
+        ranged: ranged(&parsed),
         warning,
     })
 }
@@ -270,6 +372,7 @@ impl LiveWorker {
             unheard: None,
             end: 0.0,
             seen: None,
+            began: None,
             last_error: None,
         };
         let thread = std::thread::Builder::new()
@@ -323,6 +426,8 @@ struct Run {
     end: f64,
     /// One past the newest row compiled.
     seen: Option<u64>,
+    /// When the first window came, and one past its newest row: from there on rows are heard.
+    began: Option<(Instant, u64)>,
     last_error: Option<String>,
 }
 
@@ -335,8 +440,10 @@ impl Run {
         if snapshot.num_rows() == 0 || self.seen == Some(snapshot.next_seq()) {
             return;
         }
-        let first = self.seen.is_none();
-        self.seen = Some(snapshot.next_seq());
+        let before = self.seen.replace(snapshot.next_seq());
+        let first = before.is_none();
+        self.began
+            .get_or_insert_with(|| (Instant::now(), snapshot.next_seq()));
         let again = self.plan.clock_start(&snapshot);
         if again > self.started_again {
             self.started_again = again;
@@ -353,7 +460,36 @@ impl Run {
                     unheard.put_before(&mut score.0);
                 }
             }
+            // Rows that no window had: more came at once than one holds.
+            let missed = before.is_some_and(|seen| seen.max(again) < score.2);
             self.feed.score(score.0, score.1, score.2);
+            if missed {
+                self.feed.about_sound(AboutSound::NotPlayed);
+            }
+        }
+        self.judge_ranges(&snapshot);
+    }
+
+    /// Reports the fields whose newest values are often outside the range that is heard.
+    fn judge_ranges(&mut self, snapshot: &Snapshot) {
+        let Some((since, from)) = self.began else {
+            return;
+        };
+        let heard = snapshot.next_seq().saturating_sub(from);
+        if heard < NEWEST_MIN || since.elapsed() < JUDGED_AFTER {
+            return;
+        }
+        let window = self.plan.window(snapshot).num_rows();
+        let newest = snapshot.last(window.max(NEWEST_MIN).min(heard));
+        for ranged in &mut self.plan.ranged {
+            if ranged.said == [true; 2] {
+                continue;
+            }
+            let field = ranged.field.clone();
+            let values = listen::values_of(&newest, &field);
+            if let Some(found) = ranged.judge(&values, || listen::values_of(snapshot, &field)) {
+                self.feed.about_sound(AboutSound::OutOfRange(found));
+            }
         }
     }
 
@@ -645,5 +781,72 @@ mod tests {
             r#""substrate": {"time": {"field": "t", "pace": {"duration": {"s": 10}}}},"#,
         );
         assert_eq!(plan(&total).unwrap_err().code, "SNR-APP-073");
+    }
+
+    /// F-311: only a noticeable share at an end is reported, once for each end, and a new range
+    /// is offered only when it helps.
+    #[test]
+    fn many_values_outside_the_range_are_reported_once_for_each_end() {
+        let new = || Ranged {
+            field: "v".to_owned(),
+            range: [40.0, 80.0],
+            said: [false; 2],
+        };
+        let mix = |inside: usize, outside: usize, value: f64| {
+            let mut values = vec![60.0; inside];
+            values.extend(std::iter::repeat_n(value, outside));
+            values
+        };
+        // One outlier, two in ten, and one in twenty say nothing.
+        for few in [mix(9, 1, 400.0), mix(8, 2, 400.0), mix(95, 5, 400.0)] {
+            assert_eq!(new().judge(&few, || few.clone()), None);
+        }
+        let low = mix(80, 20, 30.0);
+        let mut ranged = new();
+        let found = ranged.judge(&low, || low.clone()).unwrap();
+        assert_eq!((found.ends, found.range), ([true, false], [40.0, 80.0]));
+        assert_eq!(ranged.judge(&low, || low.clone()), None, "said once");
+        // The other end is news, and it alone.
+        let both = [low.clone(), mix(0, 20, 90.0)].concat();
+        let found = ranged.judge(&both, || both.clone()).unwrap();
+        assert_eq!(found.ends, [false, true]);
+        assert_eq!(new().judge(&both, || both.clone()).unwrap().ends, [true; 2]);
+
+        // The new range holds most of them, or it is not offered.
+        let rising: Vec<f64> = (0..100_u32).map(|n| 30.0 + f64::from(n) / 2.0).collect();
+        let found = new().judge(&rising, || rising.clone()).unwrap();
+        assert_eq!(found.better, Some([30.0, 80.0]));
+        let found = new().judge(&rising, || vec![60.0; 5_000]).unwrap();
+        assert_eq!(found.better, None);
+    }
+
+    /// F-311: only a track that plays the stream's own values in a written range is judged.
+    #[test]
+    fn only_written_ranges_are_judged() {
+        let of = |tracks: &str| {
+            let spec = spec(STREAM, "").replace(
+                r#"[{"id": "v", "mark": "tone", "channels": {"pitch": {"field": "v"}}}]"#,
+                tracks,
+            );
+            plan(&spec).unwrap().ranged
+        };
+        let track = |scale: &str, more: &str| {
+            format!(
+                r#"[{{"id": "v", "mark": "tone", "channels": {{"pitch": {{"field": "v"{scale}}}}}{more}}}]"#
+            )
+        };
+        let written = r#", "scale": {"domain": [80, 40]}"#;
+        assert_eq!(
+            of(&track(written, "")),
+            [Ranged {
+                field: "v".to_owned(),
+                range: [40.0, 80.0],
+                said: [false; 2]
+            }]
+        );
+        assert_eq!(of(&track("", "")), []);
+        assert_eq!(of(&track(r#", "scale": {"domain": "auto"}"#, "")), []);
+        let filtered = r#", "filter": {"expr": "v > 0"}"#;
+        assert_eq!(of(&track(written, filtered)), []);
     }
 }

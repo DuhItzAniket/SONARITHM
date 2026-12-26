@@ -110,6 +110,8 @@ pub struct Sequencer {
     speech_off: bool,
     /// The queued announcements that arrived while speech was off, by order.
     muted: BTreeSet<u64>,
+    /// The queued announcements that do not wait for a pause, by order.
+    over_sound: BTreeSet<u64>,
 }
 
 impl Sequencer {
@@ -127,6 +129,7 @@ impl Sequencer {
             last: None,
             speech_off: false,
             muted: BTreeSet::new(),
+            over_sound: BTreeSet::new(),
         }
     }
 
@@ -152,6 +155,15 @@ impl Sequencer {
         if muted {
             self.muted.insert(seq);
         }
+        seq
+    }
+
+    /// As [`push`](Self::push), but it does not wait until nothing sounds: only for a message
+    /// about the live sound itself, which would otherwise not be heard while it plays
+    /// (keyboard §9.2 item 3). It interrupts nothing, and the sound is ducked under it.
+    pub fn push_over_sound(&mut self, announcement: Announcement, now_ms: u64) -> u64 {
+        let seq = self.push(announcement, now_ms);
+        self.over_sound.insert(seq);
         seq
     }
 
@@ -199,6 +211,7 @@ impl Sequencer {
         while self.queue.pop().is_some() {}
         self.held.clear();
         self.muted.clear();
+        self.over_sound.clear();
         self.speech_end_ms = 0;
         self.cue_end_ms = 0;
         if self.ducked {
@@ -249,7 +262,7 @@ impl Sequencer {
         let mut ready = Vec::new();
         while let Some(delivery) = self.queue.pop() {
             let announcement = &delivery.announcement;
-            if urgent(announcement) {
+            if urgent(announcement) || (!holding && self.over_sound.remove(&delivery.seq)) {
                 ready.push(delivery);
             } else if holding {
                 // Taken out only to reach an error behind it.

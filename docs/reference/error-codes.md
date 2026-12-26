@@ -65,6 +65,8 @@ Owner: `sonarithm-app`.
 | `SNR-APP-100` | warning | An instrument could not be prepared | Check that the file is there and is a SoundFont the message does not refuse. Until then its tracks play the mallet. | — |
 | `SNR-APP-101` | error | Choose how the project stores its data | The project has data that was never saved with it. Choose whether to copy the data into the project file or to link to the data files, then save again. Nothing was written. | — |
 | `SNR-APP-102` | error | Not available while listening live | Stop listening to the live stream first. | — |
+| `SNR-APP-103` | warning | Many values are outside the range that is heard | Set up live listening again to take a range from the data that has come, or change the scale's domain in the spec. | — |
+| `SNR-APP-104` | warning | Some values of the live stream were not played | The sound was further behind than the spec's window is long. Close other programs, or write a longer `data.source.window`. | — |
 
 ## SNR-COMP
 

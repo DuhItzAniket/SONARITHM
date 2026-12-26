@@ -1046,13 +1046,33 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-312 · One spike stretched the suggested range of a live stream until everything else was a few notes
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T06) · **Type:** engineering (live setup) · **Status:** resolved on `live-out-of-range`
+- **Statement:** the setup suggested the lowest to the highest value that had come. For a sensor that moves between 29 and 71 and once sent 400 that was 0 to 400, so what it does all the time used a tenth of the pitch range.
+- **Fix:** values far from the others are left out when they are lone, and the setup says so with the true lowest and highest (INFER). States that are mostly equal and two levels keep their whole range.
+- **Evidence:** the tests `a_lone_extreme_does_not_stretch_the_suggested_range` and `states_and_levels_keep_their_whole_range`; constructed data.
+- **Evidence level / confidence:** EV-C / Moderate for the fault, Weak for the limits (3 interquartile ranges, 5%)
+- **Affects:** B06-T06, sound-design §10
+- **Papers:** none
+
+### F-311 · Live values outside the suggested range all sound as one note, and nothing said so
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T06, B06-T07) · **Type:** perceptual (first listening by one person) and engineering · **Status:** resolved on `live-out-of-range`; the range itself is still fixed for a listening
+- **Statement:** the setup can start after 2 seconds of data, and its range stays. In a run with a sensor between about 29 and 71 it was 40 to 80, so for a third of each cycle one note was repeated. The first listener described "someone clicking a piano key"; how much of that was the range is not known. In a simulation (1,000 runs, 5 rows a second), after 2 seconds a tenth or more of the next minute was outside in 59% of the runs for noise and in all of them for a sine of 10 seconds.
+- **Fix:** many values outside are said once for each end while the sound plays, with the range a new setup would take. The suggestion has room while the rows are young; this helps with noise (12%) and hardly with slow movement (98% for the sine).
+- **Evidence:** the coordinator's measurement on 9573900a; the simulation; the tests `listen_live_a_range_that_is_too_small_is_said_once_and_a_new_setup_mends_it`, `many_values_outside_the_range_are_reported_once_for_each_end` and `a_young_range_has_room_that_does_not_cross_zero`.
+- **Evidence level / confidence:** EV-C / Weak: one listener, one constructed sensor and a simulation
+- **Affects:** B06-T06, B06-T07, SDR-35, keyboard §9.2
+- **Papers:** none
+
 ### F-313 · Live sound skipped about two seconds of data for good after any delay of more than two seconds
 
 - **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved on `live-tests-macos`
 - **Statement:** when the playhead was more than 4 s behind the newest data it jumped to 2 s behind, and the rows between were never heard, without a word. One stop of 2.3 s of the output or of the app's control thread, or of 3 s of the compiling thread, was enough, and so was an output clock 1.2 times too slow. A sensor that sends its rows in bursts more than about 4 s apart lost some of each burst, on an idle machine too: of 30 rows every 6 s, 21 to 25 were never heard. The first row after a gap was lost too when the last sound rang on past its time. A window that the engine refused because two swaps were waiting was dropped, so a slow sensor's row could be lost. In the other direction, a playhead nearly at the end jumped back and played up to 1.5 s twice.
 - **Fix:** the playhead passes over silence only, and otherwise plays 1.5 times as fast until it has caught up, or at half speed when it is nearly at the end (INFER). A refused window is tried again.
 - **Evidence:** two tests that failed on a macOS runner whose silent output has no real-time priority. On Windows the same two failures came from stalls put in on purpose: a 4 s stop of the control thread, or an output clock 4 times too slow, lost rows in both tests. Tests: `listen_live_a_burst_of_rows_is_heard_row_by_row`, `listen_live_a_stall_of_the_control_thread_loses_nothing`, `listen_live_a_stall_of_the_output_loses_nothing`. They read what the engine passed, not what a test happened to see.
-- **Limits:** the silent device only. A row is still lost when it leaves the window (30 s by default) before its turn: after a delay as long as the window, or, for a sensor with one row a minute, as long as the time between two rows.
+- **Limits:** the silent device only. A row is still lost when it leaves the window (30 s by default) before its turn: after a delay as long as the window, or, for a sensor with one row a minute, as long as the time between two rows. That is said since `live-out-of-range`.
 - **Evidence level / confidence:** EV-C / Strong for the cause, Moderate for the speeds, which nobody has heard
 - **Affects:** B06-T07, FR-005, PB-11, SDR-19
 - **Papers:** none

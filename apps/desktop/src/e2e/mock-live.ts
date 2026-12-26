@@ -41,6 +41,8 @@ export interface LiveWorld {
    * sends that each time and says it once for each reason.
    */
   readonly breakWindow: (reason: string) => void;
+  /** Many values of the heard stream are outside its range: the app core says and sends it. */
+  readonly leaveRange: () => void;
 }
 
 export interface MockLive extends LiveWorld {
@@ -119,8 +121,11 @@ function describe({ rows, overS }: Feed): readonly StreamFieldInfo[] {
       return { name, kind, range: null, domain: null, time: false };
     }
     const range: [number, number] = [Math.min(...values), Math.max(...values)];
+    // The app core leaves lone extremes out; here, a value ten times the median.
+    const usual = [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
+    const near = values.filter((v) => usual <= 0 || v <= 10 * usual);
     const low = Math.floor(range[0]);
-    const high = Math.ceil(range[1]);
+    const high = Math.ceil(Math.max(...near));
     const rises = values.every((v, i) => i === 0 || v > (values[i - 1] ?? v));
     const pace = overS > 0 ? (last - first) / overS : 0;
     return {
@@ -508,6 +513,13 @@ export function mockLive(session: LiveSession): MockLive {
         false,
         "stream",
       );
+    },
+    leaveRange: () => {
+      if (heard() === undefined) return;
+      const text =
+        'Many values of load are below the range you hear, 12 to 72, and all sound as the same note. The data so far suggests 0 to 80. To use that, choose "Set up live listening…".';
+      session.notice("SNR-APP-103", text);
+      session.say(text);
     },
     breakWindow: (reason) => {
       if (heard() === undefined) return;

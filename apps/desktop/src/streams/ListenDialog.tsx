@@ -195,6 +195,14 @@ function ListenForm({
   };
 
   const times = timeFields(info);
+  // Lone values far from the others are left out of the suggested range. Someone who does not
+  // see a chart learns it here.
+  const range =
+    sound === null
+      ? null
+      : (info.fields.find(({ name }) => name === sound.y)?.range ?? null);
+  const below = range !== null && sound !== null && range[0] < sound.domain[0];
+  const above = range !== null && sound !== null && range[1] > sound.domain[1];
   const ready = keep || sound !== null;
   const summary = [
     ...(keep || sound === null
@@ -203,6 +211,15 @@ function ListenForm({
           sound.time === null
             ? t.format("ui-listen-plays-arriving", { field: sound.y })
             : t.format("ui-listen-plays", { field: sound.y, x: sound.time }),
+          ...(range !== null && (below || above)
+            ? [
+                t.format("ui-listen-outside", {
+                  side: below && above ? "both" : below ? "below" : "above",
+                  low: { number: range[0] },
+                  high: { number: range[1] },
+                }),
+              ]
+            : []),
         ]),
     ...(replaces && !keep ? [t.format("ui-listen-replaces")] : []),
     t.format("ui-listen-saves"),

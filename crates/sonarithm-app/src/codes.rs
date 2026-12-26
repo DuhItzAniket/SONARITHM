@@ -600,6 +600,28 @@ pub const NOT_WHILE_LIVE: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// Many values of a live stream sound as the same note (F-311).
+pub const LIVE_OUT_OF_RANGE: CodeInfo = CodeInfo {
+    code: "SNR-APP-103",
+    severity: Severity::Warning,
+    summary: "Many values are outside the range that is heard",
+    help: "Set up live listening again to take a range from the data that has come, or change \
+           the scale's domain in the spec.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// Values of a live stream left its window before they were played (F-313).
+pub const LIVE_NOT_PLAYED: CodeInfo = CodeInfo {
+    code: "SNR-APP-104",
+    severity: Severity::Warning,
+    summary: "Some values of the live stream were not played",
+    help: "The sound was further behind than the spec's window is long. Close other programs, \
+           or write a longer `data.source.window`.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every `SNR-APP` code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::App,
@@ -659,6 +681,8 @@ pub const CODES: CodeTable = CodeTable {
         INSTRUMENT_UNPREPARED,
         DATA_CHOICE,
         NOT_WHILE_LIVE,
+        LIVE_OUT_OF_RANGE,
+        LIVE_NOT_PLAYED,
     ],
 };
 

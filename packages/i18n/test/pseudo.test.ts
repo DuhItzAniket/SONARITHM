@@ -88,6 +88,7 @@ function sampleArgs(style: string): MessageArgs {
     problem: "17",
     before: "yes",
     lifted: "yes",
+    better: "yes",
     condition: "15",
     device: "16",
     paused: "yes",

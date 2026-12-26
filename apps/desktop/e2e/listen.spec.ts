@@ -16,6 +16,7 @@ interface Mock {
   silence(id: string, on: boolean): void;
   lose(id: string, on: boolean): void;
   breakWindow(reason: string): void;
+  leaveRange(): void;
   hold(command: string): void;
   release(command: string): void;
 }
@@ -835,4 +836,47 @@ test("listen_live_another_stream_starts_without_the_last_ones_notice", async ({
   await expect(listenLive(page, other)).toHaveAttribute("aria-pressed", "true");
   await expect(listenLive(page)).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByText("SNR-SPEC-049")).toHaveCount(0);
+});
+
+test("listen_live_the_setup_says_when_its_range_leaves_values_out", async ({
+  page,
+  browserName,
+}) => {
+  await connect(page, URL);
+  await expect(listenLive(page)).toBeFocused();
+  await mock(page, "arrive", "s1", [...rows(), { t: 110, load: 900 }], 10);
+  await page.keyboard.press("Enter");
+  const dialog = setup(page);
+  const start = dialog.getByRole("button", { name: "Listen live" });
+  await expect(start).toBeFocused();
+  // Read with the button that has the focus.
+  const outside =
+    "Some values are outside this range, up to 900. They sound at its nearest end.";
+  await expect(start).toHaveAccessibleDescription(new RegExp(outside));
+  await expectNoSeriousViolations(page, browserName);
+  // A range that holds them all leaves nothing to say, and one that is too narrow does.
+  await type(dialog.getByRole("textbox", { name: "Highest value" }), "900");
+  await expect(dialog.getByText("Some values are outside")).toHaveCount(0);
+  await type(dialog.getByRole("textbox", { name: "Lowest value" }), "20");
+  await expect(start).toHaveAccessibleDescription(
+    /outside this range, down to 12.5\. They/,
+  );
+});
+
+test("listen_live_values_outside_the_range_are_said_by_the_app_core_and_shown", async ({
+  page,
+}) => {
+  await connect(page, URL);
+  await expect(listenLive(page)).toBeFocused();
+  await mock(page, "arrive", "s1", rows(), 9);
+  await page.keyboard.press("Enter");
+  await setup(page).getByRole("button", { name: "Listen live" }).press("Enter");
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
+  await mock(page, "leaveRange");
+  await expect(stream(page)).toContainText(
+    "Notice: SNR-APP-103: Many values of load are below the range you hear",
+  );
+  await page.getByRole("tab", { name: "Announcements" }).press("Enter");
+  const log = page.locator('[role="log"][aria-label="Announcements"]');
+  await expect(log.getByText("Many values of load")).toHaveCount(1);
 });

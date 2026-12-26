@@ -1337,7 +1337,9 @@ pub enum Event {
     Announcement(AnnouncementInfo),
     /// A live window did not compile (`SNR-APP-074`); playback goes on with the last one
     /// that did. Sent once per distinct problem. Also a warning about the spec when listening
-    /// starts, sent once: that it has no window (`SNR-SPEC-049`).
+    /// starts, sent once: that it has no window (`SNR-SPEC-049`). While it plays, also that
+    /// many values are outside the range that is heard (`SNR-APP-103`, once for each end) and
+    /// that some were not played (`SNR-APP-104`, once): the app core says these two itself.
     LiveNotice {
         /// What happened.
         error: IpcError,
@@ -1896,8 +1898,9 @@ pub struct StreamFieldInfo {
     pub kind: StreamFieldKind,
     /// Its smallest and largest finite value so far; `None` for a field without one.
     pub range: Option<[f64; 2]>,
-    /// The lowest and highest value to start with when this field is heard: `range`,
-    /// rounded outwards, and never empty. `None` when `range` is.
+    /// The lowest and highest value to start with when this field is heard: `range` without
+    /// lone values far from all others, with some room while few seconds of rows have come,
+    /// rounded outwards, and never empty (F-311, F-312). `None` when `range` is.
     pub domain: Option<[f64; 2]>,
     /// Whether it can be the time: numbers in seconds that only rise, about one for each
     /// second in which rows come. Milliseconds and dates as text cannot: the spec's

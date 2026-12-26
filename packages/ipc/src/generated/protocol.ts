@@ -2847,8 +2847,9 @@ kind: StreamFieldKind,
  */
 range: [number, number] | null, 
 /**
- * The lowest and highest value to start with when this field is heard: `range`,
- * rounded outwards, and never empty. `None` when `range` is.
+ * The lowest and highest value to start with when this field is heard: `range` without
+ * lone values far from all others, with some room while few seconds of rows have come,
+ * rounded outwards, and never empty (F-311, F-312). `None` when `range` is.
  */
 domain: [number, number] | null, 
 /**

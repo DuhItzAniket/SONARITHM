@@ -8,10 +8,16 @@ import type { Announcer } from "../announcer/announcer.ts";
 import { plainMessage } from "../project/model.ts";
 
 /**
- * The notices that the app core says itself, as an error and with speech off too: a live
- * window that cannot be played ("Live sound: …"). The page only shows them.
+ * The notices that the app core says itself, so the page only shows them: a live window that
+ * cannot be played ("Live sound: …", an error), many values outside the range that is heard,
+ * and values that were not played. The last two are said over the sound, which only the app
+ * core can lower meanwhile.
  */
-const SAID_BY_CORE: ReadonlySet<string> = new Set(["SNR-APP-074"]);
+const SAID_BY_CORE: ReadonlySet<string> = new Set([
+  "SNR-APP-074",
+  "SNR-APP-103",
+  "SNR-APP-104",
+]);
 
 /** The last notice about the live sound, and how a new listening begins. */
 export interface LiveNotices {
