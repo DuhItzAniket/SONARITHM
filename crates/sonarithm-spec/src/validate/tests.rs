@@ -818,3 +818,50 @@ fn snr_spec_002_experimental_switches_are_booleans() {
         "{errors:#?}"
     );
 }
+
+/// F-265, SDR-35: an alarm whose detector never runs warns at its place, in every mode, once
+/// for each alarm. Only a `high` alarm sounds as one, so the other levels do not warn.
+#[test]
+fn snr_spec_048_an_alarm_that_can_never_sound_warns() {
+    let spec = |mode: &str, detect: &str, alarms: &str| {
+        format!(
+            r#"{{ "specVersion": "0.1", "mode": "{mode}",
+                "data": {{ "source": {{ "kind": "inline", "values": [{{ "y": 1 }}] }} }},
+                "tracks": [{{ "id": "y", "mark": "tone", "channels": {{ "pitch": {{ "field": "y" }} }} }}],
+                "analysis": {{ "detect": [{detect}] }},
+                "playback": {{ "monitor": {{ "alarms": [{alarms}] }} }} }}"#
+        )
+    };
+    let silent = |text: &str| -> Vec<(String, String)> {
+        diagnose(text)
+            .iter()
+            .filter(|d| d.code.as_str() == "SNR-SPEC-048")
+            .map(|d| {
+                assert_eq!(d.severity, Severity::Warning);
+                let at = d.location.as_ref().map(SpecPointer::as_str);
+                (at.unwrap_or_default().to_owned(), d.message.clone())
+            })
+            .collect()
+    };
+    let outliers = r#"{ "detector": "outliers", "salience": "high" }"#;
+    let trend = r#"{ "detector": "trend-segments", "salience": "high" }"#;
+    for mode in ["analysis", "monitoring"] {
+        assert_eq!(
+            silent(&spec(
+                mode,
+                r#""outliers""#,
+                &format!("{outliers}, {trend}")
+            )),
+            [(
+                "/playback/monitor/alarms/1/detector".to_owned(),
+                "The alarm on `trend-segments` can never sound: `analysis.detect` does not name \
+                 that detector."
+                    .to_owned()
+            )]
+        );
+    }
+    assert_eq!(silent(&spec("monitoring", "", outliers)).len(), 1);
+    assert_eq!(silent(&spec("monitoring", r#""outliers""#, outliers)), []);
+    let medium = r#"{ "detector": "outliers", "salience": "medium" }"#;
+    assert_eq!(silent(&spec("monitoring", "", medium)), []);
+}

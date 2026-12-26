@@ -315,6 +315,14 @@ code!(
 );
 
 code!(
+    /// An alarm whose detector does not run (F-265).
+    SILENT_ALARM, "SNR-SPEC-048", Warning,
+    "An alarm that can never sound",
+    "Add the detector to `analysis.detect`, or remove the alarm.",
+    ["SDR-35"]
+);
+
+code!(
     /// An invalid chart calibration (RFC-0004 §5).
     INVALID_CALIBRATION, "SNR-SPEC-054", Error,
     "Invalid chart calibration",
@@ -419,6 +427,7 @@ pub const CODES: CodeTable = CodeTable {
         UNKNOWN_LINT_RULE,
         SUPPRESSION_WITHOUT_REASON,
         UNKNOWN_EXPERIMENT,
+        SILENT_ALARM,
         INVALID_PACE,
         INVALID_SOURCE,
         ABSOLUTE_PATH,

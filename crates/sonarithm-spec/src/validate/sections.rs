@@ -10,7 +10,7 @@ use sonarithm_core::diagnostic::{Diagnostic, Diagnostics, SpecPointer};
 use super::{path_check, positive};
 use crate::codes;
 use crate::data::{BinMethod, SmoothMethod, Source, Transform, Transport};
-use crate::sections::{DescribeLevel, Pace, ReferenceKind, Sink};
+use crate::sections::{DescribeLevel, Pace, ReferenceKind, Salience, Sink};
 use crate::spec::Spec;
 
 fn root() -> SpecPointer {
@@ -190,6 +190,44 @@ pub(super) fn context(spec: &Spec, ids: &BTreeSet<String>, out: &mut Diagnostics
                 .key("track");
             unknown(&threshold.track, pointer, out);
         }
+    }
+}
+
+/// `playback.monitor.alarms` (048, SDR-35): a true alarm needs its detector in
+/// `analysis.detect`. Every mode is checked, since a spec is often written in one mode and
+/// played in another. The other saliences never sound as an alarm.
+pub(super) fn alarms(spec: &Spec, out: &mut Diagnostics) {
+    let detect = spec
+        .analysis
+        .as_ref()
+        .map_or(&[][..], |analysis| analysis.detect.as_slice());
+    let alarms = spec
+        .playback
+        .as_ref()
+        .and_then(|playback| playback.monitor.as_ref())
+        .map_or(&[][..], |monitor| monitor.alarms.as_slice());
+    for (index, alarm) in alarms.iter().enumerate() {
+        if alarm.salience != Salience::High || detect.contains(&alarm.detector) {
+            continue;
+        }
+        let name = serde_json::to_value(alarm.detector)
+            .ok()
+            .and_then(|name| name.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        out.push(
+            Diagnostic::new(
+                &codes::SILENT_ALARM,
+                format!(
+                    "The alarm on `{name}` can never sound: `analysis.detect` does not name that detector."
+                ),
+            )
+            .at(root()
+                .key("playback")
+                .key("monitor")
+                .key("alarms")
+                .index(index)
+                .key("detector")),
+        );
     }
 }
 

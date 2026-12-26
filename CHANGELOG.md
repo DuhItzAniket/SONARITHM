@@ -10,6 +10,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Added
 
+- A spec whose configured alarm can never sound, because `analysis.detect` does not name its detector, now warns (`SNR-SPEC-048`).
 - App core: the configured alarms of a live stream are spoken, with what happened, the series and the value with its unit, also with speech off and for a series taken out in the explorer. While an alarm stays on it is spoken once; the repeats are in the announcement log. The desktop app has no control that starts live monitoring yet, so you cannot hear them there.
 - Insight cues (C05-T04): a spec whose `analysis.detect` names an ECHOMETRIC detector (`extrema`, `outliers`, `changepoints`, `periodicity`, `trend-segments`) now plays a landmark earcon at each insight while the series plays, or speaks it with `"cue": "speech"`. `"cue": "none"` keeps them silent. Each insight is also a marker in the Score, with its rows and time, and is captioned once in an export's WebVTT file. Scores of specs that name these detectors change; other Scores do not.
 - Taking a series out in the chart explorer also takes out its insight cues (C05-T14). A cue that stood for insights of two series keeps the one that still plays. In a Monitoring Score of a live stream, which only the Rust API can make today, `Compiled::playback_score` also leaves out the series' event chimes and keeps its configured alarms. Each insight marker in a Score now names its track, which needs Score IR version 4; Scores without insight markers do not change.
@@ -81,6 +82,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- Rust API: in a Monitoring Score of a live stream, a configured alarm now sounds on a glide or an audification too. Before, only a series of notes sounded one (F-265).
 - Hiding a live stream's notices now keeps them in the announcement log, as documented. Before, they were lost.
 - Rust API: a Monitoring Score compiled from a live stream (`Sonarithm::compile_stream`) now has its background bed and its event and alarm earcons. They were left out of every compiled Score (F-262). You cannot hear them in the desktop app yet: it has no control that starts live monitoring.
 - Audio engine: replacing the Score while it plays, as live playback of a stream does about once a second, no longer drops the level by 20 dB and swells back. The old and new Scores crossfade, and stay within the −1 dBTP limit together. A sound that both hold goes on instead of starting again (F-263). The desktop app has no control that starts live playback yet.

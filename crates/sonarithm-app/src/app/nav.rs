@@ -852,7 +852,7 @@ mod tests {
     /// the unit. While a series' alarm stays on, the next one is logged and not spoken.
     #[test]
     fn sdr_35_live_alarms_are_spoken_once_with_speech_off_and_a_series_out() {
-        live_alarms("nav-live-alarms", None);
+        live_alarms("nav-live-alarms", "tone", None);
     }
 
     /// The same with a window of 25 rows (1.25 s) that slides: an alarm's row has another
@@ -860,12 +860,18 @@ mod tests {
     /// to it. It is still said, and once: a true alarm is never dropped (08 §4).
     #[test]
     fn sdr_35_an_alarm_is_said_after_its_row_has_left_the_window() {
-        live_alarms("nav-live-alarms-sliding", Some(25));
+        live_alarms("nav-live-alarms-sliding", "tone", Some(25));
     }
 
-    /// Plays a live stream with alarms, with the newest `window` rows or all of them, and
-    /// checks what is said.
-    fn live_alarms(label: &str, window: Option<u32>) {
+    /// F-265: the same alarms on series that play as glides, which no note plays.
+    #[test]
+    fn sdr_35_alarms_on_glides_are_spoken_too() {
+        live_alarms("nav-live-alarms-glide", "glide", None);
+    }
+
+    /// Plays a live stream with alarms as `mark`, with the newest `window` rows or all of
+    /// them, and checks what is said.
+    fn live_alarms(label: &str, mark: &str, window: Option<u32>) {
         let dir = TempDir::new(label);
         let (mut app, sink) = on_the_first_filter(&dir);
         assert!(!toggle(&mut app), "temp is out");
@@ -879,6 +885,9 @@ mod tests {
         let text = spec["args"]["text"].as_str().unwrap();
         let mut monitoring: Value = serde_json::from_str(text).unwrap();
         monitoring["mode"] = json!("monitoring");
+        for track in monitoring["tracks"].as_array_mut().unwrap() {
+            track["mark"] = json!(mark);
+        }
         if let Some(rows) = window {
             // The time field counts rows.
             monitoring["data"]["source"]["window"] = json!({ "s": rows });
