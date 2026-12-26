@@ -15,14 +15,13 @@
 //! connection keeps appending while a window compiles. Memory stays bounded by the
 //! stream's own capacity; the compile sees only the spec's `window` when it has one.
 
-use std::collections::BTreeSet;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use sonarithm::{Compiled, Datasets, Snapshot, Sonarithm, Spec};
 use sonarithm_audaxis::announce::{Composer, Settings};
-use sonarithm_core::{Seconds, TrackId};
+use sonarithm_core::Seconds;
 use sonarithm_i18n::Localizer;
 use sonarithm_render::EarconSound;
 use sonarithm_spec::{Pace, Source};
@@ -41,6 +40,10 @@ pub(crate) const PERIOD: Duration = Duration::from_secs(1);
 /// evaluation (sound-design §10.7; TODO(verify) with HP-11).
 pub(crate) const LAG: f64 = 2.0;
 
+/// A time this many seconds before the latest one means that the stream's clock started
+/// again; less is a row that came out of order. A proposal, like [`LAG`].
+const RESTART_BACK: f64 = 5.0;
+
 /// How a live spec spaces rows in time (its pace, 07 NUMISONA `encode`).
 #[derive(Clone, Debug, PartialEq)]
 enum Timing {
@@ -54,8 +57,21 @@ enum Timing {
 pub(crate) struct LivePlan {
     spec: Spec,
     timing: Timing,
-    /// The time field and the spec's `window` in seconds, when both are given.
-    window: Option<(String, f64)>,
+    /// The time field, which orders the rows.
+    time: Option<String>,
+    /// The spec's `window`.
+    window: Window,
+}
+
+/// Which rows a window compiles (`data.source.window`).
+#[derive(Clone, Debug, PartialEq)]
+enum Window {
+    /// Every row kept.
+    All,
+    /// The rows within this many seconds of the newest time in the field.
+    Time { field: String, seconds: f64 },
+    /// Without a time field, the newest rows: as many as play in the window at the pace.
+    Rows(u64),
 }
 
 impl std::fmt::Debug for LivePlan {
@@ -65,6 +81,12 @@ impl std::fmt::Debug for LivePlan {
             .field("window", &self.window)
             .finish_non_exhaustive()
     }
+}
+
+/// Whether the effective spec text plays a stream.
+pub(crate) fn is_stream(effective: &str) -> bool {
+    sonarithm_spec::parse(effective)
+        .is_ok_and(|spec| matches!(spec.data.source, Source::Stream { .. }))
 }
 
 /// Reads the live timing from the effective spec text.
@@ -111,11 +133,38 @@ pub(crate) fn plan(effective: &str) -> Result<LivePlan, IpcError> {
         }
     };
     let spec = Spec::from_json_str(effective).map_err(|err| refused(&err.to_string()))?;
+    let window = match (
+        window.map(sonarithm_spec::values::DurationValue::seconds),
+        field.clone(),
+        &timing,
+    ) {
+        (None, ..) => Window::All,
+        (Some(seconds), Some(field), _) => Window::Time { field, seconds },
+        (Some(window), None, Timing::PerRow { seconds } | Timing::PerUnit { seconds, .. }) => {
+            Window::Rows(rows_in(window, *seconds))
+        }
+    };
     Ok(LivePlan {
         spec,
         timing,
-        window: field.zip(window.map(sonarithm_spec::values::DurationValue::seconds)),
+        time: field,
+        window,
     })
+}
+
+/// How many rows of `each` seconds play in `window` seconds: at least one.
+fn rows_in(window: f64, each: f64) -> u64 {
+    let rows = (window / each).ceil();
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a finite count of at least 1; a larger one saturates"
+    )]
+    if rows.is_finite() && rows >= 1.0 {
+        rows as u64
+    } else {
+        1
+    }
 }
 
 /// How the worker words the stream's alarms.
@@ -141,12 +190,10 @@ impl std::fmt::Debug for LiveWorker {
 }
 
 impl LiveWorker {
-    /// Starts compiling `plan` against `reader`'s stream and feeding the transport, without
-    /// the `excluded` series (B03-T09, C05-T14).
+    /// Starts compiling `plan` against `reader`'s stream and feeding the transport.
     pub(crate) fn spawn(
         snr: Sonarithm,
         plan: LivePlan,
-        excluded: BTreeSet<TrackId>,
         said: Said,
         datasets: Datasets,
         reader: TableReader,
@@ -156,12 +203,12 @@ impl LiveWorker {
         let mut run = Run {
             snr,
             plan,
-            excluded,
             said,
             datasets,
             reader,
             feed,
-            start: None,
+            clock: None,
+            end: 0.0,
             seen: None,
             last_error: None,
         };
@@ -201,14 +248,14 @@ impl Drop for LiveWorker {
 struct Run {
     snr: Sonarithm,
     plan: LivePlan,
-    /// The data tracks no window plays.
-    excluded: BTreeSet<TrackId>,
     said: Said,
     datasets: Datasets,
     reader: TableReader,
     feed: LiveFeed,
-    /// The first window's start: Score time 0 of the stream's timeline.
-    start: Option<f64>,
+    /// Where the stream's own clock is on the timeline.
+    clock: Option<Clock>,
+    /// Where the last window ended on the timeline, in Score seconds.
+    end: f64,
     /// One past the newest row compiled.
     seen: Option<u64>,
     last_error: Option<String>,
@@ -224,37 +271,32 @@ impl Run {
             return;
         }
         self.seen = Some(snapshot.next_seq());
-        let window = match &self.plan.window {
-            Some((field, seconds)) => snapshot.within(field, *seconds),
-            None => snapshot,
-        };
+        let window = self.plan.window(&snapshot);
         let offset = self.offset(&window);
         match self
             .snr
             .compile_stream(&self.plan.spec, &self.datasets, &window)
         {
             Ok(compiled) => {
-                let mut score = compiled.playback_score(&self.excluded);
-                score.offset(Seconds(offset));
                 let alarms = self.alarms(&compiled, window.first_seq(), offset);
+                let mut score = compiled.into_score();
+                score.offset(Seconds(offset));
+                self.end = score.header.duration.0;
                 self.feed.score(score, alarms, window.first_seq());
                 self.last_error = None;
             }
             Err(err) => {
                 let error = crate::app::first_error(&err);
-                let message = format!("A live window did not compile: {}", error.message);
-                if self.last_error.as_ref() != Some(&message) {
-                    self.last_error = Some(message.clone());
-                    self.feed
-                        .notice(IpcError::new(&codes::LIVE_COMPILE, message));
+                if self.last_error.as_ref() != Some(&error.message) {
+                    self.last_error = Some(error.message.clone());
+                    self.feed.failed(error.message);
                 }
             }
         }
     }
 
     /// The configured alarms of a window that starts at row `first` of the stream and at
-    /// `offset` on its timeline, with their texts (08 §4). Those of an excluded series are
-    /// among them: they still sound (RFC-0009 §3).
+    /// `offset` on its timeline, with their texts (08 §4).
     fn alarms(&self, compiled: &Compiled, first: u64, offset: f64) -> Vec<LiveAlarm> {
         let (Some(localizer), Some(tree)) = (&self.said.localizer, compiled.nav()) else {
             return Vec::new();
@@ -282,13 +324,27 @@ impl Run {
             .collect()
     }
 
-    /// Where `window` starts on the stream's timeline, in Score seconds.
+    /// Where `window` starts on the stream's timeline, in Score seconds. When the stream's
+    /// clock has started again, the window goes after everything before it.
     fn offset(&mut self, window: &Snapshot) -> f64 {
         let (here, scale) = match &self.plan.timing {
             Timing::PerUnit { field, seconds } => {
-                let Some((earliest, _)) = window.time_span(field) else {
+                let Some((earliest, newest)) = window.time_span(field) else {
                     return 0.0;
                 };
+                let clock = self.clock.get_or_insert(Clock {
+                    start: earliest,
+                    at: 0.0,
+                    newest,
+                });
+                if newest < clock.newest - RESTART_BACK {
+                    *clock = Clock {
+                        start: earliest,
+                        at: self.end,
+                        newest,
+                    };
+                }
+                clock.newest = clock.newest.max(newest);
                 (earliest, *seconds)
             }
             #[expect(
@@ -297,8 +353,39 @@ impl Run {
             )]
             Timing::PerRow { seconds } => (window.first_seq() as f64, *seconds),
         };
-        let start = *self.start.get_or_insert(here);
-        (here - start).max(0.0) * scale
+        let clock = self.clock.get_or_insert(Clock {
+            start: here,
+            at: 0.0,
+            newest: here,
+        });
+        clock.at + (here - clock.start).max(0.0) * scale
+    }
+}
+
+/// How the stream's own clock (its time field, or its row numbers) maps to the timeline.
+struct Clock {
+    /// The clock's value at [`Clock::at`].
+    start: f64,
+    /// Where that is on the timeline, in Score seconds.
+    at: f64,
+    /// The latest value seen since.
+    newest: f64,
+}
+
+impl LivePlan {
+    /// The rows of `rows` that the next window compiles.
+    pub(crate) fn window(&self, rows: &Snapshot) -> Snapshot {
+        // Only rows on the clock the newest ones have: older rows of a restarted sensor have
+        // later times, and would hold the new ones back until it had caught up.
+        let rows = match &self.time {
+            Some(field) => rows.since_restart(field, RESTART_BACK),
+            None => rows.clone(),
+        };
+        match &self.window {
+            Window::All => rows,
+            Window::Time { field, seconds } => rows.within(field, *seconds),
+            Window::Rows(count) => rows.last(*count),
+        }
     }
 }
 
@@ -329,11 +416,26 @@ mod tests {
                 seconds: 0.5
             }
         );
-        assert_eq!(per_unit.window, Some(("t".to_owned(), 10.0)));
+        assert_eq!(
+            per_unit.window,
+            Window::Time {
+                field: "t".to_owned(),
+                seconds: 10.0
+            }
+        );
         // The spec's default pace, 3 points per second (SDR-19), steps by rows.
         let default = plan(&spec(STREAM, "")).unwrap();
         assert_eq!(default.timing, Timing::PerRow { seconds: 1.0 / 3.0 });
-        assert_eq!(default.window, None);
+        // Without a time field the window is as many rows as play in it (finding 3).
+        assert_eq!(default.window, Window::Rows(30));
+    }
+
+    /// Finding 3: a window's rows without a time field, whatever the pace.
+    #[test]
+    fn a_window_in_rows_has_at_least_one() {
+        assert_eq!(rows_in(5.0, 0.05), 100);
+        assert_eq!(rows_in(5.0, 60.0), 1);
+        assert_eq!(rows_in(f64::INFINITY, 1.0), 1);
     }
 
     #[test]

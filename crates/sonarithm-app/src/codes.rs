@@ -589,6 +589,16 @@ pub const DATA_CHOICE: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// Something the session cannot do while it listens to a live stream ("Listen live").
+pub const NOT_WHILE_LIVE: CodeInfo = CodeInfo {
+    code: "SNR-APP-102",
+    severity: Severity::Error,
+    summary: "Not available while listening live",
+    help: "Stop listening to the live stream first.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every `SNR-APP` code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::App,
@@ -647,6 +657,7 @@ pub const CODES: CodeTable = CodeTable {
         INSTRUMENT_UNSAVED,
         INSTRUMENT_UNPREPARED,
         DATA_CHOICE,
+        NOT_WHILE_LIVE,
     ],
 };
 

@@ -111,6 +111,11 @@ impl Arrivals {
         self.since.is_some_and(|since| self.now - since >= QUIET_S)
     }
 
+    /// Whether rows have come and then stopped for [`QUIET_S`], while connected.
+    pub(crate) fn ran_dry(&self) -> bool {
+        self.rows > 0 && self.quiet()
+    }
+
     /// Whether enough is known to suggest a sound.
     fn settled(&self) -> bool {
         self.ends(SETTLED_S).is_some()
@@ -426,7 +431,8 @@ pub(crate) fn spec_text(
         "data": { "source": stream.source(&json!({ "s": WINDOW_S }))? },
         "substrate": { "time": time },
         "tracks": [{
-            "id": sound.y,
+            // A field's name can hold what an ID cannot, such as a space or a unit.
+            "id": sonarithm_spec::track_id(&sound.y),
             "mark": mark,
             "channels": { "pitch": { "field": sound.y, "scale": { "domain": sound.domain } } }
         }],
