@@ -24,7 +24,7 @@ use crate::ipc::{
     ChannelLimitsInfo, CompileReport, ConceptInfo, Counts, DatasetSummary, DefaultInfo,
     DeviceSummary, DiagnosticInfo, Event, ExportRequest, ExportResult, FieldSummary, HistoryState,
     IpcError, JobKind, PROTOCOL_VERSION, PlaybackStatus, ProjectSummary, Reply, Request, ScoreInfo,
-    SpecEffective, SpecPatchResult, SpecState, TrackInfo,
+    SettingsNoticeInfo, SpecEffective, SpecPatchResult, SpecState, TrackInfo,
 };
 use crate::jobs::{Failure, JobQueue, Output, Work};
 use crate::settings::{Settings, SettingsStore};
@@ -179,6 +179,9 @@ pub struct App {
     sink: Arc<dyn EventSink>,
     store: SettingsStore,
     settings: Settings,
+    /// Notices about the settings until the UI asks for them, since those of the start come
+    /// before any page listens; `None` once it has, when they go out as events.
+    held_notices: Option<Vec<SettingsNoticeInfo>>,
     datasets: BTreeMap<u64, Open>,
     next_dataset: u64,
     /// Chart images open for calibration (C02-T10).
@@ -220,7 +223,7 @@ impl std::fmt::Debug for App {
 impl App {
     /// Starts the app core: reads (and if needed migrates) the settings and starts the
     /// control and job threads. No audio device opens until the first play (09 §7).
-    /// Settings notices go to `sink` as [`Event::SettingsNotice`].
+    /// Notices about the settings wait for [`Request::SettingsNotices`].
     ///
     /// # Errors
     ///
@@ -238,9 +241,6 @@ impl App {
         let autosaves = crate::autosave::Autosaver::spawn(data_dir.join("autosave"), autosave_gap)?;
         let mut store = SettingsStore::new(config_dir.clone());
         let loaded = store.load();
-        for error in loaded.notices {
-            sink.emit(Event::SettingsNotice { error });
-        }
         let settings = loaded.settings;
         // The toggles' choices, saved in the settings, are the explicit-UI-action layer.
         let session_prefs = crate::profile::choices_layer(&settings.choices);
@@ -263,6 +263,7 @@ impl App {
             sink,
             store,
             settings,
+            held_notices: Some(loaded.notices),
             datasets: BTreeMap::new(),
             next_dataset: 1,
             raster: raster::Sessions::default(),
@@ -360,6 +361,7 @@ impl App {
             Request::HistoryRedo => self.edit(|app| Ok(app.step(false))),
             Request::SettingsGet => Ok(Reply::Settings(self.settings.clone())),
             Request::SettingsSet { settings } => self.settings_set(settings),
+            Request::SettingsNotices => Ok(self.settings_notices()),
             Request::DevicesList => self.devices(),
             Request::DeviceSelect { id } => self.device_select(id),
             Request::AnnounceRepeat => self.announce_repeat(),
@@ -1211,6 +1213,24 @@ impl App {
             },
             corrections,
         })
+    }
+
+    /// The notices held so far. From here on each one is an event.
+    fn settings_notices(&mut self) -> Reply {
+        Reply::SettingsNotices {
+            notices: self.held_notices.take().unwrap_or_default(),
+        }
+    }
+
+    /// Tells the UI about the settings: at once when it has asked for the notices before,
+    /// otherwise when it asks. Commands run one at a time, so none is lost or sent twice.
+    fn notice(&mut self, info: SettingsNoticeInfo) {
+        if let Some(held) = &mut self.held_notices {
+            held.push(info);
+        } else {
+            let SettingsNoticeInfo { error, notice } = info;
+            self.sink.emit(Event::SettingsNotice { error, notice });
+        }
     }
 
     fn settings_set(&mut self, settings: Settings) -> Result<Reply, IpcError> {

@@ -77,6 +77,10 @@ const NO_SENDER: Readonly<Record<string, Unreached>> = {
     "B01-T05",
     "FR-050: playback cannot be made slower or faster.",
   ),
+  settings_notices: gap(
+    "B01-T08",
+    "What happened to the settings at the start waits in the app core and is never shown: a damaged file, one from a newer version, or keys that were refused.",
+  ),
   job_list: deliberate(
     "B01-T01",
     "The export dialog follows its job by job_progress and job_done.",
@@ -105,7 +109,7 @@ const NO_SENDER: Readonly<Record<string, Unreached>> = {
 const NO_READER: Readonly<Record<string, Unreached>> = {
   settings_notice: gap(
     "B01-T08",
-    "Settings that were lost or replaced by the defaults, and keys that were refused, are never reported. Those of the start are sent before the page listens, so a reader alone does not show them.",
+    "Settings that could not be saved, and keys that were refused, are never reported after the start. Events come only once the page has sent settings_notices.",
   ),
   live_notice: gap(
     "B06-T06",

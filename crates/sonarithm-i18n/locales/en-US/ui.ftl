@@ -310,6 +310,31 @@ ui-gpu-unavailable = Only Windows lets SONARITHM choose the GPU; this system mak
 # Said and shown at start-up when the GPU setting could not be applied (B04-T02).
 ui-gpu-fallback = The high-performance GPU setting will apply after SONARITHM is fully closed and started again.
 
+## Notices about the settings (ADR-0017 "Settings notices"; F-239). One message for each
+## `kind` of a `SettingsNotice`: what was lost and what is used now. $kept is yes or no, and
+## $name is the kept copy's file name, never a path.
+
+ui-settings-restored =
+    { $kept ->
+        [yes] Your settings file was damaged. Your last good copy is in use, so your latest changes may be missing. The damaged file was kept as { $name }.
+       *[no] Your settings file was damaged. Your last good copy is in use, so your latest changes may be missing. SONARITHM could not keep a copy of the damaged file, so it has not replaced it, and changes to settings may not be saved.
+    }
+ui-settings-reset =
+    { $kept ->
+        [yes] Your settings file could not be used, so SONARITHM is using its default settings. Your old file was kept as { $name }.
+       *[no] Your settings file could not be used, so SONARITHM is using its default settings. SONARITHM could not keep a copy of your old file, so it has not replaced it, and changes to settings may not be saved.
+    }
+ui-settings-newer = Your settings come from a newer version of SONARITHM. This version is using its default settings and has left your file alone. Settings cannot be changed until you update.
+ui-settings-unreadable = Your settings file could not be read, perhaps because another program is using it. SONARITHM is using its default settings and has left your file alone. Settings cannot be changed until you start SONARITHM again.
+# $commands is a list of command names and $count how many.
+ui-settings-keys-refused =
+    { $count ->
+        [one] This command lost its own keys, because the keys are reserved: { $commands }. Set new keys in Preferences, Keyboard.
+       *[other] These commands lost their own keys, because the keys are reserved: { $commands }. Set new keys in Preferences, Keyboard.
+    }
+ui-settings-project-keys = This project sets its own keys. They are not used, because a project cannot change your keyboard. Set keys in Preferences, Keyboard.
+ui-settings-not-saved = Your settings could not be saved.
+
 ## Functions (C03-T08b; ADR-0017 "Functions"). Expressions and numbers are data, shown as
 ## they are; the critical points' own text comes from the app core.
 

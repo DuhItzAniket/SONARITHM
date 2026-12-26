@@ -102,6 +102,9 @@ pub fn typescript() -> String {
     declare::<Reply>(&mut out, &cfg);
     declare::<IpcError>(&mut out, &cfg);
     declare::<Event>(&mut out, &cfg);
+    declare::<crate::ipc::SettingsNoticeInfo>(&mut out, &cfg);
+    declare::<crate::ipc::SettingsNotice>(&mut out, &cfg);
+    declare::<crate::ipc::KeySource>(&mut out, &cfg);
     declare::<Channel>(&mut out, &cfg);
     declare::<DatasetSummary>(&mut out, &cfg);
     declare::<FieldSummary>(&mut out, &cfg);

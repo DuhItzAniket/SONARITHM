@@ -68,6 +68,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("history_redo", "history"),
     ("settings_get", "settings"),
     ("settings_set", "settings"),
+    ("settings_notices", "settings_notices"),
     ("devices_list", "devices"),
     ("device_select", "transport"),
     ("project_get", "project"),
@@ -277,6 +278,10 @@ pub enum Request {
         /// The new settings.
         settings: Settings,
     },
+    /// Takes the notices about the settings held so far (ADR-0017 "Settings notices"). The
+    /// UI sends it once it listens to the `app` channel; from then on each notice is a
+    /// `settings_notice` event. Replies [`Reply::SettingsNotices`].
+    SettingsNotices,
     /// The output devices. Replies [`Reply::Devices`].
     DevicesList,
     /// Chooses the output device (`null` for the system default) and saves it in the
@@ -780,6 +785,7 @@ impl Request {
             Self::HistoryRedo => "history_redo",
             Self::SettingsGet => "settings_get",
             Self::SettingsSet { .. } => "settings_set",
+            Self::SettingsNotices => "settings_notices",
             Self::DevicesList => "devices_list",
             Self::DeviceSelect { .. } => "device_select",
             Self::ProjectGet => "project_get",
@@ -979,6 +985,11 @@ pub enum Reply {
     History(HistoryState),
     /// The settings in effect.
     Settings(Settings),
+    /// The notices about the settings that were waiting for the UI.
+    SettingsNotices {
+        /// Oldest first; empty when there are none, or when they were taken already.
+        notices: Vec<SettingsNoticeInfo>,
+    },
     /// The output devices.
     Devices {
         /// The devices, the system default marked.
@@ -1137,6 +1148,72 @@ impl IpcError {
     }
 }
 
+/// One notice about the settings, as in the `settings_notice` event.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct SettingsNoticeInfo {
+    /// The code and the message in English, for a log.
+    pub error: IpcError,
+    /// What happened, for the UI's own sentence.
+    pub notice: SettingsNotice,
+}
+
+/// What happened to the settings (ADR-0017 "Settings notices"). The UI has a sentence for
+/// each in `ui.ftl`; the code alone cannot choose it. `keptAs` is a file name, never a path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+#[non_exhaustive]
+pub enum SettingsNotice {
+    /// The settings file was damaged, and the last good copy is in use.
+    Restored {
+        /// Whether a copy of the damaged file was kept. If not, it was not replaced.
+        kept: bool,
+        /// The name of that copy, in the settings folder.
+        kept_as: Option<String>,
+    },
+    /// The settings file could not be used and there is no good copy, so the defaults are
+    /// in use.
+    Reset {
+        /// Whether a copy of the old file was kept. If not, it was not replaced.
+        kept: bool,
+        /// The name of that copy, in the settings folder.
+        kept_as: Option<String>,
+    },
+    /// The settings file is from a newer version. It is left alone, and the defaults are in
+    /// use.
+    Newer,
+    /// The settings file could not be read, such as one another program has locked. It is
+    /// left alone, and the defaults are in use for this session.
+    Unreadable,
+    /// Commands lost their own keys, because the keys are reserved (keyboard §13 rule 6).
+    KeysRefused {
+        /// Where the keys were set.
+        source: KeySource,
+        /// The commands' IDs.
+        commands: Vec<String>,
+    },
+    /// A project's profile sets keys, which are never applied (keyboard §13).
+    ProjectKeys,
+    /// The settings could not be written.
+    NotSaved,
+}
+
+/// Where refused keys were set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum KeySource {
+    /// The user's settings; the keys were removed from them.
+    Settings,
+    /// The active profile; its file is as it was.
+    Profile,
+}
+
 /// An event pushed to the UI on one of the channels of ADR-0017 §4.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(
@@ -1172,10 +1249,13 @@ pub enum Event {
         /// What happened.
         error: IpcError,
     },
-    /// A notice about the settings, such as a recovery from a damaged file.
+    /// A notice about the settings, such as a recovery from a damaged file. Sent only after
+    /// the first `settings_notices`; earlier ones are in its reply.
     SettingsNotice {
-        /// The notice.
+        /// The code and the message in English, for a log.
         error: IpcError,
+        /// What happened, for the UI's own sentence.
+        notice: SettingsNotice,
     },
     /// Text for the announcer (08 §4), in the order it may be spoken.
     Announcement(AnnouncementInfo),
@@ -2620,6 +2700,7 @@ mod tests {
             },
             Event::SettingsNotice {
                 error: error.clone(),
+                notice: SettingsNotice::NotSaved,
             },
             Event::Announcement(AnnouncementInfo {
                 seq: 1,
@@ -2650,6 +2731,45 @@ mod tests {
             let json = serde_json::to_value(event).unwrap();
             assert_eq!(json["event"], *name);
             assert_eq!(serde_json::to_value(event.channel()).unwrap(), *channel);
+        }
+    }
+
+    /// The names the UI chooses its sentence by.
+    #[test]
+    fn f_286_settings_notices_have_their_names_on_the_wire() {
+        let json = |notice: SettingsNotice| serde_json::to_value(notice).unwrap();
+        assert_eq!(
+            json(SettingsNotice::Restored {
+                kept: true,
+                kept_as: Some("settings.damaged.json".to_owned()),
+            }),
+            serde_json::json!({
+                "kind": "restored", "kept": true, "keptAs": "settings.damaged.json"
+            })
+        );
+        assert_eq!(
+            json(SettingsNotice::Reset {
+                kept: false,
+                kept_as: None,
+            }),
+            serde_json::json!({ "kind": "reset", "kept": false, "keptAs": null })
+        );
+        assert_eq!(
+            json(SettingsNotice::KeysRefused {
+                source: KeySource::Profile,
+                commands: vec!["nav.next".to_owned()],
+            }),
+            serde_json::json!({
+                "kind": "keys_refused", "source": "profile", "commands": ["nav.next"]
+            })
+        );
+        for (notice, kind) in [
+            (SettingsNotice::Newer, "newer"),
+            (SettingsNotice::Unreadable, "unreadable"),
+            (SettingsNotice::ProjectKeys, "project_keys"),
+            (SettingsNotice::NotSaved, "not_saved"),
+        ] {
+            assert_eq!(json(notice), serde_json::json!({ "kind": kind }));
         }
     }
 }

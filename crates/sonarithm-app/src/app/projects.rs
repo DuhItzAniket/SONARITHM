@@ -15,7 +15,7 @@ use crate::codes;
 use crate::history::History;
 use crate::ipc::{
     AutosaveInfo, DiagnosticInfo, Event, IpcError, ProjectDatasetInfo, ProjectSummary,
-    RecentProject, Reply,
+    RecentProject, Reply, SettingsNotice, SettingsNoticeInfo,
 };
 use crate::project::{self, EXTENSION, Project, ProjectDataset};
 
@@ -277,12 +277,13 @@ impl App {
             .and_then(|bytes| crate::profile::parse(bytes).ok())
             .is_some_and(|(profile, _)| !profile.interaction.keymap.is_empty());
         if keys {
-            self.sink.emit(Event::SettingsNotice {
+            self.notice(SettingsNoticeInfo {
                 error: IpcError::new(
                     &codes::KEYMAP_FROM_PROJECT,
                     "This project's profile sets keys; they were not applied, because a project \
                      cannot change your keyboard. Set keys in Preferences › Keyboard.",
                 ),
+                notice: SettingsNotice::ProjectKeys,
             });
         }
         for (id, text) in project.specs {

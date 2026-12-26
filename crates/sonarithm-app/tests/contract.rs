@@ -145,6 +145,7 @@ fn requests(dir: &TempDir) -> Vec<Value> {
         json!({ "command": "history_undo" }),
         json!({ "command": "history_redo" }),
         json!({ "command": "settings_get" }),
+        json!({ "command": "settings_notices" }),
         json!({ "command": "devices_list" }),
         json!({ "command": "device_select", "args": { "id": null } }),
         // Session 1 crashed before this one started (see `crash`).

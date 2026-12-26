@@ -119,8 +119,9 @@ pub const SETTINGS_RECOVERED: CodeInfo = CodeInfo {
     code: "SNR-APP-011",
     severity: Severity::Warning,
     summary: "Settings were recovered",
-    help: "The settings file could not be read, so the last good copy or the defaults are in \
-           use. Saving settings writes a new file.",
+    help: "The settings file could not be used, so the last good copy or the default settings \
+           are in use. A damaged file is kept beside it as settings.damaged.json before it is \
+           replaced; a file that could not be read is left as it is.",
     rules: &[],
     status: CodeStatus::Active,
 };
