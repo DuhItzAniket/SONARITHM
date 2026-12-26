@@ -1943,3 +1943,51 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (reproduced before the fix, tested after it)
 - **Affects:** C04-T04; ADR-0014 amendment 2026-12-26
 - **Papers:** none
+
+### F-300 · A project file could carry a private dataset that nothing on screen had mentioned
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** engineering (privacy, accessibility) · **Status:** fixed in the UI; the core parts are F-302 and F-303
+- **Statement:**
+  - **What happened.** The session keeps every opened dataset, and a save with "Include the data" copies all of them into the project file. The workspace shows one dataset at a time. No view listed the others or could close them, and the save dialogs said "the data" without naming it. Someone who opened a private file, then another, and shared the project would have shared both unknowingly.
+  - **Why no test saw it.** `dataset_close` has a sender (the chart image dialog), so the reachability test (F-239) passed. A sender in one place does not mean a user can reach the action where they need it. The gap was found by asking what a user cannot do, not by asking which commands are unused.
+- **The fix:** the Project region lists every open dataset with Show and Close. Save as names each file, and the ones the spec does not use, which can be closed there
+- **What stays:** autosaves of the running session, in the app's own data folder, keep a closed dataset until the next save or a clean exit. They are never part of a shared file
+- **Evidence:** `apps/desktop/e2e/open-data.spec.ts`, `apps/desktop/test/open-data.test.ts` (`f_300_*`)
+- **Evidence level / confidence:** EV-C / Strong for the cause (code read); the wording is not yet checked with screen-reader users
+- **Affects:** B05-T09; keyboard §5.7 and §5.14
+- **Papers:** none
+
+### F-301 · A choice made once kept copying new files into a project without a word
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** engineering (privacy, consent) · **Status:** fixed in the UI
+- **Statement:** RFC-0002 §15 asks how to store data only while a project has no choice. Once its data is included, that choice also covers data opened later, so a plain Save (Ctrl+S) copied a newly opened file into the project and said "saved". A choice about one file was used as consent for another
+- **The fix:** a plain Save asks, naming the new files, before it copies any of them for the first time. A new link or function is not asked about, but is named in the result: "It now links to: b.csv." The app core and the RFC are unchanged, because the UI sends the same `project_data_choice` as before
+- **Evidence:** `f_301_*` in `apps/desktop/e2e/open-data.spec.ts` and `apps/desktop/test/open-data.test.ts`
+- **Evidence level / confidence:** EV-C / Strong for the cause; whether one question per new file is too many is TODO(verify) with users
+- **Affects:** B05-T09; RFC-0002 §15 (behaviour of the desktop app only)
+- **Papers:** none
+
+### F-302 · After a dataset is closed and the project reopened, a newly opened file can take the ID of another
+
+- **Date:** 2026-12-26 · **Phase:** B05-T04 · **Type:** engineering (data integrity) · **Status:** open; needs a change in the app core
+- **Statement:**
+  - **The cause.** `load_project` keeps each dataset's ID from the file but counts the next one from the number of datasets (`next_dataset`, `crates/sonarithm-app/src/app/projects.rs`). A project that holds only `d2`, because `d1` was closed, reopens with 2 as the next number, so the next file opened is `d2` as well.
+  - **The effect.** `open_datasets` maps IDs to data, and the later file replaces the earlier: the project's spec plays the new file's data. A save writes both to `data/d2.parquet`, so the earlier data is lost.
+  - **Reach.** It needs a gap in the IDs. Until now only a cancelled chart read left one; Close makes gaps common.
+- **The proposed fix:** the next number is above every number in an ID `d<n>` of the project, unavailable and unknown entries included. The test: open two files, close the first, save, reopen, open a third; its ID is new, and the spec still plays the second
+- **Evidence:** code read; not reproduced (no Rust build in this session)
+- **Evidence level / confidence:** EV-C / Moderate until the test is written
+- **Affects:** B05-T04, B05-T09; must be fixed before the list ships
+- **Papers:** none
+
+### F-303 · Closing a chart leaves its corrections in the project file, and Undo then claims to change it
+
+- **Date:** 2026-12-26 · **Phase:** C02-T06 · **Type:** engineering (privacy, wrong announcement) · **Status:** open; needs a change in the app core
+- **Statement:**
+  - **Corrections stay.** `dataset_close` removes the dataset but not its member `annotations/corrections-<id>.json` in `project.reserved`. For a chart that came with an opened project, the next save writes the corrections and the calibration again, though the chart is gone.
+  - **Undo.** The history keeps the closed chart's corrections. `history_undo` finds no dataset for them, changes nothing, and still replies with the edit's label, so the UI says that a correction was undone.
+- **The proposed fix:** `dataset_close` removes the member and the history entries of that dataset
+- **Evidence:** code read (`corrections_into`, `restore_corrections`, `step`); not reproduced
+- **Evidence level / confidence:** EV-C / Moderate until tests are written
+- **Affects:** C02-T06, B05-T09
+- **Papers:** none

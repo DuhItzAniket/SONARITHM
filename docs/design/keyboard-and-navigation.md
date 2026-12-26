@@ -233,7 +233,14 @@ The focused row is the shared cursor (A11Y-11): moving it moves the plot highlig
 
 ### 5.7 Project tree
 
-APG tree pattern via React Aria `Tree`.
+**As built (B05-T09, F-300):** a list of the open data, not yet a tree. The Project region's **Open data** section has each file's name, its rows, and two buttons, named with the file:
+
+- **Show** shows it in the workspace. It is a toggle button, pressed for the dataset that is shown, so the state says which one it is; the words "Shown now." say it too. The focus stays on it.
+- **Close** closes it. It asks first only when something would be lost, and says what: the spec plays it, its corrections or its calibration go, or there is no file to open it from again. **Cancel** has the focus. Undo does not bring it back (OD-32), and the question says so. Afterwards "b.csv closed." is said, with the name of the dataset shown instead if it was the shown one. The focus moves to Show of the next item, so that a second Enter closes nothing, or to the project's name when none is left.
+
+Two files of one name are "temps.csv (1 of 2)" and "temps.csv (2 of 2)", in the order they were opened; no folder is shown (rule 9).
+
+The plan for the tree: APG tree pattern via React Aria `Tree`.
 
 | Key | Action |
 |---|---|
@@ -380,13 +387,14 @@ The project's commands are in the File menu and the palette: `file.new`, `file.o
 Every question is a modal dialog. **Escape is always Cancel, and Cancel changes nothing.**
 
 1. **Unsaved changes.** New, Open, Open recent, Recover and closing the window ask "Save the changes to Rainfall?" with **Save**, **Don't save** and **Cancel**, which has the focus. A file that was only opened is no change, so nothing is asked. Edits in the Spec tab that are not applied are asked about first: **Discard** or **Cancel**.
-2. **Save as** asks for a full path, or **Choose…** opens the system's own save dialog. When the project has data that came from a file, a radio group offers "Include the data" and "Link to the data files", each described by what it means for whoever gets the file. An existing file is replaced only after "rain.sonarithm already exists. Replace it?", with **Cancel** focused.
-3. **Save** writes to the project's file. It asks once, with the same radio group, when the project has data that was never saved with it.
+2. **Save as** asks for a full path, or **Choose…** opens the system's own save dialog. When the project has data that came from a file, a radio group offers "Include the data" and "Link to the data files", each described by the files it means, by name, and by what it means for whoever gets the file: "Includes the data of: a.csv, b.csv. Anyone you give the file to can read it." The focus starts there, so the names are heard first. Data the spec does not use is named too, with a **Close** button for each, which leaves it out (F-300). An existing file is replaced only after "rain.sonarithm already exists. Replace it?", with **Cancel** focused.
+3. **Save** writes to the project's file. It asks, with the same radio group, when the project has data that was never saved with it and no choice was made yet, and whenever a newly opened file would be copied into a project that includes its data; the question names only the new files (F-301). New links and functions are not asked about, but are named in the result: "shared.sonarithm saved. It now links to: more.csv."
 4. **Closing the window** while a question is open says "The window stays open until you answer this dialog."
 
 The **Project region** holds the project's name (a heading), then "Unsaved changes", "Saved" or "No changes yet" in words; the window's title has both too. Below them, when there is something to show:
 
 - **Recovered work,** after a session that did not close properly. It is announced once, politely, about a second after the start, and appears at that moment, so the focus stays where it started. Each session has a button, "Recover the work from Dec 26, 2026, 9:41 AM"; **Discard** deletes them all, after a question with **Cancel** focused.
+- **Open data:** see §5.7.
 - **Unavailable data:** each file's name, and a **Check and relink this file** button described by it. The app reads the file again and asks with what it found: whether the file has changed, or that the project has no record to compare it with, and both row counts, saying so when they differ. **Cancel** has the focus.
 - **Notes:** what the app core reported about the project.
 
@@ -647,3 +655,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-26 | §5.5: speech off also covers the announcements the UI makes itself, as the text already said; which of them count as errors is stated (INFER, OD-30). B05-T09, asked for by the coordinator. | B05 UI session |
 | 2026-12-26 | §9.1: when a live stream's alarms are spoken, and what happens while a condition stays on (INFER). §15: the open question about a spoken reminder. Approved by the coordinator. | ECHOMETRIC lane |
 | 2026-12-26 | §5.15 added: choosing what to hear, and what Play and the explorer say before there is a sound; §3 and §5.13 follow. Asked for by the coordinator (F-291). | Lane U session |
+| 2026-12-26 | §5.7 as built: the list of open data with Show and Close. §5.14: saves name the files they include or link to, and a plain Save asks before it copies a new one (F-300, F-301). Asked for by the coordinator. | B05 UI session |
