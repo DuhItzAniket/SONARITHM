@@ -14,6 +14,9 @@ interface Mock {
   loadScore(durationS: number): void;
   setPath(path: { t: number[]; x: number[] } | null): void;
   moveCursor(row: number, origin: "plot" | "nav"): unknown;
+  hold(command: string): void;
+  release(command: string): void;
+  commands(): string[];
 }
 
 const host = (page: Page) =>
@@ -51,6 +54,57 @@ async function goTo(page: Page, seconds: string) {
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
 }
+
+/** Presses the primary modifier (Control, or Command on a Mac) with `key`. */
+async function press(page: Page, key: string) {
+  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
+  await page.keyboard.press(`${mac ? "Meta" : "Control"}+${key}`);
+}
+
+/** Opens the file at `path`, which is then the one shown. */
+async function openFile(page: Page, path: string) {
+  // The dialog gives the focus back a moment after it has gone, which would take it from
+  // whatever comes next.
+  await expect(page.locator("*:focus")).toHaveCount(1);
+  const before = await page.evaluateHandle(() => document.activeElement);
+  await press(page, "O");
+  const field = page
+    .getByRole("dialog", { name: "Open a project, data or chart file" })
+    .getByRole("textbox", { name: "File" });
+  await expect(field).toBeFocused();
+  await page.keyboard.type(path);
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveCount(0);
+  await expect
+    .poll(() => before.evaluate((el) => el === document.activeElement))
+    .toBe(true);
+}
+
+/** Makes the sound of the file shown, as "Choose what to hear" proposes it. */
+async function makeSound(page: Page) {
+  await press(page, "Shift+P");
+  await page.keyboard.type("Choose what to hear");
+  await page.keyboard.press("Enter");
+  const make = page.getByRole("button", { name: "Make the sound" });
+  await expect(make).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(make).toHaveCount(0);
+}
+
+/** Shows the open file `name` in the workspace. */
+async function show(page: Page, name: string) {
+  const button = page
+    .getByRole("navigation", { name: "Project" })
+    .getByRole("button", { name: `Show ${name}`, exact: true });
+  await button.press("Enter");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+}
+
+/** How often the page has asked which x value plays when. */
+const asked = async (page: Page) =>
+  (await host(page)).evaluate(
+    (mock) => mock.commands().filter((c) => c === "playhead_map").length,
+  );
 
 test.beforeEach(async ({ page }) => {
   // 1,000 rows: x (time) runs from 0 to 99.9 s in the mock host.
@@ -167,4 +221,50 @@ test("b04_t04_a_plot_opened_while_paused_knows_where_playback_is", async ({
   await page.getByRole("tab", { name: "Plot" }).click();
   await expect(head(page)).toBeVisible();
   expect(Math.abs((await left(page, "playhead")) - before)).toBeLessThan(1);
+});
+
+test("b04_t04_only_the_plot_of_the_file_that_is_heard_has_a_playhead", async ({
+  page,
+}) => {
+  // Two files with the same x values, so a playhead of the one would be in sight on the other.
+  await openFile(page, "C:/data/a.csv");
+  await makeSound(page);
+  const plot = page.getByRole("img", { name: /temperature/ });
+  await expect(head(page)).toBeVisible();
+
+  // Opening another file leaves the sound as it is.
+  await openFile(page, "C:/data/b.csv");
+  await expect(plot).toBeVisible();
+  await expect(head(page)).toBeHidden();
+  await show(page, "a.csv");
+  await expect(head(page)).toBeVisible();
+
+  // Also not while the app core has yet to answer for the file now shown.
+  await (
+    await host(page)
+  ).evaluate((mock) => {
+    mock.hold("playhead_map");
+  });
+  const before = await asked(page);
+  await show(page, "b.csv");
+  await expect(plot).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(head(page)).toBeHidden();
+  expect(await asked(page)).toBe(before);
+  await (
+    await host(page)
+  ).evaluate((mock) => {
+    mock.release("playhead_map");
+  });
+  await expect.poll(() => asked(page)).toBeGreaterThan(before);
+  await page.waitForTimeout(300);
+  await expect(head(page)).toBeHidden();
+
+  // The sound of the other file: now that one has the playhead, and the first has none.
+  await makeSound(page);
+  await expect(head(page)).toBeVisible();
+  await show(page, "a.csv");
+  await expect(plot).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(head(page)).toBeHidden();
 });
