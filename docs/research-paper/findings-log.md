@@ -1618,6 +1618,28 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** 09 (Preferences); A11Y-10
 - **Papers:** none yet
 
+### F-236 · A run with a screen reader on the real window found UI faults that the browser tests had passed over, because none of them looked at size or at where the focus starts
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 (B01-T07, B02-T05, B02-T06, B03-T09 and B05-T03 code too) · **Type:** accessibility · **Status:** resolved
+- **Statement:** an agent worked through the project checklist with NVDA 2026.3.3 on a Windows build (9627a6ec), reading the speech as text. The project flow passed. Four faults were ours: (1) dialogs asked for up to 40 rem of content in a 32 rem box, so text and buttons such as Save and Relink were cut off sideways at every window size; (2) the start focus landed on the splitter at the edge of the Project region, taken for the region's first control; (3) a long line in the spec editor widened the whole Workspace, whose scrolling took the tabs out of view; (4) dialogs without an `autoFocus` put the focus on the dialog itself, so arrow keys read text instead of changing the choice.
+- **Fix:** a dialog is as wide as its content asks for up to the window, and long names break; the splitter is never a region's first control; only the editor scrolls in the Spec tab; every dialog with a control to use starts on it. The keyboard reference, which is only read, still starts at its top.
+- **Evidence:** `apps/desktop/e2e/dialogs.spec.ts` opens 24 dialogs and checks each at five window sizes down to 320 CSS px, at three sizes with the text at 200 %, and for its first focus; `workspace.spec.ts` (`b01_t07_the_start_focus_is_the_project_region_not_its_splitter`); `spec.spec.ts` (`b05_t03_a_long_spec_scrolls_only_the_editor_*`). In Chromium before the fixes, 17 of the 24 dialogs were cut off and 12 had no focused control; the other tests failed too. A test of the recovery offer had expected the start focus on the splitter, so it had kept the fault in place.
+- **Evidence level / confidence:** EV-B / Strong for layout and focus in Chromium and WebKit; the fixes have not been heard with NVDA yet
+- **Affects:** A11Y-25; KB-05; 09 "Focus on start"; design-language §11 (Dialog)
+- **Papers:** none yet
+
+### F-237 · NVDA reads an alert dialog twice, and one stray toolbar button after a dialog closes, by its own rules
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** accessibility · **Status:** recorded; no change on our side
+- **Statement:** in the run of F-236, NVDA 2026.3.3 read each alert dialog as a dialog with its text and then again as a page, and after some dialogs closed it said "Back 5 seconds, button" or "Forward 5 seconds" before the right place. NVDA's source accounts for both. For an `alertdialog` it collects the dialog's text as a description, which it does not do for `dialog`; it also gives every web dialog a browse-mode document of its own and reads it out when a control that keeps browse mode, such as Cancel, gets the focus. When the focus goes back to the page, it first says the line its browse cursor is on, before the focused control. While a modal is open React Aria makes the rest of the page `inert`, so that cursor's place is out of date and points at the start of the page, where the transport is.
+- **What our focus does:** a trace in Chromium shows the focus on the page itself for a moment after a dialog closes, 1 to about 50 ms, then on the right control, and never on a transport button. React Aria waits a frame because the page is `inert` until then.
+- **Not done:** dropping the `alertdialog` role would remove one reading and also what tells other screen readers that the question interrupts (APG Alert Dialog).
+- **Not explained:** a single "R" said before "Resize Project, separator". No text in the page is "R", and only the two splitters' names begin with it. The start focus is no longer there.
+- **Evidence:** NVDA source at tag release-2026.3.3: `NVDAObjects/IAccessible/ia2Web.py` (`findExtraOverlayClasses`), `NVDAObjects/behaviors.py` (`Dialog`, `WebDialog`), `browseMode.py` (`event_treeInterceptor_gainFocus`), `eventHandler.py` (`doPreGainFocus`); a focus trace of the app with the mock host
+- **Evidence level / confidence:** EV-C / Moderate: read from the source and consistent with what was heard, not proved with NVDA's log
+- **Affects:** HP-07; the known issues of v0.4.0
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)

@@ -80,6 +80,10 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 ### Fixed
 
 - Live playback no longer drops 20 dB and swells back about once a second, each time a new window of the stream arrives. The old and new windows crossfade, and stay within the −1 dBTP limit together (F-263).
+- Dialogs fit the window. Before, the text and the buttons of most dialogs, such as Save as, Relink and Open, were cut off at the side. They now fit down to 320 pixels and with text at 200 %, and a long file name breaks instead of widening the dialog.
+- The keyboard focus starts where you can use it: in the Project region when the app opens, no longer on the bar that resizes it, and on the first control of a dialog. In Save as, the arrow keys change the data choice at once.
+- In the Spec tab, only the editor scrolls: a long line or a long spec no longer moves the tabs out of view.
+- The project's notes show file names without backticks.
 - Changing one preference no longer undoes another. Before, turning braille on in Preferences and then changing the volume, or another setting there, turned braille off again.
 - Turning speech off (T in the chart explorer) now also silences what the app says about your actions, such as "Spec applied" or a finished export, as it already did for data and navigation. These messages stay in the announcement log, and problems are still spoken.
 - Announcements that come close together are no longer lost: a result no longer replaces a warning that was just said, such as the one that a track plays the mallet until the project is saved. While you hold an arrow key, only the latest position is still spoken.
