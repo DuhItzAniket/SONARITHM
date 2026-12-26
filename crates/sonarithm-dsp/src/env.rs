@@ -181,6 +181,20 @@ impl Adsr {
         }
     }
 
+    /// Starts the release from the current level, over `frames` (at least one) instead of the
+    /// envelope's own release: for a sound that has less time left than its release takes.
+    /// The caller keeps to at least [`MIN_RAMP`] (SDR-22). Does nothing when idle.
+    ///
+    /// # Real-time safety
+    ///
+    /// RT-safe.
+    pub fn release_over(&mut self, frames: u32) {
+        if self.stage != Stage::Idle {
+            self.release = frames.max(1);
+            self.release();
+        }
+    }
+
     /// The level for the next frame, in [0, 1].
     ///
     /// # Real-time safety
@@ -351,6 +365,24 @@ mod tests {
         let tail: Vec<f32> = (0..960).map(|_| env.next_level()).collect();
         assert_eq!(tail[959], 0.0);
         assert!(!env.is_active());
+    }
+
+    /// F-287: a release over fewer frames starts from the current level, in the attack too,
+    /// falls without a step, and is silent and idle after exactly those frames.
+    #[test]
+    fn sdr_22_a_shorter_release_falls_from_the_current_level() {
+        for before in [100, 1_920, 9_000] {
+            let mut env = Adsr::new(&AdsrParams::note(Seconds(1.0)), RATE);
+            env.trigger();
+            let level = (0..before).map(|_| env.next_level()).last().unwrap();
+            env.release_over(240);
+            let mut tail = vec![1.0_f32; 241];
+            env.apply(&mut tail);
+            assert!(tail[0] <= level && level - tail[0] < 0.01, "{level}");
+            assert!(tail.windows(2).all(|w| w[1] <= w[0] && w[0] - w[1] < 0.01));
+            assert!(tail[238] > 0.0 && tail[239] == 0.0);
+            assert!(!env.is_active());
+        }
     }
 
     #[test]
