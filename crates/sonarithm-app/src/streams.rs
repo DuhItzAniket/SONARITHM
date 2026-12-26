@@ -355,13 +355,17 @@ impl LiveStreams {
             .collect()
     }
 
-    /// The announcement of `alarm`, whose earcon has sounded at `now`: spoken, or only
-    /// logged while its condition stays on. This is the only way an alarm is announced, so
-    /// none is said twice: the streams themselves make no alarm events.
-    pub(crate) fn alarm(&mut self, alarm: LiveAlarm, now: Seconds) -> Announcement {
-        let mut announcement = alarm.announcement;
-        announcement.speak = self.limiter.alarm(&alarm.stream, &alarm.condition, now);
-        announcement
+    /// Whether `alarm`, whose earcon has sounded at `now`, is spoken, or only logged while
+    /// its condition stays on. This is the only way an alarm is announced, so none is said
+    /// twice: the streams themselves make no alarm events.
+    pub(crate) fn alarm(&mut self, alarm: &LiveAlarm, now: Seconds) -> bool {
+        self.limiter.alarm(&alarm.stream, &alarm.condition, now)
+    }
+
+    /// `alarm` was to be spoken and could not be: it does not count, so the next alarm of
+    /// its condition is spoken.
+    pub(crate) fn alarm_unspoken(&mut self, alarm: &LiveAlarm) {
+        self.limiter.unspoken(&alarm.stream, &alarm.condition);
     }
 
     /// One tick at `now`: connection changes become events, and the notices due become

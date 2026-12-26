@@ -1209,25 +1209,50 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             reason = "milliseconds since the thread started, far below 2^52"
         )]
         let now_s = Seconds(now as f64 / 1_000.0);
+        // What is for the log only, after what is spoken in the same step.
+        let mut logged = Vec::new();
         for announcement in self.streams.tick(now_s) {
-            self.sequencer.push(announcement, now);
+            if announcement.speak {
+                self.sequencer.push(announcement, now);
+            } else {
+                logged.push(announcement);
+            }
         }
         let playing = self.model.status == PlaybackStatus::Playing;
         let playhead = (playing && self.model.live.is_some()).then_some(self.model.position_s);
+        // The alarms to be spoken in this step, by their order in the queue.
+        let mut alarms = BTreeMap::new();
         for alarm in self.alarms.due(playhead) {
-            let announcement = self.streams.alarm(alarm, now_s);
-            self.sequencer.push(announcement, now);
+            let announcement = alarm.announcement.clone();
+            if self.streams.alarm(&alarm, now_s) {
+                alarms.insert(self.sequencer.push(announcement, now), alarm);
+            } else {
+                logged.push(announcement);
+            }
         }
         let speaking = match (&self.speaker, self.sequencer.config().route) {
             (Some(Ok(speaker)), SpeechRoute::SelfVoicing) => speaker.is_speaking(),
             _ => None,
         };
         for output in self.sequencer.poll(now, playing, speaking) {
+            if let Some(seq) = self.carry_out(output) {
+                alarms.remove(&seq);
+            }
+        }
+        // Whatever is left was not spoken: the queue lets errors out at once, so only a
+        // failed route leaves one.
+        for alarm in alarms.values() {
+            self.streams.alarm_unspoken(alarm);
+        }
+        for announcement in logged {
+            let output = self.sequencer.log(announcement, now);
             self.carry_out(output);
         }
     }
 
-    fn carry_out(&mut self, output: Output) {
+    /// Does what the sequencer asks. Returns the order of an announcement that was spoken, or
+    /// handed to the host to speak.
+    fn carry_out(&mut self, output: Output) -> Option<u64> {
         match output {
             Output::Pause => {
                 if self.act(Action::Pause).is_ok() {
@@ -1238,19 +1263,24 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                 let level = if on { DUCK_LEVEL } else { Db(0.0) };
                 self.send(Command::SetGain(GainTarget::Duck, level));
             }
-            Output::Deliver(delivery) => self.deliver(&delivery),
+            Output::Deliver(delivery) => {
+                return self.deliver(&delivery).then_some(delivery.seq);
+            }
             Output::Log(delivery) => {
                 let mut info = crate::speech::info(&delivery, false);
                 info.muted = true;
                 self.sink.emit(Event::Announcement(info));
             }
         }
+        None
     }
 
     /// Speaks a delivery through self-voicing when that is the route and a speaker opens,
     /// and always sends it to the host, which shows it and, unless it was self-voiced,
-    /// passes it to the screen reader.
-    fn deliver(&mut self, delivery: &Delivery) {
+    /// passes it to the screen reader. Returns whether the listener's route has it: `false`
+    /// when self-voicing could not speak it, since a listener who chose it may have no
+    /// screen reader.
+    fn deliver(&mut self, delivery: &Delivery) -> bool {
         let mut self_voiced = false;
         if self.sequencer.config().route == SpeechRoute::SelfVoicing {
             if self.speaker.is_none() {
@@ -1269,6 +1299,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             delivery,
             self_voiced,
         )));
+        self_voiced || self.sequencer.config().route != SpeechRoute::SelfVoicing
     }
 
     fn anchor(&mut self) {
@@ -1295,6 +1326,8 @@ fn position(frames: Frames, rate: SampleRate) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use sonarithm_audaxis::announce::Class;
+
     use super::*;
 
     /// A control thread's state on the null backend, without its thread.
@@ -1327,6 +1360,128 @@ mod tests {
         outputs
             .iter()
             .any(|output| matches!(output, crate::speech::Output::Deliver(_)))
+    }
+
+    /// A control thread's state that monitors a live stream, playing at 4 s, and what it
+    /// sends to the host.
+    fn monitoring() -> (
+        Control<NullBackend, impl Fn() -> NullBackend>,
+        crate::CollectingSink,
+    ) {
+        let sink = crate::CollectingSink::new();
+        let mut control = null_control();
+        control.sink = Arc::new(sink.clone());
+        control.model.live = Some(1);
+        control.model.status = PlaybackStatus::Playing;
+        control.model.position_s = 4.0;
+        control.speak();
+        (control, sink)
+    }
+
+    fn alarm(condition: &str, row: u32) -> LiveAlarm {
+        let text = format!("Alarm: {condition} {row}");
+        LiveAlarm {
+            stream: "s1".to_owned(),
+            condition: condition.to_owned(),
+            row: u64::from(row),
+            sounded_s: f64::from(row),
+            announcement: Announcement::error(text.clone(), text),
+        }
+    }
+
+    /// The texts sent to the host, and whether each is for the log only.
+    fn said(sink: &crate::CollectingSink) -> Vec<(String, bool)> {
+        sink.events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Announcement(info) => Some((info.speech, info.muted)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Keyboard §9.1, SDR-35: two conditions that alarm in the same step are both spoken,
+    /// and neither a position text nor a status text replaces one. While they stay on, the
+    /// next alarm of each is logged with its full text and not spoken.
+    #[test]
+    fn sdr_35_two_alarms_at_once_are_both_spoken_and_their_repeats_logged() {
+        let (mut control, sink) = monitoring();
+        let alarms = [
+            alarm("heat", 5),
+            alarm("load", 5),
+            alarm("heat", 7),
+            alarm("load", 7),
+        ];
+        control.alarms.window(alarms.to_vec(), 0);
+        control.model.position_s = 6.0;
+        let now = control.now_ms();
+        for class in [Class::Navigation, Class::Status] {
+            let mut other = Announcement::status("12.5", "12.5");
+            other.class = class;
+            control.sequencer.push(other, now);
+        }
+        control.speak();
+        let heard = |text: &str| (text.to_owned(), false);
+        assert_eq!(
+            said(&sink),
+            [heard("Alarm: heat 5"), heard("Alarm: load 5")]
+        );
+
+        control.model.position_s = 8.0;
+        control.speak();
+        let logged = |text: &str| (text.to_owned(), true);
+        assert_eq!(
+            said(&sink)[2..],
+            [logged("Alarm: heat 7"), logged("Alarm: load 7")]
+        );
+    }
+
+    /// A speech engine that refuses every text until `works` is set.
+    struct Failing {
+        works: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl Speaker for Failing {
+        fn speak(&mut self, _: &str, _: bool) -> Result<(), sonarithm_speech::SpeechError> {
+            if self.works.load(std::sync::atomic::Ordering::Acquire) {
+                Ok(())
+            } else {
+                Err(sonarithm_speech::SpeechError::Failed("refused".to_owned()))
+            }
+        }
+
+        fn stop(&mut self) -> Result<(), sonarithm_speech::SpeechError> {
+            Ok(())
+        }
+
+        fn is_speaking(&self) -> Option<bool> {
+            None
+        }
+    }
+
+    /// An alarm that self-voicing could not speak does not count as said, so the next one of
+    /// its condition is spoken; once one was, the next is logged only.
+    #[test]
+    fn sdr_35_an_alarm_that_could_not_be_spoken_does_not_count_as_said() {
+        let (mut control, sink) = monitoring();
+        let works = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        control.speaker = Some(Ok(Box::new(Failing {
+            works: Arc::clone(&works),
+        })));
+        let mut config = control.sequencer.config();
+        config.route = SpeechRoute::SelfVoicing;
+        control.sequencer.set_config(config);
+        control.alarms.window(
+            vec![alarm("heat", 5), alarm("heat", 7), alarm("heat", 9)],
+            0,
+        );
+        for position in [6.0, 8.0, 10.0] {
+            control.model.position_s = position;
+            control.speak();
+            works.store(true, std::sync::atomic::Ordering::Release);
+        }
+        let muted: Vec<bool> = said(&sink).into_iter().map(|(_, muted)| muted).collect();
+        assert_eq!(muted, [false, false, true], "{:?}", said(&sink));
     }
 
     /// A11Y-20 (keyboard §9.2 item 1): the first cue opens the output, and an

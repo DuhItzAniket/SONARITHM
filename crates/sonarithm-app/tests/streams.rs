@@ -147,6 +147,23 @@ fn a11y_16_errors_are_spoken_even_from_a_hidden_stream() {
     );
 }
 
+/// Keyboard §9.1, 07 SONOTRACE: a hidden stream's notices are in the log and are not spoken.
+/// The stream connects while it is hidden, because its file only appears then.
+#[test]
+fn a11y_24_a_hidden_streams_notices_are_logged_and_not_spoken() {
+    let mut h = Harness::new("hidden");
+    let file = h.dir.path().join("later.csv");
+    h.follow(&file);
+    h.ok(&json!({ "command": "stream_hide", "args": { "id": "s1" } }));
+    let error = h.announcement(|info| info.assertive).unwrap();
+    assert!(!error.muted, "errors are always spoken: {error:?}");
+    std::fs::write(&file, "").unwrap();
+    let connected = h
+        .announcement(|info| info.speech == "later.csv connected")
+        .unwrap_or_else(|| panic!("not in the log: {:?}", h.sink.events()));
+    assert!(connected.muted, "{connected:?}");
+}
+
 /// ADR-0012, AGENTS rule 9 (B06-T06): no connection is attempted before the user's
 /// confirmation. A recording connector stands in for the network: describing sources for
 /// the consent prompt (`stream_offer`) never calls it, and `stream_connect` calls it

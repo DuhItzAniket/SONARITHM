@@ -1046,6 +1046,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-265 · A configured alarm on a glide or an audification makes no sound and no text
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** accessibility (monitoring) · **Status:** triaged: to be fixed on its own branch before the app gets a control for live monitoring
+- **Statement:** SONOTRACE gives an event an earcon only when a note plays the event's first row. A person who sets an alarm on a series played as a glide or an audification gets no `E-ALARM`, and nothing says so.
+- **Consequence:** the alarm cannot be trusted. The spoken alarms (keyboard §9.1) come from the same events, so it is not said either. With `analysis.detect`, the insight's calm `E-LANDMARK` still plays (RFC-0009 §3).
+- **Why the tests pass:** the soundscape's tests and golden case use notes.
+- **Evidence:** `crates/engines/sonarithm-sonotrace/src/monitor.rs` (`events`)
+- **Evidence level / confidence:** EV-C / Moderate (read, not run)
+- **Affects:** B06-T04, SDR-35, A11Y-08
+- **Papers:** none
+
 ### F-264 · One outlier gives two change points
 
 - **Date:** 2026-12-26 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new

@@ -45,5 +45,5 @@ The frontend files are those of `5f7d94cc`, so the frontend checks were not repe
 
 ## Next steps
 
-- [ ] Decide whether the app announces a Score's alarms. Today no `E-ALARM` of a Score is spoken, for any series, so a listener hears an alarm without its name (A11Y-08; coordinator, SONOTRACE and UI lanes).
+- [x] Decide whether the app announces a Score's alarms: yes, [done on `c05-spoken-alarms`](2026-12-26-c05-spoken-alarms.md).
 - [ ] F-264: measure `changepoints` on series with lone outliers, then propose a fix (ECHOMETRIC lane).

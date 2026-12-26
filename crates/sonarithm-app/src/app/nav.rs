@@ -849,7 +849,7 @@ mod tests {
     /// Keyboard §9.1 and §11, 08 §4, SDR-35: the configured alarms of a live stream are
     /// spoken while it plays, with speech off, and for a series a filter took out too. Each
     /// is said once although the windows overlap, and names its series and its value with
-    /// the unit. While a series' alarm stays on, the next one is not spoken.
+    /// the unit. While a series' alarm stays on, the next one is logged and not spoken.
     #[test]
     fn sdr_35_live_alarms_are_spoken_once_with_speech_off_and_a_series_out() {
         let dir = TempDir::new("nav-live-alarms");
@@ -879,7 +879,8 @@ mod tests {
             send(&mut app, &request);
         }
         // 20 rows a second, as the pace plays them, after three seconds at once. `temp` has
-        // outliers at rows 5, before playback starts, 70 and 110, `rain` at row 80.
+        // outliers at rows 5, before playback starts, 70 and 110, `rain` at row 70 too: two
+        // conditions start in the same window, at the same moment.
         let mut out = std::fs::OpenOptions::new()
             .append(true)
             .open(&file)
@@ -893,7 +894,7 @@ mod tests {
             let due = 60 + u32::try_from(start.elapsed().as_millis() / 50).unwrap();
             for day in written..due {
                 let spike = |at: &[u32]| if at.contains(&day) { 1_000 } else { day % 3 };
-                let (temp, rain) = (spike(&[5, 70, 110]), spike(&[80]));
+                let (temp, rain) = (spike(&[5, 70, 110]), spike(&[70]));
                 writeln!(out, "{}", json!({ "day": day, "temp": temp, "rain": rain })).unwrap();
             }
             written = due;
@@ -914,16 +915,17 @@ mod tests {
                 _ => None,
             })
             .collect();
-        let spoken: Vec<&str> = alarms
+        let said: Vec<(&str, bool)> = alarms
             .iter()
-            .filter(|info| !info.muted)
-            .map(|info| info.speech.as_str())
+            .map(|info| (info.speech.as_str(), info.muted))
             .collect();
         assert_eq!(
-            spoken,
+            said,
             [
-                "Alarm: outlier. temp. 1,000 degrees C",
-                "Alarm: outlier. rain. 1,000 millimeters"
+                ("Alarm: outlier. temp. 1,000 degrees C", false),
+                ("Alarm: outlier. rain. 1,000 millimeters", false),
+                // The alarm of `temp` is still on: logged, not spoken.
+                ("Alarm: outlier. temp. 1,000 degrees C", true),
             ]
         );
         assert!(alarms.iter().all(|info| info.assertive), "{alarms:?}");

@@ -179,6 +179,13 @@ impl RateLimiter {
             .is_none_or(|last| at.0 - last.0 > MAX_AGE.0)
     }
 
+    /// Takes back that an alarm of `condition` was spoken, because it could not be: its
+    /// next alarm is then spoken, whenever it comes.
+    pub fn unspoken(&mut self, stream: &str, condition: &str) {
+        self.alarms
+            .remove(&(stream.to_owned(), condition.to_owned()));
+    }
+
     /// The notices due at `now`: urgent ones first, then at most one per stream whose
     /// interval has passed. Events older than [`MAX_AGE`] are dropped first.
     pub fn poll(&mut self, now: Seconds) -> Vec<Notice> {
@@ -345,6 +352,9 @@ mod tests {
         assert!(limiter.alarm("cpu", "outliers heat", Seconds(30.0)));
         assert!(limiter.alarm("net", "outliers load", Seconds(30.0)));
         assert!(limiter.alarm("cpu", "outliers load", Seconds(45.0)));
+        // One that could not be spoken does not count: the next one is.
+        limiter.unspoken("net", "outliers load");
+        assert!(limiter.alarm("net", "outliers load", Seconds(31.0)));
         // A stopped stream is forgotten.
         limiter.stop("cpu");
         assert!(limiter.alarm("cpu", "outliers load", Seconds(46.0)));
