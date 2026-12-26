@@ -33,6 +33,11 @@ export function cursorRow(
 /** A dialog the focus can go to and come back from. */
 const DIALOG = '[role="dialog"], [role="alertdialog"]';
 
+/** Whether `target` is in a dialog. */
+export function inDialog(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(DIALOG) !== null;
+}
+
 /**
  * Tells a dialog (the palette, a confirmation) giving the focus back to the row it took it
  * from, apart from the person moving to that row (F-246). Such a return never moves the
@@ -45,7 +50,7 @@ export class FocusReturn {
 
   /** The focus left the row for `to`. */
   left(to: EventTarget | null): void {
-    this.taken = to instanceof Element && to.closest(DIALOG) !== null;
+    this.taken = inDialog(to);
   }
 
   /** The focus came to `row` (its number or its ID); returns whether a dialog gave it back. */

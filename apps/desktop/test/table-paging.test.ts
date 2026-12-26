@@ -19,6 +19,7 @@ import {
   lastWindowStart,
   provenanceText,
   rangeText,
+  steppedBy,
   windowOf,
   windowStart,
 } from "../src/table/paging.ts";
@@ -136,4 +137,30 @@ void test("a11y_24 provenance uses speech's words for every class", () => {
     "estimated by a machine-learning model",
   );
   assert.equal(provenanceText(t, 6, null), "derived from other values");
+});
+
+test("b04_t05_f247 a key steps from the cell a jump goes to, and stays in the table", () => {
+  const size = { rows: 2_500, columns: 4, page: 20 };
+  const from = { row: 999, column: 2 };
+  const to = (key: string, at = from) => {
+    const cell = steppedBy(key, at, size);
+    return cell === null ? null : [cell.row, cell.column];
+  };
+  assert.deepEqual(to("ArrowDown"), [1_000, 2]);
+  assert.deepEqual(to("ArrowUp"), [998, 2]);
+  assert.deepEqual(to("PageDown"), [1_019, 2]);
+  assert.deepEqual(to("PageUp"), [979, 2]);
+  assert.deepEqual(to("ArrowLeft"), [999, 1]);
+  assert.deepEqual(to("ArrowRight"), [999, 3]);
+  assert.deepEqual(to("Home"), [999, 1]);
+  assert.deepEqual(to("End"), [999, 4]);
+  const first = { row: 0, column: 1 };
+  const last = { row: 2_499, column: 4 };
+  for (const key of ["ArrowUp", "PageUp", "ArrowLeft", "Home"]) {
+    assert.deepEqual(to(key, first), [0, 1]);
+  }
+  for (const key of ["ArrowDown", "PageDown", "ArrowRight", "End"]) {
+    assert.deepEqual(to(key, last), [2_499, 4]);
+  }
+  for (const key of ["Enter", "Tab", " ", "a"]) assert.equal(to(key), null);
 });

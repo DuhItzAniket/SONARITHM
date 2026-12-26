@@ -234,11 +234,25 @@ for (const native of [false, true]) {
     await expect.poll(() => times("Spec applied, not compiled")).toBe(1);
     expect(await times("Spec applied.")).toBe(0);
 
+    // The status line above the editor is its description, which a screen reader reads
+    // again at each change: with speech off it is on the page only (F-238).
+    const editor = page.getByRole("textbox", { name: "Spec (JSON)" });
+    await expect(page.locator("#spec-summary")).toContainText("1 error");
+    await expect(editor).toHaveAccessibleDescription("");
+    // The error stays within reach: F8 goes to it and says it. A note is only logged.
+    await editor.focus();
+    await page.keyboard.press("F8");
+    await expect(logged("Note, line")).toHaveCount(1);
+    await page.keyboard.press("F8");
+    await expect.poll(() => times("Error, line")).toBe(1);
+    expect(await times("Note, line")).toBe(0);
+
     // Turning speech on is said, and results are spoken again.
     await toggleSpeech();
     await expect.poll(() => times("Speech on")).toBe(1);
     await apply(SPEC);
     await expect(logged("Spec applied.")).toHaveCount(2);
     await expect.poll(() => times("Spec applied.")).toBe(1);
+    await expect(editor).toHaveAccessibleDescription(/\S/);
   });
 }

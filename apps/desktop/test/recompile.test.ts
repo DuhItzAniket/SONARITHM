@@ -493,3 +493,107 @@ test("f246 a pause is said though a newer correction replaced its compile, and a
     mock.timers.reset();
   }
 });
+
+for (const superseded of [false, true]) {
+  test(`f246 another project's first correction repeats no warning (${superseded ? "a replaced" : "a running"} compile dropped)`, async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      const clipped = note("warning", "SNR-ENG-044", "Clipped.");
+      const answers: ((value: Recompiled) => void)[] = [];
+      const said: (string | null)[] = [];
+      const own = specRecompiler(
+        { compileAgain: () => new Promise((resolve) => answers.push(resolve)) },
+        IDLE,
+        (news) => said.push(recompileSpeech(t, news, true)?.text ?? null),
+      );
+      const rest = async () => {
+        mock.timers.tick(CORRECTIONS_QUIET_MS);
+        await settled();
+      };
+      const old: Recompiled = {
+        kind: "compiled",
+        report: report(true),
+        before: report(true),
+      };
+      own.request();
+      await rest();
+      if (superseded) {
+        own.request();
+        answers[0]?.(old);
+        await settled();
+        own.cancel();
+      } else {
+        own.cancel();
+        answers[0]?.(old);
+        await settled();
+      }
+      assert.deepEqual(said, []);
+
+      // The new project opened with this warning, so it is not new.
+      own.request();
+      await rest();
+      answers[1]?.({
+        kind: "compiled",
+        report: report(true, [clipped]),
+        before: report(true, [clipped]),
+      });
+      await settled();
+      assert.deepEqual(said, [null]);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+}
+
+test("f246 another project says anew that its corrections wait", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const { now, said, own, rest } = scene();
+    now.monitoring = true;
+    own.request();
+    await rest();
+    own.cancel();
+    own.request();
+    await rest();
+    assert.deepEqual(said, [HELD, HELD]);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("f246 the last project's late compile is not the new project's report", async () => {
+  const answers: ((value: CompileReport) => void)[] = [];
+  let text: string | null = "{}";
+  const store = new SpecStore(
+    await connect(
+      createMockTransport({
+        spec_get: () => ({ reply: "spec", text, undoToken: null }),
+        compile: async () => ({
+          reply: "compile" as const,
+          ...(await new Promise<CompileReport>((resolve) => {
+            answers.push(resolve);
+          })),
+        }),
+      }),
+    ),
+  );
+  const asked = async (count: number) => {
+    while (answers.length < count) await new Promise((r) => setTimeout(r, 1));
+  };
+  await store.refresh();
+  const old = store.compileAgain();
+  await asked(1);
+  // The new project has no spec yet, so nothing of its own is compiled on opening.
+  text = null;
+  await store.reload();
+  answers[0]?.(report(true, [note("warning", "OLD")]));
+  await old;
+  text = "{}";
+  await store.refresh();
+  const first = store.compileAgain();
+  await asked(2);
+  answers[1]?.(report(true));
+  const result = await first;
+  assert.ok(result?.kind === "compiled");
+  assert.equal(result.before, null);
+});

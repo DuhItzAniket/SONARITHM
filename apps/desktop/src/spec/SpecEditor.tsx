@@ -44,8 +44,10 @@ const loadSchema = (): Promise<Schema> =>
 /**
  * The Spec tab (B05-T03; keyboard-and-navigation §5.9, 09 §3): the session's spec in a
  * CodeMirror editor, with live diagnostics from the app core's `spec_validate` and
- * completion from the generated JSON Schema. Typing never speaks: a summary above the
- * editor, which is its description, says how many problems there are, and F8 goes to them.
+ * completion from the generated JSON Schema. A summary above the editor says how many
+ * problems there are, and F8 goes to them. The summary is the editor's description, which a
+ * screen reader may read again when it changes, after a pause in typing; with speech off it
+ * is only on the page (keyboard §5.9, F-238).
  * Apply (Primary+Enter) sets the spec and compiles it. When the spec changes elsewhere (the
  * inspector, undo), the editor shows the new text, unless it holds edits not yet applied:
  * then it keeps them and says so.
@@ -55,9 +57,12 @@ const loadSchema = (): Promise<Schema> =>
  */
 export default function SpecEditor({
   announcer,
+  speech,
   autoComplete,
 }: {
   readonly announcer: RoutedAnnouncer;
+  /** Whether speech is on (T, keyboard §5.5). */
+  readonly speech: boolean;
   readonly autoComplete: boolean;
 }) {
   const t = useLocalizer();
@@ -296,7 +301,7 @@ export default function SpecEditor({
       )}
       <CodeEditor
         label={t.format("ui-spec-editor")}
-        descriptionId="spec-summary"
+        {...(speech ? { descriptionId: "spec-summary" } : {})}
         value={draft}
         revision={loaded}
         onChange={setDraft}
