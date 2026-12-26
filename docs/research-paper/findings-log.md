@@ -1943,3 +1943,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (reproduced before the fix, tested after it)
 - **Affects:** C04-T04; ADR-0014 amendment 2026-12-26
 - **Papers:** none
+
+### F-286 · A settings file the app could not use was overwritten without a copy, and one from a newer version left speech impossible to turn off
+
+- **Date:** 2026-12-26 · **Phase:** B01-T08 (B01-T01 code) · **Type:** engineering (data loss, accessibility) · **Status:** fix written, not built or run yet
+- **Statement:** found while planning how to show the settings notices of F-239.
+  - **Lost settings.** A damaged `settings.json` was overwritten at the start when the last good copy was readable, and otherwise at the next save. A file with one unknown field or invalid value went to `settings.json.bak` at the next save and was overwritten there by the one after; each toggle in the chart explorer is a save. A file that another program had locked counted as damaged too.
+  - **Speech that could not be turned off.** With a file from a newer version, which is rightly never written to, every command that changes a setting failed, because it saved before it applied. That includes the speech, sonification, braille and visual toggles and the output device.
+  - **The cause.** Saving and applying were one step, and the tests looked at the store alone: they checked that a newer file is not overwritten, not what the user can still do.
+- **The fix:** a file that cannot be used is copied before it is replaced, one that cannot be read is left alone, and changes that cannot be saved apply for the session, which is said once
+- **Evidence:** the code before the fix (read, not reproduced in the app); tests in `crates/sonarithm-app/src/settings.rs` and `crates/sonarithm-app/tests/settings_notices.rs`, not run yet
+- **Evidence level / confidence:** EV-C / Moderate until the tests have run
+- **Affects:** NFR-11; A11Y-10; ADR-0017 "Settings notices"
+- **Papers:** none
