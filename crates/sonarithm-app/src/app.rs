@@ -371,7 +371,8 @@ impl App {
             | Request::StreamSet { .. }
             | Request::StreamStop { .. }
             | Request::StreamList) => self.streams_request(request),
-            Request::LiveStart { stream } => self.live_start(stream),
+            // `play` is part B's ("Listen live"): until then nothing sounds before Play.
+            Request::LiveStart { stream, play: _ } => self.live_start(stream),
             Request::LiveStop => self.live_stop(),
             Request::ProfileList => Ok(self.profile_list(&[])),
             Request::ProfileGet { id } => self.profile_get(&id),
@@ -382,6 +383,11 @@ impl App {
             Request::ProfileFlipPolarity { field } => self.profile_flip_polarity(&field),
             Request::SettingsEffective => self.settings_effective(),
             Request::SpecQuick { dataset, x, y } => self.spec_quick(&dataset, x, y),
+            // The next commit answers these; the types come first.
+            Request::StreamFields { .. } | Request::SpecLive { .. } => Err(IpcError::new(
+                &codes::BAD_REQUEST,
+                "This app core cannot set up live listening yet.",
+            )),
             request @ (Request::CorrectionsGet { .. }
             | Request::CorrectionsApply { .. }
             | Request::CorrectionsExport { .. }

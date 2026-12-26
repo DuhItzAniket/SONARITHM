@@ -336,6 +336,10 @@ impl LiveStreams {
                     id: id.clone(),
                     transport: live.transport.to_owned(),
                     target: live.target.clone(),
+                    // The next commit fills these; the types come first.
+                    topic: None,
+                    playable: false,
+                    quiet: false,
                     connection: match status.state {
                         ConnectionState::Connecting => StreamConnection::Connecting,
                         ConnectionState::Connected => StreamConnection::Connected,

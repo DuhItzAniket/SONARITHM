@@ -519,6 +519,9 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             device: self.model.device.clone(),
             live: self.model.live.is_some(),
             live_band: self.live_band(),
+            // Part B ("Listen live") fills these; the types come first.
+            live_stream: None,
+            live_waiting: false,
             xruns: self.model.xruns,
             muted: self.config.sonification_muted,
             excluded_tracks: self.model.excluded_tracks.clone(),
