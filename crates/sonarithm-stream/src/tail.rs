@@ -806,6 +806,7 @@ mod tests {
     #[test]
     fn a_quoted_field_may_go_on_and_a_lost_quote_costs_one_line() {
         let mut lines = lines("t,note\n1,a\n");
+        let _ = lines.take(); // the columns
         lines.push(b"2,\"two\n");
         assert!(lines.take().is_empty());
         lines.push(b"lines\"\n");
