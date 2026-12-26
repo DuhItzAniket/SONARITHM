@@ -38,7 +38,10 @@ pub use fingerprint::{
 pub use meta::{Concept, FieldMeta, FieldType, Role, Unit};
 pub use play::{default_series, play_rows};
 pub use provenance::{ProvenanceMix, RowProvenance};
-pub use source::{CsvOptions, JsonOptions, Limits, Loaded, ReadOptions, read_batches, read_bytes};
+pub use source::{
+    CsvKind, CsvLayout, CsvLine, CsvOptions, CsvValue, JsonOptions, Limits, Loaded, ReadOptions,
+    read_batches, read_bytes,
+};
 #[cfg(feature = "xlsx")]
 pub use source::{SheetOptions, SheetRef};
 #[cfg(feature = "fs")]

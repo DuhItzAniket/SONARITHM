@@ -24,7 +24,7 @@ use crate::error::{DataError, Limit};
 use crate::meta::{FieldMeta, InvalidMetadata};
 use crate::table::Table;
 
-pub use self::csv::CsvOptions;
+pub use self::csv::{CsvKind, CsvLayout, CsvLine, CsvOptions, CsvValue};
 pub use self::json::JsonOptions;
 #[cfg(feature = "xlsx")]
 pub use self::spreadsheet::{SheetOptions, SheetRef};
