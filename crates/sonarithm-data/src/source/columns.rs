@@ -188,9 +188,12 @@ pub(super) fn detect_header(first: &[&str], columns: &[RawColumn], options: &Tex
     for (value, column) in first.iter().zip(columns) {
         let sample: Vec<&str> = column.values().take(HEADER_SAMPLE).collect();
         let storage = text::storage_of(sample.iter().copied(), options);
-        if storage == Storage::Text {
-            continue;
-        }
+        // A first value of 3.5 above whole numbers is a number like them, not a name.
+        let storage = match storage {
+            Storage::Text => continue,
+            Storage::Int => Storage::Float,
+            other => other,
+        };
         if text::fits(value, storage, options) && !value.trim().is_empty() {
             data_votes += 1;
         } else {
