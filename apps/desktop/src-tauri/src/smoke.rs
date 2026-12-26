@@ -235,7 +235,9 @@ const BREAKDOWN: usize = 8;
 /// processes included, and is judged on its private memory: private bytes on Windows, PSS on
 /// Linux, the resident size on macOS where `ps` gives nothing private (12 §8, decided
 /// 2026-12-06). The working-set totals, which count shared pages once per process, stay in
-/// the report beside it (F-231).
+/// the report beside it (F-231). The median of the judged total, over every sample of the
+/// run, shows whether the peak lasted. `probeExcluded` marks the reports that leave out the
+/// process that takes the samples; earlier ones counted it.
 fn memory_report(peaks: &Peaks, rows: usize, hold_seconds: u64) -> serde_json::Value {
     let judged = peaks.judged_peak();
     let breakdown: Vec<serde_json::Value> = peaks
@@ -262,6 +264,8 @@ fn memory_report(peaks: &Peaks, rows: usize, hold_seconds: u64) -> serde_json::V
         "totalPrivateResidentPeakBytes": peaks.total_private_resident,
         "judgedOn": if peaks.total_private.is_some() { "private" } else { "resident" },
         "judgedPeakBytes": judged,
+        "judgedMedianBytes": peaks.judged_median(),
+        "probeExcluded": true,
         "budgetBytes": PB10_BUDGET_BYTES,
         "withinBudget": peaks.samples > 0 && judged <= PB10_BUDGET_BYTES,
         "breakdownAtPeak": breakdown,
@@ -299,7 +303,7 @@ mod tests {
             private: Some(private),
             private_resident: Some(private),
         };
-        crate::memory::tree(&[process(10, 1, host), process(11, 10, child)], 10).unwrap()
+        crate::memory::tree(&[process(10, 1, host), process(11, 10, child)], 10, None).unwrap()
     }
 
     #[test]
@@ -313,6 +317,9 @@ mod tests {
         let report = memory_report(&peaks, 1_000_000, 60);
         assert_eq!(report["judgedOn"], "private");
         assert_eq!(report["judgedPeakBytes"], 450_000_000);
+        assert_eq!(report["judgedMedianBytes"], 450_000_000);
+        assert_eq!(report["samples"], 1);
+        assert_eq!(report["probeExcluded"], true);
         assert_eq!(report["totalPeakBytes"], 750_000_000);
         assert_eq!(report["withinBudget"], true);
         assert_eq!(report["breakdownAtPeak"][0]["name"], "p11");
@@ -321,7 +328,12 @@ mod tests {
             (100_000_000, 90_000_000),
             (500_000_000, 450_000_000),
         ));
-        assert_eq!(memory_report(&peaks, 1_000_000, 60)["withinBudget"], false);
+        let report = memory_report(&peaks, 1_000_000, 60);
+        assert_eq!(report["withinBudget"], false);
+        // The peak is judged, the median only reported.
+        assert_eq!(report["judgedPeakBytes"], 540_000_000);
+        assert_eq!(report["judgedMedianBytes"], 495_000_000);
+        assert_eq!(report["samples"], 2);
         // No sample is no evidence.
         assert_eq!(
             memory_report(&Peaks::default(), 1_000_000, 60)["withinBudget"],
