@@ -14,9 +14,8 @@ use std::collections::BTreeMap;
 use libfuzzer_sys::fuzz_target;
 use sonarithm_curvasona::expr::{Expr, Limits, numeric_derivative};
 
-/// The most memory one input may hold at once. The most found is 11.3 MB, for `sec` nested
-/// 16 deep, whose derivatives are the largest the limits allow
-/// (`tests/fuzz_regressions.rs`).
+/// The most memory one input may hold at once. The most found so far is 11.4 MB, for `sec`
+/// nested 17 deep (`tests/fuzz_regressions.rs`).
 const MOST_BYTES: u64 = 32 << 20;
 
 fuzz_target!(|data: &[u8]| {

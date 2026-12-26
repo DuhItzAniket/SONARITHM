@@ -9,8 +9,8 @@
 
 ## What was done
 
-- Every readable log of the failing nights was sorted by cause, and the 41 inputs they hold were run on today's code: no panic, little memory.
-- The nightly job gives this target shorter call stacks and a smaller store of freed blocks. Its memory limit is unchanged.
+- The logs of all 56 failing nights were sorted by cause, and the 46 inputs they hold were run on today's code: no panic, little memory.
+- The nightly job and the pull-request job give this target shorter call stacks and a smaller store of freed blocks. Its memory limit is unchanged.
 - The target checks the memory of each input, and a test does the same for the hardest expressions.
 
 ## Decisions
@@ -23,7 +23,9 @@
 ## Findings to log
 
 - F-315, logged.
+- F-316, logged: what a person can reach through "New function…" is not the parser but the search for features, which has no limit of its own. Found by reading and measured in a release build.
 
 ## Next steps
 
 - [ ] Look at the first nightly run with the options, on Linux.
+- [ ] F-316: a limit for the feature search, and an honest word when a list is cut or a scan stops. It changes what some functions report, so it needs approval.
