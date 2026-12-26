@@ -1849,6 +1849,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
 
+### F-292 · The global play key did nothing while a button had the focus
+
+- **Date:** 2026-12-26 · **Phase:** B05 (B02-T07's dispatcher) · **Type:** engineering (keyboard) · **Status:** resolved in the UI; not yet checked in the built app
+- **Statement:** Ctrl+Shift+Space (Cmd+Shift+Space) plays or pauses from anywhere (keyboard §5.1), but not from a focused button. React Aria's buttons take Space and Enter for a press whatever modifier is held, and stop the event there; the app's one key listener waits at the window, where it never came. So "Choose what to hear" from the File menu gave the focus back to File, and the play key then did nothing.
+- **How it was found:** a dry run of the driver for the real-app check, which presses the keys a person would press, one after the other. Every test of the play key had first focused the chart explorer, which is no button.
+- **The fix:** Space and Enter with Ctrl, Cmd or Alt are read on the way down (capture), before a button sees them. Without a modifier they stay the button's.
+- **Evidence:** `apps/desktop/e2e/transport.spec.ts::a11y_05_the_play_key_plays_while_any_button_has_the_focus`; `src/commands/context.tsx::useKeymap`
+- **Evidence level / confidence:** EV-C / Strong (seen in Chromium with the mock host, and gone after the fix)
+- **Affects:** KB-01, A11Y-05, B02-T07, any chord of Space or Enter a user binds
+
 ### F-291 · The desktop app could open data but not make a sound from it, and the mock host hid this
 
 - **Date:** 2026-12-26 · **Phase:** B05, C03 · **Type:** engineering (integration gap, test method) · **Status:** resolved in the UI and the mock host; not yet checked in the built app

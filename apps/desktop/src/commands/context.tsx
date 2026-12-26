@@ -98,11 +98,26 @@ export function useKeymap(registry: CommandRegistry): void {
       );
       if (command !== null) {
         event.preventDefault();
+        // The key is the command's alone: a focused button must not be pressed by it too.
+        if (event.eventPhase === Event.CAPTURING_PHASE) event.stopPropagation();
         registry.run(command.id);
       }
     };
+    // A focused React Aria button takes Space and Enter for a press and lets neither
+    // through, whatever modifier is held, so a chord such as Ctrl+Shift+Space (Play) is
+    // read on the way down. Without a modifier they stay the button's.
+    const onPressKey = (event: KeyboardEvent) => {
+      if (
+        (event.key === " " || event.key === "Enter") &&
+        (event.ctrlKey || event.metaKey || event.altKey)
+      ) {
+        onKeyDown(event);
+      }
+    };
+    window.addEventListener("keydown", onPressKey, { capture: true });
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      window.removeEventListener("keydown", onPressKey, { capture: true });
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [registry]);
