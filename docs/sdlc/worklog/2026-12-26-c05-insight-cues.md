@@ -18,7 +18,7 @@ Written before the builder was free, then built and tested on 2026-12-26 (*Batch
 
 ## Batch build
 
-`c04-unknown-preset` (with `next-batch` and `b05-project-ui`), `b05-native-announce` and `c02-cursor-after-edit` were merged into `c05-t04-insights` and built on Windows (HW-01), offline.
+`c04-unknown-preset` (with `next-batch` and `b05-project-ui`), `b05-native-announce` and `c02-cursor-after-edit` were merged into `c05-t04-insights` and built on Windows (HW-01), offline. Three later sets of fixes came in afterwards: preferences (`d9e140af`), corrections during live monitoring (`37a7b22f`), and what an agent's NVDA run found (`93411dec`). The Rust tests, lints, doctests and generated files were checked again at `7b5c4258`, after which no Rust source changed. The desktop and frontend rows are from `93411dec`. The other rows are from the first build.
 
 | Check | Result |
 |---|---|
@@ -28,9 +28,12 @@ Written before the builder was free, then built and tested on 2026-12-26 (*Batch
 | Golden audio | The 17 existing cases are identical at every block size; `insight-cues` is new |
 | Replication | All 129 files match |
 | Allocation tests and the 60 s soak | No allocating or late callbacks; 2 underruns on the null device (reported, not gated) |
-| Desktop debug build, lints and tests | Pass (31 tests); the app was not launched, because NVDA was in use |
+| Desktop debug build, lints and tests | Pass (31 tests) |
+| Desktop smoke run | Pass. Two reported budgets are over in this debug build, which does not gate them: PB-08 redraw p95 9.6 ms (budget 8 ms), and 523 MB of private memory (budget 500 MB, F-231) |
+| UI Automation check | Pass: the 3 expected elements, and no unnamed control |
 | Python wheel and tests | 28 passed (Python 3.14) |
-| Frontend types, lints, unit tests, stories | Pass (284 unit tests, 66 story tests) |
+| Frontend types, lints, unit tests, stories | Pass (294 unit tests, 67 story tests in each of 4 themes) |
+| E2E, headless Chromium and WebKit | 491 passed, none retried |
 
 - The five `insights_*` snapshots were read against their input and accepted. No other snapshot moved because of this lane.
 - The build needed small fixes only: lints in the new tests and two Markdown errors.
