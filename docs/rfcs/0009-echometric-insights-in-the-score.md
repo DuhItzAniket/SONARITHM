@@ -136,7 +136,7 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
    - **Unchanged:** markers, navigation, captions, `"cue": "speech"` and every other mode.
 2. **Captions.** The WebVTT sidecar writes every marker and every speech event, so `"cue": "speech"` captioned each insight twice. A marker is now left out when a speech event says it: the event starts at the first insight's time and its text is exactly the labels of the insights from there on, joined by a comma and a space. A merged spoken cue is one caption that names every insight. With `"earcon"` and `"none"` every marker keeps its own caption.
 
-**Amendment (2026-12-26, approved by the coordinator under the owner's delegation; task C05-T14, not implemented yet): insight cues follow the listener's excluded series.** When a listener excludes a series, playback drops its track (ADR-0017 "Filters and playback") but still plays its insights, because the Score cannot tell whose they are: a marker names its rows, and two series can share rows.
+**Amendment (2026-12-26, approved by the coordinator under the owner's delegation; task C05-T14, implemented 2026-12-26): insight cues follow the listener's excluded series.** When a listener excludes a series, playback drops its track (ADR-0017 "Filters and playback") but still plays its insights, because the Score cannot tell whose they are: a marker names its rows, and two series can share rows.
 
 1. **The marker's track (amends §2 and §5).** `Marker` gains `track: Option<TrackId>`: the data track whose series the insight is about, copied from the annotation's `track` (§1). It is serialised with `default` and `skip_serializing_if = "Option::is_none"`.
    - A marker of an annotation without a track has none. It is about no single series, so excluding a series never removes it.
@@ -159,7 +159,9 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
    | A and B | No cue | none |
 
 5. **Monitoring, a separate SONOTRACE step of the same task.** `E-STREAM` is muted for an excluded series. A configured `E-ALARM` still sounds, because the user asked for that alarm, and its text names the series.
-6. **Unchanged.** `curvasona.cues` keep playing: critical points have no markers (unresolved question 1). Exports keep every series and every cue. The insights of an excluded series stay in the navigation tree.
+
+   *Implementation note (2026-12-26, C05-T14).* A marker does not say which detector made it, so a Score alone cannot always tell whose `E-STREAM` sounds on a row where two series have an event. The function is therefore a method of the compile, `Compiled::playback_score`, which also has the annotations and the configured alarms, and live playback calls it for each window. The alarm's text is a line of `Compiled::alarm_log`, such as `2.000 s: outlier, humidity`; it names the series of every alarm, excluded or not. The app does not say it yet: no alarm of a Score is announced, with or without exclusions.
+6. **Unchanged.** The bed still brightens for an excluded series' event. `curvasona.cues` keep playing: critical points have no markers (unresolved question 1). Exports keep every series and every cue. The insights of an excluded series stay in the navigation tree.
 
 ### 4. Navigation
 

@@ -42,4 +42,4 @@ The branch changes no frontend file, so the frontend checks were not repeated.
 ## Next steps
 
 - [ ] Listen to a live Monitoring stream for at least a minute (HP-21 with HP-11, owner or co-design partners). Nobody has heard the bed in live playback yet.
-- [ ] C05-T14, insight cues of excluded series, on its own branch, before v0.4.0 (ECHOMETRIC lane).
+- [x] C05-T14, insight cues of excluded series: [done on `c05-t14-excluded-cues`](2026-12-26-c05-t14-excluded-cues.md).

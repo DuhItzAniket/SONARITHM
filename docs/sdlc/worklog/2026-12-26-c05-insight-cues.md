@@ -59,4 +59,4 @@ Written before the builder was free, then built and tested on 2026-12-26 (*Batch
 - [ ] F-264: measure `changepoints` on series with lone outliers, then propose a fix (ECHOMETRIC lane).
 - [x] Run the tests for F-262 and F-263 on the code before the fix (ECHOMETRIC lane). Both are confirmed at `dc94dfbc`: the soundscape had no events, a swap took the mix down by 17.2 dB, and the bed restarted. The fix for the level stays in the batch.
 - [x] Hand sounding voices over in a plan swap, F-263's second half, then F-262's fix: [done on `c05-f262-live-bed`](2026-12-26-c05-live-voice-handover.md).
-- [ ] C05-T14, insight cues of excluded series: approved 2026-12-26 and written into RFC-0009 and ADR-0017. Implement it on its own branch after this batch, before v0.4.0.
+- [x] C05-T14, insight cues of excluded series: [done on `c05-t14-excluded-cues`](2026-12-26-c05-t14-excluded-cues.md).
