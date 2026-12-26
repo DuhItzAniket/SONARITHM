@@ -30,7 +30,7 @@ Built on Windows (HW-01), offline, on `c05-t14-excluded-cues` (`2e91c813`), then
 | Golden audio and replication | Unchanged: all 17 cases identical at every block size, and all 129 files match |
 | Allocation tests and the 60 s soak | No allocating or late callbacks |
 | Desktop debug build, lints and tests; Python wheel and tests | Pass (31 and 28 tests); the app was not launched |
-| Frontend types, lints and unit tests | Pass; E2E not run, since no frontend code changed on this branch |
+| Frontend types, lints and unit tests; E2E in headless Chromium and WebKit | Pass on the merged branch: 299 unit tests, 515 E2E tests |
 
 ## Decisions
 
