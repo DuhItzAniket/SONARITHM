@@ -168,6 +168,17 @@ impl Adsr {
         self.stage = Stage::Attack;
     }
 
+    /// Starts the attack from the level `old` is at: for a sound that goes on from another one
+    /// whose release has begun.
+    ///
+    /// # Real-time safety
+    ///
+    /// RT-safe.
+    pub fn trigger_from(&mut self, old: &Self) {
+        self.level = old.level;
+        self.trigger();
+    }
+
     /// Starts the release from the current level. Does nothing when idle.
     ///
     /// # Real-time safety
@@ -383,6 +394,26 @@ mod tests {
             assert!(tail[238] > 0.0 && tail[239] == 0.0);
             assert!(!env.is_active());
         }
+    }
+
+    /// F-287: an envelope that goes on from one in its release rises from its level, without a
+    /// step, and keeps its own release.
+    #[test]
+    fn sdr_22_an_attack_can_go_on_from_a_release() {
+        let params = AdsrParams::note(Seconds(1.0));
+        let mut old = Adsr::new(&params, RATE);
+        old.trigger();
+        for _ in 0..3_000 {
+            old.next_level();
+        }
+        old.release_over(500);
+        let level = (0..200).map(|_| old.next_level()).last().unwrap();
+        let mut env = Adsr::new(&params, RATE);
+        env.trigger_from(&old);
+        let rise: Vec<f32> = (0..1_920).map(|_| env.next_level()).collect();
+        assert!(level < 0.9 && rise[0] >= level && rise[0] - level < 0.01);
+        assert!(rise.windows(2).all(|w| w[1] >= w[0] && w[1] - w[0] < 0.01));
+        assert_eq!((rise[1_919], env.release_frames()), (1.0, 1_920));
     }
 
     #[test]

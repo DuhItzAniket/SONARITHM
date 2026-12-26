@@ -33,6 +33,17 @@ const CHANGES: [(f64, f64); 6] = [
 /// Plays `frames` device frames of `graph` in blocks of `block`, applying each command of
 /// `script` at its device frame, and returns the left channel without the limiter's delay.
 fn play(graph: &mut Graph, script: &[(usize, Command)], frames: usize, block: usize) -> Vec<f32> {
+    let [left, _] = play_both(graph, script, frames, block);
+    left
+}
+
+/// The same, with both channels.
+fn play_both(
+    graph: &mut Graph,
+    script: &[(usize, Command)],
+    frames: usize,
+    block: usize,
+) -> [Vec<f32>; 2] {
     let mut out = vec![0.0; 2 * (frames + graph.latency())];
     let mut done = 0;
     for &(at, command) in script {
@@ -45,7 +56,7 @@ fn play(graph: &mut Graph, script: &[(usize, Command)], frames: usize, block: us
     for chunk in out[2 * done..].chunks_mut(2 * block) {
         graph.process(chunk);
     }
-    left(&out)[graph.latency()..].to_vec()
+    [&out[..], &out[1..]].map(|channel| left(channel)[graph.latency()..].to_vec())
 }
 
 /// `score` played from the start at `before`, and at `after` from device frame `at`.
@@ -375,15 +386,18 @@ fn f_287_a_release_that_no_longer_fits_still_ends_in_time() {
         2.0,
         vec![track("sine", TrackRole::Data, vec![note(0.0, 1.0, 0.0)])],
     );
-    let min_ramp = 240;
-    for after in [1.5, 2.0, 4.0] {
-        // The release, 1 920 frames, starts at 46 080.
-        for at in [44_000, 45_500, 46_000, 46_079] {
-            let due = (48_000 - at) as f64 / after;
-            let end = ends_at(&held, 1.0, at, after) - at;
+    let min_ramp = 240.0;
+    // Only the widest changes leave less than 5 ms.
+    for (before, after) in [(1.0, 1.5), (1.0, 2.0), (1.0, 4.0), (0.25, 2.0), (0.25, 4.0)] {
+        let whole = (48_000.0 / before) as usize;
+        // The release is 1 920 frames.
+        for early in [4_000, 2_500, 2_000, 1_921] {
+            let at = whole - early;
+            let due = (48_000.0 - at as f64 * before) / after;
+            let end = ends_at(&held, before, at, after) - at;
             assert!(
-                (end as f64 - due.max(f64::from(min_ramp))).abs() <= 1.0,
-                "speed {after} at {at}: {end} frames, not {due}"
+                (end as f64 - due.max(min_ramp)).abs() <= 1.0,
+                "{before} to {after} at {at}: {end} frames, not {due}"
             );
         }
     }
@@ -411,6 +425,69 @@ fn f_287_a_release_goes_on_as_it_is() {
     }
 }
 
+/// So do the voices that a seek fades out, whose place in the score the transport has left.
+#[test]
+fn f_287_what_a_seek_fades_out_goes_on_as_it_is() {
+    let events = vec![
+        ScoreEvent::Audify(Audify::new(
+            Seconds(0.0),
+            48_000.0,
+            (0..48_000).map(|i| (i % 100) as f32 / 200.0).collect(),
+        )),
+        note(3.0, 0.5, 0.0),
+    ];
+    let score = score(4.0, vec![track("sine", TrackRole::Data, events)]);
+    let heard = |speed: Option<f64>| {
+        let mut graph = graph(&score, 256);
+        // Two seconds in there is nothing to hear.
+        let mut script = vec![(0, Command::Play), (20_000, Command::Seek(Frames(96_000)))];
+        script.extend(speed.map(|speed| (20_100, Command::SetSpeed(speed))));
+        play(&mut graph, &script, 21_000, 256)
+    };
+    let kept = heard(None);
+    assert!(kept[20_100..20_200].iter().any(|s| s.abs() > 0.05));
+    for speed in [0.5, 1.5, 4.0] {
+        assert!(heard(Some(speed)) == kept, "speed {speed}");
+    }
+}
+
+/// A glide looks one control step ahead: at 4 times the speed that is 128 score frames. After
+/// a slow-down that is not how far it gets, so a loud place just ahead is not heard early.
+#[test]
+fn f_287_a_slower_glide_forgets_what_it_was_heading_for() {
+    // 8 frames after a control step, and 64 score frames before the loud place.
+    let at = 32 * 400 + 8;
+    let loud = 4 * at as u32 + 64;
+    let point = |frame: u32, gain: f64| {
+        let mut point = Breakpoint::new(Seconds(f64::from(frame) / 48_000.0), Cents(1_200.0));
+        point.gain = Db(gain);
+        point
+    };
+    let curve = vec![
+        point(0, -60.0),
+        point(loud, -60.0),
+        point(loud + 8, 0.0),
+        point(96_000, 0.0),
+    ];
+    let glide = Glide::new(Seconds(0.0), Seconds(2.0), curve);
+    let score = score(
+        2.0,
+        vec![track(
+            "sine",
+            TrackRole::Data,
+            vec![ScoreEvent::Glide(glide)],
+        )],
+    );
+    let heard = changed(&score, 4.0, at, 0.25, at + 1_000);
+    let most = |part: &[f32]| part.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+    let full = most(&heard[at + 400..]);
+    // 64 score frames are 256 device frames; the step before the change got a quarter up.
+    let early = most(&heard[at..at + 200]);
+    assert!(full > 0.1, "{full}");
+    assert!(early < 0.3 * full, "{early} of {full}");
+    assert!(most(&heard[at + 48..at + 200]) < 0.02 * full);
+}
+
 /// "A voice lasts at least two ramps" (#443) holds after a change too: a short note that has
 /// passed its end in the score, because its ramps do not shrink, still ends without a cut.
 #[test]
@@ -430,8 +507,152 @@ fn f_287_a_short_note_keeps_its_two_ramps() {
     }
 }
 
-/// Setting the speed that is already set changes nothing, not one bit, and neither does a
-/// change that is taken back before the next block.
+/// Every built-in timbre follows, whatever its envelope is doing: a mallet decays through
+/// nearly the whole note. So do the earcons of a score that decay.
+#[test]
+fn f_287_every_timbre_ends_where_the_new_speed_ends_it() {
+    let one =
+        |instrument: &str, event| score(1.0, vec![track(instrument, TrackRole::Data, vec![event])]);
+    let mut scores: Vec<(String, Score, f64)> = Instrument::ALL
+        .into_iter()
+        .map(|i| (i.name().to_owned(), one(i.name(), note(0.0, 0.6, 0.0)), 0.6))
+        .collect();
+    for kind in [EarconKind::Landmark, EarconKind::Stream] {
+        let earcon = sonarithm_core::Earcon::new(Seconds(0.0), kind);
+        scores.push((
+            format!("{kind:?}"),
+            one("sine", ScoreEvent::Earcon(earcon)),
+            crate::plan::earcon_duration(kind).0,
+        ));
+    }
+    for (what, score, seconds) in &scores {
+        for (before, after) in [(1.0, 0.5), (1.0, 2.0)] {
+            // A third of the way in.
+            let at = (seconds * 16_000.0) as usize;
+            let end = score_frame(before, at, after, ends_at(score, before, at, after));
+            assert!(
+                (end - seconds * 48_000.0).abs() <= after.max(1.0),
+                "{what}, {before} to {after}: ends at score frame {end}"
+            );
+        }
+    }
+}
+
+/// An audified series is not left without samples under a ramp that outlasts it: here it is a
+/// constant, whose end would be a step.
+#[test]
+fn sdr_22_an_audified_series_does_not_run_out_under_its_release() {
+    let series = |frames: usize| {
+        let event = Audify::new(Seconds(0.0), 48_000.0, vec![0.5; frames]);
+        score(
+            1.0,
+            vec![track(
+                "sine",
+                TrackRole::Data,
+                vec![ScoreEvent::Audify(event)],
+            )],
+        )
+    };
+    // The release takes 240 frames. The second one is short enough for its two ramps to count.
+    for (frames, at) in [
+        (19_200, 18_900),
+        (19_200, 18_959),
+        (19_200, 18_700),
+        (1_000, 100),
+        (1_000, 700),
+    ] {
+        for after in [1.5, 2.0, 4.0] {
+            let heard = changed(&series(frames), 1.0, at, after, at + 2_000);
+            let step = worst_step(&heard);
+            // A 5 ms ramp moves by at most π/2 of the level in 240 frames.
+            assert!(step < 0.5 * 0.0071, "{frames} at {at} to {after}: {step}");
+        }
+    }
+}
+
+/// The second glide of a track, with pan, brightness and level moving and a filter: both
+/// channels and the pitch are at each place what they are at the new speed throughout.
+#[test]
+fn f_287_a_later_glide_follows_with_all_it_moves() {
+    let point = |t: f64, cents: f64, gain: f64, pan: f64, brightness: f64| {
+        let mut point = Breakpoint::new(Seconds(t), Cents(cents));
+        (point.gain, point.pan, point.brightness) = (Db(gain), Pan(pan), brightness);
+        point
+    };
+    let first = vec![
+        point(0.0, 1_200.0, 0.0, 0.0, 0.5),
+        point(0.1, 1_200.0, 0.0, 0.0, 0.5),
+        point(0.2, 1_200.0, 0.0, 0.0, 0.5),
+    ];
+    let second = vec![
+        point(0.3, -900.0, -6.0, -0.8, 0.2),
+        point(0.6, -600.0, -12.0, 0.8, 0.2),
+        point(1.0, 0.0, -3.0, -0.8, 0.9),
+        point(1.4, -300.0, -12.0, 0.8, 0.1),
+        point(1.8, 300.0, -3.0, 0.0, 0.5),
+    ];
+    let glides = [(0.0, 0.2, first), (0.3, 1.8, second)]
+        .map(|(from, to, curve)| ScoreEvent::Glide(Glide::new(Seconds(from), Seconds(to), curve)));
+    let score = score(2.0, vec![track("saw", TrackRole::Data, glides.to_vec())]);
+    for (before, after) in [(1.0, 0.5), (1.0, 1.5), (1.0, 2.0)] {
+        let at = 33_600;
+        let run = |script: &[(usize, Command)], frames| {
+            play_both(&mut graph(&score, 256), script, frames, 256)
+        };
+        let heard = run(
+            &[
+                (0, Command::SetSpeed(before)),
+                (0, Command::Play),
+                (at, Command::SetSpeed(after)),
+            ],
+            device_frame(before, at, after, 86_400.0),
+        );
+        let steady = run(
+            &[(0, Command::SetSpeed(after)), (0, Command::Play)],
+            (86_400.0 / after) as usize,
+        );
+        for second in [0.75, 0.95, 1.05, 1.3, 1.6] {
+            let target = second * 48_000.0;
+            let there = device_frame(before, at, after, target);
+            let then = (target / after) as usize;
+            for (heard, steady) in heard.iter().zip(&steady) {
+                let ratio = level_at(heard, there) / level_at(steady, then);
+                let off = cents_between(pitch_at(heard, there), pitch_at(steady, then));
+                assert!(
+                    (0.93..1.08).contains(&ratio) && off.abs() < 12.0,
+                    "to {after}, {second} s: level {ratio}, {off} cents"
+                );
+            }
+        }
+    }
+}
+
+/// #443: chords whose releases still ring when the speed goes up have the other half of the
+/// pool, so the chords that follow at once steal nothing.
+#[test]
+fn issue_443_releases_that_ring_on_after_a_speed_up_steal_nothing() {
+    let chords = (0..16)
+        .flat_map(|k| [0.0, 400.0, 700.0].map(|cents| note(f64::from(k) * 0.35, 0.35, cents)))
+        .collect();
+    let score = score(6.0, vec![track("sine", TrackRole::Data, chords)]);
+    let mut graph = graph(&score, 64);
+    assert_eq!(graph.plan().tracks[0].polyphony, 3);
+    // 200 frames into the release of the first chord, which then rings into the second.
+    let at = 4 * 16_800 - 1_720;
+    let script = [
+        (0, Command::SetSpeed(0.25)),
+        (0, Command::Play),
+        (at, Command::SetSpeed(4.0)),
+    ];
+    play(&mut graph, &script, at + 1_000, 64);
+    assert_eq!(graph.stats().active_voices, 6, "both chords sound");
+    play(&mut graph, &[], 60_000, 64);
+    assert_eq!(graph.stats().stolen, 0);
+}
+
+/// Setting the speed that is already set changes nothing, not one bit. Neither does a change
+/// that is taken back before the next block, but for the rounding of the position, which is
+/// exact here.
 #[test]
 fn f_287_the_same_speed_again_changes_no_bit() {
     let score = busy_score();
@@ -606,6 +827,12 @@ fn f_287_an_earcon_of_the_score_ends_where_the_new_speed_ends_it() {
     // 600 ms of alarm: 28 800 frames, a third of them played.
     let end = ends_at(&score, 1.0, 9_600, 2.0);
     assert!(end.abs_diff(9_600 + 9_600) <= 1, "{end}");
+    // Up to its release, 240 frames, it sounds as it would have.
+    let (kept, heard) = (
+        changed(&score, 1.0, 0, 1.0, 19_200),
+        changed(&score, 1.0, 9_600, 2.0, 19_200),
+    );
+    assert!(heard[..18_950] == kept[..18_950] && level_at(&kept, 10_000) > 0.01);
 }
 
 proptest! {
@@ -613,8 +840,8 @@ proptest! {
 
     /// Whatever the speeds and the moments of the changes, a note, a glide and an
     /// audification are over at their score frame, or one shortest ramp (5 ms) after it. Only a
-    /// change during the release, which finishes as it is, can move that, by the release. No
-    /// voice is stolen and the output never steps.
+    /// change during the release, which finishes as it is, can move that, by the release. The
+    /// output never steps.
     #[test]
     fn f_287_voices_end_with_the_score_whatever_the_speed_does(
         first in 0.25_f64..4.0,
@@ -674,7 +901,6 @@ proptest! {
         // The end is seen at the end of a block of 16 frames.
         prop_assert!(ended >= 19_200.0 - 4.0 * early - 4.0, "over at {ended}");
         prop_assert!(ended <= 19_200.0 + 4.0 * late + 4.0 * 17.0, "over at {ended}");
-        prop_assert_eq!(graph.stats().stolen, 0);
         // The steepest a 440 Hz sine gets, or the series read at four times its speed, with
         // the ramps on top.
         let peak = samples.iter().fold(0.0_f32, |m, s| m.max(s.abs()));

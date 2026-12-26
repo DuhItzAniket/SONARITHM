@@ -374,20 +374,32 @@ fn a_plan_swap_carries_on_notes_earcons_and_live_cues() {
     }
 }
 
-/// One second of `graph()` from 1.03 s at `speed`, set `change` blocks of 240 frames after a
-/// swap to an equal graph (before it, in the same block, for 0), and the same without a swap.
-fn change_near_a_swap(graph: &dyn Fn() -> Graph, change: usize, speed: f64) -> [Vec<f32>; 2] {
+/// The largest change between neighbouring samples.
+fn worst_step(samples: &[f32]) -> f32 {
+    samples
+        .windows(2)
+        .fold(0.0, |most, pair| most.max((pair[1] - pair[0]).abs()))
+}
+
+/// `graph()` from `start` blocks of 240 frames on, for 200 blocks, without and with a swap to
+/// `next()` at block `swap_at`; at block `change` the speed goes from 1 to `speed`. In the same
+/// block the change comes first, as commands do.
+fn change_near_a_swap(
+    [graph, next]: [&dyn Fn() -> Graph; 2],
+    [start, swap_at, change]: [usize; 3],
+    speed: f64,
+) -> [Vec<f32>; 2] {
     [false, true].map(|swap| {
         let (mut control, mut audio) = realtime(graph());
         control.send(Command::Play);
         let mut out = vec![0.0; 2 * 240];
-        for _ in 0..206 {
+        for _ in 0..start {
             audio.process(&mut out, None);
         }
         let mut heard = Vec::with_capacity(48_000);
         for block in 0..200 {
-            if swap && block == 0 {
-                control.swap(graph()).map_err(|_| "ring full").unwrap();
+            if swap && block == swap_at {
+                control.swap(next()).map_err(|_| "ring full").unwrap();
             }
             if block == change {
                 control.send(Command::SetSpeed(speed));
@@ -416,7 +428,9 @@ fn f_287_a_change_of_speed_during_a_plan_swap_keeps_the_sound() {
                 (0.5 * sonarithm_core::math::sin(i * (0.02 + i * 1e-7))) as f32
             })
             .collect();
-        ScoreEvent::Audify(sonarithm_core::Audify::new(Seconds(0.0), 48_000.0, samples))
+        // One frame late, so that the speeds do not divide its position.
+        let start = Seconds(1.0 / 48_000.0);
+        ScoreEvent::Audify(sonarithm_core::Audify::new(start, 48_000.0, samples))
     };
     let (sine, mallet) = (sound("sine", held), sound("mallet", held));
     // Resampled once: that takes far longer than playing it.
@@ -429,11 +443,12 @@ fn f_287_a_change_of_speed_during_a_plan_swap_keeps_the_sound() {
         ("a steady glide", &bed),
     ];
     for (what, graph) in cases {
-        // The crossfade is over in the fifth block.
-        for change in [0, 1, 2, 3, 6] {
+        // The crossfade is over in the fifth block. From 1.03 s, past the start-up ramp.
+        for (swap, change) in [(0, 0), (0, 1), (0, 3), (0, 6), (3, 0)] {
             for speed in [0.5, 1.5, 2.0] {
-                let [kept, swapped] = change_near_a_swap(graph, change, speed);
-                let what = format!("{what}, speed {speed} after {change} blocks");
+                let [kept, swapped] =
+                    change_near_a_swap([graph, graph], [206, swap, change], speed);
+                let what = format!("{what}, speed {speed} at {change}, swap at {swap}");
                 assert_same_sound(&what, &kept, &swapped);
             }
         }
@@ -441,11 +456,11 @@ fn f_287_a_change_of_speed_during_a_plan_swap_keeps_the_sound() {
 }
 
 /// F-287, F-263: a release that a change of speed made shorter goes on through a swap that
-/// comes before it is over.
+/// comes in the same block or before it is over, also when it ends later than the note.
 #[test]
 fn f_287_a_shortened_release_goes_on_through_a_plan_swap() {
     let graph = || {
-        let note = Note::new(Seconds(1.0), Seconds(0.5), Cents(0.0));
+        let note = Note::new(Seconds(0.0), Seconds(0.5), Cents(0.0));
         one_track(
             "sound",
             TrackRole::Data,
@@ -454,29 +469,125 @@ fn f_287_a_shortened_release_goes_on_through_a_plan_swap() {
             vec![ScoreEvent::Note(note)],
         )
     };
-    let [kept, swapped] = [false, true].map(|swap| {
-        let (mut control, mut audio) = realtime(graph());
-        control.send(Command::Play);
-        let mut out = vec![0.0; 2 * 240];
-        let mut heard = Vec::new();
-        for block in 0..330 {
-            // 2 400 frames before the end, 480 before the release: 600 are left at speed 4.
-            if block == 290 {
-                control.send(Command::SetSpeed(4.0));
-            }
-            if swap && block == 291 {
-                control.swap(graph()).map_err(|_| "ring full").unwrap();
-            }
-            audio.process(&mut out, None);
-            if block >= 290 {
-                heard.extend(out.iter().step_by(2));
+    // The speeds, the block of 60 frames before which it changes, and what is left after:
+    // 600 frames, or the shortest release where only 130 or so would be.
+    for (before, change, rest) in [(1.0, 360, 600), (0.25, 1_565, 240)] {
+        for swap_after in [0, 1] {
+            let [kept, swapped] = [false, true].map(|swap| {
+                let (mut control, mut audio) = realtime(graph());
+                control.send(Command::SetSpeed(before));
+                control.send(Command::Play);
+                let mut out = vec![0.0; 2 * 60];
+                let mut heard = Vec::new();
+                for block in 0..change + 40 {
+                    if block == change {
+                        control.send(Command::SetSpeed(4.0));
+                    }
+                    if swap && block == change + swap_after {
+                        control.swap(graph()).map_err(|_| "ring full").unwrap();
+                    }
+                    audio.process(&mut out, None);
+                    if block >= change {
+                        heard.extend(out.iter().step_by(2));
+                    }
+                }
+                heard
+            });
+            let what = format!("the end of a note from {before}, swap {swap_after} blocks later");
+            assert_same_sound(&what, &kept, &swapped);
+            // The limiter's delay comes on top.
+            assert!(kept[..rest].iter().any(|s| s.abs() > 1e-3));
+            assert!(kept[rest + 103..].iter().all(|s| s.abs() < 1e-6), "over");
+        }
+    }
+}
+
+/// F-287, F-263: a note whose release has begun when the speed changes finishes it through a
+/// swap: it is neither cut off, which was so before, nor struck again.
+#[test]
+fn f_287_a_release_that_has_begun_goes_on_through_a_plan_swap() {
+    let graph = |instrument: &'static str, seconds: f64| {
+        move || {
+            // It ends at 1.5 s, at block 300.
+            let note = Note::new(Seconds(1.5 - seconds), Seconds(seconds), Cents(0.0));
+            let events = vec![ScoreEvent::Note(note)];
+            one_track("sound", TrackRole::Data, instrument, 4.0, events)
+        }
+    };
+    let (long, mallet, short) = (graph("sine", 0.5), graph("mallet", 0.5), graph("sine", 0.1));
+    // The release takes 1 920 frames, 8 blocks, or 1 200 for the short note. It is in its
+    // first quarter; in the last case it has not begun, and speeding up makes it begin, while
+    // a note started at that speed would still be held (#443).
+    let cases: [(&str, &dyn Fn() -> Graph, usize); 4] = [
+        ("a note", &long, 293),
+        ("a mallet note", &mallet, 293),
+        ("a short note", &short, 296),
+        ("a short held note", &short, 291),
+    ];
+    for (what, graph, start) in cases {
+        for swap in [0, 1, 2] {
+            for speed in [0.5, 1.5, 4.0] {
+                let [kept, swapped] = change_near_a_swap([graph, graph], [start, swap, 0], speed);
+                let what = format!("{what}, speed {speed}, swap at {swap}");
+                if ((start * 240) as f64) + (swap * 240) as f64 * speed < 72_000.0 {
+                    assert_same_sound(&what, &kept, &swapped);
+                } else {
+                    // Its end in the score has passed, so the new plan does not have it any
+                    // more: what is left fades out with the old graph.
+                    assert!(worst_step(&swapped) <= 1.1 * worst_step(&kept), "{what}");
+                }
             }
         }
-        heard
-    });
-    assert_same_sound("the end of a note", &kept, &swapped);
-    // The limiter's delay, and the 600 frames.
-    assert!(kept[702..].iter().all(|s| s.abs() < 1e-6), "it has ended");
+    }
+}
+
+/// F-287, F-263: a live glide close to the end of its window goes on in the next one when the
+/// speed goes up for a catch-up in the same block, or a block earlier. It neither starts again
+/// nor clicks; under the crossfade it dips a little, because the old window's ends.
+#[test]
+fn f_287_a_glide_near_the_end_of_its_window_goes_on_in_the_next_one() {
+    let level = |part: &[f32]| (part.iter().map(|s| s * s).sum::<f32>() / part.len() as f32).sqrt();
+    // 2 400 frames before the window's end at 1.5 s: 1 600 at the new speed.
+    let ending = || bed_window("monitor-bed", 0.0, 1.5);
+    let next = || bed_window("monitor-bed", 0.5, 8.0);
+    let [steady, _] = change_near_a_swap([&next, &next], [290, 0, 0], 1.5);
+    // Two cycles of the bed at 220 Hz.
+    let window = 436;
+    let usual = level(&steady[4_800..4_800 + window]);
+    for (swap, least) in [(0, 0.8), (1, 0.6)] {
+        let [_, swapped] = change_near_a_swap([&ending, &next], [290, swap, 0], 1.5);
+        let lowest = swapped[..20 * 240]
+            .windows(window)
+            .step_by(48)
+            .map(level)
+            .fold(f32::MAX, f32::min);
+        assert!(
+            lowest > least * usual,
+            "swap at {swap}: {lowest} of {usual}"
+        );
+        assert!(
+            worst_step(&swapped) <= 1.2 * worst_step(&steady),
+            "swap at {swap}"
+        );
+        let later = level(&swapped[9_600..9_600 + window]);
+        assert!((0.95..1.05).contains(&(later / usual)), "{later} {usual}");
+    }
+}
+
+/// F-287: an audified series does not run out of samples under a release that a swap carries
+/// on either. It is a constant, whose end would be a step.
+#[test]
+fn sdr_22_an_audified_series_ends_with_its_ramp_through_a_plan_swap() {
+    let graph = || {
+        let series = sonarithm_core::Audify::new(Seconds(0.0), 48_000.0, vec![0.5; 72_000]);
+        let events = vec![ScoreEvent::Audify(series)];
+        one_track("series", TrackRole::Data, "sine", 4.0, events)
+    };
+    // 480 frames before its end; at speed 4 that is half the release.
+    for swap in [0, 1] {
+        let [kept, swapped] = change_near_a_swap([&graph, &graph], [298, swap, 0], 4.0);
+        assert_same_sound(&format!("the end, swap at {swap}"), &kept, &swapped);
+    }
 }
 
 /// F-263: a sound the new plan does not hold fades out, without a step.

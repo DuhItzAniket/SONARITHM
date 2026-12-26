@@ -492,7 +492,7 @@ pub struct Graph {
     /// Device frames since the anchor.
     since_anchor: u64,
     speed: f64,
-    /// The speed changed while playing, and the sounding voices have yet to follow (F-287).
+    /// The speed changed, and voices that sound have yet to follow (F-287).
     speed_changed: bool,
     looping: Option<LoopRange>,
     /// Where the last seek went, when that is past the end of the plan: the next plan may be
@@ -691,8 +691,6 @@ impl Graph {
     ///
     /// RT-safe: no allocation, and bounded by both plans' tracks and voice pools.
     pub fn adopt(&mut self, previous: &mut Self) {
-        // The voices to go on from must be where the transport is.
-        previous.voices_follow_speed();
         #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
         let wanted = previous.beyond.map(|frame| frame as f64);
         let position = wanted
@@ -873,7 +871,7 @@ impl Graph {
                         },
                     );
                     if let Some(before) = &mut before {
-                        before.hand_over(voice);
+                        before.hand_over(voice, self.declick);
                     }
                     self.age += 1;
                     self.stats.dispatched += 1;
