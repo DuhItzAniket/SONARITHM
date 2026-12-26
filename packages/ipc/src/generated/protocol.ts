@@ -653,7 +653,8 @@ y: string,
  */
 range: ViewRange | null, 
 /**
- * The plot's width in device pixels: at most two points are kept per pixel column.
+ * The plot's width in device pixels: at most two points are kept per visit to a pixel
+ * column.
  */
 pxWidth: number, } };
 
@@ -1571,7 +1572,7 @@ export type CursorPathItem = {
 level: PathLevel, 
 /**
  * A data name, shown as it is: the dataset's file name, a series' track or field, a
- * segment's span or a point's x.
+ * segment's span or a point's x. Dates and instants are worded as in announcements.
  */
 label: string, };
 
