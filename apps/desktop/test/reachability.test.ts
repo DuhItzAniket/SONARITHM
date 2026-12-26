@@ -46,10 +46,6 @@ const deliberate = (owner: string, reason: string): Unreached => ({
 
 /** Commands that no code of the UI sends. */
 const NO_SENDER: Readonly<Record<string, Unreached>> = {
-  spec_quick: gap(
-    "C03-T08",
-    "A data file or a function cannot be heard without typing a spec as JSON.",
-  ),
   profile_flip_polarity: gap(
     "B03-T08",
     "SDR-15: a polarity flip is not remembered for the next spec or project.",
