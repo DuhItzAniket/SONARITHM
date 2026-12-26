@@ -22,7 +22,12 @@
 
 ## Results
 
-@@RESULTS@@
+On 6d432b52, on HW-01:
+
+- **Tests:** 1,778 workspace tests, the doctests, 31 desktop host tests and 316 frontend unit tests pass, and so do clippy, the type checks and the linters. The one-minute run with the restart passes; it is ignored by default and was started by hand.
+- **Audio:** all 17 golden cases are identical, at all block sizes, and all 129 replication files match. The no-allocation tests and the 60 s null-device soak pass.
+- **Stream soak:** 130 s at 1,000 rows a second: no row lost, and the playhead never stopped or jumped.
+- **Not run on this branch:** E2E, Python, MSRV and WebAssembly. They come with the joined branch. No person has listened to a live stream yet, and no real sensor was used.
 
 ## Decisions
 
