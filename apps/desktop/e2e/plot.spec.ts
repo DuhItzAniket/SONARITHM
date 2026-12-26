@@ -115,6 +115,9 @@ test("a11y_26_wcag_2_5_8_every_target_is_at_least_24_px", async ({ page }) => {
 test.describe("over dates", () => {
   /** Opens `days.csv`: a temperature for each of 12 days from 1 January 2026. */
   const openDays = async (page: Page) => {
+    // The closed dialog gives the focus back a frame later, which would take it from
+    // whatever comes next.
+    await page.getByRole("tab", { name: "Plot" }).focus();
     await page.keyboard.press(`${await primary(page)}+O`);
     const open = page.getByRole("dialog", {
       name: "Open a project, data or chart file",
@@ -123,6 +126,7 @@ test.describe("over dates", () => {
     await page.keyboard.type("C:/data/days.csv");
     await page.keyboard.press("Enter");
     await expect(open).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Plot" })).toBeFocused();
     await expect(range(page)).toHaveText(
       "Showing day from January 1, 2026 to January 12, 2026",
     );
@@ -156,6 +160,7 @@ test.describe("over dates", () => {
     await page.keyboard.press("Enter");
     const explorer = page.getByRole("application", { name: /days\.csv/ });
     await expect(explorer).toHaveAccessibleDescription(/^Arrow keys/);
+    await expect(page.getByRole("tab", { name: "Plot" })).toBeFocused();
     await explorer.focus();
     await page.keyboard.press("g");
     const dialog = page.getByRole("dialog", { name: "Go to an x value" });
