@@ -188,7 +188,7 @@ fn b04_t04_a_live_stream_has_no_playhead_until_the_next_compile() {
         [],
         "the stream is heard, not the dataset"
     );
-    // Stopping leaves the stream's last window loaded, which is not the compiled Score.
+    // Stopping unloads the stream's last window, and nothing is compiled after it.
     h.ok(&json!({ "command": "live_stop" }));
     assert_eq!(h.map(&args("d1")), []);
     h.compile(&["temp"], &Value::Null);

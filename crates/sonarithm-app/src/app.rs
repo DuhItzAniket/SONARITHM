@@ -594,6 +594,8 @@ impl App {
             Ok(worker) => self.live = Some(worker),
             Err(err) => {
                 let _ = self.transport.live(None);
+                // The Score from before is unloaded, so nothing may read it either.
+                self.forget_score();
                 return Err(err);
             }
         }
