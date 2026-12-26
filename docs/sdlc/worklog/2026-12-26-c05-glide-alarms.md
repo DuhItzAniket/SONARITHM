@@ -17,7 +17,18 @@
 
 ## Results
 
-@@RESULTS@@
+Built on Windows (HW-01), offline, merged with the next batch (`bb3cdf39`) as `82d5481b`.
+
+| Check | Result |
+|---|---|
+| Workspace tests | 1,718 passed, 8 ignored |
+| Lints, rustdoc, doctests, dependency rules, licences | Pass |
+| Generated files | Only the new code's row in the error-code table |
+| MSRV, WebAssembly build, locked fuzz manifests | Pass; the fuzz targets were not built or run |
+| Golden audio and replication | Unchanged: all 17 cases identical at every block size, and all 129 files match |
+| Allocation tests and the 60 s soak | No allocating or late callbacks |
+| Desktop debug build, lints and tests; Python wheel and tests | Pass (31 and 28 tests) |
+| Frontend types, lints, 314 unit tests and stories; E2E in headless Chromium and WebKit | Pass (547 E2E tests) |
 
 ## Next steps
 
