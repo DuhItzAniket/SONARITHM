@@ -94,6 +94,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 ### Fixed
 
 - Listen live says it when many values are outside the range that is heard, so that they all sound as the same note, and when some values were not played. The first suggested range is no longer stretched by a single spike, and the setup says which values it leaves out.
+- The playhead and the position that is said no longer stand still at the start of a sound when another one was played before it, or after the audio device changed.
 - Live sound no longer leaves data out when the computer is busy for a few seconds or a sensor sends its values in bursts. It plays a little faster until it has caught up. Before, about two seconds could be skipped without a word.
 - Sound starts at the volume that is set. Before, the first hundredth of a second after the audio device opened could be much louder, and could be heard with sonification off.
 - A CSV file or spreadsheet without a header keeps its first row when that row has a decimal above whole numbers, such as `3.5` above `4` (F-256). Before, the row was taken for column names. A header made of decimals above whole numbers is now read as data; set `header` if you read the file through the Rust API.

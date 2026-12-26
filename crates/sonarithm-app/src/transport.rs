@@ -1303,6 +1303,8 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         self.model.device = Some(device);
         self.opened_device = self.opened_device_id();
         self.player = Some(player);
+        // Its engine counts from 0: what was waited for on another one is over.
+        self.stale_until = 0;
         if self.model.position_s > 0.0 {
             self.seek_engine(self.model.position_s);
         }
@@ -1536,6 +1538,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         match player.tick() {
             Ok(Some(PlayerEvent::DeviceChanged { device })) => {
                 // The player rebuilt the stream paused (HS-05); the model follows.
+                self.stale_until = 0;
                 if let Some(rate) = player
                     .stream()
                     .and_then(|stream| SampleRate::new(stream.sample_rate()))
@@ -2246,6 +2249,40 @@ mod tests {
         control.live_speed(CATCH_UP);
         let reply = control.act(Action::Stop).unwrap();
         assert_eq!((reply.live, reply.speed), (false, 1.0));
+    }
+
+    /// B05's real-app run: the engine counts its blocks from 0 again when an output opens, so
+    /// what was waited for on the last one says nothing about this one. The position of the
+    /// next sound stood still for up to as long as the last output had played, and then jumped.
+    #[test]
+    fn the_position_moves_at_once_on_a_newly_opened_output() {
+        let moves = |control: &mut Control<NullBackend, _>| {
+            let from = control.model.position_s;
+            control.play().unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            control.service();
+            control.model.position_s > from
+        };
+        let mut control = null_control();
+        control.play().unwrap();
+        // A seek after an hour and a half of blocks.
+        let long_played = |control: &mut Control<NullBackend, _>| {
+            control.seek(0.5).unwrap();
+            control.stale_until += 1_000_000;
+            // The engine takes the seek.
+            std::thread::sleep(Duration::from_millis(50));
+            control.service();
+        };
+        long_played(&mut control);
+        control.load(control.score.clone());
+        control.model.position_s = 0.0;
+        assert!(moves(&mut control), "another sound");
+
+        long_played(&mut control);
+        unplug_null(control.player.as_mut().unwrap().backend_mut());
+        control.service();
+        assert_eq!(control.model.status, PlaybackStatus::Paused);
+        assert!(moves(&mut control), "another device");
     }
 
     /// Two messages about the live sound are 20 seconds apart, and none comes while it is

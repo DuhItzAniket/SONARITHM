@@ -1046,6 +1046,15 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-314 · After an output was opened again, the reported position could stand still for many seconds and then jump
+
+- **Date:** 2026-12-27 · **Phase:** C05 (affects A07, B06) · **Type:** engineering (transport) · **Status:** resolved on `live-out-of-range`
+- **Statement:** after a seek the transport ignores the engine's position until the engine has played a number of blocks. The engine counts from 0 when an output opens, but the number stayed, so the position of the next sound, or of the same one after a lost device, stood still until as much had been played as before the last seek. The sound itself was right; the playhead, the position that is said and the end of the sound were late. It is as old as the app core (2026-10-21), and listening live makes it more likely, because it seeks at times.
+- **Evidence:** B05's real-app run measured 1.306 seconds of position for each second in the first file after a listening. This explains such a number; that it was the cause there is not shown. Test: `the_position_moves_at_once_on_a_newly_opened_output`, which fails without either half of the fix.
+- **Evidence level / confidence:** EV-C / Strong for the fault, Weak for the link to that measurement
+- **Affects:** 06 §9, FR-050
+- **Papers:** none
+
 ### F-312 · One spike stretched the suggested range of a live stream until everything else was a few notes
 
 - **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T06) · **Type:** engineering (live setup) · **Status:** resolved on `live-out-of-range`
