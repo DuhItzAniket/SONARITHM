@@ -294,6 +294,18 @@ test("replacing_a_spec_is_stated_first_and_is_one_undo", async ({ page }) => {
   await expect(explorer(page)).toHaveAccessibleDescription(
     "The arrow keys explore the data that plays now, not temps.csv. Choose what to hear to change that.",
   );
+  // So does "Find a value", which names what it searches (keyboard §5.18).
+  await explorer(page).focus();
+  await page.keyboard.press(`${await primary(page)}+F`);
+  const value = page
+    .getByRole("dialog", { name: "Find a value" })
+    .getByRole("textbox", { name: "Value" });
+  await expect(value).toBeFocused();
+  await expect(value).toHaveAccessibleDescription(
+    "This searches Readings, the data that plays now.",
+  );
+  await page.keyboard.press("Escape");
+  await expect(explorer(page)).toBeFocused();
   await run(page, TITLE);
   await expect(make(page)).toHaveAccessibleDescription(
     "Plays temperature along time, from temps.csv. This replaces the project's spec; Undo brings the old spec back.",

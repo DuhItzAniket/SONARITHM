@@ -133,7 +133,7 @@ Columns give Windows and Linux bindings, then macOS where it differs. Command ID
 | `file.saveAs` | Save project as | Ctrl+Shift+S | Cmd+Shift+S |
 | `file.export` | Export audio | Ctrl+E | Cmd+E |
 | `edit.undo` / `edit.redo` | Undo / redo | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z | Cmd+Z / Cmd+Shift+Z |
-| `edit.find` | Find in focused region (tree filter, table search, value search in the explorer) | Ctrl+F | Cmd+F |
+| `edit.find` | Find in focused region (tree filter, table search, value search in the explorer); as built, §5.18 | Ctrl+F | Cmd+F |
 | `app.preferences` | Preferences | Ctrl+Comma | Cmd+Comma |
 | `help.context` | Help for the focused element | F1 | F1 |
 | `help.keyboard` | Keyboard reference for the focused scope | Shift+F1 | Shift+F1 |
@@ -229,7 +229,7 @@ The Table tab is a React Aria `Table` following the APG grid pattern (A11Y-03).
 | PageUp / PageDown | Previous / next page of rows; on the first or last loaded row, the previous or next window of rows (B04-T05) |
 | Space | Play or pause from the focused row |
 | Enter (on a column header) | Sort |
-| Primary+F | Search the table |
+| Primary+F | Search the table (planned; says so until then, §5.18) |
 | Go to row… (command palette) | Load the window that holds a row number and focus that row, in the same column |
 
 The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). When rows cannot be read, the table, its order and the focus stay where they are: "Rows 1,001 to 2,000 could not be read. You are still on row 1,000.", with a plain reason where one is known. It is an error, so it is spoken with speech off too, once per press; pressing the key again tries again. A person on no row (a column header, another region) hears the first sentence only. When no rows can be shown at all, the tab says "The table could not be read." and has a Try again button, which keeps the focus until the rows are there; then the first cell has it. The app core's own message is never shown.
@@ -463,6 +463,24 @@ F1 (`help.context`; also "Help for the focused element" in the palette) opens a 
 **Over a dialog** F1 opens the help on top, and Escape closes the help alone. Pressed in the help itself it changes nothing. Pressed in the key recorder it is recorded like any other key.
 
 Help items in a menu come with the native menu bar ([09 §3](../architecture/09-desktop-app.md)).
+
+### 5.18 Find in the focused region
+
+Primary+F (`edit.find`; also "Find in this region" in the palette) is never silent in the main window. What it does depends on where the focus is:
+
+| Focus | What happens |
+|---|---|
+| Chart explorer, or anywhere else in the Plot tab | "Find a value" (`nav.findValue`, §4.2). Afterwards the focus is where it was |
+| Spec editor, or anywhere else in the Spec tab | The editor's search panel (`spec.find`, §5.9) |
+| Table tab | "Find does not work in the Table tab yet.", and how to go to a row; without data, "There are no rows to search." Searching the table needs a command of the app core |
+| Points tab | "Find does not work in the Points tab yet." |
+| Top bar, Project, Inspector, Status | "There is nothing to search here. Find works in the Plot and Spec tabs." The filter of the project tree comes with the tree (§5.7) |
+| Nowhere | What the shown tab does |
+| An open dialog, menu or list | Nothing. Only "Stop all audio" works there, and help in a dialog (§2) |
+
+A refusal keeps the focus, is polite, and is spoken with speech off too, since it answers a key (§5.5).
+
+**"Find a value"** searches the data the explorer's keys move through. When there is none (no spec, nothing compiled, a live stream), the reason is said at once instead of after a value has been typed. When another dataset is shown than the one that plays, the field's description names the one it searches: "This searches a.csv, the data that plays now." It starts with the value found last, selected: Enter alone goes on to its next point, and typing replaces it. Enter on an empty field says "Type a number first.", each time, and the focus stays in the field; the same holds for "Go to an x value" and "Value at x" with a number axis.
 
 ## 6. Where am I
 
@@ -712,3 +730,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-26 | §9.2 item 3: two messages about the live sound itself do not wait for a pause (F-311, F-313; INFER). Approved by the coordinator. | ECHOMETRIC lane |
 | 2026-12-26 | §9.2 item 3: status and stream messages may be spoken whenever nothing sounds, also while a live stream waits or has run dry (INFER). Approved by the coordinator. | ECHOMETRIC lane |
 | 2026-12-27 | §5.17 added: help for the focused element. §2: F1 also works in a dialog. The explorer's hint names F1. Approved by the coordinator. | Lane U session |
+| 2026-12-27 | §5.18 added: what Primary+F does in each region; §4.2's "Find a value" is refused before it asks when there is nothing to find. Approved by the coordinator. | Lane U session |

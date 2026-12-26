@@ -95,6 +95,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- Ctrl+F (Cmd+F) is no longer silent outside the chart explorer and the spec editor: it works everywhere in the Plot and Spec tabs, and elsewhere it says where Find works. The table cannot be searched yet, and it says so. "Find a value" says at once when there is nothing to find a value in, and names the data it searches when another file is shown.
 - Announcements made while a dialog, a menu or a list is open now reach the screen reader: the number of results in the command palette, the start and the result of an export, the checks of a chart image, and errors. Until now the page that held them was hidden from it. Not yet tried with a screen reader.
 - Listen live says it when many values are outside the range that is heard, so that they all sound as the same note, and when some values were not played. The first suggested range is no longer stretched by a single spike, and the setup says which values it leaves out.
 - The playhead and the position that is said no longer stand still at the start of a sound when another one was played before it, or after the audio device changed.

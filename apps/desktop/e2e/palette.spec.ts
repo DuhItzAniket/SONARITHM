@@ -154,7 +154,8 @@ test("kb_01_every_registered_command_runs_from_the_palette", async ({
       .toBe(id);
     // These open a dialog of their own, just after the palette closes: the palette again,
     // help and the key reference (help.explorer is the explorer's, B03-T09), Preferences,
-    // the explorer's value dialogs (G, Primary+F), Open chart image (C02-T10), New
+    // the explorer's "Go to an x value" (without data, "Find a value" says that there is
+    // nothing to find instead, keyboard §5.18), Open chart image (C02-T10), New
     // function (C03-T08b), Choose what to hear, Export audio (B05-T05), the stream connect dialog (B06-T06) and
     // Open a project, data or chart file (C01-T13).
     if (
@@ -165,7 +166,6 @@ test("kb_01_every_registered_command_runs_from_the_palette", async ({
         "help.explorer",
         "app.preferences",
         "nav.goTo",
-        "nav.findValue",
         "chart.openImage",
         "data.newFunction",
         "data.quickSpec",
@@ -215,13 +215,13 @@ test("keyboard_9_1_typing_five_characters_leaves_one_count_in_the_log", async ({
   await openPalette(page);
   const polite = page.locator('[data-announcer] [aria-live="polite"]');
   await page.keyboard.type("regio");
-  await expect(polite).toHaveText("3 commands");
+  await expect(polite).toHaveText("4 commands");
   // The modal palette hides the rest of the page from the accessibility tree, so the log
   // is read by its markup while the palette is open.
   const counts = page
     .locator('[role="log"] li')
     .filter({ hasText: /^\d+ commands$/ });
-  await expect(counts).toHaveText(["3 commands"]);
+  await expect(counts).toHaveText(["4 commands"]);
   // Escape first clears the search field, and the full count is heard again: the entry
   // follows it instead of adding a second one.
   await page.keyboard.press("Escape");
@@ -242,8 +242,8 @@ test("a11y_30_palette_results_are_announced", async ({ page }) => {
   const polite = page.locator('[data-announcer] [aria-live="polite"]');
   await expect(polite).toHaveText(/^\d+ commands$/);
   await page.keyboard.type("region");
-  await expect(polite).toHaveText("3 commands");
-  await expect(palette(page).getByRole("menuitem")).toHaveCount(3);
+  await expect(polite).toHaveText("4 commands");
+  await expect(palette(page).getByRole("menuitem")).toHaveCount(4);
   const input = palette(page).getByRole("searchbox");
   await expect(input).toBeFocused();
   await page.keyboard.press("ArrowDown");

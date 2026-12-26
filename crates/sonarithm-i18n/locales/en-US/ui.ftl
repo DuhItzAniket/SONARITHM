@@ -286,6 +286,20 @@ ui-explorer-date-invalid =
 ui-explorer-find = Find a value
 ui-explorer-find-value = Value
 ui-explorer-find-action = Find
+# When the explorer's keys move through other data than the data shown; $name is a file.
+ui-explorer-find-in = This searches { $name }, the data that plays now.
+ui-explorer-number-needed = Type a number first.
+# Ctrl+F or Cmd+F where there is nothing to search, or not yet. $place is the tab shown, or
+# `elsewhere` for the top bar, Project, the Inspector and Status; `no-rows` is the Table tab
+# without data, and `not-started` anywhere before the app is ready or when it cannot start.
+ui-find-refused =
+    { $place ->
+        [table] Find does not work in the Table tab yet. To go to a row by its number, use "Go to row…" in the command palette.
+        [points] Find does not work in the Points tab yet.
+        [no-rows] There are no rows to search.
+        [not-started] There is nothing to search: SONARITHM has not started.
+       *[elsewhere] There is nothing to search here. Find works in the Plot and Spec tabs.
+    }
 # The query menu (Q; keyboard §7): answers are announced and never move the cursor.
 ui-explorer-query = Ask
 ui-query-summary = Summary

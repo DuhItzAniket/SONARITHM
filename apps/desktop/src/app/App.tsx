@@ -688,6 +688,41 @@ export function App({
   // carries the extraction summary (10 §5).
   const isChart =
     dataset?.diagnostics.some((d) => d.code === SUMMARY_CODE) ?? false;
+  // The Points tab goes when data that is not from a chart is shown.
+  const shownTab =
+    workspaceTab === "points" && !isChart ? "plot" : workspaceTab;
+  // Ctrl+F, Cmd+F by where the focus is (keyboard §5.18); the editor and the explorer have
+  // their own commands for it. What it cannot search yet, or at all, is said, with speech
+  // off too, and the focus stays.
+  const findRefused = (place: string) => {
+    announcer.announce({
+      text: t.format("ui-find-refused", { place }),
+      assertive: false,
+      error: true,
+      passing: true,
+    });
+  };
+  useCommand("edit.find", () => {
+    const region =
+      document.activeElement?.closest<HTMLElement>("[data-region]")?.dataset
+        .region ?? "workspace";
+    const inTable = region === "workspace" && shownTab === "table";
+    if (client === null) {
+      findRefused("not-started");
+    } else if (region === "workspace" && shownTab === "plot") {
+      registry.run("nav.findValue");
+    } else if (region === "workspace" && shownTab === "spec") {
+      registry.run("spec.find");
+    } else {
+      findRefused(
+        inTable && (dataset === null || dataset.rows === 0)
+          ? "no-rows"
+          : region === "workspace"
+            ? String(shownTab)
+            : "elsewhere",
+      );
+    }
+  });
   // Each moves the focus into the Points tab, so it never drops to the page (the
   // cross-lane review of C02-T11).
   const [pointsFocus, setPointsFocus] = useState(0);
@@ -829,10 +864,7 @@ export function App({
         }
         workspace={
           <Tabs
-            // The Points tab goes when data that is not from a chart is shown.
-            selectedKey={
-              workspaceTab === "points" && !isChart ? "plot" : workspaceTab
-            }
+            selectedKey={shownTab}
             onSelectionChange={setWorkspaceTab}
             // The editor scrolls, not the workspace, so the tabs stay in view (F-236).
             fill={workspaceTab === "spec"}
@@ -1017,6 +1049,21 @@ export function App({
         onEffective={showEffective}
         onQueryMenu={openQueryMenu}
         onRefused={exploreRefused}
+        refusal={
+          client === null
+            ? t.format("ui-find-refused", { place: "not-started" })
+            : nothing === null || nothing === "other-data"
+              ? null
+              : exploreReason(t, nothing, dataset?.name ?? "")
+        }
+        searches={
+          nothing === "other-data"
+            ? (openData.datasets
+                .filter(({ id }) => readsDataset(specText, id))
+                .map(({ id, name }) => openData.labels.get(id) ?? name)[0] ??
+              null)
+            : null
+        }
         x={explored}
       />
       <SpecCommands
