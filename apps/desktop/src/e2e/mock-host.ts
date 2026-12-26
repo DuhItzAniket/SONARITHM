@@ -1359,6 +1359,7 @@ const handlers: MockHandlers = {
         notices: "active",
         received: 0,
         invalid: 0,
+        repaired: 0,
         topic: offer.topic,
         // The mock's spec plays no stream yet (part D of "Listen live").
         playable: false,

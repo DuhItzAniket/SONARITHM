@@ -296,6 +296,35 @@ fn listen_live_3_a_window_without_a_time_field_is_bounded() {
     assert_eq!(notes(&score).len(), 100, "5 s at 20 rows a second");
 }
 
+/// Finding 4: without a time field the setup's pace is the rate at which rows come, so
+/// playback neither runs dry nor falls behind; with one, a second is a second.
+#[test]
+fn listen_live_4_the_pace_follows_the_data() {
+    let mut live = Live::new("live-4");
+    let begin = Instant::now();
+    let mut sent = 0;
+    let sound = live.wait("no sound is suggested", |live| {
+        // 40 rows a second.
+        let due = u32::try_from(begin.elapsed().as_millis() / 25).unwrap();
+        live.rows(sent, due, |day| f64::from(day % 7));
+        sent = due;
+        let info = live.ok(&json!({ "command": "stream_fields", "args": { "id": "s1" } }));
+        (!info["suggested"].is_null()).then(|| info["suggested"].clone())
+    });
+    let mut pace = |time: Value| -> Value {
+        let mut sound = sound.clone();
+        sound["y"] = json!("temp");
+        sound["time"] = time;
+        live.ok(&json!({ "command": "spec_live", "args": { "stream": "s1", "sound": sound } }));
+        let spec = live.command("spec_get");
+        let text: Value = serde_json::from_str(spec["text"].as_str().unwrap()).unwrap();
+        text["substrate"]["time"]["pace"].clone()
+    };
+    let rate = pace(Value::Null)["pointsPerSecond"].as_f64().unwrap();
+    assert!((25.0..=55.0).contains(&rate), "{rate} for 40 rows a second");
+    assert_eq!(pace(json!("day")), json!({ "secondsPerUnit": 1 }));
+}
+
 /// Finding 5: while listening, Pause says "Paused." and no value of other data.
 #[test]
 fn listen_live_5_pause_says_no_value_of_other_data() {
@@ -395,6 +424,37 @@ fn listen_live_8_a_failed_compile_leaves_live_mode() {
         (&json!(false), &json!(null), &json!(false)),
         "{state}"
     );
+    live.wait("the end is not said", |live| {
+        live.said()
+            .iter()
+            .any(|(text, spoken)| *spoken && text == "Stopped listening to live.ndjson.")
+            .then_some(())
+    });
+}
+
+/// The design's §6: another project ends listening, and says so.
+#[test]
+fn listen_live_a_new_project_ends_listening() {
+    let mut live = Live::new("live-new-project");
+    live.stream_spec();
+    live.start(true);
+    live.rows(0, 60, f64::from);
+    live.window();
+    live.command("project_new");
+    let state = live.state();
+    assert_eq!(
+        (&state["live"], &state["loaded"], &state["liveWaiting"]),
+        (&json!(false), &json!(false), &json!(false)),
+        "{state}"
+    );
+    live.wait("the end is not said", |live| {
+        live.said()
+            .iter()
+            .any(|(text, _)| text == "Stopped listening to live.ndjson.")
+            .then_some(())
+    });
+    let streams = live.command("stream_list");
+    assert_eq!(streams["streams"][0]["connection"], "connected");
 }
 
 /// Finding 9: a window that cannot be compiled is said, as an error, once.

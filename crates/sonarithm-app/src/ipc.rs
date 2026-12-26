@@ -1727,8 +1727,13 @@ pub struct StreamInfo {
     pub notices: StreamNotices,
     /// Messages received.
     pub received: u64,
-    /// Messages dropped because they did not fit the schema.
+    /// Messages dropped because they did not fit the schema, and lines that could not be
+    /// read.
     pub invalid: u64,
+    /// Rows kept although something in them did not fit a followed file's columns: a value
+    /// is missing, a short row was filled up or extra fields were left out. Added in
+    /// protocol 1 (additive, approved by the coordinator on 2026-12-26).
+    pub repaired: u64,
     /// Whether the session's spec plays this stream, so `live_start` can start with no
     /// setup: its source is a stream with this transport, target and topic, and its pace
     /// has a fixed place for new rows.
