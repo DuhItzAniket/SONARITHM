@@ -56,6 +56,8 @@ let transport: TransportState = {
   device: null,
   live: false,
   liveBand: null,
+  liveStream: null,
+  liveWaiting: false,
   xruns: 0,
   muted: false,
   excludedTracks: [],
@@ -755,6 +757,8 @@ function loadTransport(durationS: number | null): void {
         : transport.status,
     live: false,
     liveBand: null,
+    liveStream: null,
+    liveWaiting: false,
   };
   sendClock();
 }
@@ -1342,6 +1346,10 @@ const handlers: MockHandlers = {
         notices: "active",
         received: 0,
         invalid: 0,
+        topic: offer.topic,
+        // The mock's spec plays no stream yet (part D of "Listen live").
+        playable: false,
+        quiet: false,
       },
     ];
     nextStream += 1;

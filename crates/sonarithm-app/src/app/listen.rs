@@ -48,22 +48,19 @@ impl App {
             target: open.target,
             topic: open.topic,
         };
-        let text = match sound {
-            Some(sound) => {
-                let preferred = match self.preferred_marks() {
-                    Some(MarkPreference::Discrete) => Some(Mark::Tone),
-                    Some(MarkPreference::Continuous) => Some(Mark::Glide),
-                    None => None,
-                };
-                let fields = self.fields_of(stream.to_owned())?;
-                listen::spec_text(&named, sound, &fields, preferred)?
-            }
-            None => {
-                let old = self.spec.as_deref().ok_or_else(|| {
-                    IpcError::new(&codes::NO_SPEC, "The session has no spec to keep.")
-                })?;
-                listen::with_source(old, &named)?
-            }
+        let text = if let Some(sound) = sound {
+            let preferred = match self.preferred_marks() {
+                Some(MarkPreference::Discrete) => Some(Mark::Tone),
+                Some(MarkPreference::Continuous) => Some(Mark::Glide),
+                None => None,
+            };
+            let fields = self.fields_of(stream.to_owned())?;
+            listen::spec_text(&named, sound, &fields, preferred)?
+        } else {
+            let old = self.spec.as_deref().ok_or_else(|| {
+                IpcError::new(&codes::NO_SPEC, "The session has no spec to keep.")
+            })?;
+            listen::with_source(old, &named)?
         };
         let reply = self.spec_set(text)?;
         if matches!(&reply, Reply::Spec(state) if state.undo_token.is_some()) {

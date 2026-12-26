@@ -412,13 +412,12 @@ pub(crate) fn spec_text(
         Some(rate) if rate > TONES_UP_TO => Mark::Glide,
         _ => Mark::Tone,
     });
-    let time = match &sound.time {
-        Some(field) => json!({ "field": field, "pace": { "secondsPerUnit": 1 } }),
-        None => {
-            // Three digits: the rate is measured, not exact.
-            let rate = format!("{:.2e}", rate.unwrap_or(UNMEASURED_RATE));
-            json!({ "pace": { "pointsPerSecond": rate.parse::<f64>().unwrap_or(UNMEASURED_RATE) } })
-        }
+    let time = if let Some(field) = &sound.time {
+        json!({ "field": field, "pace": { "secondsPerUnit": 1 } })
+    } else {
+        // Three digits: the rate is measured, not exact.
+        let rate = format!("{:.2e}", rate.unwrap_or(UNMEASURED_RATE));
+        json!({ "pace": { "pointsPerSecond": rate.parse::<f64>().unwrap_or(UNMEASURED_RATE) } })
     };
     let mut spec = json!({
         "specVersion": "0.1",
