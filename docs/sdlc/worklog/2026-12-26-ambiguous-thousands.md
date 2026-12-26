@@ -20,7 +20,8 @@
 | Decision | Why | Record |
 |---|---|---|
 | Text, not a guess | no value is better than one that is 1,000 times too large | 10 §2; approved by the coordinator under the owner's delegation |
-| `decimalComma: false` differs from leaving it out | a file with real thousands separators needs a way to say so | 10 §2; to be confirmed |
+| `decimalComma: false` differs from leaving it out | a file with real thousands separators needs a way to say so | ADR-0021, amendment 2026-12-26; confirmed by the coordinator under the owner's delegation |
+| A third relink reason, `readDifferently` | a file that is the same must not be called changed | RFC-0008 §13, ADR-0017; approved the same way |
 | A live value with an unsettled comma, in a column known as numbers, is missing | the stream's columns are fixed, so it cannot become text | 07 |
 
 ## Findings to log
@@ -30,6 +31,6 @@
 ## Next steps
 
 - [ ] With the builder: first run the three `f_254_…` and `f_255_…` tests of the first commit there (they must fail), then everything on the branch; Clippy; `cargo doc`; `cargo xtask codes` (the new row in `error-codes.md` was written by hand); the fuzz targets `csv_read` and `stream_line` for some minutes.
-- [ ] A control in the desktop app for what a comma means.
-- [ ] A third relink reason, once `ipc.rs` is free.
+- [ ] `cargo xtask codegen`: the new value in `packages/ipc/src/generated/protocol.ts` was written by hand.
+- [ ] After v0.4.0: ask "Does 1,234 mean 1234 or 1.234?" when a file opens, and split `10:00;21,5` at the semicolon. Both are in the known issues.
 - [ ] `sheet` and the options of JSON and spreadsheet sources (F-255).
