@@ -418,11 +418,12 @@ fn series_label(state: &Value) -> Value {
         .map_or(Value::Null, |item| item["label"].clone())
 }
 
-/// #447 review (1): live monitoring is never dropped by a filter. Enter on a filter while
-/// a live stream is monitored is refused and says why; the exclusions made before
-/// monitoring started stay out of every live window.
+/// #447 review (1) and "Listen live" (ADR-0017): the explorer never ends a live stream's
+/// sound. While one is heard, a move is refused and says why, on a filter too, since the
+/// explorer's tree is that of the Score before. A filter set on that Score is lifted: a
+/// track of the stream may have the same name.
 #[test]
-fn b03_t09_filters_do_not_end_live_monitoring() {
+fn b03_t09_the_explorer_does_not_end_live_listening() {
     let mut h = Harness::new("nav-live");
     h.compile_tracks(&[("v", "temp"), ("w", "rain")]);
     h.nav(&json!({ "verb": "landmark", "landmark": "filters" }));
@@ -453,12 +454,12 @@ fn b03_t09_filters_do_not_end_live_monitoring() {
         h.ok(&json!({ "command": "live_start", "args": { "stream": "s1" } }))["live"],
         true
     );
-    // A live window arrives and keeps the exclusion.
+    // A live window arrives with every track.
     let start = Instant::now();
     loop {
         let state = h.ok(&json!({ "command": "transport_state" }));
         if state["loaded"] == true && state["durationS"].as_f64().unwrap_or(0.0) > 0.5 {
-            assert_eq!(state["excludedTracks"], json!(["w"]), "{state}");
+            assert_eq!(state["excludedTracks"], json!([]), "{state}");
             break;
         }
         assert!(
@@ -467,17 +468,18 @@ fn b03_t09_filters_do_not_end_live_monitoring() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    // Enter on the filter now is refused, and monitoring goes on.
+    // Enter is refused, and the sound goes on.
     let refused = h.step("activate");
     assert_eq!(refused["outcome"], "invalid", "{refused}");
     assert_eq!(refused["reason"], "liveMonitoring");
     assert_eq!(refused["earcon"], "E-INVALID");
     let state = h.ok(&json!({ "command": "transport_state" }));
     assert_eq!(state["live"], true, "{state}");
-    assert_eq!(state["excludedTracks"], json!(["w"]));
     let said = |h: &Harness| {
         h.sink.events().into_iter().any(|event| match event {
-            Event::Announcement(info) => info.speech.starts_with("Filters cannot change"),
+            Event::Announcement(info) => info
+                .speech
+                .starts_with("The explorer is not available while you listen live"),
             _ => false,
         })
     };

@@ -41,4 +41,4 @@ pub use schema::json_schema;
 pub use sections::{Analysis, Context, Music, Output, Pace, Playback, Substrate};
 pub use spec::{Mode, READABLE_VERSIONS, SPEC_VERSION, Spec};
 pub use track::{Channel, Channels, Mark, TrackSpec};
-pub use validate::{FieldCatalog, validate};
+pub use validate::{FieldCatalog, track_id, track_name, validate};

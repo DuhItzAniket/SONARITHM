@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sonarithm::Mark;
+use sonarithm::{Mark, Spec};
 use sonarithm_audaxis::announce::{Part, Settings as ComposerSettings};
 
 use super::App;
@@ -444,14 +444,33 @@ impl App {
         &mut self,
         dataset: &str,
         x: Option<String>,
-        y: String,
+        y: &str,
     ) -> Result<Reply, IpcError> {
         let open = self
             .datasets
             .values()
             .find(|open| open.summary.id == dataset)
             .ok_or_else(|| super::unknown_dataset(dataset))?;
-        let mut quick = self.snr.quick().data(open.bundle.clone()).y(y);
+        // A function plays as the facade's own function spec has it: one glide of
+        // `FUNCTION_DURATION_S` along x, with its critical points as earcons (04 §6.3, 07
+        // CURVASONA). Its 1,000 samples as tones, at the pace of data, would last over five
+        // minutes. The glide stays whatever marks the profile prefers: that many tones in
+        // eight seconds would blur (SDR-19).
+        if let Some(source) = &open.function
+            && x.as_deref().is_none_or(|x| x == "x")
+        {
+            let spec = sonarithm::function_spec(source, sonarithm::FUNCTION_DURATION_S);
+            let value = quick_value(&spec, dataset, &open.summary.name)?;
+            return self.set_quick(value, y);
+        }
+        // The dataset's own name, such as the file's (never its folder), is what the explorer
+        // calls the whole dataset.
+        let mut quick = self
+            .snr
+            .quick()
+            .data(open.bundle.clone())
+            .name(&open.summary.name)
+            .y(y);
         if let Some(x) = x {
             quick = quick.x(x);
         }
@@ -461,22 +480,36 @@ impl App {
             None => {}
         }
         let spec = quick.spec().map_err(|err| super::first_error(&err))?;
-        let mut value: serde_json::Value = serde_json::from_str(spec.text()).map_err(|err| {
-            IpcError::new(
-                &codes::BAD_REQUEST,
-                format!("The quick spec is not JSON: {err}."),
-            )
-        })?;
-        value["data"]["source"] = serde_json::json!({ "kind": "dataset", "id": dataset });
+        let mut value = quick_value(&spec, dataset, &open.summary.name)?;
         // A function's critical points are its insights and earcons (C03-T08c, A11Y-28): the
         // facade's own function-spec block, so the explorer's N and Shift+N reach them. Other
         // datasets' quick specs are unchanged.
         if open.function.is_some() {
             value["analysis"] = sonarithm::function_analysis();
         }
+        self.set_quick(value, y)
+    }
+
+    /// Sets a quick spec whose first track plays `y`.
+    fn set_quick(&mut self, mut value: serde_json::Value, y: &str) -> Result<Reply, IpcError> {
+        value["tracks"][0]["id"] = serde_json::json!(sonarithm_spec::track_id(y));
+        value["tracks"][0]["channels"]["pitch"]["field"] = serde_json::json!(y);
         let text = serde_json::to_string_pretty(&value).unwrap_or_default();
         let reply = self.spec_set(text)?;
         self.changed();
         Ok(reply)
     }
+}
+
+/// `spec` as JSON, reading the open `dataset` and named `name`.
+fn quick_value(spec: &Spec, dataset: &str, name: &str) -> Result<serde_json::Value, IpcError> {
+    let mut value: serde_json::Value = serde_json::from_str(spec.text()).map_err(|err| {
+        IpcError::new(
+            &codes::BAD_REQUEST,
+            format!("The quick spec is not JSON: {err}."),
+        )
+    })?;
+    value["data"]["source"] = serde_json::json!({ "kind": "dataset", "id": dataset });
+    value["name"] = serde_json::json!(name);
+    Ok(value)
 }

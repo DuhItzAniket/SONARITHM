@@ -411,7 +411,7 @@ An opened data file or function makes no sound until a spec says which value to 
 
 1. **Value:** the fields with numbers. **X axis:** the field to play it along, a number or a date, never the value itself. Both start with what a time series means: the y field over the x field, else over the first date, else over the first number.
 2. **Make the sound** has the focus, and its description says what it will do: "Plays temperature along time, from temps.csv." So Enter alone is enough. When the project has a spec already, the description goes on: "This replaces the project's spec; Undo brings the old spec back."
-3. The app core makes the spec (`spec_quick`, which picks every sound default) as one undoable edit, and it is compiled. "Ready to play: temperature, 12.5 seconds." is said once, politely. A spec that does not compile says why, with speech off too; a refusal is an alert in the dialog, which stays open. If the button that opened the dialog has gone, the focus moves to Play (KB-05).
+3. The app core makes the spec (`spec_quick`, which picks every sound default) as one undoable edit, and it is compiled. "Ready to play: temperature, 12.5 seconds." is said once, politely. When no sound can be made, the edit is undone and the dialog stays open, with the focus where it was and an alert that says why in words, read with speech off too: "The sound could not be made, and nothing was changed. …" If the button that opened the dialog has gone, the focus moves to Play (KB-05).
 
 **When nothing can be heard,** the dialog says why, as the description of its one button, Close: no open data, no field with numbers, or only one field with numbers and nothing to play it along.
 
@@ -556,7 +556,7 @@ The announcer delivers through the user's screen reader by default (A11Y-19), us
 
 1. **Cue, then speech.** On each step the point cue starts first (key press to cue onset within the 50 ms p95 budget, [architecture §7](../architecture/01-overview.md)), and the announcement follows the cue. They are sequenced, not overlapped (A11Y-20; [architecture §6.2](../architecture/01-overview.md)).
 2. **Key repeat.** While an arrow key auto-repeats, only cues play; the position is announced when the key is released (proposal).
-3. **During playback** the cursor follows the playhead silently. Landmarks crossed during playback play the landmark earcon and are logged, not spoken. On pause, the current value is announced (A11Y-09).
+3. **During playback** the cursor follows the playhead silently. Landmarks crossed during playback play the landmark earcon and are logged, not spoken. On pause, the current value is announced (A11Y-09). Status and stream messages wait for the pause, or until nothing sounds: a live stream that waits for its first data, or has run dry (INFER, 2026-12-26). Errors and alarms never wait.
 4. **Responses during playback.** A user command that speaks (W, R, Q) pauses playback by default; "duck instead of pause" is a preference. When ducking, sonification sits about 20 dB below speech (A11Y-20).
 5. **Self-voicing.** With optional self-voicing, SONARITHM controls both streams and enforces the same order directly.
 
@@ -684,3 +684,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-26 | §5.15 added: choosing what to hear, and what Play and the explorer say before there is a sound; §3 and §5.13 follow. Asked for by the coordinator (F-291). | Lane U session |
 | 2026-12-26 | §5.7 as built: the list of open data with Show and Close. §5.14: saves name the files they include or link to, and a plain Save asks before it copies a new one (F-300, F-301). Asked for by the coordinator. | B05 UI session |
 | 2026-12-26 | §5.16 added: listening to a live stream; §5.3 and §5.10 follow. Designed by the Lane U session, approved by the coordinator. | B05 UI session |
+| 2026-12-26 | §9.2 item 3: status and stream messages may be spoken whenever nothing sounds, also while a live stream waits or has run dry (INFER). Approved by the coordinator. | ECHOMETRIC lane |

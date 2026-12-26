@@ -82,6 +82,22 @@ impl App {
         Reply::Streams { streams }
     }
 
+    /// The rows received so far of the open stream the session's spec plays; `None` before
+    /// the first, or when no such stream is open.
+    pub(super) fn played_rows(&self) -> Result<Option<sonarithm_data::Snapshot>, IpcError> {
+        let Reply::Streams { streams } = self.streams_reply(self.transport.stream_list()?) else {
+            return Ok(None);
+        };
+        let Some(played) = streams.into_iter().find(|stream| stream.playable) else {
+            return Ok(None);
+        };
+        let rows = self
+            .transport
+            .stream_reader(played.id)?
+            .read(sonarithm_data::StreamTable::snapshot);
+        Ok(rows.filter(|rows| rows.num_rows() > 0))
+    }
+
     /// The stream the session's spec names, when `live_start` could play it as it is.
     fn stream_played(&self) -> Option<Named> {
         let (effective, _) = self.effective_spec(self.spec.as_deref()?).ok()?;

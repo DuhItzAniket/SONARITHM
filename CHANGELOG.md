@@ -13,6 +13,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 - A spec whose configured alarm can never sound, because `analysis.detect` does not name its detector, now warns (`SNR-SPEC-048`).
 - Theme: Preferences › Display lets you choose Light, Dark, High contrast light, High contrast dark or the same as the system. It changes at once and is kept. A Windows contrast theme always wins.
 - Playback speed: the transport toolbar has a Speed menu, from 0.25 to 4 times normal, and the chart explorer has Shift+Up and Shift+Down. The pitch stays the same, except for audified data, which plays higher when faster. While a live stream is heard, the speed cannot be changed, and the button says so.
+- App core, for "Listen live": starting to listen to a stream unloads what was loaded and plays with the first data; Stop ends it. What starts, waits, stops and goes wrong is said. Nothing of an earlier sound is played, read out or exported meanwhile.
 - App core: the configured alarms of a live stream are spoken, with what happened, the series and the value with its unit, also with speech off and for a series taken out in the explorer. While an alarm stays on it is spoken once; the repeats are in the announcement log. The desktop app has no control that starts live monitoring yet, so you cannot hear them there.
 - **Choose what to hear in the desktop app:** after you open a data file or make a function, "Choose what to hear…" in the File menu, the command palette, the Spec tab or the Inspector makes its first sound. Choose the value and the field to play it along, or press Enter to take the suggested ones. Opening a file now says this next step. Until there is a sound, Play and the chart explorer say why they do nothing.
 - Insight cues (C05-T04): a spec whose `analysis.detect` names an ECHOMETRIC detector (`extrema`, `outliers`, `changepoints`, `periodicity`, `trend-segments`) now plays a landmark earcon at each insight while the series plays, or speaks it with `"cue": "speech"`. `"cue": "none"` keeps them silent. Each insight is also a marker in the Score, with its rows and time, and is captioned once in an export's WebVTT file. Scores of specs that name these detectors change; other Scores do not.
@@ -87,6 +88,11 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- "Choose what to hear" on a function plays it as one glide of 8 seconds along x, with its critical points as earcons, as the command line and Python do. Before, each of its 1,000 samples was a tone, for over five minutes.
+- A zero is said, shown and sent to braille without a sign: "0", never "-0", also when a small negative number rounds to it.
+- The explorer calls the whole dataset by its file's name, or a function by its expression, instead of "quick".
+- A quick spec plays a column of any name, such as `Temp (°C)`, `co2 ppm`, `2nd` or `温度`: in "Choose what to hear", the command line, Python and the Rust API. Before, it failed with `SNR-SPEC-012`, because the track was given the column's name as its ID. The explorer, the text description and the messages say the column's own name.
+- When "Choose what to hear" cannot make a sound, it stays open, says why in words and leaves the project as it was. Before, it closed and an error code was all there was.
 - Rust API: in a Monitoring Score of a live stream, a configured alarm now sounds on a glide or an audification too. Before, only a series of notes sounded one (F-265).
 - The play key, Ctrl+Shift+Space (Cmd+Shift+Space on macOS), now plays and pauses while a button has the focus. Before, the button took it and nothing happened.
 - Hiding a live stream's notices now keeps them in the announcement log, as documented. Before, they were lost.

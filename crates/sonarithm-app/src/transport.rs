@@ -24,7 +24,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use sonarithm_audaxis::announce::{Announcement, Delivery};
+use sonarithm_audaxis::announce::{Announcement, Class, Delivery};
 use sonarithm_audio::{
     AudioBackend, CpalBackend, DeviceInfo, NullBackend, NullConfig, Player, PlayerEvent,
     StreamConfig,
@@ -51,6 +51,10 @@ use crate::streams::{LiveStreams, StreamAction};
 
 /// How often the control thread services the player.
 const TICK: Duration = Duration::from_millis(10);
+
+/// The longest the sound of a live stream waits for "Listening live" to be said, in
+/// milliseconds. A proposal (INFER): the text takes about this long at the default rate.
+const START_LIMIT_MS: u64 = 4_000;
 
 /// The period of clock anchors while playing (06 §9).
 const ANCHOR_PERIOD: Duration = Duration::from_secs(2);
@@ -186,9 +190,9 @@ enum Message {
     StreamList(Reply<Vec<crate::ipc::StreamInfo>>),
     StreamReader(String, Reply<sonarithm_stream::TableReader>),
     StreamRows(String, Reply<(sonarithm_stream::TableReader, Arrivals)>),
-    Live(Option<u64>, Reply<TransportState>),
+    Live(Option<LiveStart>, Reply<TransportState>),
     LiveScore(u64, Arc<Score>, Vec<LiveAlarm>, u64),
-    LiveNotice(u64, IpcError),
+    LiveFailed(u64, String),
     Unplug,
     Shutdown,
 }
@@ -309,9 +313,10 @@ impl Transport {
         self.ask(|reply| Message::StreamRows(id, reply))
     }
 
-    /// Enters live mode for worker `session`, or leaves it (`None`), which pauses.
-    pub(crate) fn live(&self, session: Option<u64>) -> Result<TransportState, IpcError> {
-        self.ask(|reply| Message::Live(session, reply))
+    /// Starts listening to a stream, or ends it (`None`). Either way what was loaded is
+    /// unloaded, so nothing of it can sound as if it were something else.
+    pub(crate) fn live(&self, start: Option<LiveStart>) -> Result<TransportState, IpcError> {
+        self.ask(|reply| Message::Live(start, reply))
     }
 
     /// The channel live worker `session` sends its Scores and notices through.
@@ -371,9 +376,8 @@ pub(crate) struct LiveFeed {
 }
 
 impl LiveFeed {
-    /// The newest window's Score, on the stream's timeline, without the series the
-    /// explorer's filters took out; with its configured alarms and its first row's number
-    /// in the stream.
+    /// The newest window's Score, on the stream's timeline, with its configured alarms and
+    /// its first row's number in the stream.
     pub(crate) fn score(&self, score: Score, alarms: Vec<LiveAlarm>, first_row: u64) {
         let _ = self.sender.send(Message::LiveScore(
             self.session,
@@ -383,9 +387,9 @@ impl LiveFeed {
         ));
     }
 
-    /// A problem to tell the user about (`SNR-APP-074`).
-    pub(crate) fn notice(&self, error: IpcError) {
-        let _ = self.sender.send(Message::LiveNotice(self.session, error));
+    /// The newest window cannot be compiled (`SNR-APP-074`): why, in words.
+    pub(crate) fn failed(&self, problem: String) {
+        let _ = self.sender.send(Message::LiveFailed(self.session, problem));
     }
 }
 
@@ -412,13 +416,42 @@ struct Model {
     speed: f64,
     loop_range: Option<LoopSpan>,
     device: Option<String>,
-    /// The live worker session being followed.
-    live: Option<u64>,
+    /// The live stream that is listened to.
+    live: Option<Listening>,
     /// Underruns reported by players already closed, and in all.
     xruns_closed: u64,
     xruns: u64,
     /// The compiled Score's tracks the loaded Score leaves out (B03-T09).
     excluded_tracks: Vec<String>,
+}
+
+/// What starts listening to a live stream.
+#[derive(Clone, Debug)]
+pub(crate) struct LiveStart {
+    /// The worker's session, whose Scores are taken.
+    pub(crate) session: u64,
+    /// The stream's ID.
+    pub(crate) stream: String,
+    /// Whether to play as soon as the first window comes (A11Y-15: the user asked for it).
+    pub(crate) play: bool,
+}
+
+/// Listening to a live stream ("Listen live", ADR-0017).
+#[derive(Clone, Debug)]
+struct Listening {
+    session: u64,
+    stream: String,
+    /// The sound has not started yet. With a transport that is `playing`, it starts by
+    /// itself; Pause, Stop and Stop all audio cancel that (A11Y-15).
+    waiting: bool,
+    /// "Listening live" is being said: the sound starts when that ends, or at this time.
+    starting: Option<u64>,
+    /// "Listening live" was said.
+    said: bool,
+    /// The stream has had no new data for a while, and that was said.
+    quiet: bool,
+    /// The last problem with a window, so each is said once.
+    problem: Option<String>,
 }
 
 struct Control<B: AudioBackend, F: Fn() -> B> {
@@ -529,9 +562,8 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             device: self.model.device.clone(),
             live: self.model.live.is_some(),
             live_band: self.live_band(),
-            // Part B ("Listen live") fills these; the types come first.
-            live_stream: None,
-            live_waiting: false,
+            live_stream: self.model.live.as_ref().map(|live| live.stream.clone()),
+            live_waiting: self.model.status == PlaybackStatus::Playing && self.waiting(),
             xruns: self.model.xruns,
             muted: self.config.sonification_muted,
             excluded_tracks: self.model.excluded_tracks.clone(),
@@ -541,6 +573,8 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     fn handle(&mut self, message: Message) {
         match message {
             Message::Load(score, excluded, instruments) => {
+                // Another Score, or project, ends listening.
+                self.stop_listening();
                 // Set first: `load` sends a clock anchor, which carries the exclusions.
                 self.model.excluded_tracks = excluded;
                 self.instruments = instruments;
@@ -601,25 +635,23 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             Message::StreamRows(id, reply) => {
                 let _ = reply.send(self.streams.rows(&id));
             }
-            Message::Live(session, reply) => {
-                self.model.live = session;
-                self.alarms.clear();
-                if session.is_none() {
-                    let _ = self.act(Action::Pause);
+            Message::Live(start, reply) => {
+                match start {
+                    Some(start) => self.start_listening(start),
+                    None => self.stop_listening(),
                 }
-                self.anchor();
                 let _ = reply.send(Ok(self.state()));
             }
             Message::LiveScore(session, score, alarms, first_row) => {
-                if self.model.live == Some(session) {
+                if self.follows(session) {
                     self.live_score(score);
                     // Also when the Score was not taken: its alarms are true all the same.
                     self.alarms.window(alarms, first_row);
                 }
             }
-            Message::LiveNotice(session, error) => {
-                if self.model.live == Some(session) {
-                    self.sink.emit(Event::LiveNotice { error });
+            Message::LiveFailed(session, problem) => {
+                if self.follows(session) {
+                    self.live_problem(problem, "A live window did not compile");
                 }
             }
             Message::Unplug => {
@@ -642,8 +674,6 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
 
     fn load(&mut self, score: Option<Arc<Score>>) {
         self.close();
-        self.model.live = None;
-        self.alarms.clear();
         self.score = score;
         let duration = self.duration();
         if self.score.is_none() {
@@ -659,6 +689,164 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             self.model.loop_range = None;
         }
         self.anchor();
+    }
+
+    /// Whether worker `session`'s Scores are the ones to play.
+    fn follows(&self, session: u64) -> bool {
+        self.model
+            .live
+            .as_ref()
+            .is_some_and(|live| live.session == session)
+    }
+
+    /// Whether the sound of a live stream has not started yet.
+    fn waiting(&self) -> bool {
+        self.model.live.as_ref().is_some_and(|live| live.waiting)
+    }
+
+    /// Unloads everything, at the start of a stream's timeline.
+    fn unload(&mut self) {
+        self.close();
+        self.score = None;
+        self.instruments = Instruments::new();
+        self.alarms.clear();
+        self.model.status = PlaybackStatus::Stopped;
+        self.model.position_s = 0.0;
+        // A live stream has one speed and no loop.
+        self.model.speed = 1.0;
+        self.model.loop_range = None;
+        // A filter belongs to the Score it was set on.
+        self.model.excluded_tracks.clear();
+    }
+
+    /// Starts listening: nothing sounds until the first window has come.
+    fn start_listening(&mut self, start: LiveStart) {
+        self.unload();
+        if start.play {
+            self.model.status = PlaybackStatus::Playing;
+        }
+        if !self.streams.has_rows(&start.stream) {
+            let name = self.streams.name(&start.stream);
+            self.say(
+                "stream-live-waiting",
+                &Args::new().text("stream", name),
+                Class::Status,
+            );
+        }
+        self.model.live = Some(Listening {
+            session: start.session,
+            stream: start.stream,
+            waiting: true,
+            starting: None,
+            said: false,
+            quiet: false,
+            problem: None,
+        });
+        self.anchor();
+    }
+
+    /// Ends listening, if there is any, and says so. The connection stays open.
+    fn stop_listening(&mut self) {
+        let Some(live) = self.model.live.take() else {
+            return;
+        };
+        self.unload();
+        let name = self.streams.name(&live.stream);
+        self.say(
+            "stream-live-stopped",
+            &Args::new().text("stream", name),
+            Class::Status,
+        );
+        self.anchor();
+    }
+
+    /// Starts the sound of a stream whose first window has come: "Listening live" is said
+    /// first, and the sound waits for its end, up to [`START_LIMIT_MS`] (A11Y-20).
+    fn start_sound(&mut self, now: u64) {
+        let ready = self.model.status == PlaybackStatus::Playing && self.score.is_some();
+        let Some(live) = self.model.live.as_mut().filter(|live| live.waiting) else {
+            return;
+        };
+        if !ready {
+            live.starting = None;
+            return;
+        }
+        if !live.said {
+            live.said = true;
+            live.starting = Some(now + START_LIMIT_MS);
+            let name = self.streams.name(&live.stream);
+            let args = Args::new().text("stream", name).number("seconds", LAG);
+            self.say("stream-live-started", &args, Class::Status);
+            return;
+        }
+        if live.starting.is_some_and(|limit| now < limit) && self.sequencer.speech_end_ms() > now {
+            return;
+        }
+        live.waiting = false;
+        live.starting = None;
+        if let Err(error) = self.play() {
+            self.model.status = PlaybackStatus::Paused;
+            let now = self.now_ms();
+            self.sequencer.push(
+                Announcement::error(error.message.clone(), error.message.clone()),
+                now,
+            );
+            self.sink.emit(Event::AudioFailed { error });
+        }
+        self.anchor();
+    }
+
+    /// Says once that the stream that is listened to has no new data: not while it is
+    /// paused or disconnected, which is said by itself, nor before its first row.
+    fn say_when_quiet(&mut self) {
+        let playing = self.model.status == PlaybackStatus::Playing;
+        let Some(live) = self.model.live.as_mut() else {
+            return;
+        };
+        let quiet = playing && self.streams.ran_dry(&live.stream);
+        let news = quiet && !live.quiet;
+        live.quiet = quiet;
+        if news {
+            let name = self.streams.name(&live.stream);
+            self.say(
+                "stream-live-quiet",
+                &Args::new().text("stream", name),
+                Class::Stream,
+            );
+        }
+    }
+
+    /// A window that cannot be played: reported to the host, and said as an error once.
+    /// What came before goes on.
+    fn live_problem(&mut self, problem: String, what: &str) {
+        self.sink.emit(Event::LiveNotice {
+            error: IpcError::new(&codes::LIVE_COMPILE, format!("{what}: {problem}")),
+        });
+        let before = if self.score.is_some() { "yes" } else { "no" };
+        let Some(live) = self.model.live.as_mut() else {
+            return;
+        };
+        if live.problem.as_ref() == Some(&problem) {
+            return;
+        }
+        live.problem = Some(problem.clone());
+        let args = Args::new().text("problem", problem).text("before", before);
+        self.announce_audio("stream-live-failed", &args);
+    }
+
+    /// Queues the catalogue's `key` as an announcement of `class`.
+    fn say(&mut self, key: &str, args: &Args, class: Class) {
+        let Some(text) = self
+            .localizer
+            .as_ref()
+            .and_then(|localizer| localizer.format(key, args).ok())
+        else {
+            return;
+        };
+        let mut announcement = Announcement::status(text.clone(), text);
+        announcement.class = class;
+        let now = self.now_ms();
+        self.sequencer.push(announcement, now);
     }
 
     fn configure(&mut self, config: OutputConfig) {
@@ -695,6 +883,8 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     fn act(&mut self, action: Action) -> Result<TransportState, IpcError> {
         match action {
             Action::State => self.refresh(),
+            // The sound of a stream starts with its first window ([`Control::start_sound`]).
+            Action::Play if self.waiting() => self.model.status = PlaybackStatus::Playing,
             Action::Play => self.play()?,
             Action::Pause => {
                 self.refresh();
@@ -703,6 +893,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                     self.model.status = PlaybackStatus::Paused;
                 }
             }
+            Action::Stop if self.model.live.is_some() => self.stop_listening(),
             Action::Stop => {
                 self.send(Command::Stop);
                 self.model.status = PlaybackStatus::Stopped;
@@ -725,6 +916,12 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             }
             Action::Seek(seconds) => self.seek(seconds)?,
             Action::SeekBy(delta) => self.seek_by(delta)?,
+            Action::Speed(_) | Action::Loop(Some(_)) if self.model.live.is_some() => {
+                return Err(IpcError::new(
+                    &codes::NOT_WHILE_LIVE,
+                    "A live stream plays at its own speed and has no loop. Stop listening live first.",
+                ));
+            }
             Action::Speed(speed) => {
                 if !(SPEED_RANGE.0..=SPEED_RANGE.1).contains(&speed) {
                     return Err(IpcError::new(
@@ -1141,7 +1338,8 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     /// `2 × LAG` to `LAG / 4` before the end; `None` outside live mode. Reported in
     /// `TransportState.liveBand`, so a seek can stay inside it (B06-T06).
     fn live_band(&self) -> Option<LiveBand> {
-        self.model.live?;
+        self.model.live.as_ref()?;
+        self.score.as_ref()?;
         let duration = self.duration();
         Some(LiveBand {
             start_s: (duration - 2.0 * LAG).max(0.0),
@@ -1153,7 +1351,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     /// the newest data, from `2 × LAG` to `LAG / 4` before the end: `LAG` before the end.
     /// `None` inside the band or outside live mode.
     fn live_target(&self, position: f64) -> Option<f64> {
-        self.model.live?;
+        self.model.live.as_ref()?;
         let duration = self.duration();
         let target = (duration - LAG).max(0.0);
         let band = self.live_band()?;
@@ -1171,19 +1369,18 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                 // The next window comes within a second.
                 Err(sonarithm_audio::PlayerError::SwapBusy) => return,
                 Err(err) => {
-                    self.sink.emit(Event::LiveNotice {
-                        error: IpcError::new(
-                            &codes::LIVE_COMPILE,
-                            format!("A live window could not be planned: {err}."),
-                        ),
-                    });
+                    self.live_problem(err.to_string(), "A live window could not be planned");
                     return;
                 }
             }
         }
         self.score = Some(score);
+        if let Some(live) = self.model.live.as_mut() {
+            live.problem = None;
+        }
         self.refresh();
-        let target = if self.model.status == PlaybackStatus::Playing {
+        // The first sound finds its own place.
+        let target = if self.model.status == PlaybackStatus::Playing && !self.waiting() {
             self.live_target(self.model.position_s)
         } else {
             Some((self.duration() - LAG).max(0.0))
@@ -1196,6 +1393,14 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             }
             self.anchor();
         }
+    }
+
+    /// Whether something sounds now. A live stream does not while its first window is on its
+    /// way, nor when it has run dry: the playhead has come to the end of what has arrived.
+    fn sounding(&self) -> bool {
+        let live = self.model.live.as_ref();
+        self.model.status == PlaybackStatus::Playing
+            && live.is_none_or(|live| !live.waiting && self.model.position_s < self.duration())
     }
 
     /// Speaks and logs a device change or loss in words (HS-05). Device loss is one of the
@@ -1225,6 +1430,8 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             reason = "milliseconds since the thread started, far below 2^52"
         )]
         let now_s = Seconds(now as f64 / 1_000.0);
+        self.start_sound(now);
+        self.say_when_quiet();
         // What is for the log only, after what is spoken in the same step.
         let mut logged = Vec::new();
         for announcement in self.streams.tick(now_s) {
@@ -1234,8 +1441,11 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                 logged.push(announcement);
             }
         }
-        let playing = self.model.status == PlaybackStatus::Playing;
-        let playhead = (playing && self.model.live.is_some()).then_some(self.model.position_s);
+        // Status and stream messages wait only while something sounds (keyboard §9.2, item 3).
+        let playing = self.sounding();
+        let listening = self.model.status == PlaybackStatus::Playing
+            && self.model.live.as_ref().is_some_and(|live| !live.waiting);
+        let playhead = listening.then_some(self.model.position_s);
         // The alarms to be spoken in this step, by their order in the queue.
         let mut alarms = BTreeMap::new();
         for alarm in self.alarms.due(playhead) {
@@ -1342,8 +1552,6 @@ fn position(frames: Frames, rate: SampleRate) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use sonarithm_audaxis::announce::Class;
-
     use super::*;
 
     /// A control thread's state on the null backend, without its thread.
@@ -1378,6 +1586,19 @@ mod tests {
             .any(|output| matches!(output, crate::speech::Output::Deliver(_)))
     }
 
+    /// Listening to stream `s1`, whose sound has started.
+    fn listening() -> Listening {
+        Listening {
+            session: 1,
+            stream: "s1".to_owned(),
+            waiting: false,
+            starting: None,
+            said: true,
+            quiet: false,
+            problem: None,
+        }
+    }
+
     /// A control thread's state that monitors a live stream, playing at 4 s, and what it
     /// sends to the host.
     fn monitoring() -> (
@@ -1387,9 +1608,13 @@ mod tests {
         let sink = crate::CollectingSink::new();
         let mut control = null_control();
         control.sink = Arc::new(sink.clone());
-        control.model.live = Some(1);
+        control.model.live = Some(listening());
         control.model.status = PlaybackStatus::Playing;
         control.model.position_s = 4.0;
+        // Longer than the tests play, so the stream does not run dry.
+        let mut score = Score::clone(control.score.as_ref().unwrap());
+        score.header.duration = Seconds(100.0);
+        control.score = Some(Arc::new(score));
         control.speak();
         (control, sink)
     }
@@ -1577,7 +1802,7 @@ mod tests {
     #[test]
     fn b06_t06_live_seeks_stay_in_the_reported_band() {
         let mut control = null_control();
-        control.model.live = Some(1);
+        control.model.live = Some(listening());
         let band = control.state().live_band.unwrap();
         let state = control.act(Action::Seek(1.9)).unwrap();
         assert_eq!(state.position_s, band.end_s);

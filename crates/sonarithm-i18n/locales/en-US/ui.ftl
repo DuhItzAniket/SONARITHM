@@ -1078,6 +1078,13 @@ ui-quick-ready =
         [one] Ready to play: { $field }, { $duration }, with { $warnings } warning.
        *[other] Ready to play: { $field }, { $duration }, with { $warnings } warnings.
     }
+# In the dialog, which stays open: $cause is the app core's sentence, and $restored whether
+# the project still has the spec it had.
+ui-quick-failed =
+    { $restored ->
+        [yes] The sound could not be made, and nothing was changed. { $cause }
+       *[no] The sound could not be made. { $cause }
+    }
 ui-quick-no-data = No data is open yet. Open a data file or make a new function first.
 ui-quick-no-numbers = Nothing in { $name } can be heard: it has no field with numbers.
 ui-quick-one-field = Only { $field } in { $name } holds numbers. A second field with numbers or dates is needed to play it along.

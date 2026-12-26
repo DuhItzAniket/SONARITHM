@@ -82,7 +82,14 @@ export function quickText(
       description: "A line chart overview: time along x, pitch for y.",
       data: { source: { kind: "dataset", id: dataset } },
       substrate: { time: { field: x, pace: { pointsPerSecond: 3 } } },
-      tracks: [{ id: y, mark: "tone", channels: { pitch: { field: y } } }],
+      // A track ID has rules that a column's name need not follow, such as "Temp (°C)".
+      tracks: [
+        {
+          id: TRACK_ID.test(y) ? y : "value",
+          mark: "tone",
+          channels: { pitch: { field: y } },
+        },
+      ],
       ...(isFunction
         ? { analysis: { detect: ["critical-points"], cue: "earcon" } }
         : {}),
@@ -91,6 +98,9 @@ export function quickText(
     2,
   );
 }
+
+/** What a track ID may be (`SNR-SPEC-012`). */
+const TRACK_ID = /^[A-Za-z][\w-]{0,63}$/;
 
 /** The ID of the open dataset a spec reads, or `null`. */
 export function datasetOf(text: string): string | null {
@@ -167,6 +177,16 @@ export function validate(
     );
   }
   tracks.forEach((track: unknown, index) => {
+    const id = isObject(track) ? track.id : undefined;
+    if (typeof id === "string" && !TRACK_ID.test(id)) {
+      out.push(
+        diagnostic(
+          "SNR-SPEC-012",
+          `Track ID "${id}" is invalid. Start with a letter and use only letters, digits, \`_\` and \`-\`, up to 64 characters.`,
+          `/tracks/${String(index)}/id`,
+        ),
+      );
+    }
     const channels =
       isObject(track) && isObject(track.channels) ? track.channels : {};
     for (const [channel, value] of Object.entries(channels)) {

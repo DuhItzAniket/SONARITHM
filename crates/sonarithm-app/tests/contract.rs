@@ -135,6 +135,8 @@ fn requests(dir: &TempDir) -> Vec<Value> {
         json!({ "command": "live_start", "args": { "stream": "s1" } }),
         json!({ "command": "live_stop" }),
         json!({ "command": "spec_set", "args": { "text": spec } }),
+        // Listening unloaded the Score that the export below renders.
+        json!({ "command": "compile" }),
         json!({ "command": "stream_hide", "args": { "id": "s1" } }),
         json!({ "command": "stream_pause", "args": { "id": "s1" } }),
         json!({ "command": "stream_set", "args": { "id": "s1", "paused": true, "hidden": true } }),

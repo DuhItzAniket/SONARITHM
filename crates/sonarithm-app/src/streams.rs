@@ -386,6 +386,28 @@ impl LiveStreams {
             .collect()
     }
 
+    /// The name of stream `id` as the user knows it.
+    pub(crate) fn name(&self, id: &str) -> String {
+        self.names.get(id).cloned().unwrap_or_else(|| id.to_owned())
+    }
+
+    /// Whether stream `id` has rows.
+    pub(crate) fn has_rows(&self, id: &str) -> bool {
+        self.streams.get(id).is_some_and(|live| {
+            let rows = live
+                .connection
+                .read(sonarithm_stream::StreamTable::next_seq);
+            rows.is_some_and(|rows| rows > 0)
+        })
+    }
+
+    /// Whether stream `id` is connected and had data, and none has come for a while.
+    pub(crate) fn ran_dry(&self, id: &str) -> bool {
+        self.streams
+            .get(id)
+            .is_some_and(|live| live.arrivals.ran_dry())
+    }
+
     /// Whether `alarm`, whose earcon has sounded at `now`, is spoken, or only logged while
     /// its condition stays on. This is the only way an alarm is announced, so none is said
     /// twice: the streams themselves make no alarm events.
@@ -442,11 +464,7 @@ impl LiveStreams {
     /// The announcement for a notice, from the `stream-*` messages.
     fn announcement(&self, notice: &Notice) -> Option<Announcement> {
         let localizer = self.localizer.as_ref()?;
-        let name = self
-            .names
-            .get(&notice.stream)
-            .cloned()
-            .unwrap_or_else(|| notice.stream.clone());
+        let name = self.name(&notice.stream);
         let args = Args::new()
             .text("stream", name)
             .text("detail", notice.detail.clone());

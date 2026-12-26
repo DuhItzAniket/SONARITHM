@@ -1,0 +1,678 @@
+// SPDX-FileCopyrightText: 2026 SONARITHM contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Listening to a live stream ("Listen live"; ADR-0017): one test for each finding of the
+//! design's §3 and of its two reviews. The number in a name is the finding's; `x` marks one
+//! found while the nine were checked. The stream follows a local file, so nothing touches
+//! the network, and the output is the silent device.
+
+#![allow(
+    clippy::panic,
+    reason = "tests; clippy treats their helpers as non-test code"
+)]
+
+use std::io::Write as _;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use sonarithm_core::{Score, ScoreEvent};
+
+use crate::ipc::{Event, IpcError};
+use crate::testing::TempDir;
+use crate::{App, AppConfig, AudioOutput, CollectingSink};
+
+/// How long a test waits for something that comes within a second or two.
+const LIMIT: Duration = Duration::from_secs(12);
+
+struct Live {
+    app: App,
+    sink: CollectingSink,
+    dir: TempDir,
+    file: PathBuf,
+}
+
+impl Live {
+    /// An app that follows an empty file as stream `s1`.
+    fn new(label: &str) -> Self {
+        let dir = TempDir::new(label);
+        let sink = CollectingSink::new();
+        let config = AppConfig::new(dir.path().join("config")).with_audio(AudioOutput::null());
+        let app = App::new(config, Arc::new(sink.clone())).unwrap();
+        let file = dir.path().join("live.ndjson");
+        std::fs::write(&file, "").unwrap();
+        let mut live = Self {
+            app,
+            sink,
+            dir,
+            file,
+        };
+        let offer = live.ok(&json!({ "command": "stream_offer",
+            "args": { "transport": "tail", "path": live.file } }));
+        live.ok(&json!({ "command": "stream_connect", "args": { "token": offer["token"] } }));
+        // A followed file is read from its end, so rows count once it is open.
+        live.wait("the stream does not connect", |live| {
+            let list = live.command("stream_list");
+            (list["streams"][0]["connection"] == "connected").then_some(())
+        });
+        live
+    }
+
+    fn send(&mut self, request: &Value) -> Result<Value, IpcError> {
+        self.app.dispatch_json(&request.to_string())
+    }
+
+    fn ok(&mut self, request: &Value) -> Value {
+        self.send(request)
+            .unwrap_or_else(|err| panic!("{request} failed: {err}"))
+    }
+
+    fn command(&mut self, command: &str) -> Value {
+        self.ok(&json!({ "command": command }))
+    }
+
+    /// Opens a CSV of `day` and `temp`, a level of 5, and compiles a spec that plays it.
+    fn open_and_compile_a_file(&mut self) {
+        let csv = self.dir.path().join("old.csv");
+        std::fs::write(&csv, "day,temp\n0,5\n1,5\n2,5\n3,5\n4,5\n5,5\n").unwrap();
+        self.ok(&json!({ "command": "dataset_open", "args": { "path": csv } }));
+        self.spec(
+            &json!({ "kind": "dataset", "id": "d1" }),
+            &json!({}),
+            "temp",
+        );
+        assert_eq!(self.command("compile")["ok"], true);
+        assert_eq!(self.state()["loaded"], true);
+    }
+
+    /// Sets a spec that plays `field` of `source`, with `time` as its time section.
+    fn spec(&mut self, source: &Value, time: &Value, field: &str) {
+        let spec = json!({
+            "specVersion": "0.1",
+            "data": { "source": source },
+            "substrate": { "time": time },
+            "tracks": [{ "id": field, "mark": "tone", "channels": { "pitch": { "field": field } } }]
+        });
+        self.ok(&json!({ "command": "spec_set", "args": { "text": spec.to_string() } }));
+    }
+
+    /// Sets a spec that plays `temp` of the stream, 20 rows a second.
+    fn stream_spec(&mut self) {
+        let source = json!({ "kind": "stream", "transport": "tail", "path": "live.ndjson" });
+        self.spec(
+            &source,
+            &json!({ "pace": { "pointsPerSecond": 20 } }),
+            "temp",
+        );
+    }
+
+    fn start(&mut self, play: bool) -> Value {
+        self.ok(&json!({ "command": "live_start", "args": { "stream": "s1", "play": play } }))
+    }
+
+    /// Adds rows `from..to` of `{ day, temp }`.
+    fn rows(&self, from: u32, to: u32, temp: impl Fn(u32) -> f64) {
+        let mut out = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&self.file)
+            .unwrap();
+        let text: Vec<String> = (from..to)
+            .map(|day| format!("{}\n", json!({ "day": day, "temp": temp(day) })))
+            .collect();
+        out.write_all(text.concat().as_bytes()).unwrap();
+    }
+
+    fn state(&mut self) -> Value {
+        self.command("transport_state")
+    }
+
+    fn loaded(&self) -> Option<Arc<Score>> {
+        self.app.transport.loaded()
+    }
+
+    /// Waits until `done`, and fails after [`LIMIT`] saying `what` did not happen.
+    fn wait<T>(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> Option<T>) -> T {
+        let start = Instant::now();
+        loop {
+            if let Some(found) = done(self) {
+                return found;
+            }
+            assert!(
+                start.elapsed() < LIMIT,
+                "{what}: {}, said {:?}",
+                self.state(),
+                self.said()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Waits for a window with a note of the stream.
+    fn window(&mut self) -> Arc<Score> {
+        self.wait("no live window", |live| {
+            live.loaded().filter(|score| !notes(score).is_empty())
+        })
+    }
+
+    /// What was announced: the text, and whether it was spoken.
+    fn said(&self) -> Vec<(String, bool)> {
+        self.sink
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Announcement(info) => Some((info.speech, !info.muted)),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// Each note's row and pitch.
+fn notes(score: &Score) -> Vec<(u64, f64)> {
+    score
+        .tracks
+        .iter()
+        .flat_map(|track| &track.events)
+        .filter_map(|event| match event {
+            ScoreEvent::Note(note) => Some((note.src?.row, note.pitch.0)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Finding 1: starting to listen unloads the old Score, so Play before the first row waits
+/// and plays nothing of it.
+#[test]
+fn listen_live_1_nothing_of_the_old_score_sounds() {
+    let mut live = Live::new("live-1");
+    live.open_and_compile_a_file();
+    live.stream_spec();
+    let state = live.start(false);
+    assert_eq!(
+        (&state["live"], &state["liveStream"], &state["loaded"]),
+        (&json!(true), &json!("s1"), &json!(false)),
+        "{state}"
+    );
+    assert!(live.loaded().is_none(), "the old Score is unloaded");
+    let state = live.command("transport_play");
+    assert_eq!(
+        (&state["status"], &state["liveWaiting"]),
+        (&json!("playing"), &json!(true)),
+        "{state}"
+    );
+    live.rows(0, 60, f64::from);
+    live.window();
+    live.wait("it does not play", |live| {
+        let state = live.state();
+        (state["status"] == "playing" && state["liveWaiting"] == false).then_some(())
+    });
+}
+
+/// Finding 1 and B05's review, A11Y-15: `play` starts the sound with the first window. Pause,
+/// Stop and Stop all audio cancel it while it waits, so nothing sounds later by itself.
+#[test]
+fn listen_live_1_a_start_that_waits_can_be_cancelled() {
+    for cancel in ["transport_pause", "transport_stop", "stop_all"] {
+        let mut live = Live::new(&format!("live-1-{cancel}"));
+        live.stream_spec();
+        let state = live.start(true);
+        assert_eq!(
+            (&state["status"], &state["liveWaiting"]),
+            (&json!("playing"), &json!(true)),
+            "{state}"
+        );
+        live.command(cancel);
+        live.rows(0, 60, f64::from);
+        std::thread::sleep(Duration::from_millis(1_800));
+        let state = live.state();
+        assert_ne!(state["status"], "playing", "{cancel}: {state}");
+        assert_eq!(state["liveWaiting"], false, "{cancel}: {state}");
+    }
+}
+
+/// Finding 2: with the spec the setup writes, a value keeps its pitch from one window to the
+/// next, although the window's own values change.
+#[test]
+fn listen_live_2_a_value_keeps_its_pitch_across_windows() {
+    let mut live = Live::new("live-2");
+    live.ok(
+        &json!({ "command": "spec_live", "args": { "stream": "s1", "sound":
+        { "y": "temp", "time": null, "domain": [0, 100], "events": false } } }),
+    );
+    live.start(false);
+    // Row 0 has the value 50 among values near it; later rows are far away.
+    live.rows(0, 5, |day| 50.0 + f64::from(day));
+    let first = notes(&live.window())[0].1;
+    live.rows(5, 10, |day| if day == 9 { 50.0 } else { 95.0 });
+    let later = live.wait("no second window", |live| {
+        let score = live.loaded()?;
+        let notes = notes(&score);
+        notes.iter().find(|(row, _)| *row == 9).copied()
+    });
+    assert!((first - later.1).abs() < 1e-6, "{first} then {}", later.1);
+}
+
+/// Found while checking finding 2: a field's name can hold what a track ID cannot, such as a
+/// space or a unit in brackets. The setup's spec is valid all the same.
+#[test]
+fn listen_live_x_any_field_name_can_be_heard() {
+    for (index, field) in ["Temp (°C)", "co2 ppm", "2nd", "温度", "echometric.insights"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut live = Live::new(&format!("live-name-{index}"));
+        let mut out = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&live.file)
+            .unwrap();
+        for value in 0..40 {
+            writeln!(out, "{}", json!({ field: value })).unwrap();
+        }
+        live.ok(
+            &json!({ "command": "spec_live", "args": { "stream": "s1", "sound":
+            { "y": field, "time": null, "domain": [0, 100], "events": false } } }),
+        );
+        live.start(false);
+        live.window();
+    }
+}
+
+/// Finding 3: without a time field the spec's window counts rows at the spec's pace, so a
+/// window compiles a bounded number of them.
+#[test]
+fn listen_live_3_a_window_without_a_time_field_is_bounded() {
+    let mut live = Live::new("live-3");
+    let source = json!({ "kind": "stream", "transport": "tail", "path": "live.ndjson",
+        "window": { "s": 5 } });
+    live.spec(
+        &source,
+        &json!({ "pace": { "pointsPerSecond": 20 } }),
+        "temp",
+    );
+    live.start(false);
+    live.rows(0, 2_000, |day| f64::from(day % 7));
+    let score = live.window();
+    assert_eq!(notes(&score).len(), 100, "5 s at 20 rows a second");
+}
+
+/// Finding 5: while listening, Pause says "Paused." and no value of other data.
+#[test]
+fn listen_live_5_pause_says_no_value_of_other_data() {
+    let mut live = Live::new("live-5");
+    live.open_and_compile_a_file();
+    live.stream_spec();
+    live.start(true);
+    live.rows(0, 60, f64::from);
+    live.window();
+    live.command("transport_pause");
+    let paused = live.wait("Pause says nothing", |live| {
+        live.said()
+            .into_iter()
+            .map(|(text, _)| text)
+            .find(|text| text.starts_with("Paused"))
+    });
+    assert_eq!(paused.trim_end_matches('.'), "Paused");
+}
+
+/// Findings 6 and 7: Stop, and `live_stop`, end listening and unload the last window. A
+/// window that comes later changes nothing, and the connection stays open.
+#[test]
+fn listen_live_6_and_7_stop_ends_listening_and_unloads() {
+    for stop in ["transport_stop", "live_stop"] {
+        let mut live = Live::new(&format!("live-6-{stop}"));
+        live.stream_spec();
+        live.start(true);
+        live.rows(0, 60, f64::from);
+        live.window();
+        live.command(stop);
+        live.rows(60, 120, f64::from);
+        std::thread::sleep(Duration::from_millis(1_500));
+        let state = live.state();
+        assert_eq!(
+            (&state["live"], &state["loaded"], &state["status"]),
+            (&json!(false), &json!(false), &json!("stopped")),
+            "{stop}: {state}"
+        );
+        assert_eq!(state["positionS"], 0.0, "{stop}: {state}");
+        let streams = live.command("stream_list");
+        assert_eq!(streams["streams"][0]["connection"], "connected", "{stop}");
+    }
+}
+
+/// Finding 8: a compile checks a stream spec against the rows received and does not end
+/// listening; before any row has come it is fine and has no Score.
+#[test]
+fn listen_live_8_a_compile_checks_a_stream_spec() {
+    let mut live = Live::new("live-8");
+    live.stream_spec();
+    let report = live.command("compile");
+    assert_eq!(
+        (&report["ok"], &report["score"]),
+        (&json!(true), &json!(null))
+    );
+    live.start(false);
+    live.rows(0, 60, f64::from);
+    live.window();
+    let report = live.command("compile");
+    assert_eq!(report["ok"], true, "{report}");
+    assert!(!report["score"].is_null(), "{report}");
+    assert_eq!(live.state()["live"], true, "listening goes on");
+
+    let source = json!({ "kind": "stream", "transport": "tail", "path": "live.ndjson" });
+    live.spec(
+        &source,
+        &json!({ "pace": { "pointsPerSecond": 20 } }),
+        "load",
+    );
+    let report = live.command("compile");
+    assert_eq!(
+        report["ok"], false,
+        "the stream has no field load: {report}"
+    );
+    assert_eq!(live.state()["live"], true, "and what was heard goes on");
+}
+
+/// B05's and PLOTSONA's reviews: a compile of any other spec that fails while listening ends
+/// live mode properly. Before, the worker was gone and the transport said it was live.
+#[test]
+fn listen_live_8_a_failed_compile_leaves_live_mode() {
+    let mut live = Live::new("live-8-failed");
+    live.open_and_compile_a_file();
+    live.stream_spec();
+    live.start(true);
+    live.rows(0, 60, f64::from);
+    live.window();
+    live.spec(
+        &json!({ "kind": "dataset", "id": "d1" }),
+        &json!({}),
+        "nothing",
+    );
+    assert_eq!(live.command("compile")["ok"], false);
+    let state = live.state();
+    assert_eq!(
+        (&state["live"], &state["liveStream"], &state["loaded"]),
+        (&json!(false), &json!(null), &json!(false)),
+        "{state}"
+    );
+}
+
+/// Finding 9: a window that cannot be compiled is said, as an error, once.
+#[test]
+fn listen_live_9_a_window_that_fails_is_said_once() {
+    let mut live = Live::new("live-9");
+    let source = json!({ "kind": "stream", "transport": "tail", "path": "live.ndjson" });
+    live.spec(
+        &source,
+        &json!({ "pace": { "pointsPerSecond": 20 } }),
+        "load",
+    );
+    live.start(true);
+    live.rows(0, 60, f64::from);
+    let failures = |live: &Live| -> usize {
+        live.said()
+            .iter()
+            .filter(|(text, spoken)| *spoken && text.starts_with("Live sound: "))
+            .count()
+    };
+    live.wait("the failure is not said", |live| {
+        (failures(live) > 0).then_some(())
+    });
+    live.rows(60, 120, f64::from);
+    std::thread::sleep(Duration::from_millis(2_200));
+    assert_eq!(failures(&live), 1, "{:?}", live.said());
+}
+
+/// A tenth: a time field that starts again from 0, as after a sensor restarts, must not
+/// freeze the timeline. The rows after it get their own place, after the ones before.
+#[test]
+fn listen_live_x_a_time_that_starts_again_plays_on() {
+    let mut live = Live::new("live-10");
+    let source = json!({ "kind": "stream", "transport": "tail", "path": "live.ndjson",
+        "window": { "s": 30 } });
+    let time = json!({ "field": "day", "pace": { "secondsPerUnit": 0.1 } });
+    live.spec(&source, &time, "temp");
+    live.start(true);
+    live.rows(100, 160, f64::from);
+    live.window();
+    let before = live.state()["durationS"].as_f64().unwrap();
+    // The restarted sensor counts from 0. Its rows are the newest, so they are at the end of
+    // the timeline; sorted by their times they would lie before the old ones, unheard until
+    // the sensor's clock had caught up.
+    live.rows(0, 30, f64::from);
+    let (end, last) = live.wait("the new rows are not at the end", |live| {
+        let score = live.loaded()?;
+        let last = score
+            .tracks
+            .iter()
+            .flat_map(|track| &track.events)
+            .rev()
+            .find_map(|event| match event {
+                ScoreEvent::Note(note) => Some((note.t.0 + note.dur.0, note.pitch.0)),
+                _ => None,
+            })?;
+        (score.header.duration.0 > before + 1.0).then_some((score.header.duration.0, last))
+    });
+    assert!((last.0 - end).abs() < 1e-6, "the last note ends the window");
+    assert!(
+        end < before + 4.0,
+        "{end} s after {before} s: no gap for the lost clock"
+    );
+    // Only the new rows are in it, from 0 to 29.
+    let score = live.loaded().unwrap();
+    assert_eq!(notes(&score).len(), 30);
+}
+
+/// PLOTSONA's review: a filter set on an earlier Score does not leave a stream's track of
+/// the same name out.
+#[test]
+fn listen_live_an_old_filter_does_not_silence_a_stream() {
+    let mut live = Live::new("live-filter");
+    live.open_and_compile_a_file();
+    for verb in [
+        json!({ "verb": "landmark", "landmark": "filters" }),
+        json!({ "verb": "into" }),
+        json!({ "verb": "activate" }),
+    ] {
+        live.ok(&json!({ "command": "nav_move", "args": { "verb": verb } }));
+    }
+    assert_eq!(live.state()["excludedTracks"], json!(["temp"]));
+    live.stream_spec();
+    let state = live.start(false);
+    assert_eq!(state["excludedTracks"], json!([]), "{state}");
+    live.rows(0, 60, f64::from);
+    live.window();
+}
+
+/// PLOTSONA's and B05's reviews: while listening, the old Score gives no tone, the explorer
+/// does not read it, and it is not exported as if it were what is heard.
+#[test]
+fn listen_live_nothing_reads_the_old_score() {
+    let mut live = Live::new("live-old-score");
+    live.open_and_compile_a_file();
+    live.stream_spec();
+    live.start(false);
+    let refused = |live: &mut Live, request: Value| -> String {
+        let err = live.send(&request).unwrap_err();
+        assert!(err.message.contains("live"), "a plain reason: {err}");
+        err.code
+    };
+    for step in ["next", "activate"] {
+        let moved =
+            live.ok(&json!({ "command": "nav_move", "args": { "verb": { "verb": step } } }));
+        assert_eq!(
+            (&moved["outcome"], &moved["reason"], &moved["cue"]),
+            (&json!("invalid"), &json!("liveMonitoring"), &json!(false)),
+            "{moved}"
+        );
+    }
+    live.command("nav_where");
+    live.wait("the explorer does not say why", |live| {
+        let said = live.said();
+        (said
+            .iter()
+            .filter(|(text, _)| text.contains("while you listen live"))
+            .count()
+            == 3)
+            .then_some(())
+    });
+    let to = live.dir.path().join("out.wav");
+    let export = json!({ "command": "export_render", "args": { "options": { "path": to } } });
+    refused(&mut live, export);
+    assert!(!to.exists());
+    // A move in the table is still a move; it only gives no tone.
+    let moved = live.ok(&json!({ "command": "cursor_set",
+        "args": { "dataset": "d1", "row": 2, "origin": "table" } }));
+    assert_eq!(moved["row"], 2);
+    // The first tone would open the output.
+    assert_eq!(
+        live.state()["device"],
+        Value::Null,
+        "no tone of the old Score"
+    );
+}
+
+/// The design's §6: a live stream has one speed and no loop; asking for another is refused.
+#[test]
+fn listen_live_has_one_speed_and_no_loop() {
+    let mut live = Live::new("live-speed");
+    live.open_and_compile_a_file();
+    live.ok(&json!({ "command": "transport_set_speed", "args": { "speed": 2.0 } }));
+    live.stream_spec();
+    let state = live.start(false);
+    assert_eq!(state["speed"], 1.0, "{state}");
+    for request in [
+        json!({ "command": "transport_set_speed", "args": { "speed": 2.0 } }),
+        json!({ "command": "transport_set_loop", "args": { "range": { "startS": 0.0, "endS": 1.0 } } }),
+    ] {
+        let err = live.send(&request).unwrap_err();
+        assert!(err.message.contains("live"), "{err}");
+    }
+    assert_eq!(live.state()["speed"], 1.0);
+}
+
+/// The design's §6: stopping the stream that is heard ends listening.
+#[test]
+fn listen_live_stopping_the_stream_ends_listening() {
+    let mut live = Live::new("live-stream-stop");
+    live.stream_spec();
+    live.start(true);
+    live.rows(0, 60, f64::from);
+    live.window();
+    live.ok(&json!({ "command": "stream_stop", "args": { "id": "s1" } }));
+    let state = live.state();
+    assert_eq!(
+        (&state["live"], &state["loaded"]),
+        (&json!(false), &json!(false)),
+        "{state}"
+    );
+}
+
+/// A compile the user did not ask for, as after a chart's correction, cannot end listening:
+/// the session's spec is the stream's, and its compile only checks it.
+#[test]
+fn listen_live_a_compile_of_the_session_never_ends_listening() {
+    let mut live = Live::new("live-unasked");
+    live.stream_spec();
+    // Sent before the UI has heard that listening started.
+    live.start(true);
+    assert_eq!(live.command("compile")["ok"], true);
+    let state = live.state();
+    assert_eq!(
+        (&state["live"], &state["liveWaiting"]),
+        (&json!(true), &json!(true))
+    );
+    live.rows(0, 60, f64::from);
+    live.window();
+}
+
+/// The design's §7 and B05's review: what is said, in order. "Listening live" comes before
+/// the first sound, which waits for it; nothing polite talks over the sound; and it all is
+/// said once.
+#[test]
+fn listen_live_says_what_happens() {
+    let mut live = Live::new("live-says");
+    live.stream_spec();
+    live.start(true);
+    let said = |live: &Live, start: &str| -> usize {
+        live.said()
+            .iter()
+            .filter(|(text, spoken)| *spoken && text.starts_with(start))
+            .count()
+    };
+    live.wait("nothing says that it waits", |live| {
+        (said(live, "Waiting for data from live.ndjson") == 1).then_some(())
+    });
+    live.rows(0, 60, f64::from);
+    live.wait("the start is not said", |live| {
+        (said(
+            live,
+            "Listening live to live.ndjson, about 2 seconds behind",
+        ) == 1)
+            .then_some(())
+    });
+    let state = live.state();
+    assert_eq!(
+        state["liveWaiting"], true,
+        "the sound waits for the words: {state}"
+    );
+    live.wait("the sound does not start", |live| {
+        (live.state()["liveWaiting"] == false).then_some(())
+    });
+    // It runs dry, and after ten seconds without data that is said, once.
+    live.wait("nothing says that no data comes", |live| {
+        (said(live, "No new data from live.ndjson") == 1).then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(1_500));
+    live.command("live_stop");
+    live.wait("the end is not said", |live| {
+        (said(live, "Stopped listening to live.ndjson") == 1).then_some(())
+    });
+    for text in ["Waiting", "Listening", "No new data", "Stopped"] {
+        assert_eq!(said(&live, text), 1, "{text}: {:?}", live.said());
+    }
+}
+
+/// B05's review: a pause of the stream is its own news, so "No new data" does not follow it.
+#[test]
+fn listen_live_a_paused_stream_is_not_called_quiet() {
+    let mut live = Live::new("live-paused-stream");
+    live.stream_spec();
+    live.start(true);
+    live.rows(0, 60, f64::from);
+    live.window();
+    live.ok(&json!({ "command": "stream_pause", "args": { "id": "s1" } }));
+    std::thread::sleep(Duration::from_millis(11_500));
+    let said = live.said();
+    assert!(
+        !said.iter().any(|(text, _)| text.starts_with("No new data")),
+        "{said:?}"
+    );
+}
+
+/// Speech off: the same texts are logged and not spoken, the sound does not wait for them,
+/// and a window that fails is spoken all the same.
+#[test]
+fn listen_live_with_speech_off_only_a_failure_is_spoken() {
+    let mut live = Live::new("live-speech-off");
+    live.ok(&json!({ "command": "modality_toggle", "args": { "modality": "speech" } }));
+    let source = json!({ "kind": "stream", "transport": "tail", "path": "live.ndjson" });
+    live.spec(
+        &source,
+        &json!({ "pace": { "pointsPerSecond": 20 } }),
+        "load",
+    );
+    live.start(true);
+    live.rows(0, 60, f64::from);
+    live.wait("the failure is not said", |live| {
+        live.said()
+            .iter()
+            .any(|(text, spoken)| *spoken && text.starts_with("Live sound"))
+            .then_some(())
+    });
+    let said = live.said();
+    let waiting = said
+        .iter()
+        .find(|(text, _)| text.starts_with("Waiting for data"));
+    assert_eq!(waiting.map(|(_, spoken)| *spoken), Some(false), "{said:?}");
+}

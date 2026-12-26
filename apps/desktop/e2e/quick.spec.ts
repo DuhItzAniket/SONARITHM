@@ -330,8 +330,79 @@ test("b03_t09_with_speech_off_the_result_is_only_logged_but_a_failure_is_said", 
   });
   await run(page, TITLE);
   await expect(make(page)).toBeFocused();
+  const before = await specText(page);
   await page.keyboard.press("Enter");
-  await expect(polite(page)).toContainText("Spec applied, not compiled");
+  // An alert is read whatever Speech is; the dialog keeps the choice and the focus.
+  await expect(dialog(page).getByRole("alert")).toHaveText(
+    /The sound could not be made, and nothing was changed\. The log scale has a value/,
+  );
+  await expect(make(page)).toBeFocused();
+  expect(await specText(page)).toBe(before);
+});
+
+test("a_failure_keeps_the_dialog_and_another_try_works", async ({
+  page,
+  browserName,
+}) => {
+  await start(page);
+  await openFile(page, "C:/data/temps.csv");
+  await page.evaluate(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILE_ERROR__", 1);
+  });
+  await run(page, TITLE);
+  await expect(make(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  const alert = dialog(page).getByRole("alert");
+  await expect(alert).toContainText("nothing was changed");
+  // Plain words: no code, and none of the spec's own terms from Apply.
+  await expect(alert).not.toContainText(/SNR-|Spec applied/);
+  await expect(make(page)).toBeFocused();
+  expect(await specText(page)).toBeNull();
+  await expectNoSeriousViolations(page, browserName);
+  await page.evaluate(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILE_ERROR__", 0);
+  });
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(polite(page)).toContainText("Ready to play: temperature");
+});
+
+test("columns_are_offered_and_said_by_the_names_the_file_gives_them", async ({
+  page,
+}) => {
+  await start(page);
+  await openFile(page, "C:/data/rooms.csv");
+  const names = ["Temp (°C)", "co2 ppm", "2nd", "温度", "column_6"];
+  for (const name of names) {
+    await run(page, TITLE);
+    await expect(make(page)).toBeFocused();
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Shift+Tab");
+    const value = dialog(page).getByRole("button", { name: /Value/ });
+    await expect(value).toBeFocused();
+    await page.keyboard.press("Enter");
+    const list = page.getByRole("listbox");
+    await expect(list.getByRole("option", { selected: true })).toBeFocused();
+    // Each once, by its name; the unit is not said twice.
+    expect(await list.getByRole("option").allTextContents()).toEqual(names);
+    await page.keyboard.press("Home");
+    for (let i = 0; i < names.indexOf(name); i++) {
+      await page.keyboard.press("ArrowDown");
+    }
+    await expect(list.getByRole("option", { name, exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(list).toHaveCount(0);
+    await expect(value).toBeFocused();
+    await expect(make(page)).toHaveAccessibleDescription(
+      new RegExp(
+        `^Plays ${name.replace(/[()]/g, "\\$&")} along time, from rooms`,
+      ),
+    );
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+    await expect(make(page)).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(polite(page)).toContainText(`Ready to play: ${name}, `);
+  }
 });
 
 for (const [place, open] of [

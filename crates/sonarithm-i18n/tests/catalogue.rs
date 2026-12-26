@@ -119,6 +119,8 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("side", "above")
         .text("stream", "13")
         .text("event", "14")
+        .text("problem", "17")
+        .text("before", "yes")
         .text("condition", "15")
         .text("device", "16")
         .text("paused", "yes")
@@ -177,6 +179,7 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("action", "pause")
         // Choose what to hear: whether it replaces a spec.
         .text("replaces", "yes")
+        .text("restored", "yes")
 }
 
 #[test]

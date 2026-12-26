@@ -1046,6 +1046,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-266 · After a sensor restarts, a live stream's new data would have been silent until its clock caught up
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved on `c05-live-core`
+- **Statement:** a live window is sorted by the stream's time field. When a sensor restarts and counts from 0 again, its new rows sorted before the old ones, far behind the playhead, so they were unheard until the new clock had passed the old one's last value.
+- **Fix:** a time more than 5 seconds before the latest one starts a new clock. The rows since then follow the ones before on the timeline. The 5 seconds are a proposal (INFER).
+- **Evidence:** the test `listen_live_x_a_time_that_starts_again_plays_on`. Its first version passed on the old code, because the timeline did grow; it now checks that the newest row is at the end.
+- **Evidence level / confidence:** EV-C / Moderate: one constructed stream, no real sensor
+- **Affects:** B06-T07, FR-005
+- **Papers:** none
+
 ### F-265 · A configured alarm on a glide or an audification makes no sound and no text
 
 - **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** accessibility (monitoring) · **Status:** resolved on 2026-12-26 on `c05-glide-alarms`, confirmed by a run first: the alarm of a glide was only a landmark. An alarm whose detector was not in `analysis.detect` was silent too, and now warns (`SNR-SPEC-048`). Still silent: an alarm on an audification whose filter leaves gaps (C05-T13)
@@ -1861,12 +1871,13 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-291 · The desktop app could open data but not make a sound from it, and the mock host hid this
 
-- **Date:** 2026-12-26 · **Phase:** B05, C03 · **Type:** engineering (integration gap, test method) · **Status:** resolved in the UI and the mock host; not yet checked in the built app
+- **Date:** 2026-12-26 · **Phase:** B05, C03 · **Type:** engineering (integration gap, test method) · **Status:** resolved, and checked in the built app; what that check found is listed below
 - **Statement:** The app core makes a first spec with `spec_quick`, but no UI code ever sent it. After opening a CSV or a function, a person could not play or explore it unless they wrote a JSON spec by hand. Play was disabled with no reason that a screen reader could reach, the explorer's keys did nothing silently, and three texts named a "Quick spec" command that did not exist. Chart files were not affected: they bring their own spec.
 - **Why the tests passed:** the mock host was more generous than the app core. It played and explored any dataset, and reached a function's critical points, without a compiled spec. T-18's test passed in this way, and F-290's "resolved" and its changelog entry relied on it. The author of that entry (this lane) made the mistake.
 - **The fix:** "Choose what to hear" (keyboard §5.15). The mock host now refuses what the app core refuses, with its codes: play, seek and loop (`SNR-APP-004`), explore (`SNR-APP-090`), export and compile without a spec. 20 of the 248 Chromium tests that were run then failed: T-18 now goes through the dialog, and the others (braille, explorer, export, cursor, points) declare a session that starts with a chosen sound.
 - **Found on the way, open:** (1) `spec_quick` needs two number or date fields, so a table of text months and one number column has no first sound. (2) Undo, Redo, the Inspector's edits and the calculator's Apply do not compile, so Play keeps the old sound; nothing says so. The audification calculator even says "Track a now plays at speed-up k …" after such an edit.
 - **Lesson:** a mock that succeeds where the real host refuses hides exactly the missing step. A mock host needs the refusals before the successes.
+- **Checked in the built app (2026-12-26, a Windows debug build of 18d88003):** by keyboard, over WebView2's debugging port. A CSV with dates, one with text and gaps, one without numbers, a function, replace and Undo, save, close, reopen and play all work: the app core's playhead moves on a real device, and the explorer's values are the file's. The mock host had hidden three more faults: (3) a column name that is no valid track ID, such as "Temp (°C)", made no sound (`SNR-SPEC-012`), and the dialog closed on it with an error code; it now stays open, undoes the edit and says why, and the mock has such names; (4) a function's sound is 335 seconds long, its 1,000 samples at 3 a second; (5) the explorer says "-0" at a zero. (3)'s cause, (4) and (5) are the app core's.
 - **Evidence:** `apps/desktop/e2e/quick.spec.ts`; `apps/desktop/test/quick.test.ts`; the refusals in `crates/sonarithm-app/src/transport.rs::require_score` and `src/app/nav.rs`
 - **Evidence level / confidence:** EV-C / Strong for the gap (read from the code; no UI call existed); the fix is tested against the mock host only
 - **Affects:** B05, C03-T08c, T-18, v0.4.0, NFR-12

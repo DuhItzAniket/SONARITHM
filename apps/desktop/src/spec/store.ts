@@ -12,6 +12,7 @@ import type {
   PatchOp,
   SpecEffective,
   SpecPatchResult,
+  SpecState,
 } from "@sonarithm/ipc";
 import { IpcFailure } from "@sonarithm/ipc";
 
@@ -76,6 +77,17 @@ export type ApplyOutcome =
   /** The spec was set (and is undoable), but the compile could not run. */
   | { readonly kind: "appliedNotCompiled"; readonly error: IpcError }
   | { readonly kind: "notApplied"; readonly error: IpcError };
+
+/** What "Choose what to hear" did. */
+export type QuickOutcome =
+  | { readonly kind: "made"; readonly report: CompileReport }
+  | {
+      readonly kind: "failed";
+      /** Why, in the app core's words. */
+      readonly cause: string;
+      /** Whether the session has the spec it had before. */
+      readonly restored: boolean;
+    };
 
 /** What compiling the applied spec again did (F-246). */
 export type Recompiled =
@@ -243,24 +255,37 @@ export class SpecStore {
 
   /**
    * The app core's spec for one value of an open dataset along another field (`spec_quick`,
-   * one undoable edit), then compiled, as {@link apply} does with a text.
+   * one undoable edit), then compiled. When no sound can be made of it, the edit is undone:
+   * a person who chose fields and got no sound still has the spec they had.
    */
   async quick(choice: {
     readonly dataset: string;
     readonly x: string;
     readonly y: string;
-  }): Promise<ApplyOutcome> {
-    let text: string | null;
+  }): Promise<QuickOutcome> {
+    let reply: SpecState;
     try {
-      ({ text } = await this.client.call({
+      reply = await this.client.call({
         command: "spec_quick",
         args: { ...choice },
-      }));
-      this.setText(text);
+      });
     } catch (error) {
-      return { kind: "notApplied", error: ipcError(error) };
+      return { kind: "failed", cause: ipcError(error).message, restored: true };
     }
-    return this.compileSet(text ?? "");
+    this.setText(reply.text);
+    const outcome = await this.compileSet(reply.text ?? "");
+    if (outcome.kind === "applied" && outcome.report.ok) {
+      return { kind: "made", report: outcome.report };
+    }
+    const cause =
+      outcome.kind === "applied"
+        ? (outcome.report.diagnostics.find((d) => d.severity === "error")
+            ?.message ?? "")
+        : outcome.error.message;
+    // The same spec as before was no edit, so there is none to undo.
+    const restored =
+      reply.undoToken === null || (await this.undo()).kind === "stepped";
+    return { kind: "failed", cause, restored };
   }
 
   /**
