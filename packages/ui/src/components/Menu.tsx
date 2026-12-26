@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { ReactNode } from "react";
+import { useState } from "react";
 import type {
   MenuItemProps as AriaMenuItemProps,
   MenuProps as AriaMenuProps,
@@ -31,10 +32,21 @@ export interface MenuButtonProps<T extends object> extends Omit<
 > {
   /** The trigger's visible label, which also names the menu. */
   readonly label: string;
+  /** `quiet` drops the fill and border, for a menu inside a toolbar ({@link Button}). */
+  readonly variant?: "default" | "quiet";
   /** Whether the menu is open, for a menu a command opens too (the explorer's Q). */
   readonly isOpen?: boolean;
   /** Called when the menu opens or closes. */
   readonly onOpenChange?: (isOpen: boolean) => void;
+  /**
+   * Why the menu cannot be opened now. The button keeps its place in the Tab order, so the
+   * reason can be found; pressing it calls `onPress` and opens nothing.
+   */
+  readonly unavailable?: {
+    /** The ID of the visible text that says why. */
+    readonly describedBy: string;
+    readonly onPress: () => void;
+  } | null;
 }
 
 /**
@@ -43,16 +55,36 @@ export interface MenuButtonProps<T extends object> extends Omit<
  */
 export function MenuButton<T extends object>({
   label,
+  variant = "default",
   isOpen,
   onOpenChange,
+  unavailable = null,
   ...menu
 }: MenuButtonProps<T>) {
+  // Always controlled: a press while the menu is unavailable must not open it later.
+  const [own, setOwn] = useState(false);
+  const open = unavailable === null && (isOpen ?? own);
+  const change = (next: boolean) => {
+    if (unavailable !== null) {
+      if (next) unavailable.onPress();
+      return;
+    }
+    setOwn(next);
+    onOpenChange?.(next);
+  };
   return (
-    <MenuTrigger
-      {...(isOpen === undefined ? {} : { isOpen })}
-      {...(onOpenChange === undefined ? {} : { onOpenChange })}
-    >
-      <AriaButton className={cx(styles.control)}>{label}</AriaButton>
+    <MenuTrigger isOpen={open} onOpenChange={change}>
+      <AriaButton
+        className={cx(styles.control, variant === "quiet" && styles.quiet)}
+        {...(unavailable === null
+          ? {}
+          : {
+              "aria-disabled": true,
+              "aria-describedby": unavailable.describedBy,
+            })}
+      >
+        {label}
+      </AriaButton>
       <Popover className={cx(overlays.popover)} placement="bottom start">
         <AriaMenu {...menu} aria-label={label} className={cx(overlays.menu)} />
       </Popover>

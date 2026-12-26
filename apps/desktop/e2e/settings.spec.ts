@@ -8,6 +8,8 @@ import { expect, test } from "@playwright/test";
 
 import type { Settings } from "@sonarithm/ipc";
 
+import { expectNoSeriousViolations } from "./axe.ts";
+
 interface Mock {
   settings(): Settings;
   changeSettings(part: Partial<Settings>): void;
@@ -68,6 +70,18 @@ test("a11y_10_braille_turned_on_in_preferences_stays_on_when_the_volume_changes"
   expect((await settings(page)).choices.braille).toBe(true);
 });
 
+/** Chooses a theme with the keyboard alone: Enter opens the list, a letter finds it. */
+async function chooseTheme(page: Page, dialog: Locator, name: string) {
+  await dialog.getByRole("button", { name: /Theme$/ }).focus();
+  await page.keyboard.press("Enter");
+  const list = page.getByRole("listbox", { name: /Theme$/ });
+  await expect(list).toBeVisible();
+  await page.keyboard.type(name);
+  await expect(list.getByRole("option", { name, exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(list).toHaveCount(0);
+}
+
 /** Each control of Preferences that saves, and the setting it saves. */
 const CONTROLS: readonly {
   readonly name: string;
@@ -105,6 +119,12 @@ const CONTROLS: readonly {
     read: (saved) => saved.gpu,
     saved: "highPerformance",
     windows: true,
+  },
+  {
+    name: "theme",
+    use: (page, dialog) => chooseTheme(page, dialog, "Light"),
+    read: (saved) => saved.theme,
+    saved: "light",
   },
   {
     name: "braille_cells",
@@ -241,4 +261,79 @@ test("a11y_10_a_toggle_right_after_shift_b_is_not_undone", async ({ page }) => {
   await expect
     .poll(async () => (await settings(page)).choices.braille)
     .toBe(true);
+});
+
+/** The page's background and the theme's own hint for native controls. */
+const look = (page: Page) =>
+  page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    return {
+      surface: style.getPropertyValue("--surface-0").trim(),
+      scheme: style.colorScheme,
+    };
+  });
+
+test("design_5_4_the_theme_is_chosen_by_keyboard_shown_at_once_and_kept", async ({
+  page,
+  browserName,
+}) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "system");
+  const system = await look(page);
+  expect(system.scheme).toBe("light");
+  const dialog = await preferences(page);
+  const surfaces = new Set<string>();
+  for (const [name, theme, scheme] of [
+    ["Dark", "dark", "dark"],
+    ["High contrast, light", "highContrastLight", "light"],
+    ["High contrast, dark", "highContrastDark", "dark"],
+    ["Light", "light", "light"],
+  ] as const) {
+    await chooseTheme(page, dialog, name);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const now = await look(page);
+    expect(now.scheme).toBe(scheme);
+    surfaces.add(now.surface);
+    await expect.poll(async () => (await settings(page)).theme).toBe(theme);
+    await expect(
+      dialog.getByRole("button", { name: /Theme$/ }),
+    ).toHaveAccessibleDescription(
+      "A Windows contrast theme always wins over this setting.",
+    );
+    await expectNoSeriousViolations(page, browserName);
+  }
+  expect(surfaces.size).toBe(4);
+  // Back to the system, which decides again.
+  await chooseTheme(page, dialog, "Same as the system");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "system");
+  expect(await look(page)).toEqual(system);
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect((await look(page)).scheme).toBe("dark");
+});
+
+test("design_5_4_the_saved_theme_is_there_after_a_start", async ({ page }) => {
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_THEME__", "highContrastDark");
+  });
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-theme",
+    "highContrastDark",
+  );
+});
+
+test("design_5_4_forced_colours_win_over_every_theme", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "WebKit has no forced colours");
+  const dialog = await preferences(page);
+  await page.emulateMedia({ forcedColors: "active" });
+  const forced = (await look(page)).surface;
+  for (const name of ["Light", "Dark", "High contrast, dark"]) {
+    await chooseTheme(page, dialog, name);
+    expect((await look(page)).surface).toBe(forced);
+  }
+  await page.emulateMedia({ forcedColors: "none" });
+  expect((await look(page)).surface).not.toBe(forced);
 });

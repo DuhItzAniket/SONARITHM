@@ -10,6 +10,9 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Added
 
+- A spec whose configured alarm can never sound, because `analysis.detect` does not name its detector, now warns (`SNR-SPEC-048`).
+- Theme: Preferences › Display lets you choose Light, Dark, High contrast light, High contrast dark or the same as the system. It changes at once and is kept. A Windows contrast theme always wins.
+- Playback speed: the transport toolbar has a Speed menu, from 0.25 to 4 times normal, and the chart explorer has Shift+Up and Shift+Down. The pitch stays the same, except for audified data, which plays higher when faster. While a live stream is heard, the speed cannot be changed, and the button says so.
 - App core: the configured alarms of a live stream are spoken, with what happened, the series and the value with its unit, also with speech off and for a series taken out in the explorer. While an alarm stays on it is spoken once; the repeats are in the announcement log. The desktop app has no control that starts live monitoring yet, so you cannot hear them there.
 - **Choose what to hear in the desktop app:** after you open a data file or make a function, "Choose what to hear…" in the File menu, the command palette, the Spec tab or the Inspector makes its first sound. Choose the value and the field to play it along, or press Enter to take the suggested ones. Opening a file now says this next step. Until there is a sound, Play and the chart explorer say why they do nothing.
 - Insight cues (C05-T04): a spec whose `analysis.detect` names an ECHOMETRIC detector (`extrema`, `outliers`, `changepoints`, `periodicity`, `trend-segments`) now plays a landmark earcon at each insight while the series plays, or speaks it with `"cue": "speech"`. `"cue": "none"` keeps them silent. Each insight is also a marker in the Score, with its rows and time, and is captioned once in an export's WebVTT file. Scores of specs that name these detectors change; other Scores do not.
@@ -84,6 +87,8 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 - A settings file that SONARITHM cannot use is no longer lost: it is kept as `settings.damaged.json` in the settings folder before the last good copy or the default settings replace it. A file that another program has locked is left alone.
 - With a settings file from a newer version of SONARITHM, or one that cannot be saved, you can again turn speech, sonification, braille and the highlight on and off and change every other setting. The changes last until SONARITHM closes, and the newer file is never written to. The desktop app does not show the notice that says so yet.
+- Rust API: in a Monitoring Score of a live stream, a configured alarm now sounds on a glide or an audification too. Before, only a series of notes sounded one (F-265).
+- The play key, Ctrl+Shift+Space (Cmd+Shift+Space on macOS), now plays and pauses while a button has the focus. Before, the button took it and nothing happened.
 - Hiding a live stream's notices now keeps them in the announcement log, as documented. Before, they were lost.
 - The Table tab says when rows cannot be read, with speech off too, and which row you are still on; pressing the key again tries again. If the table cannot be read at all, a Try again button is there. A sort that fails no longer shows as done.
 - Rust API: a Monitoring Score compiled from a live stream (`Sonarithm::compile_stream`) now has its background bed and its event and alarm earcons. They were left out of every compiled Score (F-262). You cannot hear them in the desktop app yet: it has no control that starts live monitoring.

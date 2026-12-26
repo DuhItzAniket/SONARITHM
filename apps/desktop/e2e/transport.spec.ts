@@ -82,3 +82,30 @@ test("b01_t05_toolbar_arrows_move_inside_and_tab_leaves", async ({ page }) => {
 
   expect(await seriousViolations(page)).toEqual([]);
 });
+
+test("a11y_05_the_play_key_plays_while_any_button_has_the_focus", async ({
+  page,
+}) => {
+  // After "Choose what to hear…" from the File menu, the focus is back on File. React Aria's
+  // buttons keep Space for themselves, whatever modifier is held.
+  await loadScore(page, 4);
+  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
+  const key = mac ? "Meta+Shift+Space" : "Control+Shift+Space";
+  const file = page.getByRole("button", { name: "File", exact: true });
+  await file.focus();
+  await page.keyboard.press(key);
+  const pause = toolbar(page).getByRole("button", { name: "Pause" });
+  await expect(pause).toBeVisible();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(file).toBeFocused();
+  // On Play itself it plays or pauses once, not twice.
+  await pause.focus();
+  await page.keyboard.press(key);
+  await expect(
+    toolbar(page).getByRole("button", { name: "Play" }),
+  ).toBeVisible();
+  // Space alone is still the button's.
+  await file.focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("menu")).toBeVisible();
+});

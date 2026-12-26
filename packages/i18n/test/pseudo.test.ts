@@ -117,6 +117,8 @@ function sampleArgs(style: string): MessageArgs {
     track: "31",
     // The data table (B04-T05): the row a person is still on.
     row: { number: 3 },
+    // The playback speed (FR-050).
+    speed: { number: 1.5 },
     // The spec editor (B05-T03).
     errors: { number: 2 },
     warnings: { number: 1 },

@@ -73,10 +73,6 @@ const NO_SENDER: Readonly<Record<string, Unreached>> = {
   ),
   live_start: gap("B06-T06", "A live stream cannot be heard."),
   live_stop: gap("B06-T06", "Follows live_start."),
-  transport_set_speed: gap(
-    "B01-T05",
-    "FR-050: playback cannot be made slower or faster.",
-  ),
   settings_notices: gap(
     "B01-T08",
     "What happened to the settings at the start waits in the app core and is never shown: a damaged file, one from a newer version, or keys that were refused.",

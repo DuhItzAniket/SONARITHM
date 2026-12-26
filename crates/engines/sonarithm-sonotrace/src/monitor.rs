@@ -32,7 +32,7 @@ use sonarithm_core::diagnostic::Diagnostic;
 use sonarithm_core::engine::{
     Annotation, CompileContext, CompileError, ContextProvider, SpecFragment,
 };
-use sonarithm_core::score::{Mode, TrackRole};
+use sonarithm_core::score::{MarkerKind, Mode, TrackRole};
 use sonarithm_core::{
     AnalyzerId, Breakpoint, Cents, Db, Earcon, EarconKind, EngineId, Glide, InstrumentRef, RowRef,
     Score, ScoreEvent, ScoreTrack, Seconds, TrackId,
@@ -251,6 +251,11 @@ fn bright_share(curve: &[Breakpoint], end: f64) -> f64 {
 
 /// The events of `annotations`: each at the time of the first data note of its first
 /// row, with the salience its detector's configured alarm gives (`low` when none does).
+///
+/// Where no note plays that row, as on a glide or an audification, only a configured alarm
+/// is an event: it is at the time of its insight's marker, because an alarm is never left
+/// out (F-265; RFC-0009 §3, first amendment 2026-12-26). Any other insight keeps its
+/// landmark there.
 #[must_use]
 pub fn events(
     score: &Score,
@@ -260,7 +265,12 @@ pub fn events(
     annotations
         .iter()
         .filter_map(|annotation| {
-            let t = score
+            let configured = alarms
+                .iter()
+                .find(|(detector, _)| detector_name(*detector) == annotation.source.as_str())
+                .map(|(_, salience)| *salience);
+            let alarm = configured == Some(Salience::High);
+            let played = score
                 .tracks
                 .iter()
                 .filter(|track| track.role == TrackRole::Data)
@@ -272,15 +282,16 @@ pub fn events(
                         .map(|_| note.t),
                     _ => None,
                 })
-                .min_by(|a, b| a.0.total_cmp(&b.0))?;
-            let configured = alarms
-                .iter()
-                .find(|(detector, _)| detector_name(*detector) == annotation.source.as_str())
-                .map(|(_, salience)| *salience);
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            let t = match played {
+                Some(t) => t,
+                None if alarm => marked(score, annotation)?,
+                None => return None,
+            };
             let salience = configured.unwrap_or(Salience::Low);
             let range = annotation.range;
             Some(
-                MonitorEvent::new(t, salience, configured == Some(Salience::High))
+                MonitorEvent::new(t, salience, alarm)
                     .at_row(RowRef {
                         table: range.table,
                         generation: range.generation,
@@ -290,6 +301,21 @@ pub fn events(
             )
         })
         .collect()
+}
+
+/// The time of `annotation`'s insight marker, which the compiler puts at its first row on
+/// whatever plays it (RFC-0009 §2).
+fn marked(score: &Score, annotation: &Annotation) -> Option<Seconds> {
+    score
+        .markers
+        .iter()
+        .find(|marker| {
+            marker.kind == MarkerKind::Insight
+                && marker.src == Some(annotation.range)
+                && marker.label == annotation.label
+                && marker.track == annotation.track
+        })
+        .map(|marker| marker.t)
 }
 
 /// The alarms `spec` configures (`playback.monitor.alarms`), as [`events`] takes them.

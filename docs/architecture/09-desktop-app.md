@@ -132,7 +132,7 @@ The UI calls an `IpcTransport` interface (`invoke`, `subscribe`, `binary`). The 
 - `useTransport` runs one machine per connection: it asks for `transport_state` once, then follows the `clock` channel.
 - The top bar's `TransportBar` has Play/Pause, Stop and Loop: one Tab stop with arrows inside. The buttons are disabled until a Score is loaded. Stop stays enabled while one is loaded, so pressing it never drops the focus.
 - Play/Pause, Stop and Loop are commands (`transport.playPause`, `transport.stop` with Escape in the explorer, and `transport.loop`, unbound), so the palette reaches them.
-- Seek and speed are intents of the machine; their controls come with the explorer (B03-T09) and the rate steps of keyboard §5.3.
+- Seek and speed are intents of the machine. Speed has a menu in the toolbar and the commands of keyboard §5.3; the machine reports each answer (`sped`), so a refusal is said too.
 
 **As built (B04-T02): the dense layer.**
 
