@@ -61,6 +61,7 @@ import {
   specRecompiler,
 } from "../spec/recompile.ts";
 import { SpecStore } from "../spec/store.ts";
+import { showTheme } from "./theme.ts";
 import { DiscardDialog } from "../project/DiscardDialog.tsx";
 import { FileMenu } from "../project/FileMenu.tsx";
 import { nothingYet } from "../quick/model.ts";
@@ -377,7 +378,9 @@ export function App({
     let live = true;
     client.call({ command: "settings_get" }).then(
       (settings) => {
-        if (live) setAutoComplete(settings.editor.autoComplete);
+        if (!live) return;
+        setAutoComplete(settings.editor.autoComplete);
+        showTheme(settings.theme);
       },
       () => undefined,
     );
@@ -941,6 +944,7 @@ export function App({
         onKeysChange={reloadKeys}
         onSaved={(settings) => {
           setAutoComplete(settings.editor.autoComplete);
+          showTheme(settings.theme);
         }}
         braille={braille}
         onEffective={showEffective}

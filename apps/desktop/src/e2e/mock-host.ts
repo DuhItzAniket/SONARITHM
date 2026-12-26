@@ -75,7 +75,10 @@ let settings: Settings = {
     volumeDb: 0,
     calibratedLatencyS: {},
   },
-  theme: "system",
+  // A test sets `window.__SONARITHM_MOCK_THEME__` for a theme saved before the start.
+  theme:
+    (Reflect.get(window, "__SONARITHM_MOCK_THEME__") as
+      Settings["theme"] | undefined) ?? "system",
   verbosity: "terse",
   modalities: {
     sonification: true,
