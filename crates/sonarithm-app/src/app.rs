@@ -23,8 +23,8 @@ use crate::ipc::StreamOfferInfo;
 use crate::ipc::{
     ChannelLimitsInfo, CompileReport, ConceptInfo, Counts, DatasetSummary, DefaultInfo,
     DeviceSummary, DiagnosticInfo, Event, ExportRequest, ExportResult, FieldSummary, HistoryState,
-    IpcError, JobKind, PROTOCOL_VERSION, PlaybackStatus, Reply, Request, ScoreInfo, SpecEffective,
-    SpecPatchResult, SpecState, TrackInfo,
+    IpcError, JobKind, PROTOCOL_VERSION, PlaybackStatus, ProjectSummary, Reply, Request, ScoreInfo,
+    SpecEffective, SpecPatchResult, SpecState, TrackInfo,
 };
 use crate::jobs::{Failure, JobQueue, Output, Work};
 use crate::settings::{Settings, SettingsStore};
@@ -39,6 +39,7 @@ pub(crate) mod cue;
 mod cursor;
 mod functions;
 mod modalities;
+mod mode;
 mod nav;
 mod points;
 mod profiles;
@@ -60,6 +61,9 @@ pub struct AppConfig {
     pub speaker: Option<SpeakerSource>,
     /// Opens approved live streams (ADR-0012): `sonarithm_stream::connect` by default.
     pub streams: StreamConnector,
+    /// The shortest gap between two autosaves: 30 s (RFC-0002 §8), shorter in tests.
+    #[doc(hidden)]
+    pub autosave_gap: Duration,
 }
 
 impl AppConfig {
@@ -72,7 +76,16 @@ impl AppConfig {
             data_dir: None,
             speaker: None,
             streams: StreamConnector::default(),
+            autosave_gap: crate::autosave::AUTOSAVE_GAP,
         }
+    }
+
+    /// The same configuration with another gap between autosaves (tests).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_autosave_gap(mut self, gap: Duration) -> Self {
+        self.autosave_gap = gap;
+        self
     }
 
     /// The same configuration with another stream connector, such as a recording one in a
@@ -105,17 +118,33 @@ impl AppConfig {
     }
 }
 
+/// How the project stores a dataset (RFC-0002 §15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stored {
+    /// Copied into the project file.
+    Embedded,
+    /// Linked to the file it came from.
+    Linked,
+}
+
 /// An open dataset.
 struct Open {
     summary: DatasetSummary,
     bundle: DataBundle,
     /// The canonical file it was read from, if any: what a saved project links.
     origin: Option<PathBuf>,
+    /// How the project stores it, as opened or last saved; `None` while it is new to the
+    /// project (RFC-0002 §15).
+    stored: Option<Stored>,
     /// For a dataset read from a chart: its corrections (C02-T06).
     chart: Option<corrections::ChartState>,
-    /// For a dataset sampled from a function: its definition (C03-T08). Projects cannot
-    /// save it yet (`SNR-APP-089`).
+    /// For a dataset sampled from a function: its definition (C03-T08), which a project
+    /// saves instead of its samples (RFC-0002 §12).
     function: Option<sonarithm::FunctionSpec>,
+    /// That function's summary and critical points, once computed: `function_open` fills
+    /// it, and `function_info` fills it on first use for a function reopened from a project,
+    /// so a function is sampled once per open, not once per query (#520 review).
+    function_info: Option<crate::ipc::FunctionInfo>,
     /// For data read from a file, the file's size and SHA-256 when it was read: what a
     /// saved link records (format 1.2, RFC-0008 §6).
     file: Option<crate::project::LinkedFile>,
@@ -156,12 +185,18 @@ pub struct App {
     raster: raster::Sessions,
     spec: Option<String>,
     compiled: Option<Compiled>,
+    /// The compiled Score's prepared instruments (C04-T04), read once per compile and
+    /// handed to the transport with every load.
+    instruments: crate::transport::Instruments,
+    /// The instrument warnings last said, so a recompile does not repeat them (C04-T04).
+    instrument_notice: String,
     history: History<Snapshot>,
     tiles: TileCache,
     config_dir: PathBuf,
-    data_dir: PathBuf,
     project: projects::ProjectState,
-    autosaves: crate::project::Autosaves,
+    /// The project as `project_changed` last sent it (ADR-0017).
+    project_sent: ProjectSummary,
+    autosaves: crate::autosave::Autosaver,
     /// The live worker while playback follows a stream (B06-T07).
     live: Option<crate::live::LiveWorker>,
     next_live: u64,
@@ -197,9 +232,10 @@ impl App {
             data_dir,
             speaker,
             streams: connector,
+            autosave_gap,
         } = config;
         let data_dir = data_dir.unwrap_or_else(|| config_dir.clone());
-        let autosaves = crate::project::Autosaves::new(data_dir.join("autosave"));
+        let autosaves = crate::autosave::Autosaver::spawn(data_dir.join("autosave"), autosave_gap)?;
         let mut store = SettingsStore::new(config_dir.clone());
         let loaded = store.load();
         for error in loaded.notices {
@@ -216,7 +252,7 @@ impl App {
             .with_navigation()
             .build()
             .unwrap_or_else(|_| Sonarithm::new());
-        let app = Self {
+        let mut app = Self {
             snr,
             connector,
             localizer: Localizer::new(LOCALE).ok(),
@@ -232,11 +268,13 @@ impl App {
             raster: raster::Sessions::default(),
             spec: None,
             compiled: None,
+            instruments: crate::transport::Instruments::new(),
+            instrument_notice: String::new(),
             history: History::default(),
             tiles: TileCache::new(crate::views::TILE_CACHE),
             config_dir,
-            data_dir,
             project: projects::ProjectState::new(),
+            project_sent: ProjectSummary::default(),
             autosaves,
             live: None,
             next_live: 1,
@@ -244,6 +282,8 @@ impl App {
             jobs,
             transport,
         };
+        // Nothing has changed yet: the first `project_changed` is of a real change.
+        app.project_sent = app.project_info();
         // The active profile's speech preferences (ADR-0020 §3).
         app.transport.configure(app.output_config())?;
         // A reserved binding edited into the active profile's file is said once (#513).
@@ -251,10 +291,23 @@ impl App {
         Ok(app)
     }
 
-    /// Ends the session cleanly: the autosaves go (RFC-0002 §8). Dropping the app without
-    /// this is what a crash looks like, and the next start offers the autosaves.
+    /// Ends the session cleanly, once the user has saved or chosen not to: its autosaves go
+    /// (RFC-0002 §15). Those of an earlier session stay until the user answers. Dropping the
+    /// app without this is what a crash looks like, and the next start offers the autosaves.
     pub fn shutdown(self) {
         self.autosaves.discard();
+    }
+
+    /// Ends a session the user was not asked about: the page did not answer, or the system
+    /// is signing out (ADR-0017 "Project state, saving and closing"). Work that is not saved
+    /// is autosaved and kept for the next start to offer; with none, this is
+    /// [`App::shutdown`].
+    pub fn leave(self) {
+        if self.unsaved_work() {
+            self.autosaves.flush();
+        } else {
+            self.autosaves.discard();
+        }
     }
 
     /// Runs one command (the command bus). Every session, transport, export, history,
@@ -270,6 +323,7 @@ impl App {
         if reply.is_ok() {
             self.sync_cursor();
         }
+        self.sync_project();
         reply
     }
 
@@ -334,11 +388,17 @@ impl App {
             | Request::CorrectionsImport { .. }
             | Request::ChartPoints { .. }
             | Request::ChartPointEdit { .. }) => self.corrections_request(request),
+            Request::ProjectGet => Ok(self.project_summary()),
             Request::ProjectNew => Ok(self.project_new()),
             Request::ProjectOpen { path } => self.project_open(Path::new(&path)),
             Request::ProjectOpenRecent { index } => self.project_open_recent(index),
             Request::ProjectSave => self.project_save(),
-            Request::ProjectSaveAs { path, embed_data } => self.project_save_as(&path, embed_data),
+            Request::ProjectDataChoice { embed_data } => Ok(self.project_data_choice(embed_data)),
+            Request::ProjectSaveAs {
+                path,
+                embed_data,
+                overwrite,
+            } => self.project_save_as(&path, embed_data, overwrite),
             Request::ProjectRecent => Ok(self.project_recent()),
             Request::ProjectRecovery => Ok(self.project_recovery()),
             Request::ProjectRecover { id } => self.project_recover(id),
@@ -372,7 +432,10 @@ impl App {
         &mut self,
         run: impl FnOnce(&mut Self) -> Result<Reply, IpcError>,
     ) -> Result<Reply, IpcError> {
+        let mode_before = self.current_mode();
         let reply = run(self)?;
+        // Any edit that changes the spec's mode says the new one, with E-MODE (SDR-36).
+        self.announce_mode_change(mode_before, self.current_mode());
         // An undo with nothing to undo, or a spec set to the text it already had, changes
         // nothing: no unsaved mark and no autosave.
         let changed = !matches!(&reply, Reply::History(state) if state.token.is_none())
@@ -694,8 +757,10 @@ impl App {
         let file = crate::project::LinkedFile::of(&path).ok();
         let chart = open_chart(&path, &name, BundleId(number), TableId(ids))?;
         let mut chart_state = None;
-        let (bundle, diagnostics) = if let Some((bundle, diagnostics, state)) = chart {
+        let mut template = None;
+        let (bundle, diagnostics) = if let Some((bundle, diagnostics, state, spec)) = chart {
             chart_state = Some(state);
+            template = spec;
             (bundle, diagnostics)
         } else {
             let options = ReadOptions::new().with_ids(BundleId(number), TableId(ids));
@@ -712,12 +777,35 @@ impl App {
                 summary: summary.clone(),
                 bundle,
                 origin: Some(path.clone()),
+                stored: None,
                 chart: chart_state,
                 function: None,
+                function_info: None,
                 file,
             },
         );
-        Ok(Reply::Dataset(summary))
+        // A chart's summary is said and kept in the history; data says nothing here.
+        self.announce_extraction(&summary);
+        // The template goes with this reply only; the session's summary keeps none.
+        Ok(Reply::Dataset(DatasetSummary {
+            chart_spec: template,
+            ..summary
+        }))
+    }
+
+    /// Says a chart's extraction summary (`SNR-ENG-385`, 10 §5 rule 1) as a status
+    /// announcement, so it is spoken once and kept in the announcement history (A11Y-24;
+    /// C01-T13). The UI does not say it again.
+    pub(crate) fn announce_extraction(&self, summary: &DatasetSummary) {
+        if let Some(found) = summary
+            .diagnostics
+            .iter()
+            .find(|d| is_extraction_summary(d))
+        {
+            let text = found.message.clone();
+            self.transport
+                .announce(Announcement::status(text.clone(), text));
+        }
     }
 
     fn dataset_close(&mut self, id: &str) -> Result<Reply, IpcError> {
@@ -836,11 +924,28 @@ impl App {
         self.live = None;
         match self.snr.compile_with(&spec, &datasets) {
             Ok(compiled) => {
-                let report = report(true, compiled.diagnostics().iter(), Some(&compiled));
+                let mut report = report(true, compiled.diagnostics().iter(), Some(&compiled));
                 // The filters' excluded series carry over by label (B03-T09), so the
                 // transport plays the new Score without them.
                 let (excluded, series) = (self.excluded_tracks(), self.nav_series_track());
+                let (instruments, notices) = self.prepare_instruments(&compiled);
+                self.instruments = instruments;
+                // Glides on a SoundFont track also play the mallet live (`SNR-ENG-523`). The
+                // compile's own warning is in the report already, so it is only said.
+                let glides = report
+                    .diagnostics
+                    .iter()
+                    .filter(|d| d.code == sonarithm::SOUNDFONT_GLIDES.code)
+                    .cloned();
+                let said: Vec<DiagnosticInfo> = notices.iter().cloned().chain(glides).collect();
+                self.say_instrument_notices(&said);
+                report.diagnostics.extend(notices);
+                report.counts = count(&report.diagnostics);
                 self.compiled = Some(compiled);
+                // The rows the Score's points are on, for charts corrected after this (F-246).
+                for chart in self.datasets.values_mut().filter_map(|o| o.chart.as_mut()) {
+                    chart.scored = Some(Arc::clone(&chart.points));
+                }
                 self.renumber_nav(&excluded, series.as_ref());
                 self.load_playback();
                 Ok(Reply::Compile(report))
@@ -855,6 +960,122 @@ impl App {
                 }
                 Ok(Reply::Compile(report(false, diagnostics.iter(), None)))
             }
+        }
+    }
+
+    /// The folder relative instrument paths are read from: the saved project's (C04-T04).
+    /// `None` in an unsaved session, where such paths are not read at all: the app never
+    /// reads from its working directory (approved by the coordinator 2026-12-10).
+    fn instrument_dir(&self) -> Option<PathBuf> {
+        self.project
+            .path
+            .as_deref()?
+            .parent()
+            .map(Path::to_path_buf)
+    }
+
+    /// The instruments `compiled` names, prepared for live playback (C04-T04), on this
+    /// thread as the compile itself runs, never on the audio thread; and a warning for each
+    /// one not prepared, naming its tracks (never a folder), and for each name that does not
+    /// exist. Their tracks play the mallet.
+    fn prepare_instruments(
+        &self,
+        compiled: &Compiled,
+    ) -> (crate::transport::Instruments, Vec<DiagnosticInfo>) {
+        let tracks = |instrument: &str| -> String {
+            compiled
+                .summary()
+                .tracks
+                .iter()
+                .filter(|track| track.instrument == instrument)
+                .map(|track| track.id.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let warning =
+            |code: &sonarithm_core::codes::CodeInfo, instrument: Option<&str>, message: String| {
+                DiagnosticInfo {
+                    severity: "warning".to_owned(),
+                    code: code.code.to_owned(),
+                    rules: Vec::new(),
+                    message,
+                    pointer: instrument.map(|name| {
+                        format!(
+                            "/instruments/{}",
+                            name.replace('~', "~0").replace('/', "~1")
+                        )
+                    }),
+                }
+            };
+        let dir = self.instrument_dir();
+        let (table, mut notices) = match sonarithm::prepare_instruments_in(compiled, dir.as_deref())
+        {
+            Ok(prepared) => {
+                let notices = prepared
+                    .unresolved
+                    .iter()
+                    .map(|name| {
+                        warning(
+                            &codes::INSTRUMENT_UNSAVED,
+                            Some(name),
+                            format!(
+                                "Save the project to play its SoundFonts: track {} plays the \
+                                 mallet until then.",
+                                tracks(name)
+                            ),
+                        )
+                    })
+                    .collect();
+                (prepared.table, notices)
+            }
+            // The facade's message names the instrument and the file alone (ADR-0012).
+            Err(err) => (
+                crate::transport::Instruments::new(),
+                vec![warning(
+                    &codes::INSTRUMENT_UNPREPARED,
+                    None,
+                    format!(
+                        "An instrument could not be prepared, so its tracks play the mallet: {err}."
+                    ),
+                )],
+            ),
+        };
+        // A name that does not exist (`SNR-RENDER-001`). One the spec defines but that was not
+        // read is already in the notices above.
+        let defined = |name: &str| compiled.instruments().iter().any(|info| info.name == name);
+        let unknown =
+            sonarithm_render::unknown_instruments(compiled.score(), &table.clone().into());
+        for instrument in unknown
+            .iter()
+            .filter(|instrument| instrument.track_only || !defined(&instrument.name))
+        {
+            notices.push(warning(
+                &sonarithm_render::codes::UNKNOWN_INSTRUMENT,
+                None,
+                format!("{instrument} The mallet plays instead, and an export is refused."),
+            ));
+        }
+        (table, notices)
+    }
+
+    /// Says the instrument warnings once: again only when they change, not on every
+    /// compile (C04-T04).
+    fn say_instrument_notices(&mut self, notices: &[DiagnosticInfo]) {
+        let text = notices
+            .iter()
+            .map(|notice| notice.message.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if text == self.instrument_notice {
+            return;
+        }
+        self.instrument_notice.clone_from(&text);
+        if !text.is_empty() {
+            self.transport
+                .announce(sonarithm_audaxis::announce::Announcement::status(
+                    text.clone(),
+                    text,
+                ));
         }
     }
 
@@ -884,6 +1105,12 @@ impl App {
         if request.preserve_level {
             options = options.with_normalization(Normalization::Preserve);
         }
+        // The same folder playback reads instruments from, so the export plays the same
+        // files (C04-T04). Unsaved, there is no folder, so the export is refused rather
+        // than written with the mallet (ADR-0014 amendment 2026-12-26).
+        if let Some(dir) = self.instrument_dir() {
+            options = options.with_instrument_dir(dir);
+        }
         let snr = self.snr.clone();
         let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
         let work: Work = Box::new(move |context| {
@@ -893,10 +1120,25 @@ impl App {
             let rendered = snr
                 .render_to_file(&compiled, &path, &options)
                 .map_err(|err| {
-                    Failure::Failed(IpcError::new(
-                        &codes::EXPORT_FAILED,
-                        scrub(&format!("The export failed: {err}."), &folder),
-                    ))
+                    let message = if matches!(err, sonarithm::Error::Instruments(_)) {
+                        "Save the project, then export: its SoundFonts are read from the \
+                         project's folder. Nothing was written."
+                            .to_owned()
+                    } else if matches!(
+                        err,
+                        sonarithm::Error::UnknownInstruments(_)
+                            | sonarithm::Error::InstrumentGlides(_)
+                    ) {
+                        let reasons: Vec<String> = err
+                            .diagnostics()
+                            .iter()
+                            .map(|diagnostic| diagnostic.message.clone())
+                            .collect();
+                        format!("{} Nothing was written.", reasons.join(" "))
+                    } else {
+                        scrub(&format!("The export failed: {err}."), &folder)
+                    };
+                    Failure::Failed(IpcError::new(&codes::EXPORT_FAILED, message))
                 })?;
             context.progress(1.0);
             if context.cancelled() {
@@ -1261,6 +1503,15 @@ const DATA_EXTENSIONS: [&str; 8] = [
 /// cells being the chart's data.
 const CHART_EXTENSIONS: [&str; 6] = ["pptx", "docx", "svg", "pdf", "html", "htm"];
 
+/// A chart opened as a dataset: its table, the extraction's diagnostics (with the summary),
+/// its correction state, and its template spec ([`chart_template`]; C01-T13).
+type OpenedChart = (
+    DataBundle,
+    sonarithm_core::Diagnostics,
+    corrections::ChartState,
+    Option<String>,
+);
+
 /// The chart in `path` as a dataset, with the extraction's diagnostics and its summary
 /// sentence (`SNR-ENG-385`, 10 §5), or `None` for a data file. A file with a chart
 /// extension that holds no chart is an error; a `.json` file that holds none is data.
@@ -1269,14 +1520,7 @@ fn open_chart(
     name: &str,
     bundle: BundleId,
     table: TableId,
-) -> Result<
-    Option<(
-        DataBundle,
-        sonarithm_core::Diagnostics,
-        corrections::ChartState,
-    )>,
-    IpcError,
-> {
+) -> Result<Option<OpenedChart>, IpcError> {
     let extension = path
         .extension()
         .and_then(|ext| ext.to_str())
@@ -1304,7 +1548,8 @@ fn open_chart(
             let version = chart.bundle().source().extractor_version.clone();
             let mut state = corrections::ChartState::new(bytes, name, &extractor, &version);
             state.set_points(chart.data());
-            Ok(Some((chart.into_bundle(), diagnostics, state)))
+            let template = chart_template(&chart, &format!("d{}", bundle.0));
+            Ok(Some((chart.into_bundle(), diagnostics, state, template)))
         }
         Err(err) if chart_only => Err(err.diagnostics().iter().next().map_or_else(
             || IpcError::new(&codes::FILE_REFUSED, format!("`{name}` holds no chart.")),
@@ -1399,7 +1644,23 @@ fn summarize(
         rows: table.map_or(0, sonarithm_data::Table::num_rows),
         fields,
         diagnostics: diagnostics.iter().map(DiagnosticInfo::from).collect(),
+        chart_spec: None,
     }
+}
+
+/// Whether a diagnostic is a chart's extraction summary (`SNR-ENG-385`).
+fn is_extraction_summary(diagnostic: &DiagnosticInfo) -> bool {
+    diagnostic.code == "SNR-ENG-385"
+}
+
+/// The spec that plays `chart` through its chart-type template, reading dataset `id` as
+/// Quick spec does (`{ "kind": "dataset", "id": … }`), so no path, absolute or not, is in
+/// it (rule 9; C01-T13). `None` for a chart type with no template.
+pub(crate) fn chart_template(chart: &sonarithm::Chart, id: &str) -> Option<String> {
+    let spec = chart.spec()?;
+    let mut value: serde_json::Value = serde_json::from_str(spec.text()).ok()?;
+    value.get_mut("data")?["source"] = serde_json::json!({ "kind": "dataset", "id": id });
+    serde_json::to_string_pretty(&value).ok()
 }
 
 fn report<'a>(

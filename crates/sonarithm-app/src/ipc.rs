@@ -70,10 +70,12 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("settings_set", "settings"),
     ("devices_list", "devices"),
     ("device_select", "transport"),
+    ("project_get", "project"),
     ("project_new", "project"),
     ("project_open", "project"),
     ("project_open_recent", "project"),
     ("project_save", "project"),
+    ("project_data_choice", "project"),
     ("project_save_as", "project"),
     ("project_recent", "recent"),
     ("project_recovery", "recovery"),
@@ -140,6 +142,9 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("live_notice", "app"),
     ("cursor", "cursor"),
     ("corrections_changed", "app"),
+    ("files_dropped", "app"),
+    ("project_changed", "app"),
+    ("close_requested", "app"),
 ];
 
 /// A command from the UI (09 §2.1).
@@ -281,6 +286,9 @@ pub enum Request {
         /// The device's ID from `devices_list`, or `null`.
         id: Option<String>,
     },
+    /// The project as it is; changes nothing (ADR-0017 "Project state, saving and
+    /// closing"). Replies [`Reply::Project`].
+    ProjectGet,
     /// Starts an empty, unsaved project. Replies [`Reply::Project`].
     ProjectNew,
     /// Opens a `.sonarithm` project the user chose, replacing the session (RFC-0002).
@@ -294,25 +302,40 @@ pub enum Request {
         /// The position in `project_recent`'s list.
         index: u32,
     },
-    /// Saves the project to its file. Replies [`Reply::Project`].
+    /// Saves the project to its file, keeping each dataset stored as it is. Refused with
+    /// `SNR-APP-101` while [`ProjectSummary::needs_data_choice`] is set. Replies
+    /// [`Reply::Project`].
     ProjectSave,
+    /// Records the user's choice for data that is new to the project, for the saves that
+    /// follow (RFC-0002 §15). Writes nothing. Replies [`Reply::Project`].
+    ProjectDataChoice {
+        /// Copy it into the project file; otherwise link the files it came from.
+        embed_data: bool,
+    },
     /// Saves the project to a new file the user chose. Replies [`Reply::Project`].
     ProjectSaveAs {
         /// The project file, ending in `.sonarithm`.
         path: String,
         /// Embed every dataset; otherwise data opened from files is linked.
         embed_data: bool,
+        /// Replace the file if it exists (default yes, for callers that asked already). The
+        /// UI sends `false`; an existing file is then refused with `SNR-APP-023`, naming the
+        /// file alone, by the write itself, and the UI asks before sending `true`.
+        #[serde(default = "yes")]
+        overwrite: bool,
     },
     /// The recently opened or saved projects, by file name. Replies [`Reply::Recent`].
     ProjectRecent,
-    /// Autosaves left by a session that did not end cleanly. Replies [`Reply::Recovery`].
+    /// The newest autosave of each earlier session that did not end cleanly, never this
+    /// session's or another running copy's (RFC-0002 §15). Replies [`Reply::Recovery`].
     ProjectRecovery,
-    /// Opens an autosave as an unsaved project. Replies [`Reply::Project`].
+    /// Opens an autosave as an unsaved project. It is deleted once this session has
+    /// autosaved the work itself. Replies [`Reply::Project`].
     ProjectRecover {
         /// The autosave's ID from `project_recovery`.
         id: u64,
     },
-    /// Deletes every autosave. Replies [`Reply::Recovery`].
+    /// Deletes every autosave `project_recovery` lists. Replies [`Reply::Recovery`].
     ProjectDiscardRecovery,
     /// Speaks the last announcement again (keyboard `nav.repeat`, R). During playback it
     /// pauses first, or ducks with "duck instead of pause" (keyboard §9.2). Replies
@@ -474,6 +497,12 @@ pub enum Request {
         /// Whether the chart's pixels go too (PNG charts only; off unless asked).
         #[serde(default)]
         include_image: bool,
+        /// Replace the file if it exists (default yes, for callers that asked already). The
+        /// UI sends `false`; an existing file is then refused with `SNR-APP-023`, naming the
+        /// file alone, and the UI asks before sending `true` (ADR-0017 "Chart points and
+        /// edits", the cross-lane review of C02-T11).
+        #[serde(default = "yes")]
+        overwrite: bool,
     },
     /// Reads a correction file made on this chart and previews what it would do; with
     /// `confirm`, appends what applies as one undoable edit (RFC-0005 §11). Replies
@@ -753,10 +782,12 @@ impl Request {
             Self::SettingsSet { .. } => "settings_set",
             Self::DevicesList => "devices_list",
             Self::DeviceSelect { .. } => "device_select",
+            Self::ProjectGet => "project_get",
             Self::ProjectNew => "project_new",
             Self::ProjectOpen { .. } => "project_open",
             Self::ProjectOpenRecent { .. } => "project_open_recent",
             Self::ProjectSave => "project_save",
+            Self::ProjectDataChoice { .. } => "project_data_choice",
             Self::ProjectSaveAs { .. } => "project_save_as",
             Self::ProjectRecent => "project_recent",
             Self::ProjectRecovery => "project_recovery",
@@ -1162,6 +1193,24 @@ pub enum Event {
         /// The dataset's ID.
         dataset: String,
     },
+    /// Files were dropped on the window (C01-T13). The host sends it on the existing
+    /// subscription, so the UI needs no event permission; the UI opens the first with
+    /// `dataset_open` and shows and says file names only, never these paths.
+    FilesDropped {
+        /// The dropped files' paths, in the order the OS gave them.
+        paths: Vec<String>,
+    },
+    /// The project differs from the last one sent: another project, a change, a save (ADR-0017
+    /// "Project state, saving and closing"). Compared after each command, never on the audio
+    /// path.
+    ProjectChanged {
+        /// The project now.
+        project: ProjectSummary,
+    },
+    /// The user asked to close the window. The host sends it and keeps the window open: the
+    /// UI answers with the host's `close_window`, at once that it has the request and later
+    /// that the window may close.
+    CloseRequested,
 }
 
 impl Event {
@@ -1176,7 +1225,10 @@ impl Event {
             | Self::AudioFailed { .. }
             | Self::SettingsNotice { .. }
             | Self::LiveNotice { .. }
-            | Self::CorrectionsChanged { .. } => Channel::App,
+            | Self::CorrectionsChanged { .. }
+            | Self::FilesDropped { .. }
+            | Self::ProjectChanged { .. }
+            | Self::CloseRequested => Channel::App,
             Self::Announcement(_) => Channel::Announcements,
             Self::Cursor(_) => Channel::Cursor,
         }
@@ -1473,6 +1525,18 @@ pub enum NavQuery {
         /// The x value.
         x: NavX,
     },
+    /// The mean of the series' values (C05-T06).
+    Mean,
+    /// Their median, citing the middle row or rows.
+    Median,
+    /// Their mode: discrete fields only; continuous values have none worth stating.
+    Mode,
+    /// Their sample standard deviation.
+    StandardDeviation,
+    /// Their sum.
+    Sum,
+    /// How many values there are, and how many are missing.
+    Count,
 }
 
 /// A landmark of [`NavVerb::Landmark`].
@@ -1677,6 +1741,12 @@ pub struct DatasetSummary {
     pub fields: Vec<FieldSummary>,
     /// What the reader inferred or changed, as diagnostics.
     pub diagnostics: Vec<DiagnosticInfo>,
+    /// For a chart, in the reply that opens it: the spec that plays it through its
+    /// chart-type template, reading this dataset by its ID (as Quick spec does), never a
+    /// path (rule 9). The UI applies it with `spec_set`, one undoable step (C01-T13).
+    /// `null` for data, for a chart type with no template, and in every other reply.
+    #[serde(default)]
+    pub chart_spec: Option<String>,
 }
 
 /// A raster calibration as the dialog enters it (C02-T10): the spec's
@@ -2409,7 +2479,7 @@ pub struct HistoryState {
 }
 
 /// A project (RFC-0002 §9). Files are named alone, never with their folders (ADR-0017 §7).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct ProjectSummary {
@@ -2419,6 +2489,15 @@ pub struct ProjectSummary {
     pub file_name: Option<String>,
     /// Whether there are changes since the last save.
     pub unsaved: bool,
+    /// Whether closing or replacing the project now would lose something the user made: the
+    /// UI asks first. Files only opened, with no spec or other work on them, are not work.
+    pub unsaved_work: bool,
+    /// What a save does with data that is new to the project: copies it into the file
+    /// (`true`), links it (`false`), or nothing yet, since the user has not chosen
+    /// (RFC-0002 §15).
+    pub embeds_data: Option<bool>,
+    /// Whether a save must ask first: there is new data and no choice.
+    pub needs_data_choice: bool,
     /// The spec IDs, in order.
     pub specs: Vec<String>,
     /// The spec the session edits.
@@ -2438,8 +2517,12 @@ pub struct ProjectDatasetInfo {
     pub id: String,
     /// The original file name.
     pub name: String,
-    /// Linked to a file rather than embedded.
+    /// Linked to a file rather than embedded, as saved or as the next save would store it;
+    /// `false` while the user has not chosen.
     pub linked: bool,
+    /// Whether it came from a file a project can link. Other data is copied into the
+    /// project whatever the user chooses.
+    pub can_link: bool,
     /// Whether its data is loaded (linked data can be missing or changed).
     pub available: bool,
 }
@@ -2553,6 +2636,13 @@ mod tests {
             Event::CorrectionsChanged {
                 dataset: "d1".to_owned(),
             },
+            Event::FilesDropped {
+                paths: vec!["rain.json".to_owned()],
+            },
+            Event::ProjectChanged {
+                project: ProjectSummary::default(),
+            },
+            Event::CloseRequested,
         ];
         assert_eq!(events.len(), EVENTS.len());
         for (event, (name, channel)) in events.iter().zip(EVENTS) {

@@ -632,6 +632,7 @@ fn render_timed(
     std::fs::create_dir_all(out)?;
     clock.compile = started.elapsed().as_secs_f64();
     let started = std::time::Instant::now();
+    // The exporter refuses a name nothing plays (`SNR-RENDER-001`), as a user's render does.
     let exported = export(&compiled.score, &options, &inputs, out, name)
         .with_context(|| format!("{group}/{name}: export failed"))?;
     clock.export = started.elapsed().as_secs_f64();

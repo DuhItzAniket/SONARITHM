@@ -28,6 +28,7 @@ const dataset = (fields: FieldSummary[]): DatasetSummary => ({
   rows: 3,
   fields,
   diagnostics: [],
+  chartSpec: null,
 });
 
 void test("b04_t06 a time field is x and the next number is y", () => {

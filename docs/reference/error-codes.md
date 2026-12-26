@@ -61,6 +61,9 @@ Owner: `sonarithm-app`.
 | `SNR-APP-096` | error | That chart image is no longer open for calibration | Open the image again with Open chart image. A session ends when its chart is applied or cancelled, and the oldest of four ends when a fifth image opens. Nothing was changed. | — |
 | `SNR-APP-097` | error | That chart point is not in the dataset | The point may have been deleted or the chart read again since the list was shown. Ask for the points again and choose one from the new list. Nothing was changed. | — |
 | `SNR-APP-098` | error | That chart point has changed since it was shown | Another edit, an undo or an import changed it. Ask for the points again, check the point, then correct it. Nothing was changed. | — |
+| `SNR-APP-099` | warning | A SoundFont is not played until the project is saved | Save the project: a relative instrument path is read from the project's folder. Until then the track plays the mallet. | — |
+| `SNR-APP-100` | warning | An instrument could not be prepared | Check that the file is there and is a SoundFont the message does not refuse. Until then its tracks play the mallet. | — |
+| `SNR-APP-101` | error | Choose how the project stores its data | The project has data that was never saved with it. Choose whether to copy the data into the project file or to link to the data files, then save again. Nothing was written. | — |
 
 ## SNR-COMP
 
@@ -75,6 +78,7 @@ Owner: `sonarithm-compiler`.
 | `SNR-COMP-014` | error | Conflicting encoder registration | Register one encoder per engine and mark, and let only one engine claim each mark's default. | — |
 | `SNR-COMP-015` | error | Two engines register the same shaper stage | Each shaper stage (quantize, loudness, spatial, lint) belongs to one engine. | — |
 | `SNR-COMP-016` | error | Two engines register the same template | A template ID belongs to one engine; rename one of them. | — |
+| `SNR-COMP-017` | error | Two engines play the same instrument kind | An `instruments` kind belongs to one engine; register only one of them. | — |
 | `SNR-COMP-020` | error | The compiled Score breaks an invariant | This is a bug in an engine; please report it with the spec that triggered it. | — |
 | `SNR-COMP-021` | error | Compile budget exceeded | Use less data, a slower pace or a shorter duration, or raise the budget. | — |
 | `SNR-COMP-022` | warning | Transforms are not applied | Compile with the data layer's `DataBundle`, which applies transforms (03 §6); otherwise the data is used as loaded. | — |
@@ -87,8 +91,10 @@ Owner: `sonarithm-compiler`.
 | `SNR-COMP-032` | error | Template slot has no field | Name a field for the slot in `template.bind`, or use data with a compatible field. | — |
 | `SNR-COMP-033` | info | Template binding used | Name slots in `template.bind` to choose other fields. | — |
 | `SNR-COMP-034` | info | Sections taken from a template | A section written in the spec replaces the template's section of the same name; the spec's `transform` runs before the template's. | — |
+| `SNR-COMP-035` | info | A defined instrument hides a built-in preset | Tracks that name this instrument play the definition in `instruments`, not the built-in preset of the same name. Rename the definition to keep both. | — |
 | `SNR-COMP-036` | warning | RETIRED: A chart correction was not applied | An edit applies only to the point it was made on, checked by its `was` value; re-make the edit on the current extraction. | — |
 | `SNR-COMP-037` | info | An experimental sound design is on | The spec's `experimental` block turns on a sound design that evidence does not yet back. Remove the switch, or set it to false, to hear the default. | — |
+| `SNR-COMP-038` | warning | No engine plays this instrument kind | This build has no engine for the instrument's kind, so tracks that name it play the mallet preset (SDR-29). Use a build with AXONOTE, or name a built-in preset. | — |
 
 ## SNR-DATA
 
@@ -153,7 +159,7 @@ Owner: `sonarithm-numisona`. Numbers SNR-ENG-001 to SNR-ENG-099.
 | `SNR-ENG-009` | info | Psychophysical scaling, as guidance | Exponents come from magnitude-estimation studies and are a starting point, not a law. | SDR-11 |
 | `SNR-ENG-010` | info | Missing values | Set `data.missing` to `silence`, `earcon` or `interpolate`. | — |
 | `SNR-ENG-011` | info | Experimental automatic mark | `auto` rests on an untested inference; choose `tone` or `glide` explicitly for studies. | SDR-20 |
-| `SNR-ENG-012` | info | Volatile series | Smooth the field with a `smooth` transform, or slow the pace, if the listener needs the trend. | SDR-21 |
+| `SNR-ENG-012` | info | RETIRED: Volatile series | Retired: see SNR-LINT-002, which the lint pass reports for the same rule. | SDR-21 |
 | `SNR-ENG-020` | info | Polarity taken from the concept table | Set `polarity` to `positive` or `negative` to choose the direction yourself. | SDR-12, SDR-13, SDR-14 |
 | `SNR-ENG-021` | warning | Flagged concept with automatic polarity | Listeners disagree on the pitch direction for this concept; set `polarity` explicitly, or flip it in your profile. | SDR-13, SDR-14, SDR-41 |
 | `SNR-ENG-022` | info | Concept not in the concept table | The generic default (positive) applies; check the concept's spelling or set `polarity`. | SDR-12 |
@@ -167,12 +173,12 @@ Owner: `sonarithm-numisona`. Numbers SNR-ENG-001 to SNR-ENG-099.
 | `SNR-ENG-046` | warning | Values outside the domain | Widen the scale's domain, or keep the clamping; the values sound at the range's ends. | — |
 | `SNR-ENG-047` | warning | Rows without a time value | Fill or filter the missing time values. | — |
 | `SNR-ENG-048` | warning | Pace in units without a numeric time field | Name a numeric or temporal time field, or use `pointsPerSecond`. | — |
-| `SNR-ENG-049` | warning | Tones faster than 8 per second | Slow the pace to 2-4 points per second for overviews, or use a glide. | SDR-19, SDR-20 |
+| `SNR-ENG-049` | warning | RETIRED: Tones faster than 8 per second | Retired: see SNR-LINT-001, which the lint pass reports for the same rule. | SDR-19, SDR-20 |
 | `SNR-ENG-050` | warning | Taps may fuse | Lengthen the notes, lower the tap range or slow the pace. | SDR-20 |
-| `SNR-ENG-051` | warning | Loudness carries data | Map the field to pitch, duration or taps instead; keep loudness constant. | SDR-23 |
-| `SNR-ENG-052` | warning | Pan is the only carrier | Map the field to another channel as well. | A11Y-14 |
-| `SNR-ENG-053` | warning | Pan repeats the pitch field | Map pan to another field or to a constant in Analysis mode. | SDR-27 |
-| `SNR-ENG-054` | warning | Timbres repeat | Split the track by category, or announce the categories. | SDR-25, A11Y-14 |
+| `SNR-ENG-051` | warning | RETIRED: Loudness carries data | Retired: see SNR-LINT-003, which the lint pass reports for the same rule. | SDR-23 |
+| `SNR-ENG-052` | warning | RETIRED: Pan is the only carrier | Retired: see SNR-LINT-004, which the lint pass reports for the same rule. | A11Y-14 |
+| `SNR-ENG-053` | warning | RETIRED: Pan repeats the pitch field | Retired: see SNR-LINT-005, which the lint pass reports for the same rule. | SDR-27 |
+| `SNR-ENG-054` | warning | RETIRED: Timbres repeat | Retired: see SNR-LINT-006, which the lint pass reports for the same rule. | SDR-25, A11Y-14 |
 | `SNR-ENG-055` | warning | Channel not encoded | Remove the channel, or use a mark that supports it. | — |
 | `SNR-ENG-056` | warning | Redundant encoding not added | Map a field to pitch, or drop the explicit channel the redundant encoding would add. | A11Y-13 |
 | `SNR-ENG-057` | warning | Low-confidence timbre darkens a brightness channel | Estimated notes are darkened on top of the brightness the data sets, so the two mix. Map the field to another channel, or turn the experiment off. | SDR-43 |
@@ -275,6 +281,21 @@ Owner: `sonarithm-curvasona`. Numbers SNR-ENG-400 to SNR-ENG-499.
 | `SNR-ENG-465` | error | There is no series to audify | The `audify` mark plays the field with the y role, else the first numeric field that is not the time field. Give the data a numeric field. | — |
 | `SNR-ENG-466` | error | The audify track's filter cannot be applied | An `audify` track plays the rows its `filter` keeps, as every encoder does. Check the filter's expression against the data's fields. | — |
 
+Owner: `sonarithm-axonote`. Numbers SNR-ENG-500 to SNR-ENG-599.
+
+| Code | Severity | Meaning | How to fix | Rules |
+|---|---|---|---|---|
+| `SNR-ENG-500` | error | Quantization refused outside Presentation mode | Analysis and Monitoring modes keep pitch continuous, so every difference in the data stays audible (SDR-10). Set `"mode": "presentation"` to quantize, or remove `music.quantize`. | SDR-10 |
+| `SNR-ENG-501` | info | Pitch quantized to a scale | Quantizing moves each pitch to the nearest scale degree, so values closer than a scale step can sound the same. The message gives the largest and mean shift in cents; use Analysis mode to hear the data unquantized (SDR-10). | SDR-10 |
+| `SNR-ENG-502` | warning | No scale degree in the track's pitch range | A pitch moves only to a degree inside its track's range, so the pitch stays where the data put it. Widen the track's pitch range, or choose a scale with smaller steps. | SDR-10 |
+| `SNR-ENG-503` | error | The scale or tuning cannot be read | Write the scale as a tonic and a mode, such as "D minor pentatonic", or as `{ "tonic": "D", "cents": [0, 150, ...] }`; the tuning is "12-TET" or twelve cents. Validating the spec points at the exact problem. | — |
+| `SNR-ENG-520` | error | Too many notes at once for MIDI-channel playback | A SoundFont instrument plays at most 15 notes at once on one track, and live MIDI output at most 15 across the Score, so every pitch keeps a MIDI channel of its own and stays continuous (SDR-10). Shorten the notes, slow the pace, or use a built-in preset for this track. | SDR-10 |
+| `SNR-ENG-521` | error | The SoundFont file cannot be read | The file is not a SoundFont 2 (SF2) file, or it is damaged or truncated. Compressed SoundFont 3 (SF3) files are not supported. Check the instrument's `path`, or export the SoundFont again as SF2. | — |
+| `SNR-ENG-522` | error | The SoundFont file is too large | The file is larger, or has more presets, instruments, zones or samples, than SONARITHM loads. The message names the limit. Use a smaller SoundFont, or one with only the presets you need. | — |
+| `SNR-ENG-523` | warning | A SoundFont track has glides, which a SoundFont cannot play yet | SoundFont voices play notes only. Live playback plays the track's glides with the mallet preset. A render to a file is refused with this code as an error, because a file never holds another instrument than the spec names. Use notes on this track (`"mark": "tone"`), or a built-in preset. | SDR-29 |
+| `SNR-ENG-524` | error | The SoundFont has no preset at this bank and program | Set the instrument's `bank` and `program` to a preset the file has; the message lists the first few. Both default to 0. | — |
+| `SNR-ENG-540` | warning | Live MIDI output released a note early | One MIDI port has 15 channels for notes, one per sounding note so each pitch stays continuous (SDR-10). More notes sounded at once, so the oldest was released. Slow the stream's pace or shorten its notes. | SDR-10 |
+
 Owner: `sonarithm-echometric`. Numbers SNR-ENG-600 to SNR-ENG-699.
 
 | Code | Severity | Meaning | How to fix | Rules |
@@ -291,13 +312,28 @@ Owner: `sonarithm-echometric`. Numbers SNR-ENG-600 to SNR-ENG-699.
 | `SNR-ENG-621` | error | The study log does not match the protocol or the session | Resume with the protocol file and session ID the log was started with; start a new session for a changed protocol. | — |
 | `SNR-ENG-640` | info | A played field was not analyzed | Detectors read numeric fields; map a numeric field to the track's pitch, or leave the detector out of `analysis.detect`. | A11Y-23 |
 
+## SNR-LINT
+
+Owner: `sonarithm-echometric`.
+
+| Code | Severity | Meaning | How to fix | Rules |
+|---|---|---|---|---|
+| `SNR-LINT-001` | warning | Tones faster than 8 per second | Slow the pace to 2-4 points per second for overviews, or use a glide. | SDR-19, SDR-20 |
+| `SNR-LINT-002` | info | Volatile series | Smooth the field with a `smooth` transform, or slow the pace, if the listener needs the trend. | SDR-21 |
+| `SNR-LINT-003` | warning | Loudness carries data | Map the field to pitch, duration or taps instead; keep loudness constant. | SDR-23 |
+| `SNR-LINT-004` | warning | Pan is the only carrier | Map the field to another channel as well. | A11Y-14 |
+| `SNR-LINT-005` | warning | Pan repeats the pitch field | Map pan to another field or to a constant in Analysis mode. | SDR-27 |
+| `SNR-LINT-006` | warning | Timbres repeat | Split the track by category, or announce the categories. | SDR-25, A11Y-14 |
+| `SNR-LINT-007` | info | A lint rule is off or suppressed | This is a record of the spec's `lint` settings; remove the level or the suppression to hear the rule again. | — |
+
 ## SNR-RENDER
 
 Owner: `sonarithm-render`.
 
 | Code | Severity | Meaning | How to fix | Rules |
 |---|---|---|---|---|
-| `SNR-RENDER-001` | warning | Unknown instrument preset | Use one of the presets mallet, sine, square, triangle or saw. Until then the mallet preset, the default timbre, plays instead. | SDR-29 |
+| `SNR-RENDER-001` | warning | Unknown instrument preset | Use one of the presets mallet, sine, square, triangle, saw, clarinet-like or soft-pad, or a name the spec defines in `instruments`. A render refuses an unknown name and writes nothing; live playback in the app plays the mallet, the default timbre, and says so. | SDR-29 |
+| `SNR-RENDER-002` | error | An instrument file has no folder to be read from | Give the folder the instrument's `path` is relative to: `base_dir` in Python's `Spec.from_dict` and `Spec.from_json`, `Spec::with_base_dir` in Rust, or load the spec from its file. In the app, save the project. Nothing is read from the program's working folder, and no other instrument is played instead. | — |
 
 ## SNR-SPEC
 

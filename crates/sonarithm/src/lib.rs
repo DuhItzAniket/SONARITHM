@@ -66,6 +66,7 @@ mod chart;
 mod compiled;
 mod error;
 mod function;
+mod instruments;
 mod quick;
 mod render;
 mod spec;
@@ -80,10 +81,14 @@ pub use function::{
     CriticalPoint, ExpressionCheck, FUNCTION_DURATION_S, Function, check_expression,
     function_analysis, function_spec, read_function, read_function_with_ids,
 };
+pub use instruments::{PreparedInstruments, prepare_instruments, prepare_instruments_in};
 pub use quick::{QUICK_DATASET, Quick};
 pub use render::{
     AudioFormat, Normalization, RenderManifest, RenderOptions, Rendered, WavEncoding,
 };
+/// The code of glides on a `SoundFont` track (`SNR-ENG-523`), for hosts that play live: a
+/// compile warns with it, and a render refuses with it.
+pub use sonarithm_axonote::codes::SOUNDFONT_GLIDES;
 pub use sonarithm_curvasona::FunctionSpec;
 /// The audification speed-up calculator (SDR-31): k, the duration T/k and the audible band
 /// of a series, and the seismic preset.
@@ -118,6 +123,17 @@ pub use sonarithm_data::{
     read_batches, read_bytes,
 };
 pub use sonarithm_numisona::polarity::PolarityProfile;
+/// The design rules the spec's `lint` governs (RFC-0004 §4): the lint pass's and the ones
+/// still reported by their engines (SDR-14 by NUMISONA, SDR-17 and A11Y-14's pan-alone check
+/// by AUDAXIS, ADR-0032).
+pub use sonarithm_spec::v02::LINT_RULES;
+
+/// Statistics over a scope of values for the query menu (C05-T06, keyboard §7): computed by
+/// ECHOMETRIC, worded by AUDAXIS, joined by the app core's `nav_query`.
+pub mod query {
+    pub use sonarithm_core::query::{Measure, StatAnswer, Statistic, Unavailable};
+    pub use sonarithm_echometric::query::{Scale, Scope, Value, answer};
+}
 pub use sonarithm_spec::{Mark, SPEC_VERSION};
 
 /// Diagnostics as `miette` reports, with spans in the spec text and help from the code

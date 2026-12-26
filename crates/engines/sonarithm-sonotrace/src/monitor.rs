@@ -29,8 +29,8 @@ use sonarithm_core::engine::{
 };
 use sonarithm_core::score::{Mode, TrackRole};
 use sonarithm_core::{
-    Breakpoint, Cents, Db, Earcon, EarconKind, EngineId, Glide, InstrumentRef, Score, ScoreEvent,
-    ScoreTrack, Seconds, TrackId,
+    Breakpoint, Cents, Db, Earcon, EarconKind, EngineId, Glide, InstrumentRef, RowRef, Score,
+    ScoreEvent, ScoreTrack, Seconds, TrackId,
 };
 use sonarithm_data::DataBundle;
 use sonarithm_spec::sections::{Detector, Salience};
@@ -64,13 +64,28 @@ pub struct MonitorEvent {
     pub salience: Salience,
     /// A configured alarm: plays `E-ALARM` instead of `E-STREAM`.
     pub alarm: bool,
+    /// The event's first row, which its earcon carries. It links the earcon to the
+    /// insight's marker, whose label is the text equivalent (A11Y-08, A11Y-24).
+    pub src: Option<RowRef>,
 }
 
 impl MonitorEvent {
-    /// An event at `t`.
+    /// An event at `t`, with no source row.
     #[must_use]
     pub const fn new(t: Seconds, salience: Salience, alarm: bool) -> Self {
-        Self { t, salience, alarm }
+        Self {
+            t,
+            salience,
+            alarm,
+            src: None,
+        }
+    }
+
+    /// The same event about `row`.
+    #[must_use]
+    pub const fn at_row(mut self, row: RowRef) -> Self {
+        self.src = Some(row);
+        self
     }
 }
 
@@ -170,7 +185,9 @@ pub fn soundscape(engine: &EngineId, duration: Seconds, events: &[MonitorEvent])
             } else {
                 EarconKind::Stream
             };
-            ScoreEvent::Earcon(Earcon::new(event.t, kind))
+            let mut earcon = Earcon::new(event.t, kind);
+            earcon.src = event.src;
+            ScoreEvent::Earcon(earcon)
         })
         .collect();
     earcons.gain = Db::ZERO;
@@ -235,11 +252,14 @@ pub fn events(
                 .find(|(detector, _)| detector_name(*detector) == annotation.source.as_str())
                 .map(|(_, salience)| *salience);
             let salience = configured.unwrap_or(Salience::Low);
-            Some(MonitorEvent::new(
-                t,
-                salience,
-                configured == Some(Salience::High),
-            ))
+            let range = annotation.range;
+            Some(
+                MonitorEvent::new(t, salience, configured == Some(Salience::High)).at_row(RowRef {
+                    table: range.table,
+                    generation: range.generation,
+                    row: range.start,
+                }),
+            )
         })
         .collect()
 }

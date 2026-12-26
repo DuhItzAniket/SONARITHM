@@ -16,8 +16,8 @@ use sonarithm_dsp::env::{MIN_RAMP, note_ramp, ramp_frames};
 use sonarithm_dsp::{Compensation, PanGains};
 
 use super::{
-    Bus, EventKind, GlideRef, Instrument, PlanConfig, PlannedBreakpoint, PlannedEvent, RenderPlan,
-    Tone, TrackPlan,
+    Bus, EventKind, ExternalInstruments, ExternalTrack, GlideRef, Instrument, PlanConfig,
+    PlannedBreakpoint, PlannedEvent, RenderPlan, Tone, TrackPlan,
 };
 use crate::codes;
 
@@ -69,6 +69,12 @@ impl RenderPlan {
     /// ramps of [`note_ramp`] (SDR-22), so a note shorter than 10 ms is lengthened to 10 ms.
     /// A glide with no breakpoints is silent.
     ///
+    /// A track's instrument resolves in this order (C04-T04): the configuration's prepared
+    /// instruments ([`PlanConfig::instruments`], which hide a preset of the same name), then
+    /// a built-in preset, then the mallet with `SNR-RENDER-001`. A note's `timbre.preset`
+    /// names a built-in preset only. A caller that writes a file refuses such a Score first
+    /// ([`unknown_instruments`](super::unknown_instruments)).
+    ///
     /// # Errors
     ///
     /// [`PlanError::InvalidScore`] if the Score breaks an invariant, [`PlanError::TooLong`]
@@ -95,6 +101,7 @@ impl RenderPlan {
                 score.header.seed,
                 rate,
                 compensation,
+                &config.instruments,
                 &mut diagnostics,
             )?;
             let end = plan.events.iter().map(PlannedEvent::end).max().unwrap_or(0);
@@ -139,6 +146,27 @@ fn resolve(name: &InstrumentRef, track: &TrackId, diagnostics: &mut Diagnostics)
     })
 }
 
+/// A track's instrument (C04-T04): a prepared external instrument of `instruments` first,
+/// so a defined instrument hides a preset of the same name (the compiler reports
+/// `SNR-COMP-035`); otherwise [`resolve`]. An external track's fallback preset, which its
+/// glides play, is the mallet.
+fn resolve_track(
+    track: &ScoreTrack,
+    instruments: &ExternalInstruments,
+    diagnostics: &mut Diagnostics,
+) -> (Instrument, Option<ExternalTrack>) {
+    match instruments.get(&track.instrument.0) {
+        Some(prepared) => (
+            Instrument::default(),
+            Some(ExternalTrack::new(
+                track.instrument.0.clone(),
+                std::sync::Arc::clone(prepared),
+            )),
+        ),
+        None => (resolve(&track.instrument, &track.id, diagnostics), None),
+    }
+}
+
 /// The equal-loudness compensation for a track's pitch range: its resolved
 /// `pitch_range`, or else the span of its note and glide pitches. `None` for a track with
 /// no pitched events.
@@ -167,9 +195,10 @@ fn plan_track(
     seed: u64,
     rate: SampleRate,
     compensation: Option<Compensation>,
+    instruments: &ExternalInstruments,
     diagnostics: &mut Diagnostics,
 ) -> Result<TrackPlan, PlanError> {
-    let instrument = resolve(&track.instrument, &track.id, diagnostics);
+    let (instrument, external) = resolve_track(track, instruments, diagnostics);
     let too_many = || PlanError::TooManyEvents {
         track: track.id.clone(),
     };
@@ -180,15 +209,17 @@ fn plan_track(
         let source = u32::try_from(index).map_err(|_| too_many())?;
         match event {
             ScoreEvent::Note(note) => {
-                let instrument = match &note.timbre.preset {
-                    Some(preset) => resolve(preset, &track.id, diagnostics),
-                    None => instrument,
+                // A note's preset names a built-in preset; with none, an external track's
+                // instrument plays the note (C04-T04).
+                let (instrument, external) = match &note.timbre.preset {
+                    Some(preset) => (resolve(preset, &track.id, diagnostics), false),
+                    None => (instrument, external.is_some()),
                 };
                 let level = compensation.map_or(Db::ZERO, |c| c.gain(note.pitch.to_hz()));
                 plan_note(
                     note,
                     track.pan,
-                    instrument,
+                    (instrument, external),
                     level,
                     source,
                     rate,
@@ -264,6 +295,7 @@ fn plan_track(
         events,
         breakpoints,
         buffers,
+        external,
     })
 }
 
@@ -297,11 +329,12 @@ fn plan_audify(
     Ok(())
 }
 
-/// Plans a note as one tone per tap (A11Y-13).
+/// Plans a note as one tone per tap (A11Y-13), played by `instrument` or, when `external`
+/// is set, by the track's external instrument.
 fn plan_note(
     note: &Note,
     track_pan: Pan,
-    instrument: Instrument,
+    (instrument, external): (Instrument, bool),
     compensation: Db,
     source: u32,
     rate: SampleRate,
@@ -310,19 +343,27 @@ fn plan_note(
     let taps = note.taps.max(1);
     let tap = Seconds(note.dur.0 / f64::from(taps));
     let ramp = ramp_frames(note_ramp(tap), rate);
+    let position = Pan::clamped(track_pan.0 + note.pan.0);
     let tone = Tone {
         frequency: note.pitch.to_hz(),
         gain: to_f32((note.gain + compensation).to_gain()),
-        pan: PanGains::constant_power(Pan::clamped(track_pan.0 + note.pan.0)),
+        pan: PanGains::constant_power(position),
         brightness: to_f32(note.timbre.brightness.clamp(0.0, 1.0)),
         instrument,
         ramp,
+        position,
+        external,
     };
     for k in 0..taps {
         let t0 = note.t + Seconds(note.dur.0 * f64::from(k) / f64::from(taps));
         let t1 = note.t + Seconds(note.dur.0 * f64::from(k + 1) / f64::from(taps));
         let start = frame(t0, rate)?;
-        let end = frame(t1, rate)?.max(start + 2 * u64::from(ramp));
+        // A built-in tone lasts at least its two ramps (SDR-22). An external instrument's
+        // envelopes are the file's own, and stretching its notes would let more of them
+        // overlap than the compiler counted (C04-T04: the polyphony check counts the
+        // Score's notes), so an external tone keeps its length.
+        let floor = if external { 1 } else { 2 * u64::from(ramp) };
+        let end = frame(t1, rate)?.max(start + floor);
         events.push(PlannedEvent {
             start,
             length: end - start,

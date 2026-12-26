@@ -290,6 +290,15 @@ impl Cursor {
         self.series
     }
 
+    /// The series a query answers about (keyboard §7): the cursor's series, unless a filter
+    /// took it out; otherwise the first series the filters keep.
+    #[must_use]
+    pub fn query_series(&self, tree: &NavTree) -> Option<NavNodeId> {
+        self.series
+            .filter(|s| !self.is_excluded(*s))
+            .or_else(|| tree.series().find(|s| !self.is_excluded(*s)))
+    }
+
     /// The remembered x position.
     #[must_use]
     pub fn x(&self) -> Option<f64> {

@@ -9,11 +9,24 @@ export interface Announcement {
   /** Errors, device loss and alarms only; everything else is polite (08 §4). */
   readonly assertive: boolean;
   /**
+   * Says that something was refused, failed or is missing, though politely: it is spoken
+   * while speech is off, as the app core's errors are (keyboard §5.5; INFER, OD-30).
+   * Assertive texts always are.
+   */
+  readonly error?: boolean;
+  /**
    * For an announcement that updates on every keystroke, its live kind: consecutive ones
    * of the same kind replace each other in the history (keyboard §9.1). Unset for the
    * rest, which are each kept.
    */
   readonly live?: string;
+  /**
+   * The next command makes it stale (keyboard §9.1: navigation, responses, earcon text;
+   * the app core's `interrupt`), so a newer passing one replaces it while it waits. Any
+   * text with a {@link live} kind is passing. The rest are messages (results, warnings,
+   * failures, status): none is lost while it waits.
+   */
+  readonly passing?: boolean;
 }
 
 /**
@@ -35,7 +48,10 @@ export interface LiveRegionSink {
 /** Runs `run` after the clear has reached the accessibility tree; returns a cancel. */
 export type Schedule = (run: () => void) => () => void;
 
-/** How long a region stays empty before the new text: long enough for NVDA (A02, F-046). */
+/**
+ * How long a region stays empty before the new text: long enough for NVDA (A02, F-046).
+ * A message stays at least as long before the region is cleared for the next text.
+ */
 export const CLEAR_MS = 50;
 
 const defaultSchedule: Schedule = (run) => {
@@ -45,31 +61,116 @@ const defaultSchedule: Schedule = (run) => {
   };
 };
 
+/** Puts two texts spoken together into one, `first` before `rest`. */
+export type Join = (first: string, rest: string) => string;
+
+/** One text on its way to the screen reader. */
+interface Waiting {
+  readonly text: string;
+  readonly passing: boolean;
+}
+
+/**
+ * What waits after `next` arrives, by the app core's queue policy (keyboard §9.1):
+ * a passing text replaces the passing one that waits, so a held arrow key builds no
+ * backlog, and it goes first; messages follow in their order, and none is dropped. A
+ * message that `next` repeats, alone or as its beginning, is said once.
+ */
+function queued(
+  waiting: readonly Waiting[],
+  next: Waiting,
+): readonly Waiting[] {
+  const messages = waiting.filter((w) => !w.passing);
+  if (next.passing) return [next, ...messages];
+  const repeats = (w: Waiting) =>
+    !w.passing && `${next.text} `.startsWith(`${w.text} `);
+  return [...waiting.filter((w) => !repeats(w)), next];
+}
+
+/**
+ * Collects the texts of one politeness and hands them on as one. `clear` runs when a text
+ * starts to wait, `set` a moment later with everything that waited. A message just handed
+ * on is left for as long again before the next `clear`, so it is not wiped before the
+ * accessibility tree has it.
+ */
+function collector(
+  route: { readonly clear: () => void; readonly set: (said: Waiting) => void },
+  join: Join,
+  schedule: Schedule,
+): (next: Waiting) => void {
+  let waiting: readonly Waiting[] = [];
+  let cancel: (() => void) | null = null;
+  let holding = false;
+  const wait = () => {
+    cancel?.();
+    route.clear();
+    cancel = schedule(() => {
+      cancel = null;
+      const said = {
+        text: waiting.map((w) => w.text).reduce(join),
+        passing: waiting.every((w) => w.passing),
+      };
+      waiting = [];
+      if (!said.passing) {
+        holding = true;
+        schedule(() => {
+          holding = false;
+          if (waiting.length > 0) wait();
+        });
+      }
+      route.set(said);
+    });
+  };
+  return (next) => {
+    waiting = queued(waiting, next);
+    if (!holding) wait();
+  };
+}
+
+/** Collects announcements per politeness, for either route. */
+function collected(
+  route: (politeness: Politeness) => Parameters<typeof collector>[0],
+  join: Join,
+  schedule: Schedule,
+): Announcer {
+  const add = {
+    polite: collector(route("polite"), join, schedule),
+    assertive: collector(route("assertive"), join, schedule),
+  };
+  return {
+    announce({ text, assertive, live, passing }) {
+      add[assertive ? "assertive" : "polite"]({
+        text,
+        // Errors and alarms are never replaced, whatever their class.
+        passing: !assertive && (passing === true || live !== undefined),
+      });
+    },
+  };
+}
+
 /**
  * The live-region route, the default (OD-05, provisional): a managed polite and assertive
  * pair. Each announcement clears its region and sets the text a moment later, so a
- * repeated message is spoken again (clear-then-set). A newer announcement of the same
- * politeness supersedes one that has not been set yet, so only the latest is spoken.
+ * repeated message is spoken again (clear-then-set). Of the passing texts that arrive in
+ * that moment only the latest is spoken; messages are all spoken, joined into one text.
  */
 export function createLiveRegionAnnouncer(
   sink: LiveRegionSink,
+  join: Join,
   schedule: Schedule = defaultSchedule,
 ): Announcer {
-  const pending = new Map<Politeness, () => void>();
-  return {
-    announce({ text, assertive }) {
-      const politeness: Politeness = assertive ? "assertive" : "polite";
-      pending.get(politeness)?.();
-      sink.set(politeness, "");
-      pending.set(
-        politeness,
-        schedule(() => {
-          pending.delete(politeness);
-          sink.set(politeness, text);
-        }),
-      );
-    },
-  };
+  return collected(
+    (politeness) => ({
+      clear: () => {
+        sink.set(politeness, "");
+      },
+      set: ({ text }) => {
+        sink.set(politeness, text);
+      },
+    }),
+    join,
+    schedule,
+  );
 }
 
 /**
@@ -77,7 +178,8 @@ export function createLiveRegionAnnouncer(
  * where the platform has none.
  */
 export interface NativeAnnouncer {
-  announce(text: string, assertive: boolean): Promise<void>;
+  /** `passing`: a later notification may replace it (see {@link Announcement.passing}). */
+  announce(text: string, assertive: boolean, passing: boolean): Promise<void>;
 }
 
 /** An announcer whose route follows the `speech.announcer` setting. */
@@ -89,15 +191,39 @@ export interface RoutedAnnouncer extends Announcer {
 /**
  * The announcer the app uses: the route is chosen here, in shared code, and the host only
  * makes the platform call. The native route falls back to live regions when there is no
- * native announcer or the call fails, so nothing is ever lost (A11Y-17).
+ * native announcer or the call fails, so nothing is ever lost (A11Y-17). Texts are
+ * collected for the native route as for live regions, and the host asks the screen reader
+ * to deliver every message and only the latest passing text (08 §4).
  */
 export function createRoutedAnnouncer(options: {
   readonly live: Announcer;
   readonly native: NativeAnnouncer | null;
+  readonly join: Join;
+  readonly schedule?: Schedule;
   readonly route?: AnnouncerRoute;
   readonly onFallback?: (error: unknown) => void;
 }): RoutedAnnouncer {
   let route: AnnouncerRoute = options.route ?? "liveRegion";
+  const { native, live, join, schedule = defaultSchedule } = options;
+  const nativeAnnouncer =
+    native === null
+      ? null
+      : collected(
+          (politeness) => ({
+            clear: () => undefined,
+            set: ({ text, passing }) => {
+              const assertive = politeness === "assertive";
+              native
+                .announce(text, assertive, passing)
+                .catch((error: unknown) => {
+                  live.announce({ text, assertive, passing });
+                  options.onFallback?.(error);
+                });
+            },
+          }),
+          join,
+          schedule,
+        );
   return {
     get route() {
       return route;
@@ -106,17 +232,8 @@ export function createRoutedAnnouncer(options: {
       route = next;
     },
     announce(announcement) {
-      const { native } = options;
-      if (route !== "native" || native === null) {
-        options.live.announce(announcement);
-        return;
-      }
-      native
-        .announce(announcement.text, announcement.assertive)
-        .catch((error: unknown) => {
-          options.live.announce(announcement);
-          options.onFallback?.(error);
-        });
+      const to = route === "native" ? nativeAnnouncer : null;
+      (to ?? live).announce(announcement);
     },
   };
 }

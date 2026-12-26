@@ -51,7 +51,7 @@ While a dialog or menu is open, only overlay commands and `transport.stopAll` ru
 | 4 | Inspector (right) | Last focused control; first time, the first section header |
 | 5 | Status (bottom) | Latest announcement in the log |
 
-F6 moves forward, Shift+F6 backward, wrapping. The order is the same at every breakpoint; in the Narrow layout, F6 also brings the target region into view ([design language §4.3](design-language.md)). Collapsed regions stay in the cycle as an "Expand" control. Each region is also a landmark, so screen-reader landmark navigation works in browse mode.
+F6 moves forward, Shift+F6 backward, wrapping. The order is the same at every breakpoint; in the Narrow layout, F6 also brings the target region into view ([design language §4.3](design-language.md)). The File menu (B05-T09) is before the transport in the top bar's Tab order, but the first F6 still lands on Play; with nothing to play it lands on the File menu. Collapsed regions stay in the cycle as an "Expand" control. Each region is also a landmark, so screen-reader landmark navigation works in browse mode.
 
 ## 4. The NavTree and movement verbs
 
@@ -128,7 +128,7 @@ Columns give Windows and Linux bindings, then macOS where it differs. Command ID
 |---|---|---|---|
 | `app.palette` | Command palette | Ctrl+Shift+P (alternative Ctrl+K) | Cmd+Shift+P (alternative Cmd+K) |
 | `file.new` | New project | Ctrl+N | Cmd+N |
-| `file.open` | Open project or data file | Ctrl+O | Cmd+O |
+| `file.open` | Open a project, data or chart file | Ctrl+O | Cmd+O |
 | `file.save` | Save project | Ctrl+S | Cmd+S |
 | `file.saveAs` | Save project as | Ctrl+Shift+S | Cmd+Shift+S |
 | `file.export` | Export audio | Ctrl+E | Cmd+E |
@@ -210,7 +210,7 @@ Each output modality toggles independently and shares the one cursor (A11Y-10). 
 
 Turning speech off does not silence the screen reader; it stops SONARITHM sending announcements. Every toggle is announced with the mode-change earcon and written to the log: "Speech off" before speech goes quiet, "Speech on" after it returns.
 
-A toggle is an explicit choice, so it sits above the profile and the project and is saved with the user's settings (ADR-0017 "Modality toggles"); `mod.reset` returns to the profile's values. Speech, sonification and braille cannot all be off at once: the toggle that would do it is refused and the refusal is spoken (`SNR-APP-094`; INFER, OD-30). With speech off, errors and alarms are still spoken (INFER, OD-30).
+A toggle is an explicit choice, so it sits above the profile and the project and is saved with the user's settings (ADR-0017 "Modality toggles"); `mod.reset` returns to the profile's values. Speech, sonification and braille cannot all be off at once: the toggle that would do it is refused and the refusal is spoken (`SNR-APP-094`; INFER, OD-30). With speech off, errors and alarms are still spoken (INFER, OD-30). The same holds for the announcements the UI makes itself, such as "Spec applied": they go to the log only, except those that say that something was refused, failed or is missing.
 
 ### 5.6 Table view
 
@@ -220,14 +220,14 @@ The Table tab is a React Aria `Table` following the APG grid pattern (A11Y-03).
 |---|---|
 | Arrows | Move between cells; row and column headers are announced |
 | Home / End | First / last cell in the row |
-| Primary+Home / Primary+End | First / last cell of the whole table, loading that window |
+| Primary+Home / Primary+End | First / last cell of the whole table, loading that window. The last one pressed wins, also while a window is still loading |
 | PageUp / PageDown | Previous / next page of rows; on the first or last loaded row, the previous or next window of rows (B04-T05) |
 | Space | Play or pause from the focused row |
 | Enter (on a column header) | Sort |
 | Primary+F | Search the table |
 | Go to row… (command palette) | Load the window that holds a row number and focus that row, in the same column |
 
-The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). The focused row is the shared cursor (A11Y-11): moving it moves the plot highlight and the explorer cursor, and plays the point cue if sonification is on. The move is not announced, because the screen reader reads the focused row (ADR-0017 "Cursor", INFER, OD-30). The cursor's row is shown selected, and the Status region's readout and breadcrumb follow it. A cursor moved elsewhere never moves the focus (B04-T06).
+The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). The focused row is the shared cursor (A11Y-11): moving it moves the plot highlight and the explorer cursor, and plays the point cue if sonification is on. The move is not announced, because the screen reader reads the focused row (ADR-0017 "Cursor", INFER, OD-30). The cursor's row is shown selected, and the Status region's readout and breadcrumb follow it. A cursor moved elsewhere never moves the focus (B04-T06). Moving within the focused row, or back to it, then makes that row the cursor again; a dialog giving the focus back to it does not, so "Next at this level" run twice from the palette goes two rows on (F-246).
 
 ### 5.7 Project tree
 
@@ -321,8 +321,8 @@ The Spec tab uses CodeMirror 6 with its standard editing keys.
 
 The **Points** tab of the Workspace, after Plot, Table and Spec, is there for a dataset read from a chart (ADR-0017 "Chart points and edits"). It adds no global key; every key is a React Aria control's own. Two palette commands, with no default key:
 
-- **"Points"** (`view.points`) selects the tab.
-- **"Next point of lowest confidence"** (`points.nextLowestConfidence`) selects the tab and moves the cursor to the next point, after the cursor, in a series' lowest-confidence stretch: the stretch announcements name (C02-T09, OD-07). The point is said as a move on the plot is.
+- **"Points"** (`view.points`) selects the tab and moves the focus to the selected point's row, or the first row.
+- **"Next point of lowest confidence"** (`points.nextLowestConfidence`) selects the tab and moves the cursor to the next point, after the cursor, in a series' lowest-confidence stretch: the stretch announcements name (C02-T09, OD-07). The point is said as a move on the plot is, and its row takes the focus.
 
 The Tab order is:
 
@@ -331,13 +331,62 @@ The Tab order is:
    - **Columns:** point (`Series 1#3`, the row header), series, x, value, provenance in the words speech uses, and lowest confidence.
    - **Sorting:** Enter on a header sorts; by provenance, the least certain points come first.
    - **The cursor:** the focused row is the shared cursor. Focusing it plays the point's cue, and the screen reader reads the row.
-3. **The selected point** (the cursor's): "New value", then **Correct value**, which says the point from the new reading ("Series 1#3: 50, edited"); and **Delete point**. After a delete the focus moves to the next point's row, or to the previous one when the deleted point was the last, and both are said: "Series 1#3 deleted. Series 1#4 selected."
+3. **The selected point** (the row last focused or the mark last clicked, or where the cursor was moved elsewhere since): "New value", then **Correct value**, which says the point from the new reading ("Series 1#3: 50, edited"); and **Delete point**. After a delete the focus moves to the next point's row, or to the previous one when the deleted point was the last, and both are said: "Series 1#3 deleted. Series 1#4 selected."
 4. **Add a point:** series (a select), x (a number as the locale writes it; anything else, such as a label, a date or "0x10", is text read in Rust), value, then **Add point**.
-5. **The correction file:** "Export to" (a full path), Include notes, Include the image (PNG only), **Export**; then "Import from", **Preview**, which says what the import would do, then **Import** or **Cancel**.
+5. **The correction file:** "Export to" (a full path), Include notes, Include the image (PNG only), **Export**; then "Import from", **Preview**, which says what the import would do, then **Import** or **Cancel**. An export over an existing file first asks in an alert dialog, "corrections.json already exists. Replace it?", with **Cancel** focused, so Enter keeps the file.
+
+The form, the selected row, the ring on the image and what is said always name the same point, and only that point is edited (F-246):
+
+- **At once:** the selection does not wait for the app core's report, and it is a point's ID, so an undo that numbers the rows anew keeps it.
+- **A dialog that closes** gives the focus back to its row, which the screen reader reads, so that row's point is selected again. The shared cursor stays where it was until the focus moves.
+- **A selected point that is gone** (an undo of its adding) is not replaced by another. The form says "+e1 is no longer in the chart. Select a point in the table.", keeps the focus, and a press edits nothing and says the same as an alert.
+- **A palette command** that would move the focus into the table leaves it alone once the person has moved it elsewhere.
 
 While a correction is under way, a press of any of its buttons does nothing: no button is disabled under the focus, and a second Delete never deletes another point. The points are read again after every change, here or elsewhere (undo, redo, an import), so a row never names a point that is gone; an edit made on a value that has since changed is refused (`SNR-APP-098`). Each correction is named in the undo history in the interface's language ("Correct Series 1#3 to 50").
 
+After a correction, an undo or redo, or an import, the applied spec is compiled again if it reads the chart, so **Play** gives the corrected values. If it was playing, it pauses at its position: "Playback paused to use the corrected values." While a live stream is monitored, the compile waits until that stops, which is said once: "Corrections are kept and will be heard after live monitoring stops." Nothing more is said when it succeeds. New warnings are said; a failure is said as an alert: "The corrections are kept, but the spec could not be compiled with them. Playback and exports still have the old values.", then its cause (ADR-0017 "Chart points and edits").
+
 A correction that does not apply, and any failure, is said once, as an alert. Points that could not be loaded say so, not that the dataset is not a chart. A reopened project shows its points read-only: the forms are not there until the chart file is opened again.
+
+### 5.13 Opening a project, data or chart file (C01-T13, B05-T09)
+
+`file.open` (Ctrl+O, Cmd+O; "Open a project, data or chart file…" in the File menu and the palette) opens a modal dialog (APG Dialog). Focus starts in its **File** field.
+
+1. **File:** the full path of a project (`.sonarithm`), a data file (CSV, TSV, JSON, NDJSON, Parquet, Arrow, XLSX, ODS) or a chart file (SVG, PDF, HTML, PPTX, DOCX, or chart JSON). Enter opens it.
+2. **Choose…** opens the system's own open dialog for one file, showing projects, data and charts together, or one kind (ADR-0033's amendment). A chosen file opens at once; a cancelled dialog changes nothing.
+3. **Cancel** and **Open.** Escape closes the dialog.
+
+A press while a file is opening does nothing; no button is disabled under the focus. A failure is said once, as an alert in the dialog, naming the file alone: a file that cannot be read, a damaged or missing project, or a chart image ("Open chart images with "Open chart image…"").
+
+A file **dropped on the window** opens the same way, without the dialog. When several are dropped, the first opens and "Only one file opens at a time: rain.svg is opening." is said assertively, so the chart's summary that follows cannot replace it before it is heard.
+
+What follows an open:
+
+- **A project** replaces the session, so unsaved changes are asked about first (§5.14), over this dialog. Cancel there leaves the dialog open with its path.
+- **A chart:** its extraction summary ("36 points: 0 exact, 36 calibrated, 0 estimated, median confidence 0.99") is said once by the app core and kept in the announcement history (A11Y-24). The chart's chart-type spec is applied as one undoable step, so the explorer (§5.4) opens on the chart, and the Plot tab is selected. The focus stays where it was; "Go to the chart explorer" reaches it.
+- **A data file:** "temps.csv opened: 3 rows." The spec is not changed.
+- **A chart image read after Cancel** (§5.11): the app core may already have said its summary; the dataset is closed again and "Read cancelled: rain.png was not opened." is said last.
+
+The table (§5.6) shows each value's provenance in its own column.
+
+### 5.14 Projects (B05-T09)
+
+The project's commands are in the File menu and the palette: `file.new`, `file.open`, `file.openRecent`, `file.save`, `file.saveAs` and `data.relink`. `file.openRecent` and `data.relink` have no keys; each opens a dialog with a list (APG Grid), where Enter chooses, and says so when the list is empty.
+
+Every question is a modal dialog. **Escape is always Cancel, and Cancel changes nothing.**
+
+1. **Unsaved changes.** New, Open, Open recent, Recover and closing the window ask "Save the changes to Rainfall?" with **Save**, **Don't save** and **Cancel**, which has the focus. A file that was only opened is no change, so nothing is asked. Edits in the Spec tab that are not applied are asked about first: **Discard** or **Cancel**.
+2. **Save as** asks for a full path, or **Choose…** opens the system's own save dialog. When the project has data that came from a file, a radio group offers "Include the data" and "Link to the data files", each described by what it means for whoever gets the file. An existing file is replaced only after "rain.sonarithm already exists. Replace it?", with **Cancel** focused.
+3. **Save** writes to the project's file. It asks once, with the same radio group, when the project has data that was never saved with it.
+4. **Closing the window** while a question is open says "The window stays open until you answer this dialog."
+
+The **Project region** holds the project's name (a heading), then "Unsaved changes", "Saved" or "No changes yet" in words; the window's title has both too. Below them, when there is something to show:
+
+- **Recovered work,** after a session that did not close properly. It is announced once, politely, about a second after the start, and appears at that moment, so the focus stays where it started. Each session has a button, "Recover the work from Dec 26, 2026, 9:41 AM"; **Discard** deletes them all, after a question with **Cancel** focused.
+- **Unavailable data:** each file's name, and a **Check and relink this file** button described by it. The app reads the file again and asks with what it found: whether the file has changed, or that the project has no record to compare it with, and both row counts, saying so when they differ. **Cancel** has the focus.
+- **Notes:** what the app core reported about the project.
+
+When a button that was used goes away, as after Recover or Relink, the focus moves to the project's name (KB-05). Each outcome is said once, with file names only: "Rainfall opened.", "rain.sonarithm saved."
 
 ## 6. Where am I
 
@@ -364,6 +413,14 @@ Q opens a query menu (a React Aria `Menu`; type-ahead works). Answers are announ
 | Value at x | Opens the go-to field; answers "On 3 Mar: 9.4 °C" and offers to move there |
 
 **As built (B03-T09, C05-T06).** The menu has Summary first, then two named groups, which screen readers announce as groups: "Values" (Minimum, Maximum, Range, Value at x…), answered on the plot as the explorer keys move, and "Statistics" (Mean, Median, Mode, Standard deviation, Sum, Count), computed from the table. Each statistic sends `nav_query` with its tag (`mean` … `standardDeviation` … `count`). Mode stays enabled for continuous data, and its answer says why it has no value. Type-ahead takes several letters: "med" reaches Median.
+
+*As built (C05-T06), the app core's answers:*
+- **Scope:** every row the series plays (after its track's filter). With no series of the explorer's own, or one the filters took out, it is the first series the filters keep.
+- **Mode:** it is answered for nominal and ordinal fields only. A quantitative, temporal or untyped field gives "not meaningful for continuous values", counts and bins included. Discrete values that never repeat give "no value repeats". At most three tied values are named, then "and N other values".
+- **Standard deviation:** fewer than two values gives "needs at least two values". Of dates or instants, it is a duration ("14 days").
+- **Sum:** of dates, instants or temperatures in °C or °F, it gives "not meaningful, these values do not add up". A result too large to compute says so.
+- **Count:** with every row missing, it reads "Count of Temperature: no values (365 missing)".
+- **Estimates:** answers over estimates add "N of them estimated".
 
 Statistics are computed by ECHOMETRIC from the data, never phrased by a language model; L3 trend phrasing appears only from verified facts ([engine catalogue](../product/engines.md); A11Y-02). Natural-language Q&A is a Stage D option (D04).
 
@@ -408,7 +465,7 @@ Example dataset: Weather 2026, series Temperature (°C), Humidity (%), Pressure 
 | Stream event (Monitoring) | "CPU load above 90 %, 14:02:11." | "Stream CPU load crossed the upper threshold of 90 % at 14:02:11; now 93 %. 3 threshold events in the last minute." |
 | Pause during playback | "Paused. 26.3 °C, 2 Aug." | "Paused at 2 August 2026: 26.3 °C. Point 214 of 365." (A11Y-09) |
 | Invalid action | Earcon, then "No other series." | Earcon, then "Not available: this dataset has one series." |
-| Mode change | "Presentation mode." | "Presentation mode. Pitch is quantized to a scale; values are approximate." (SDR-10) |
+| Mode change | "Presentation mode." | "Presentation mode. Pitch is quantized to a scale; values are approximate." when the spec sets `music.quantize` (SDR-10), otherwise "Presentation mode. Musical settings may change how values sound."; "Analysis mode. Pitch is continuous, for reading exact values."; "Monitoring mode. For background awareness of live data." (B05-T06; the log always keeps the verbose form) |
 | Query answer | "Mean 15.2 °C." | "Mean of Temperature, 365 points: 15.2 °C." |
 
 The estimate wording is always the Provenance part, never a prefix on the value, so a listener can move it but not lose it (§8.1, A11Y-12); an earlier draft of the point example began with "About". A series or segment of estimates says so too (C02-T09): terse "estimated" or "partly estimated", verbose the count, the source and the median confidence, and for a series the stretch where confidence is lowest relative to the series (no absolute cut-off, OD-07).
@@ -457,7 +514,7 @@ Earcons mark structure and events; they are designed to be distinct from data to
 | `E-INVALID` | Command not available here | Soft "drip": two short pitched blips falling a minor third, about 40 ms each, below data level (Chart Reader's invalid-action earcon is the precedent) | "Not available: <reason>" | On |
 | `E-LANDMARK` | Arrived at, or crossed, an insight, landmark or annotation | Bell-like inharmonic ping, about 120 ms, decaying | "Insight: <name>" | On |
 | `E-THRESHOLD` | Crossed a user threshold or a y gridline | Wood-block "tock", about 30 ms, mid register | "Crossed <value> <unit>" | On for user thresholds; off for gridlines |
-| `E-MODE` | Mode or modality change | Two-note dyad, about 60 ms per note: rising for on or enter, falling for off or exit | "<Modality> on/off", "<Mode> mode" | On |
+| `E-MODE` | Mode or modality change | Two-note dyad, about 60 ms per note: rising for on or enter, falling for off or exit | "Speech on", "Sonification off" and so on; "Analysis mode.", "Presentation mode.", "Monitoring mode." (§8.2 has the verbose forms) | On |
 | `E-STREAM` | Stream event: anomaly, threshold, connect, disconnect | Soft chime whose brightness scales with event class; never urgent | "<Stream>: <event>" | On in Monitoring |
 | `E-ALARM` | User-configured true alarm only | Repeating pulsed pattern designed for urgency following Edworthy et al. 1991 (SDR-35) | "Alarm: <condition>" | Off; exists only when the user configures an alarm |
 | `E-LEVEL` | Moved into a child level or out to the parent | Very short up or down glide, about 50 ms | None (the level is in the announcement) | Off (optional) |
@@ -557,3 +614,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-11-26 | §5.9 as built (B05-T03): completion is Primary+I (Ctrl+Space breaks KB-04), opening only on request (INFER, OD-30); F8, Shift+F8, Primary+F and Shift+Alt+F are app commands in the `editor` scope; Tab leaves the editor (no Tab-indentation preference yet). An Alt chord on macOS keeps the letter key it was pressed on (Option+Shift+F types "Ï"). Approved by the coordinator. | B05 UI session |
 | 2026-11-01 | §5.5: the toggles' choices are saved over the profile, `mod.reset` added (palette only), the order of "Speech off" and "Speech on" fixed, the no-lockout rule added, and errors and alarms kept audible with speech off (both INFER, OD-30). Approved by the coordinator (B03-T09). | Lane U |
 | 2026-11-01 | KB-04's "no Alt+arrows" scoped to Windows and Linux: Alt+arrows are webview history in WebView2 and WebKitGTK only (WKWebView uses Cmd), and on macOS Option+arrows are Jump (KB-07). The keymap lint follows. Option+arrows with VoiceOver added to the B07 [CHECK] items. No default binding changed. Approved by the coordinator (B03-T09). | Lane U |
+| 2026-12-26 | §5.5: speech off also covers the announcements the UI makes itself, as the text already said; which of them count as errors is stated (INFER, OD-30). B05-T09, asked for by the coordinator. | B05 UI session |

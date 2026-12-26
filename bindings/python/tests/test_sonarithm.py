@@ -215,6 +215,87 @@ def test_renders_write_files_and_memory_matches_them(tmp_path):
         compiled.render(tmp_path / "temps.mp3")
 
 
+def test_render_stems_writes_one_file_per_bus(tmp_path):
+    """C04-T07: ``stems=True`` writes one file per mix bus with tracks, listed in the
+    manifest (version 4) by file name only; off by default."""
+    compiled = snr.compile(TEMPS)
+    plain = compiled.render(tmp_path / "plain.wav")
+    assert "stems" not in plain and plain["manifestVersion"] == 3
+    manifest = compiled.render(tmp_path / "temps.wav", stems=True)
+    assert manifest["manifestVersion"] == 4
+    assert [stem["bus"] for stem in manifest["stems"]] == ["data"]
+    assert manifest["stems"][0]["file"] == "temps.data.wav"
+    assert (tmp_path / "temps.data.wav").is_file()
+    assert str(tmp_path) not in json.dumps(manifest)
+
+
+SINE_SF2 = (
+    ROOT / "crates" / "engines" / "sonarithm-axonote" / "fuzz" / "corpus" / "sf2_prepare" / "seed-sine.sf2"
+)
+SOUNDFONT = {
+    "specVersion": "0.2",
+    "mode": "presentation",
+    "data": {"source": {"kind": "inline", "values": [{"t": 0, "v": 1.0}, {"t": 1, "v": 2.0}]}},
+    "substrate": {"time": {"field": "t"}},
+    "instruments": {"sine": {"kind": "soundfont", "path": "sounds/sine.sf2"}},
+    "tracks": [
+        {"id": "v", "mark": "tone", "instrument": "sine", "channels": {"pitch": {"field": "v"}}}
+    ],
+}
+
+
+def test_a_soundfont_without_a_folder_is_refused_not_replaced(tmp_path):
+    """C04-T04: a dict has no folder, so its relative SoundFont cannot be read. The compile
+    succeeds; every call that makes sound raises, naming the instrument and its path."""
+    compiled = snr.compile(SOUNDFONT)
+    for sound in (
+        lambda: compiled.render(tmp_path / "song.wav"),
+        lambda: compiled.render(tmp_path / "song.wav", stems=True),
+        compiled.wav,
+    ):
+        with pytest.raises(snr.SonarithmError) as caught:
+            sound()
+        assert "`sine`" in str(caught.value) and "`sounds/sine.sf2`" in str(caught.value)
+        assert codes(caught.value.diagnostics) == ["SNR-RENDER-002"]
+    assert not list(tmp_path.iterdir()), "nothing is written"
+    page = compiled._repr_html_()
+    assert "<audio" not in page and "No audio:" in page and "SNR-RENDER-002" in page
+    assert "Pitch follows v" in page, "the description still shows"
+
+
+def test_a_misspelled_preset_is_refused_with_the_closest_name(tmp_path):
+    track = dict(TEMPS["tracks"][0], instrument="sqaure")
+    compiled = snr.compile(dict(TEMPS, tracks=[track]))
+    for sound in (lambda: compiled.render(tmp_path / "temps.wav"), compiled.wav):
+        with pytest.raises(snr.SonarithmError, match="`sqaure`.*`square`") as caught:
+            sound()
+        assert codes(caught.value.diagnostics) == ["SNR-RENDER-001"]
+        assert caught.value.diagnostics[0]["severity"] == "error"
+    assert not list(tmp_path.iterdir()), "nothing is written"
+    page = compiled._repr_html_()
+    assert "<audio" not in page and "SNR-RENDER-001" in page
+
+
+def test_a_base_dir_plays_the_soundfont_as_from_file_does(tmp_path):
+    (tmp_path / "sounds").mkdir()
+    (tmp_path / "sounds" / "sine.sf2").write_bytes(SINE_SF2.read_bytes())
+    path = tmp_path / "song.spec.json"
+    path.write_text(json.dumps(SOUNDFONT), encoding="utf-8")
+    from_file = snr.compile(snr.Spec.from_file(path)).wav()
+    from_dict = snr.compile(snr.Spec.from_dict(SOUNDFONT, base_dir=tmp_path))
+    assert from_dict.wav() == from_file
+    from_json = snr.Spec.from_json(json.dumps(SOUNDFONT), base_dir=str(tmp_path))
+    assert snr.compile(from_json).wav() == from_file
+    manifest = from_dict.render(tmp_path / "song.wav")
+    assert manifest["manifestVersion"] == 5
+    assert [(i["name"], i["file"]) for i in manifest["instruments"]] == [("sine", "sounds/sine.sf2")]
+    assert str(tmp_path) not in json.dumps(manifest), "no user paths in the manifest"
+    # A wrong folder is an error that names the file, not the folder.
+    with pytest.raises(snr.SonarithmError) as caught:
+        snr.compile(snr.Spec.from_dict(SOUNDFONT, base_dir=tmp_path / "elsewhere")).wav()
+    assert "sine.sf2" in str(caught.value) and "elsewhere" not in str(caught.value)
+
+
 def test_play_needs_ipython():
     compiled = snr.compile(TEMPS)
     if importlib.util.find_spec("IPython") is None:

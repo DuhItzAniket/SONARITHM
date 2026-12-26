@@ -34,3 +34,9 @@ Chosen option: **no telemetry and offline by default**. Every network feature (s
 ### Confirmation
 
 From B01, a **network-deny integration test** runs the desktop app and CLI through standard workflows with networking blocked, and asserts no connection attempts. Release checklists verify that no new network call exists without a consent gate.
+
+## Amendments
+
+| Date | Change | Approved |
+|---|---|---|
+| 2026-12-07 | **Live MIDI and OSC output (C04-T06).** An OSC socket exists only after `OscSink::open`, which takes a `Consent` that a host makes only in direct response to an explicit user action: the CLI's `play --osc <address:port>`, or the desktop's consent prompt (C04-T09). There is no default destination; the destination is exactly what the user typed, as an IP address and port or `localhost:<port>`, and no host name is ever looked up (no DNS request). A host names a non-loopback destination back to the user ("over the network to …"), as B06-T06 does for network paths, and nothing is logged. MIDI ports are local devices, but they too open only on an explicit user action (`--midi-out`). No spec or project key opens a sink | Coordinator, under the owner's delegation (C04-T06 design review, 2026-12-07) |

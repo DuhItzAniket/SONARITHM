@@ -131,3 +131,76 @@ test("wide: splitters resize by keyboard and Enter collapses into Expand", async
   await page.keyboard.press("Enter");
   await expect(splitter).toBeAttached();
 });
+
+test("b05_t03_what_only_a_compile_finds_stays_listed_and_the_list_leaves_room", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILE_NOTES__", 30);
+  });
+  await page.goto("/e2e.html");
+  await page.getByRole("tab", { name: "Spec" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("textbox", { name: "Spec (JSON)" }).focus();
+  await page.keyboard.insertText('{"specVersion":"0.4","tracks":[]}');
+  // WebKit reports a Mac here.
+  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
+  await page.keyboard.press(mac ? "Meta+Enter" : "Control+Enter");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toContainText("1 warning");
+  // The pause after typing validates a text; a validation does not know this warning.
+  await page.waitForTimeout(1500);
+  await page.getByRole("tab", { name: "Diagnostics" }).focus();
+  await page.keyboard.press("Enter");
+  const row = page
+    .getByRole("grid", { name: "Diagnostics" })
+    .getByRole("row", { name: /SNR-APP-099/ });
+  await expect(row).toHaveCount(1);
+  // The list scrolls inside the Status region; the workspace keeps most of the window.
+  const heights = await page.evaluate(() => ({
+    window: window.innerHeight,
+    page: document.documentElement.scrollHeight,
+    workspace: document.querySelector("main")?.getBoundingClientRect().height,
+  }));
+  expect(heights.workspace).toBeGreaterThan(heights.window * 0.4);
+  expect(heights.page).toBeLessThanOrEqual(heights.window);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("End");
+  await expect(
+    page.getByRole("grid", { name: "Diagnostics" }).getByRole("row").last(),
+  ).toBeInViewport();
+});
+
+test("a11y_17_a_warning_the_app_core_says_is_heard_with_the_result_that_follows", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILE_NOTES__", 3);
+  });
+  await page.goto("/e2e.html");
+  await page.getByRole("tab", { name: "Spec" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("textbox", { name: "Spec (JSON)" }).focus();
+  await page.keyboard.insertText('{"specVersion":"0.4","tracks":[]}');
+  // Everything the polite region is given, as a screen reader gets it.
+  const polite = page.locator('[data-announcer] [aria-live="polite"]');
+  await polite.evaluate((region) => {
+    const heard: string[] = [];
+    Reflect.set(window, "__HEARD__", heard);
+    new MutationObserver(() => {
+      if (region.textContent !== "") heard.push(region.textContent);
+    }).observe(region, { childList: true, characterData: true, subtree: true });
+  });
+  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
+  await page.keyboard.press(mac ? "Meta+Enter" : "Control+Enter");
+  await expect(polite).toContainText("1 warning");
+  const heard = await page.evaluate(
+    () => Reflect.get(window, "__HEARD__") as string[],
+  );
+  // The app core's sentence and the UI's result are both heard, each once.
+  const times = (words: string) => heard.join("\n").split(words).length - 1;
+  expect(times("track t plays the mallet until then.")).toBe(1);
+  expect(times("Spec applied.")).toBe(1);
+});

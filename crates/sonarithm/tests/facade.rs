@@ -15,6 +15,7 @@ use sonarithm::{
     Datasets, Error, Format, Mark, ReadOptions, SchemaKind, Severity, Sonarithm, Spec,
 };
 use sonarithm_core::engine::CancelToken;
+use sonarithm_core::{EarconKind, ScoreEvent};
 
 const TEMPS: &str = r#"{
     "specVersion": "0.1",
@@ -98,7 +99,8 @@ fn a_spec_compiles_with_the_default_engines() {
             "numisona",
             "plotsona",
             "curvasona",
-            "echometric"
+            "echometric",
+            "axonote"
         ]
     );
 }
@@ -487,4 +489,127 @@ fn a_stream_spec_compiles_against_the_window_it_is_given() {
         panic!("a stream spec needs a window")
     };
     assert!(!diagnostics.is_empty());
+}
+
+/// SDR-35, F-262: a Monitoring stream compiled through the whole pipeline has a bed as long
+/// as its data and one earcon for its outlier, SONOTRACE's (RFC-0009 §3 amendment
+/// 2026-12-26). The soundscape's own tests hand it a duration, so they cannot see this.
+#[test]
+#[ignore = "F-262: the soundscape is built before the Score has a duration; the fix waits for F-263"]
+fn sdr_35_a_monitoring_stream_sounds_its_bed_and_its_events() {
+    // 40 rows, level but for a spike at row 20.
+    let rows: Vec<String> = (0..40)
+        .map(|t| format!("{t},{}", if t == 20 { 1_000 } else { t % 3 }))
+        .collect();
+    let csv = format!("t,v\n{}\n", rows.join("\n"));
+    let loaded = sonarithm::read_bytes(
+        csv.as_bytes(),
+        Format::Csv,
+        "live.csv",
+        &ReadOptions::default(),
+    )
+    .unwrap();
+    let table = loaded.bundle.primary().unwrap();
+    let mut stream = sonarithm::StreamTable::new(
+        sonarithm_core::TableId(1),
+        "live",
+        table.schema().clone(),
+        sonarithm::Capacity::rows(100),
+    )
+    .unwrap();
+    for batch in table.batches() {
+        stream.append(batch.clone()).unwrap();
+    }
+    let monitoring = LIVE.replacen(
+        r#""specVersion": "0.1","#,
+        r#""specVersion": "0.1", "mode": "monitoring", "analysis": { "detect": ["outliers"] },"#,
+        1,
+    );
+    let compiled = Sonarithm::new()
+        .compile_stream(
+            &Spec::from_json_str(monitoring).unwrap(),
+            &Datasets::new(),
+            &stream.snapshot(),
+        )
+        .unwrap();
+    let score = compiled.score();
+    let events = |id: &str| {
+        score
+            .tracks
+            .iter()
+            .find(|track| track.id.as_str() == id)
+            .map(|track| track.events.as_slice())
+            .unwrap_or_default()
+    };
+
+    let [ScoreEvent::Glide(bed)] = events("monitor-bed") else {
+        panic!("one bed glide: {:?}", events("monitor-bed"))
+    };
+    let Some(ScoreEvent::Note(last)) = events("live").last() else {
+        panic!("the data plays as notes")
+    };
+    assert!(bed.t0.0.abs() < 1e-9, "from the start: {}", bed.t0.0);
+    assert!(
+        (bed.t1.0 - (last.t.0 + last.dur.0)).abs() < 1e-9,
+        "to the end of the data: {}",
+        bed.t1.0
+    );
+
+    let earcons: Vec<_> = score
+        .tracks
+        .iter()
+        .flat_map(|track| &track.events)
+        .filter_map(|event| match event {
+            ScoreEvent::Earcon(earcon) => Some((earcon.kind, earcon.src.map(|src| src.row))),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(earcons, [(EarconKind::Stream, Some(20))]);
+}
+
+/// SDR-10 through the facade: AXONOTE joins a Presentation compile with `music.quantize`
+/// and reports the resolution lost (C04-T02); the same spec without `music` has no AXONOTE.
+#[test]
+fn sdr_10_presentation_quantizes_through_the_facade() {
+    let quantized = TEMPS.replacen(
+        r#""specVersion": "0.1","#,
+        r#""specVersion": "0.2", "mode": "presentation", "music": { "quantize": { "scale": "C major" } },"#,
+        1,
+    );
+    let compiled = Sonarithm::new()
+        .compile(&Spec::from_json_str(&quantized).unwrap())
+        .unwrap();
+    assert!(compiled.summary().engines.contains_key("axonote"));
+    assert!(codes(compiled.diagnostics()).contains(&"SNR-ENG-501".to_owned()));
+    let plain = Sonarithm::new().compile(&temps()).unwrap();
+    assert!(!plain.summary().engines.contains_key("axonote"));
+}
+
+/// The compiler's pass order (05 §2, ADR-0032): the shapers, the `instruments` check, then
+/// the lint pass on the finished Score. A quantized Presentation compile with loudness
+/// carrying data gets both reports, quantization first, and the lint pass leaves no trace
+/// in the Score.
+#[test]
+fn quantization_and_the_lint_pass_both_report_and_lint_comes_last() {
+    let spec = TEMPS
+        .replacen(
+            r#""specVersion": "0.1","#,
+            r#""specVersion": "0.2", "mode": "presentation", "music": { "quantize": { "scale": "C major" } },"#,
+            1,
+        )
+        .replacen(
+            r#""pitch": { "field": "temp" }"#,
+            r#""pitch": { "field": "temp" }, "loudness": { "field": "temp" }"#,
+            1,
+        );
+    let compiled = Sonarithm::new()
+        .compile(&Spec::from_json_str(&spec).unwrap())
+        .unwrap();
+    let codes = codes(compiled.diagnostics());
+    let at = |code: &str| codes.iter().position(|c| c == code);
+    let quantized = at("SNR-ENG-501").unwrap();
+    let linted = at("SNR-LINT-003").unwrap();
+    assert!(quantized < linted, "{codes:?}");
+    let engines = compiled.summary().engines;
+    assert!(engines.contains_key("axonote") && !engines.contains_key("echometric"));
 }

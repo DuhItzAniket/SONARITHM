@@ -273,3 +273,39 @@ fn c02_t11_edit_undo_export_import_gives_the_same_points() {
         "dataset": "d1", "path": copied, "confirm": true } }));
     assert_eq!(fresh.all_points(), expected);
 }
+
+/// The cross-lane review of C02-T11: an export never replaces a file unasked. With
+/// `overwrite: false` an existing file is refused (`SNR-APP-023`, its name only) and left as
+/// it was; with `overwrite: true`, or no flag (callers that asked already), it is replaced.
+#[test]
+fn c02_t11_a_corrections_export_never_replaces_a_file_unasked() {
+    let mut h = Harness::new("points-export-overwrite");
+    h.open_vector();
+    let file = h.dir.path().join("corrections.json");
+    std::fs::write(&file, "keep me").unwrap();
+    let export = |overwrite: Option<bool>| {
+        let mut args = json!({ "dataset": "d1", "path": file });
+        if let Some(overwrite) = overwrite {
+            args["overwrite"] = json!(overwrite);
+        }
+        json!({ "command": "corrections_export", "args": args })
+    };
+    let err = h.send(&export(Some(false))).unwrap_err();
+    assert_eq!(err.code, "SNR-APP-023", "{err}");
+    assert_eq!(err.message, "corrections.json already exists.");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "keep me");
+    h.ok(&export(Some(true)));
+    assert_ne!(std::fs::read_to_string(&file).unwrap(), "keep me");
+    std::fs::write(&file, "keep me").unwrap();
+    h.ok(&export(None));
+    assert_ne!(
+        std::fs::read_to_string(&file).unwrap(),
+        "keep me",
+        "the default replaces"
+    );
+    // A new file is written either way.
+    let fresh = h.dir.path().join("fresh.json");
+    h.ok(&json!({ "command": "corrections_export", "args": {
+        "dataset": "d1", "path": fresh, "overwrite": false } }));
+    assert!(fresh.exists());
+}

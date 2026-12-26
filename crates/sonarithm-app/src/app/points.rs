@@ -39,6 +39,42 @@ pub(super) struct PointInfo {
     lowest: bool,
 }
 
+/// The row in `to` of the point on row `row` of `from`, by its stable ID (F-246). Two series
+/// of one name give the same IDs, so an ID is matched by which of its uses it is.
+pub(super) fn same_point(from: &[PointInfo], to: &[PointInfo], row: usize) -> Option<usize> {
+    let id = &from.get(row)?.id;
+    let nth = from.iter().take(row).filter(|p| p.id == *id).count();
+    to.iter()
+        .enumerate()
+        .filter(|(_, p)| p.id == *id)
+        .nth(nth)
+        .map(|(at, _)| at)
+}
+
+/// Where the cursor on row `row` of `from` goes once the points are `to`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Follow {
+    /// The point is still there, on this row.
+    Same(usize),
+    /// It is gone: the next point in the table that is still there, else the previous one.
+    Neighbour(usize),
+    /// It is gone, and so is every other point.
+    Nothing,
+}
+
+/// Follows the point on row `row` of `from` into `to` (ADR-0017 "Cursor"); `None` when no
+/// point was on that row.
+pub(super) fn follow(from: &[PointInfo], to: &[PointInfo], row: usize) -> Option<Follow> {
+    from.get(row)?;
+    if let Some(at) = same_point(from, to, row) {
+        return Some(Follow::Same(at));
+    }
+    let neighbour = (row + 1..from.len())
+        .chain((0..row).rev())
+        .find_map(|other| same_point(from, to, other));
+    Some(neighbour.map_or(Follow::Nothing, Follow::Neighbour))
+}
+
 /// A point's x as a number to order by, as AUDAXIS orders a series (`nav/tree.rs`): numbers
 /// and times by value; categories keep the table order (`None`).
 fn x_order(x: &XValue) -> Option<f64> {
@@ -497,10 +533,9 @@ mod tests {
         );
     }
 
-    /// The #517 review of C02-T11: IDs that are not a stable ID name no point.
-    #[test]
-    fn c02_t11_only_stable_ids_name_points() {
-        let info = |id: &str| PointInfo {
+    /// A point with the stable ID `id`.
+    fn info(id: &str) -> PointInfo {
+        PointInfo {
             id: id.to_owned(),
             series: "rain".to_owned(),
             x: XValue::Number(1.0),
@@ -508,7 +543,37 @@ mod tests {
             class: ProvenanceClass::CvEstimate,
             confidence: None,
             lowest: false,
-        };
+        }
+    }
+
+    /// F-246: the cursor follows its point by ID; a point that is gone gives way to the next
+    /// one in the table, else to the previous one, else to nothing.
+    #[test]
+    fn f246_the_cursor_follows_its_point_then_a_neighbour_then_nothing() {
+        let points = |ids: &[&str]| -> Vec<PointInfo> { ids.iter().map(|id| info(id)).collect() };
+        let all = points(&["a#0", "a#1", "a#2", "a#3"]);
+        // Rows numbered anew above it, and back again.
+        let fewer = points(&["a#1", "a#2", "a#3"]);
+        assert_eq!(follow(&all, &fewer, 2), Some(Follow::Same(1)));
+        assert_eq!(follow(&fewer, &all, 1), Some(Follow::Same(2)));
+        // Gone: the next, which now has its row number; the previous for the last one.
+        assert_eq!(follow(&all, &fewer, 0), Some(Follow::Neighbour(0)));
+        let no_last = points(&["a#0", "a#1", "a#2"]);
+        assert_eq!(follow(&all, &no_last, 3), Some(Follow::Neighbour(2)));
+        // Neighbours gone with it are passed over.
+        let one = points(&["a#0"]);
+        assert_eq!(follow(&all, &one, 1), Some(Follow::Neighbour(0)));
+        assert_eq!(follow(&all, &[], 1), Some(Follow::Nothing));
+        assert_eq!(follow(&all, &all, 9), None, "no point was there");
+        // Two series of one name: the second "a#0" is not the first.
+        let twins = points(&["a#0", "a#1", "a#0", "a#1"]);
+        let twins_less = points(&["a#0", "a#0", "a#1"]);
+        assert_eq!(follow(&twins, &twins_less, 2), Some(Follow::Same(1)));
+    }
+
+    /// The #517 review of C02-T11: IDs that are not a stable ID name no point.
+    #[test]
+    fn c02_t11_only_stable_ids_name_points() {
         assert!(point_ref(&info("rain#4")).is_some());
         assert!(point_ref(&info("+e12")).is_some());
         for bad in ["+e", "+x3", "+e3a", "rain#", "rain#-1", "rain#4x"] {

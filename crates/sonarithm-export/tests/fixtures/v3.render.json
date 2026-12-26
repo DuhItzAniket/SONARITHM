@@ -1,0 +1,55 @@
+{
+  "manifestVersion": 3,
+  "sonarithm": {
+    "version": "0.1.0-alpha",
+    "git": null,
+    "engines": {
+      "numisona": "0.1.0-alpha"
+    }
+  },
+  "score": {
+    "irVersion": 3,
+    "hash": "sha256:ff4ea3ca739ebf0585faf5617eaa977990c3fb7b20c50951d1e16954b8ee1c53"
+  },
+  "spec": {
+    "version": "0.1",
+    "hash": "sha256:6510398d2cc84051cfc4c02fd3872fe4d21579794d4f655d02b35ed1b1ae58c9",
+    "embedded": null
+  },
+  "data": {
+    "fingerprint": "sha256:563bca4eb71d5c0394876a29b198cb004ea8368f85946d33944bd6327142fe00",
+    "fingerprintScheme": 2,
+    "source": {
+      "kind": "inline",
+      "name": "inline"
+    },
+    "provenance": {
+      "exact": 1.0
+    }
+  },
+  "render": {
+    "sampleRate": 48000,
+    "blockSize": 256,
+    "seed": 0,
+    "mode": "analysis",
+    "durationS": 8.008,
+    "loudnessCompensationPhon": 60.0
+  },
+  "output": {
+    "file": "temps.wav",
+    "format": "wav",
+    "bitsPerSample": 24,
+    "channels": 2,
+    "frames": 384384,
+    "sha256": "sha256:f24d8e3e6620d623aa381ec9614e89b9f922e333181c1c759b24c93c3ca67864",
+    "integratedLufs": -26.65,
+    "truePeakDbtp": -8.58,
+    "gainDb": 0.0,
+    "limitedFrames": 0
+  },
+  "cues": null,
+  "platform": {
+    "os": "windows",
+    "arch": "x86_64"
+  }
+}

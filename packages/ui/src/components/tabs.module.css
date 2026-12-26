@@ -7,6 +7,20 @@
   font-family: var(--font-sans);
 }
 
+/* The panel gets the height the row of tabs leaves; below a usable height the container
+   scrolls instead. */
+.tabs[data-fill] {
+  flex: 1 1 0;
+  min-block-size: 16rem;
+}
+
+.tabs[data-fill] > .panel:not([data-inert]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
 .list {
   display: flex;
   gap: var(--space-1);

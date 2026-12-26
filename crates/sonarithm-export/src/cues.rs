@@ -5,9 +5,12 @@
 //! markers as timed text. Speech is never rendered into exports (05 §4.1), so the sidecar
 //! is how players and Deaf or hard-of-hearing users get it (A11Y-24).
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use sonarithm_core::{Score, ScoreEvent, Seconds, WordsPerMinute, spoken_duration};
+use sonarithm_core::{
+    Marker, MarkerKind, Score, ScoreEvent, Seconds, Speech, WordsPerMinute, spoken_duration,
+};
 
 /// How long a short cue stays on screen: 3 s (A05 provisional value, 06 §7). A cue whose
 /// text takes longer to speak stays until its speech would end.
@@ -25,8 +28,9 @@ pub struct Cue {
     pub text: String,
 }
 
-/// The cues of `score`: every speech event of every track and every marker, sorted by
-/// start time (ties keep track order, then markers), timed at the default speaking rate.
+/// The cues of `score`: every speech event of every track and every marker that no speech
+/// event already says, sorted by start time (ties keep track order, then markers), timed at
+/// the default speaking rate.
 #[must_use]
 pub fn cues(score: &Score) -> Vec<Cue> {
     cues_at(score, WordsPerMinute::DEFAULT)
@@ -44,16 +48,14 @@ pub fn cues_at(score: &Score, rate: WordsPerMinute) -> Vec<Cue> {
         end: Seconds(t.0 + CUE_DURATION.0.max(spoken_duration(text, rate).0)),
         text: text.to_owned(),
     };
-    let speech = score.tracks.iter().flat_map(|track| {
-        track.events.iter().filter_map(move |event| match event {
-            ScoreEvent::Speech(speech) => Some(cue(speech.t, &speech.text)),
-            _ => None,
-        })
-    });
+    let speech = speeches(score).map(|speech| cue(speech.t, &speech.text));
+    let spoken = spoken_markers(score);
     let markers = score
         .markers
         .iter()
-        .map(|marker| cue(marker.t, &marker.label));
+        .enumerate()
+        .filter(|(index, _)| !spoken.contains(index))
+        .map(|(_, marker)| cue(marker.t, &marker.label));
     let mut all: Vec<Cue> = speech.chain(markers).collect();
     all.sort_by(|a, b| a.start.total_cmp(&b.start));
     // Speech that starts together is spoken one after the other: one cue, its texts on
@@ -79,6 +81,57 @@ pub fn cues_at(score: &Score, rate: WordsPerMinute) -> Vec<Cue> {
         cue.end = Seconds(cue.end.0.min(next).min(duration).max(cue.start.0 + 0.001));
     }
     merged
+}
+
+/// Every speech event, in track order.
+fn speeches(score: &Score) -> impl Iterator<Item = &Speech> {
+    score
+        .tracks
+        .iter()
+        .flat_map(|track| &track.events)
+        .filter_map(|event| match event {
+            ScoreEvent::Speech(speech) => Some(speech),
+            _ => None,
+        })
+}
+
+/// The indices of the insight markers a speech event already says (RFC-0009 §3 amendment
+/// 2026-12-26), so one spoken label gives one caption. With `analysis.cue` `speech`, a cue
+/// speaks its insights' labels in time order, joined by `, `, from the first one's time.
+/// A marker is left out only when a speech event says exactly such a run, and only while
+/// that caption is on screen; any other marker keeps its own caption.
+fn spoken_markers(score: &Score) -> BTreeSet<usize> {
+    let insights: Vec<(usize, &Marker)> = score
+        .markers
+        .iter()
+        .enumerate()
+        .filter(|(_, marker)| marker.kind == MarkerKind::Insight)
+        .collect();
+    let mut spoken = BTreeSet::new();
+    for speech in speeches(score) {
+        let first = insights.partition_point(|(_, marker)| marker.t.0 < speech.t.0);
+        let mut rest = speech.text.as_str();
+        let mut run = Vec::new();
+        for &(index, marker) in insights.iter().skip(first) {
+            let starts_late = run.is_empty() && marker.t != speech.t;
+            if starts_late || marker.t.0 - speech.t.0 >= CUE_DURATION.0 {
+                break;
+            }
+            let Some(after) = rest.strip_prefix(marker.label.as_str()) else {
+                break;
+            };
+            run.push(index);
+            if after.is_empty() {
+                spoken.extend(run);
+                break;
+            }
+            let Some(next) = after.strip_prefix(", ") else {
+                break;
+            };
+            rest = next;
+        }
+    }
+    spoken
 }
 
 /// A WebVTT timestamp, `HH:MM:SS.mmm`, rounded to the nearest millisecond.
@@ -145,8 +198,7 @@ pub fn webvtt(cues: &[Cue]) -> String {
 #[cfg(test)]
 mod tests {
     use sonarithm_core::{
-        EngineId, InstrumentRef, Marker, MarkerKind, Mode, ScoreHeader, ScoreTrack, SpecVersion,
-        Speech, TrackId, TrackRole,
+        EngineId, InstrumentRef, Mode, ScoreHeader, ScoreTrack, SpecVersion, TrackId, TrackRole,
     };
 
     use super::*;
@@ -253,6 +305,80 @@ mod tests {
         assert_eq!(cues[0].text, "Legend\n8.5");
         assert_eq!(cues[0].end, Seconds(1.0));
         assert!(webvtt(&cues).contains("\n00:00:00.000 --> 00:00:01.000\nLegend\n8.5\n"));
+    }
+
+    /// A Score with insight markers, and speech at the given times on a cue track.
+    fn insights(markers: &[(f64, &str)], spoken: &[(f64, &str)]) -> Score {
+        let mut score = score();
+        if let Some(track) = score.tracks.first_mut() {
+            track.events = spoken
+                .iter()
+                .map(|&(t, text)| ScoreEvent::Speech(Speech::new(Seconds(t), text)))
+                .collect();
+        }
+        score.markers = markers
+            .iter()
+            .map(|&(t, label)| Marker::new(Seconds(t), MarkerKind::Insight, label))
+            .collect();
+        score
+    }
+
+    fn texts(score: &Score) -> Vec<(f64, String)> {
+        cues(score)
+            .into_iter()
+            .map(|cue| (cue.start.0, cue.text))
+            .collect()
+    }
+
+    /// A11Y-24, RFC-0009 §3: with `cue: "speech"`, one spoken label gives one caption.
+    #[test]
+    fn a11y_24_a_spoken_insight_has_one_caption() {
+        let score = insights(&[(1.0, "maximum")], &[(1.0, "maximum")]);
+        assert_eq!(texts(&score), [(1.0, "maximum".to_owned())]);
+    }
+
+    /// A11Y-24, RFC-0009 §3: a merged spoken cue is one caption that names every insight,
+    /// and a later insight does not cut it short.
+    #[test]
+    fn a11y_24_a_merged_spoken_cue_is_one_caption_naming_every_insight() {
+        let score = insights(
+            &[(1.0, "maximum"), (1.1, "change point"), (5.0, "outlier")],
+            &[(1.0, "maximum, change point"), (5.0, "outlier")],
+        );
+        assert_eq!(
+            texts(&score),
+            [
+                (1.0, "maximum, change point".to_owned()),
+                (5.0, "outlier".to_owned())
+            ]
+        );
+        assert_eq!(cues(&score)[0].end, Seconds(4.0), "its full 3 s");
+    }
+
+    /// A11Y-24, RFC-0009 §3: with `cue: "earcon"` or `"none"` nothing speaks the labels, so
+    /// every marker keeps its caption.
+    #[test]
+    fn a11y_24_an_unspoken_insight_keeps_its_caption() {
+        let score = insights(&[(1.0, "maximum"), (1.1, "change point")], &[]);
+        assert_eq!(
+            texts(&score),
+            [
+                (1.0, "maximum".to_owned()),
+                (1.1, "change point".to_owned())
+            ]
+        );
+    }
+
+    /// Speech that does not say exactly the insights' labels leaves their captions alone.
+    #[test]
+    fn a11y_24_other_speech_does_not_hide_an_insight() {
+        for other in ["Legend", "maximum temperature", "maximum, minimum"] {
+            let score = insights(&[(1.0, "maximum")], &[(1.0, other)]);
+            assert_eq!(texts(&score), [(1.0, format!("{other}\nmaximum"))]);
+        }
+        // The same words at another time are another cue.
+        let score = insights(&[(2.0, "maximum")], &[(1.0, "maximum")]);
+        assert_eq!(texts(&score).len(), 2);
     }
 
     #[test]

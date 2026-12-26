@@ -1,0 +1,54 @@
+---
+source: crates/engines/sonarithm-echometric/tests/insights.rs
+expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
+---
+{
+  "cues": [
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 8,
+        "table": 0
+      },
+      "t": 2.0,
+      "type": "earcon"
+    },
+    {
+      "gain": 0.0,
+      "kind": "landmark",
+      "src": {
+        "generation": 0,
+        "row": 13,
+        "table": 0
+      },
+      "t": 3.25,
+      "type": "earcon"
+    }
+  ],
+  "markers": [
+    {
+      "kind": "insight",
+      "label": "change point",
+      "src": {
+        "end": 9,
+        "generation": 0,
+        "start": 8,
+        "table": 0
+      },
+      "t": 2.0
+    },
+    {
+      "kind": "insight",
+      "label": "change point",
+      "src": {
+        "end": 14,
+        "generation": 0,
+        "start": 13,
+        "table": 0
+      },
+      "t": 3.25
+    }
+  ]
+}

@@ -18,11 +18,23 @@ import styles from "./tabs.module.css";
 import { cx } from "./cx.ts";
 
 /** Props for {@link Tabs}. */
-export type TabsProps = Omit<AriaTabsProps, "className" | "style">;
+export interface TabsProps extends Omit<AriaTabsProps, "className" | "style"> {
+  /**
+   * Whether the tabs fill their container's height (a flex column) and the shown panel
+   * scrolls within itself, as an editor does, so the row of tabs stays in view.
+   */
+  readonly fill?: boolean;
+}
 
 /** Tabs (APG Tabs): Plot · Table · Spec; Announcements · Diagnostics (design-language §11). */
-export function Tabs(props: TabsProps) {
-  return <AriaTabs {...props} className={cx(styles.tabs)} />;
+export function Tabs({ fill = false, ...props }: TabsProps) {
+  return (
+    <AriaTabs
+      {...props}
+      className={cx(styles.tabs)}
+      data-fill={fill || undefined}
+    />
+  );
 }
 
 /** Props for {@link TabList}. */

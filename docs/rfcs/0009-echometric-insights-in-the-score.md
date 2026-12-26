@@ -90,6 +90,7 @@ pub enum AnnotationParam { Number(f64), Text(String) }
    - ECHOMETRIC's detectors analyze exactly these series, so every insight belongs to a series that sounds.
 3. Core `Annotation` also gains `track: Option<TrackId>`, set by an analyzer that read one track's series. AUDAXIS links an annotation to that track's series first, then to a series of its `field`, then by the old rule (the first series whose points cover the rows).
    - A track's series may skip rows (its filter) and run out of table order (its time field). An annotation's `range` therefore spans its first and last rows in table order, whichever comes first, and `track` says which of those rows belong to it.
+   - *Note (2026-12-06, #520 review).* AUDAXIS counts the estimates an insight covers over the points of its series whose rows fall in that range. For a series that plays out of table order, the range can hold points that play outside the insight (such as another stretch of a trend segment), so the count is approximate there. An exact count needs the insight's rows in play order, which annotations do not carry. Recording them would be an annotation change for a later RFC.
    - `field` and `track` are `Option`s, serialised with `default` and `skip_serializing_if = "Option::is_none"`, as `params` is when empty. An annotation without them serialises exactly as before, and one written before them still reads. Annotations are not part of the Score (above), so no Score's bytes change either.
    - The compiler gathers `rows` only when `analysis.detect` names at least one detector, so a large table carries no row list for a compile that analyzes nothing.
    - `play_rows` sorts stably, so rows with equal time values keep their table order. A row with no time value is left out, as the encoders leave it out (`SNR-ENG` "rows without time" in NUMISONA). The function reads no clock and iterates no hash map.
@@ -125,6 +126,41 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
 - **Merging:** cues within 150 ms of each other merge, as RFC-0007 §2 amendment 1 does (ED-02, INFER). The merged cue plays at the first onset, its `src` spans every merged insight's rows, and the text log names every one, so none disappears from the insight list.
 - **Earcon kind:** one kind, `E-LANDMARK`, for every insight type. Distinct earcons per insight type would be new earcon kinds and an IR version bump (RFC-0007 §4). They wait for HP-21's listening check and a later RFC.
 
+**Amendment (2026-12-26, approved by the coordinator under the owner's delegation): one earcon per insight in Monitoring, and one caption per spoken label.**
+
+1. **Monitoring.** In `mode: "monitoring"`, the track adds no earcon for an insight that the Score already sounds as `E-STREAM` or `E-ALARM`. SONOTRACE's soundscape carries the salience of events (SDR-35), and two earcons at once mask each other.
+   - **How it is decided:** from the Score. An insight counts as sounded when an `E-STREAM` or `E-ALARM` earcon's `src` is the insight's first row. ECHOMETRIC does not depend on SONOTRACE, and does not assume from the mode that a soundscape is there: only a live stream's compile has one.
+   - **What the soundscape leaves out keeps its landmark.** SONOTRACE sounds an annotation of any detector, but only when a *note* plays the annotation's first row. Insights on glides, on audifications and on rows no note plays keep `E-LANDMARK`, so nothing becomes silent. Cues merge after the sounded insights are taken out.
+   - **Order:** the host registers SONOTRACE before ECHOMETRIC, so its earcons are in the Score when ECHOMETRIC reads it. In the other order both would sound.
+   - **Text equivalents (A11Y-08, A11Y-24):** SONOTRACE's earcon now carries the event's first row in `src`, which leads to the insight's marker and its label.
+   - **Unchanged:** markers, navigation, captions, `"cue": "speech"` and every other mode.
+2. **Captions.** The WebVTT sidecar writes every marker and every speech event, so `"cue": "speech"` captioned each insight twice. A marker is now left out when a speech event says it: the event starts at the first insight's time and its text is exactly the labels of the insights from there on, joined by a comma and a space. A merged spoken cue is one caption that names every insight. With `"earcon"` and `"none"` every marker keeps its own caption.
+
+**Amendment (2026-12-26, approved by the coordinator under the owner's delegation; task C05-T14, not implemented yet): insight cues follow the listener's excluded series.** When a listener excludes a series, playback drops its track (ADR-0017 "Filters and playback") but still plays its insights, because the Score cannot tell whose they are: a marker names its rows, and two series can share rows.
+
+1. **The marker's track (amends §2 and §5).** `Marker` gains `track: Option<TrackId>`: the data track whose series the insight is about, copied from the annotation's `track` (§1). It is serialised with `default` and `skip_serializing_if = "Option::is_none"`.
+   - A marker of an annotation without a track has none. It is about no single series, so excluding a series never removes it.
+   - A Score with a marker that names a track needs **IR version 4**. Every other Score keeps its version, its bytes and its hash (RFC-0008 §6's rule).
+   - The marker order (time, analyzer, label) does not change.
+2. **The marker's time (amends §2).** `t` is the time of the annotation's first row on the annotation's own track when that track plays the row, else §2's rule. The two differ only when tracks play the same row at different times.
+3. **Muted live, not recompiled.** The compiled Score does not change, and exclusion stays session state. For playback, a pure function of the facade copies the Score and:
+   - drops the excluded data tracks, as today;
+   - drops the markers whose `track` is excluded;
+   - replaces the events of `echometric.insights` with those ECHOMETRIC builds from the markers that remain, by the function the compile uses, and drops the track when none is left.
+
+   With nothing excluded, the copy is the compiled Score, byte for byte.
+4. **Merged cues.** Merging runs again on the markers that remain, so a merged cue stays while any of its insights does. It plays at the first remaining insight's time and names only the remaining ones. Example: series A has a maximum at 1.00 s and series B an outlier at 1.10 s.
+
+   | Excluded | The cue plays at | Text |
+   |---|---|---|
+   | Nothing | 1.00 s | "maximum, outlier" |
+   | B | 1.00 s | "maximum" |
+   | A | 1.10 s | "outlier" |
+   | A and B | No cue | none |
+
+5. **Monitoring, a separate SONOTRACE step of the same task.** `E-STREAM` is muted for an excluded series. A configured `E-ALARM` still sounds, because the user asked for that alarm, and its text names the series.
+6. **Unchanged.** `curvasona.cues` keep playing: critical points have no markers (unresolved question 1). Exports keep every series and every cue. The insights of an excluded series stay in the navigation tree.
+
 ### 4. Navigation
 
 - AUDAXIS already makes an insight group per analyzer and an insight node per annotation (`InsightGroupNode`, `InsightNode`, ADR-0017 "Navigation"). The only change is how a node finds its series: by the annotation's `field` (§1 amendment).
@@ -132,9 +168,17 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
 
 ### 5. What does not change
 
-- No new Score IR type, field, earcon kind or event type, and no IR version change.
+- No new Score IR type, field, earcon kind or event type, and no IR version change. (C05-T14 adds `Marker.track` and IR version 4: §3, second amendment of 2026-12-26.)
 - No spec key.
 - A spec without ECHOMETRIC detectors compiles to a byte-identical Score.
+
+*Implementation note (2026-12-10, C05-T04).* The compiler appends the markers right after encoding, before the context providers, so the `echometric.insights` provider reads them from the Score. Today no shaper moves time (AUDAXIS's `Spatial` keeps pan in range, and AXONOTE's `Quantize` moves pitch), so the markers are the same as "after the shapers". A shaper that moves time must move the markers too, as `Score::offset` does. As for `curvasona.cues`, the cue track's role is `earcon` or `speech`, so speech reaches the announcer.
+
+**Known limit (2026-12-26): audification with a filter or out of time order.** An `Audify` event records its first and last rows, not the rows between them that it plays. Task C05-T13.
+
+- **A filter that leaves gaps in the rows:** when no other track plays the rows, its insights get no marker, so the listener gets no cue and no caption for them. The insights are still in the navigation tree and in `Compiled::annotations`.
+- **Rows whose table order is not their time order:** the markers exist, but are timed by table order, so a cue can sound at the wrong moment.
+- **Not affected:** notes and glides, and audifications of a whole table in time order.
 
 ## Drawbacks
 
@@ -183,3 +227,11 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
   - Score snapshots for one spec per detector;
   - a test that a spec without ECHOMETRIC detectors compiles to the same Score hash as before;
   - the golden case, with its HP-21 note.
+- **C05-T14:**
+  - `a11y_24_*`: with one of two series excluded, no cue and no caption text comes from it; with neither, the Score is byte-identical;
+  - the four merge cases of the §3 amendment, for `earcon` and `speech`;
+  - a marker without a track survives any exclusion;
+  - IR version 4 with a marker track, and every other snapshot unchanged;
+  - in the app, toggling a filter twice gives back the compiled Score, byte for byte;
+  - exclusions made before monitoring started apply to every live window's cues;
+  - with an excluded series, `E-STREAM` is silent and a configured `E-ALARM` sounds and names the series.

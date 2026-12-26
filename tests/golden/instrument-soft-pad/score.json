@@ -1,0 +1,162 @@
+{
+  "header": {
+    "ir_version": 1,
+    "spec_version": "0.2",
+    "spec_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "data_fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+    "seed": 29,
+    "mode": "presentation",
+    "duration": 5.0,
+    "engines": {},
+    "shapers": []
+  },
+  "tracks": [
+    {
+      "id": "phrase",
+      "role": "data",
+      "engine": "numisona",
+      "instrument": "soft-pad",
+      "gain": -12.0,
+      "pan": 0.0,
+      "pitch_range": null,
+      "events": [
+        {
+          "type": "note",
+          "t": 0.0,
+          "dur": 0.4,
+          "pitch": -1700.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 0.5,
+          "dur": 0.4,
+          "pitch": -900.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 1.0,
+          "dur": 0.4,
+          "pitch": 0.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 1.5,
+          "dur": 0.4,
+          "pitch": 700.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 2.0,
+          "dur": 0.4,
+          "pitch": 1900.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 2.5,
+          "dur": 0.02,
+          "pitch": 0.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 2.75,
+          "dur": 0.4,
+          "pitch": 0.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.2
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 3.25,
+          "dur": 0.4,
+          "pitch": 0.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.8
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 3.75,
+          "dur": 1.0,
+          "pitch": -500.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        }
+      ]
+    }
+  ],
+  "markers": []
+}

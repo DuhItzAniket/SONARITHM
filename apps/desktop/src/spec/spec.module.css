@@ -4,8 +4,8 @@
 .spec {
   display: flex;
   flex-direction: column;
+  flex: 1;
   gap: var(--space-2);
-  block-size: 100%;
   min-block-size: 0;
   padding: var(--space-2);
 }

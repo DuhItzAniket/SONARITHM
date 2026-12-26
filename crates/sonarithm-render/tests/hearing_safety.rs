@@ -13,11 +13,13 @@
 )]
 
 use sonarithm_core::{
-    Breakpoint, Cents, Db, Earcon, EarconKind, EngineId, Glide, InstrumentRef, Mode, Note, Pan,
+    Breakpoint, Cents, Db, Earcon, EarconKind, EngineId, Glide, Hz, InstrumentRef, Mode, Note, Pan,
     SampleRate, Score, ScoreEvent, ScoreHeader, ScoreTrack, Seconds, SpecVersion, TrackId,
     TrackRole,
 };
-use sonarithm_render::{Command, Graph, GraphConfig, OfflineRender, PlanConfig, RenderPlan};
+use sonarithm_render::{
+    Command, Graph, GraphConfig, OfflineRender, PlanConfig, RenderPlan, realtime,
+};
 
 const RATE: SampleRate = SampleRate::HZ_48000;
 
@@ -200,6 +202,52 @@ fn nfr_10_no_full_scale_onset() {
     let peak = first_block.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
     assert!(peak < 0.5, "first 512 frames peak at {peak}");
     assert!(true_peak_dbtp(&out) <= -1.0);
+}
+
+/// The first 1.2 s of playback, with a graph of the same Score swapped in before each block
+/// of 10 ms in `swaps`, counted from one second in.
+fn through_swaps(score: &Score, swaps: &[usize]) -> Vec<f32> {
+    let graph = || Graph::new(plan(score), GraphConfig::new(256));
+    let (mut control, mut audio) = realtime(graph());
+    control.send(Command::Play);
+    let mut out = vec![0.0_f32; 2 * 480];
+    let mut heard = Vec::new();
+    for block in 0..120_usize {
+        if block.checked_sub(100).is_some_and(|b| swaps.contains(&b)) {
+            control.swap(graph()).map_err(|_| "ring full").unwrap();
+        }
+        audio.process(&mut out, None);
+        heard.extend_from_slice(&out);
+    }
+    heard
+}
+
+/// HS-02, F-263: a live window swaps one graph for another, each limited on its own. Two
+/// full-scale graphs in phase stay at or below −1 dBTP together, through one swap and
+/// through a second one that arrives half-way through the first.
+#[test]
+fn hs_02_a_plan_swap_stays_at_or_below_minus_1_dbtp() {
+    // A 400 Hz sine starts a new cycle with every 10 ms block, so the swapped-in graph's
+    // voice, which starts at phase 0, is in phase with the old one's.
+    let mut in_phase = drone(24.0);
+    for event in &mut in_phase.tracks[0].events {
+        if let ScoreEvent::Note(note) = event {
+            note.pitch = Hz(400.0).to_cents();
+        }
+    }
+    for (name, score) in [("in phase", in_phase), ("chord", chord())] {
+        for swaps in [&[0][..], &[0, 1], &[0, 1, 2]] {
+            let samples = through_swaps(&score, swaps);
+            let dbtp = true_peak_dbtp(&samples);
+            println!("{name}, swaps {swaps:?}: true peak {dbtp:.3} dBTP");
+            assert!(dbtp <= -1.0, "{name}, swaps {swaps:?}: {dbtp:.2} dBTP");
+            // Loud enough that adding the two graphs up would pass the ceiling.
+            let peak = samples[2 * 48_000..]
+                .iter()
+                .fold(0.0_f32, |m, s| m.max(s.abs()));
+            assert!(peak > 0.8, "{name}, swaps {swaps:?}: peak {peak}");
+        }
+    }
 }
 
 /// An export starts as the Score does: no start-up ramp offline.

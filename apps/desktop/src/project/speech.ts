@@ -1,0 +1,64 @@
+// SPDX-FileCopyrightText: 2026 SONARITHM contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import type { Localizer } from "@sonarithm/i18n";
+
+import type { Announcement } from "../announcer/announcer.ts";
+import type { Outcome } from "./flow.ts";
+import { projectNotes, projectName, unavailable } from "./model.ts";
+
+/** What is said for an outcome of the project flow, once. File names only (rule 9). */
+export function outcomeSpeech(t: Localizer, outcome: Outcome): Announcement {
+  const status = (text: string): Announcement => ({ text, assertive: false });
+  // Done, but something is missing: polite, and heard with speech off all the same.
+  const partly = (text: string, missing: boolean): Announcement =>
+    missing ? { ...status(text), error: true } : status(text);
+  const alert = (text: string): Announcement => ({ text, assertive: true });
+  switch (outcome.kind) {
+    case "created":
+      return status(t.format("ui-project-new-done"));
+    case "opened": {
+      const name = projectName(t, outcome.project);
+      const count = unavailable(outcome.project).length;
+      const notes = projectNotes(outcome.project).length;
+      const text =
+        count === 0
+          ? t.format("ui-project-opened", { name })
+          : t.format("ui-project-opened-unavailable", {
+              name,
+              count: { number: count },
+            });
+      // Each unavailable file has its own note, so only further ones are worth a word.
+      return partly(
+        notes > count ? `${text} ${t.format("ui-project-opened-notes")}` : text,
+        count > 0 ||
+          projectNotes(outcome.project).some((d) => d.severity !== "info"),
+      );
+    }
+    case "recovered":
+      return status(t.format("ui-recovery-recovered"));
+    case "saved": {
+      const text = t.format(
+        outcome.draft ? "ui-project-save-done-draft" : "ui-project-save-done",
+        { name: outcome.project.fileName ?? projectName(t, outcome.project) },
+      );
+      // A save warns only about data it could not link to; the message names the file.
+      return partly(
+        [text, ...outcome.project.diagnostics.map((d) => d.message)].join(" "),
+        outcome.project.diagnostics.length > 0,
+      );
+    }
+    case "noSpec":
+      return alert(t.format("ui-project-no-spec"));
+    case "answerFirst":
+      return alert(t.format("ui-project-answer-first"));
+    case "recoverFailed":
+      return alert(t.format("ui-recovery-failed", { cause: outcome.cause }));
+    case "saveFailed":
+      return alert(t.format("ui-project-failed", { cause: outcome.cause }));
+    case "openFailed":
+      return alert(
+        t.format("ui-project-open-failed", { cause: outcome.cause }),
+      );
+  }
+}

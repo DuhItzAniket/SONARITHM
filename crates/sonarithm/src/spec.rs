@@ -64,8 +64,8 @@ impl Spec {
         }
     }
 
-    /// Reads a spec file. Its name in messages is the file name, and its `file` sources
-    /// are relative to its directory.
+    /// Reads a spec file. Its name in messages is the file name, and its relative paths
+    /// are read from its directory.
     ///
     /// # Errors
     ///
@@ -94,7 +94,10 @@ impl Spec {
         self
     }
 
-    /// The same spec with `file` sources relative to `dir`.
+    /// The same spec with its relative paths, the `file` and `chart` sources and the
+    /// instrument files, read from `dir`, as [`Spec::from_file`] reads them from the spec's
+    /// own folder. A spec from text that names a `SoundFont` needs this to render
+    /// (`SNR-RENDER-002`).
     #[must_use]
     pub fn with_base_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.base_dir = Some(dir.into());
@@ -113,7 +116,7 @@ impl Spec {
         &self.name
     }
 
-    /// The directory `file` sources are relative to, if any.
+    /// The directory relative paths are read from, if any.
     #[must_use]
     pub fn base_dir(&self) -> Option<&Path> {
         self.base_dir.as_deref()

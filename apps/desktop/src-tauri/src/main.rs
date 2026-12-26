@@ -14,21 +14,28 @@
 #![deny(unsafe_code)]
 
 mod channels;
+mod close;
 mod commands;
+mod drop;
 mod gpu;
+mod memory;
 mod navigation;
 mod platform;
 mod smoke;
 
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Instant;
 
 use sonarithm_app::ipc::{Reply, Request};
 use sonarithm_app::settings::GpuPreference;
-use sonarithm_app::{App, AppConfig, AudioOutput};
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use sonarithm_app::{App, AppConfig, AudioOutput, EventSink};
+use tauri::{
+    AppHandle, DragDropEvent, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
 
 use crate::channels::Router;
+use crate::close::{Closing, Decision};
 use crate::commands::Core;
 use crate::smoke::Smoke;
 
@@ -46,6 +53,7 @@ fn main() -> ExitCode {
         // (ADR-0033).
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::clone(&router))
+        .manage(Closing::default())
         .manage(smoke)
         .setup(move |app| {
             let smoke = app.state::<Option<Smoke>>().inner();
@@ -77,6 +85,15 @@ fn main() -> ExitCode {
                     .min_inner_size(640.0, 480.0)
                     // No remote content, ever (09 §4).
                     .on_navigation(navigation::allowed)
+                    // The page names the project and says whether it is saved (B05-T09).
+                    .on_document_title_changed(|window, title| {
+                        let title = title.trim();
+                        let _ = window.set_title(if title.is_empty() {
+                            PRODUCT_NAME
+                        } else {
+                            title
+                        });
+                    })
                     .initialization_script(gpu::start_script(gpu_fallback));
                 if let Some(args) = args {
                     window = window.additional_browser_args(args);
@@ -118,6 +135,7 @@ fn main() -> ExitCode {
             commands::ipc_subscribe,
             commands::ipc_unsubscribe,
             commands::announce_native,
+            close::close_window,
             smoke::smoke_report,
         ])
         .build(tauri::generate_context!());
@@ -125,18 +143,59 @@ fn main() -> ExitCode {
         Ok(app) => app,
         Err(err) => return fail(&format!("could not start: {err}")),
     };
-    app.run(|handle, event| {
-        if let RunEvent::Exit = event {
-            // An orderly exit discards the autosaves; a crash keeps them (RFC-0002 §8).
-            if let Some(core) = handle.try_state::<Core>() {
-                core.shutdown();
-            }
-        }
-    });
+    app.run(on_event);
     ExitCode::SUCCESS
 }
 
-/// The window title: the product name, which is not translated (12 §5).
+/// Ends the app, asks before the window closes and hands over dropped files.
+fn on_event(handle: &AppHandle, event: RunEvent) {
+    match event {
+        RunEvent::Exit => {
+            // The autosaves go only if the UI said that the window may close. The system
+            // may end the app without asking (signing out), and a page may not answer:
+            // then the work is kept for the next start (RFC-0002 §15).
+            let settled = handle
+                .try_state::<Closing>()
+                .is_some_and(|closing| closing.settled());
+            if let Some(core) = handle.try_state::<Core>() {
+                if settled {
+                    core.shutdown();
+                } else {
+                    core.leave();
+                }
+            }
+        }
+        // The UI asks about unsaved changes, then closes the window (B05-T09).
+        RunEvent::WindowEvent {
+            event: WindowEvent::CloseRequested { api, .. },
+            ..
+        } => {
+            if let (Some(router), Some(closing)) = (
+                handle.try_state::<Arc<Router>>(),
+                handle.try_state::<Closing>(),
+            ) && closing.request(&router, Instant::now()) == Decision::Ask
+            {
+                api.prevent_close();
+            }
+        }
+        // A file dropped on the window goes to the UI on the `app` channel (C01-T13).
+        RunEvent::WindowEvent {
+            event: WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }),
+            ..
+        } => {
+            if let (Some(router), Some(dropped)) = (
+                handle.try_state::<Arc<Router>>(),
+                drop::files_dropped(&paths),
+            ) {
+                router.emit(dropped);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The window title until the page sets its own: the product name, which is not translated
+/// (12 §5).
 const PRODUCT_NAME: &str = "SONARITHM";
 
 /// Reports a start-up failure on standard error. The message names no user folder.

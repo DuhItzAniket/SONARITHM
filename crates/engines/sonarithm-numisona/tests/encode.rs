@@ -270,7 +270,7 @@ fn track_filters_keep_original_row_references() {
 /// The three paces: even spacing by rate or total duration, and spacing in proportion to
 /// the time field.
 #[test]
-fn paces_space_points_evenly_or_by_value() {
+fn sdr_19_paces_space_points_evenly_or_by_value() {
     let onsets = |pace: serde_json::Value| {
         let spec = spec_with(
             &json!({ "substrate": { "time": { "field": "day", "pace": pace } } }),
@@ -444,7 +444,8 @@ fn sdr_23_loudness_is_constant_unless_mapped_and_then_warns() {
         )),
         temperature(),
     );
-    assert!(has_code(&mapped, "SNR-ENG-051"));
+    // The SDR-23 warning moved to ECHOMETRIC's lint pass (C05-T07, `SNR-LINT-003`).
+    assert!(!has_code(&mapped, "SNR-ENG-051"));
     assert!(
         notes(&mapped.score)
             .iter()
@@ -452,55 +453,44 @@ fn sdr_23_loudness_is_constant_unless_mapped_and_then_warns() {
     );
 }
 
-/// A11Y-14 (MUST): pan must never be the only carrier of a field.
+/// C05-T07 (ADR-0032): the perceptual rules the encoder used to report while it encoded,
+/// A11Y-14's pan alone, SDR-27's pan repeating pitch and SDR-19's fast tones, are now the
+/// lint pass's (ECHOMETRIC's `tests/lint.rs`). The encoder reports none of their old codes,
+/// and its Scores do not change.
 #[test]
-fn a11y_14_pan_alone_warns() {
-    let compiled = compile(
+fn c05_t07_the_encoder_leaves_the_perceptual_rules_to_the_lint_pass() {
+    let pan_alone = compile(
         &spec(&tone(
             &json!({ "pitch": { "field": "temp" }, "pan": { "field": "day" } }),
         )),
         temperature(),
     );
-    assert!(has_code(&compiled, "SNR-ENG-052"));
-    let constant = compile(
-        &spec(&tone(
-            &json!({ "pitch": { "field": "temp" }, "pan": { "value": 0.5 } }),
-        )),
+    let pan_repeats = compile(
+        &spec_with(
+            &json!({ "mode": "analysis" }),
+            &tone(&json!({ "pitch": { "field": "temp" }, "pan": { "field": "temp" } })),
+        ),
         temperature(),
     );
-    assert!(!has_code(&constant, "SNR-ENG-052"));
-}
-
-/// SDR-27 (SHOULD): in Analysis mode, pan should not repeat the pitch field.
-#[test]
-fn sdr_27_pan_repeating_pitch_warns_in_analysis_mode() {
-    let both = |mode: &str| {
-        compile(
-            &spec_with(
-                &json!({ "mode": mode }),
-                &tone(&json!({ "pitch": { "field": "temp" }, "pan": { "field": "temp" } })),
-            ),
-            temperature(),
-        )
-    };
-    assert!(has_code(&both("analysis"), "SNR-ENG-053"));
-    assert!(!has_code(&both("presentation"), "SNR-ENG-053"));
-}
-
-/// SDR-19 (DEFAULT): discrete tones faster than about 8 per second warn.
-#[test]
-fn sdr_19_fast_tone_paces_warn() {
-    let paced = |rate: f64| {
-        compile(
-            &spec_with(
-                &json!({ "substrate": { "time": { "pace": { "pointsPerSecond": rate } } } }),
-                &tone(&json!({ "pitch": { "field": "temp" } })),
-            ),
-            temperature(),
-        )
-    };
-    assert!(!has_code(&paced(3.0), "SNR-ENG-049"));
-    assert!(has_code(&paced(12.0), "SNR-ENG-049"));
+    let fast = compile(
+        &spec_with(
+            &json!({ "substrate": { "time": { "pace": { "pointsPerSecond": 12.0 } } } }),
+            &tone(&json!({ "pitch": { "field": "temp" } })),
+        ),
+        temperature(),
+    );
+    for compiled in [&pan_alone, &pan_repeats, &fast] {
+        for retired in [
+            "SNR-ENG-012",
+            "SNR-ENG-049",
+            "SNR-ENG-051",
+            "SNR-ENG-052",
+            "SNR-ENG-053",
+            "SNR-ENG-054",
+        ] {
+            assert!(!has_code(compiled, retired), "{retired}");
+        }
+    }
 }
 
 /// SDR-20 (INFER, experimental): taps shorter than about 100 ms may fuse, and the encoder

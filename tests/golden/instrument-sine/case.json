@@ -1,0 +1,30 @@
+{
+  "description": "Instrument library (C04-T03, FR-071): one phrase played by the pure sine (SDR-29). Nine notes from 165 Hz to 1.3 kHz (inside SDR-08's range), a 20 ms note at the ramp floor (SDR-22), brightness 0.2 and 0.8, and a 1 s held note.",
+  "source": {
+    "kind": "score"
+  },
+  "sampleRate": 48000,
+  "blockSize": 256,
+  "tolerances": {
+    "nullResidualDbfs": -90.0,
+    "lufsDelta": 0.1,
+    "centroidRelative": 0.01
+  },
+  "reference": {
+    "platform": "windows-x86_64",
+    "sha256": "sha256:4a28264ce24adccc4f58992aacf060d8b10fcd4d511ad719f76018bb23734274",
+    "frames": 240000,
+    "integratedLufs": -23.878,
+    "truePeakDbtp": -15.003,
+    "peakDbfs": -15.01,
+    "rmsDbfs": -25.759,
+    "centroidHz": [
+      216.7,
+      568.6,
+      943.4,
+      405.7,
+      329.4
+    ]
+  },
+  "reason": "First reference (C04-T03): the instrument library preset"
+}

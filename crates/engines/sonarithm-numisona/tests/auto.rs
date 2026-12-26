@@ -60,8 +60,8 @@ fn sdr_20_auto_mark_switches_to_a_glide_on_dense_data_and_is_flagged_experimenta
         .find(|d| d.code.as_str() == "SNR-ENG-011")
         .unwrap();
     assert!(flag.message.contains("experimental") && flag.rules[0].as_str() == "SDR-20");
-    // No SDR-19 rate warning for the glide: it is not a discrete mark.
-    assert!(!has_code(&fast, "SNR-ENG-049"));
+    // The SDR-19 rate rule is the lint pass's now (C05-T07); that a glide gets none is
+    // tested in ECHOMETRIC's tests/lint.rs.
 
     // The DS-005-like dense signal: 2000 samples in 20 s is 100 events per second.
     let signal = compile(

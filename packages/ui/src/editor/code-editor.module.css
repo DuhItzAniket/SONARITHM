@@ -18,8 +18,10 @@
   color: var(--text-1);
 }
 
+/* A long line or a long text scrolls in the editor, not in what holds it (F-236). */
 .editor :global(.cm-editor) {
   flex: 1;
+  min-inline-size: 0;
   min-block-size: 0;
   background: var(--surface-1);
   color: var(--text-1);

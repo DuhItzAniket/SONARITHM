@@ -310,3 +310,24 @@ fn b03_t09_what_was_queued_before_speech_went_off_is_spoken() {
         "{out:?}"
     );
 }
+
+#[test]
+fn a11y_24_a_warning_cut_off_by_a_move_stays_in_the_history() {
+    let mut sequencer = Sequencer::new(config());
+    let warning = "Track t plays the mallet until the project is saved";
+    sequencer.push(of(Class::Status, warning), 0);
+    // Delivered, so the host logs it; self-voicing starts to speak it.
+    assert_eq!(spoken(&sequencer.poll(0, false, Some(false))), [warning]);
+    // The move interrupts it while it is being spoken.
+    sequencer.push(of(Class::Navigation, "12.5"), 500);
+    let outputs = sequencer.poll(500, false, Some(true));
+    assert!(
+        matches!(outputs.as_slice(), [Output::Deliver(delivery)] if delivery.interrupt),
+        "{outputs:?}"
+    );
+    let kept: Vec<(&str, bool)> = sequencer
+        .history()
+        .map(|entry| (entry.text.as_str(), entry.superseded))
+        .collect();
+    assert_eq!(kept, [(warning, false), ("12.5", false)]);
+}

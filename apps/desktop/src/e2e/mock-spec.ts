@@ -20,13 +20,17 @@ import { applyPatch, at, setPatch } from "../inspector/model.ts";
  *
  * A test sets `window.__SONARITHM_MOCK_SPEC__ = "<text>"` before the page loads to start
  * with a spec. At any time it may set `window.__SONARITHM_MOCK_COMPILE_MS__` to delay each
- * compile, and `window.__SONARITHM_MOCK_VALIDATE_FAILURES__` to a count of `spec_validate`
+ * compile, `window.__SONARITHM_MOCK_COMPILE_NOTES__` to add that many diagnostics to each
+ * compile, the last a warning, `window.__SONARITHM_MOCK_COMPILE_ERROR__` to 1 to make each
+ * compile fail on the data, though the spec is valid, `window.__SONARITHM_MOCK_SPEC_SET_MS__` to delay each `spec_set`, and `window.__SONARITHM_MOCK_VALIDATE_FAILURES__` to a count of `spec_validate`
  * calls that fail as a broken transport would.
  */
 export interface MockSpec {
   readonly handlers: MockHandlers;
   /** The session's spec text. */
   text(): string | null;
+  /** Replaces the spec and forgets the history, as opening a project does (B05-T09). */
+  load(next: string | null): void;
   /**
    * Records a chart-point correction in the one history, as the app core does (C02-T11),
    * so Undo and Redo step it like a spec edit and reply with `corrections`.
@@ -265,10 +269,47 @@ interface Edit {
   readonly correction?: MockCorrection;
 }
 
-/** The mock spec session. */
-export function mockSpec(): MockSpec {
+/** What the app core says (terse) when an edit changes the spec's mode (B05-T06). */
+const MODE_SPEECH: Readonly<Record<string, string>> = {
+  analysis: "Analysis mode.",
+  presentation: "Presentation mode.",
+  monitoring: "Monitoring mode.",
+};
+
+/** A spec text's mode: analysis when absent; `null` without a spec object. */
+function modeName(text: string | null): string | null {
+  if (text === null) return null;
+  try {
+    const spec: unknown = JSON.parse(text);
+    if (!isObject(spec)) return null;
+    return typeof spec.mode === "string" ? spec.mode : "analysis";
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The mock spec session. `say`, when given, hears what the app core announces: a mode
+ * change from any edit (ADR-0017 "Mode changes").
+ */
+export function mockSpec(
+  say?: (text: string) => void,
+  /** Called when a compile has made a Score, which replaces the one played. */
+  compiled?: () => void,
+): MockSpec {
+  /** The instrument warning last said. */
+  let instrumentNotice = "";
   const start: unknown = Reflect.get(window, "__SONARITHM_MOCK_SPEC__");
   let text: string | null = typeof start === "string" ? start : null;
+  /** Every change of the session's text, so a changed mode is said as the app core does. */
+  const change = (next: string | null) => {
+    const before = modeName(text);
+    text = next;
+    const after = modeName(text);
+    if (before !== null && after !== null && before !== after) {
+      say?.(MODE_SPEECH[after] ?? after);
+    }
+  };
   const done: Edit[] = [];
   const undone: Edit[] = [];
   let token = 0;
@@ -276,13 +317,17 @@ export function mockSpec(): MockSpec {
   const record = (label: string, next: string): number => {
     done.push({ label, before: text, after: next });
     undone.length = 0;
-    text = next;
+    change(next);
     return ++token;
   };
 
   const handlers: MockHandlers = {
     spec_get: () => ({ reply: "spec" as const, text, undoToken: null }),
-    spec_set: (request) => {
+    spec_set: async (request) => {
+      const delay = knob("__SONARITHM_MOCK_SPEC_SET_MS__");
+      if (delay > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
       const syntax = syntaxError(request.args.text);
       if (syntax !== null) {
         throw new IpcFailure({
@@ -346,8 +391,39 @@ export function mockSpec(): MockSpec {
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
       const diagnostics = text === null ? [] : validate(text);
+      if (knob("__SONARITHM_MOCK_COMPILE_ERROR__") > 0) {
+        diagnostics.push(
+          diagnostic(
+            "SNR-SPEC-032",
+            "The log scale has a value that is not above zero.",
+            "/tracks/0/channels/pitch/scale",
+          ),
+        );
+      }
+      // What only a compile finds, among as many notes as a real spec gets.
+      const notes = knob("__SONARITHM_MOCK_COMPILE_NOTES__");
+      for (let i = 1; i <= notes; i++) {
+        diagnostics.push({
+          severity: i === notes ? "warning" : "info",
+          code: i === notes ? "SNR-APP-099" : "SNR-SPEC-080",
+          rules: [],
+          message:
+            i === notes
+              ? "Save the project to play its SoundFonts: track t plays the mallet until then."
+              : `Assumed default ${String(i)}.`,
+          pointer: null,
+        });
+      }
+      // The app core says its instrument warnings itself, and again only when they change.
+      const notice =
+        diagnostics.find((d) => d.code === "SNR-APP-099")?.message ?? "";
+      if (notice !== instrumentNotice) {
+        instrumentNotice = notice;
+        if (notice !== "") say?.(notice);
+      }
       const ok =
         text !== null && !diagnostics.some((d) => d.severity === "error");
+      if (ok) compiled?.();
       return {
         reply: "compile" as const,
         ok,
@@ -376,7 +452,7 @@ export function mockSpec(): MockSpec {
       const edit = done.pop();
       if (edit !== undefined) {
         undone.push(edit);
-        if (edit.correction === undefined) text = edit.before;
+        if (edit.correction === undefined) change(edit.before);
         else edit.correction.undo();
       }
       return {
@@ -393,7 +469,7 @@ export function mockSpec(): MockSpec {
       const edit = undone.pop();
       if (edit !== undefined) {
         done.push(edit);
-        if (edit.correction === undefined) text = edit.after;
+        if (edit.correction === undefined) change(edit.after);
         else edit.correction.redo();
       }
       return {
@@ -410,6 +486,11 @@ export function mockSpec(): MockSpec {
   return {
     handlers,
     text: () => text,
+    load: (next) => {
+      text = next;
+      done.length = 0;
+      undone.length = 0;
+    },
     recordCorrection: (correction) => {
       done.push({
         label: correction.label,

@@ -44,6 +44,14 @@ impl Core {
             app.shutdown();
         }
     }
+
+    /// Ends a session whose user was not asked, keeping the work (RFC-0002 §15).
+    pub(crate) fn leave(&self) {
+        let app = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(app) = app {
+            app.leave();
+        }
+    }
 }
 
 /// Parses a request as the protocol's [`Request`], with the app core's error for anything
@@ -104,7 +112,7 @@ pub(crate) fn ipc_subscribe(
 
 /// The native announcer route (B03-T04): the UI's announcer chose it; the host only makes
 /// the platform call. Synchronous, so Tauri runs it on the window's thread, as UI
-/// Automation expects.
+/// Automation expects. `passing` marks a text that the next command makes stale (08 §4).
 #[tauri::command]
 #[expect(
     clippy::needless_pass_by_value,
@@ -114,8 +122,9 @@ pub(crate) fn announce_native(
     window: tauri::WebviewWindow,
     text: String,
     assertive: bool,
+    passing: bool,
 ) -> Result<(), String> {
-    crate::platform::announce(&window, &text, assertive)
+    crate::platform::announce(&window, &text, assertive, passing)
 }
 
 /// Ends a subscription; unknown IDs are ignored.

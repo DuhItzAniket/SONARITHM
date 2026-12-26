@@ -1,11 +1,25 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { Client, DatasetSummary, IpcTransport } from "@sonarithm/ipc";
+import type {
+  Client,
+  DatasetSummary,
+  EffectiveSetting,
+  IpcTransport,
+} from "@sonarithm/ipc";
 import { connect } from "@sonarithm/ipc";
 import { Tab, TabList, TabPanel, Tabs } from "@sonarithm/ui";
 import type { Key } from "react-aria-components";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
@@ -24,7 +38,7 @@ import { TransportBar } from "../transport/TransportBar.tsx";
 import { CursorReadout } from "../cursor/CursorReadout.tsx";
 import { BrailleField } from "../braille/BrailleField.tsx";
 import { Explorer } from "../explorer/Explorer.tsx";
-import { brailleOn, visualOn } from "../explorer/effective.ts";
+import { brailleOn, speechOn, visualOn } from "../explorer/effective.ts";
 import { ExplorerCommands } from "../explorer/ExplorerCommands.tsx";
 import { FunctionCommands } from "../function/FunctionCommands.tsx";
 import { FunctionInspector } from "../function/FunctionInspector.tsx";
@@ -36,9 +50,25 @@ import { useStreams } from "../streams/useStreams.ts";
 import { DatasetTable } from "../table/DatasetTable.tsx";
 import { Inspector } from "../inspector/Inspector.tsx";
 import { ExportDialog } from "../export/ExportDialog.tsx";
+import { OpenFileDialog } from "../open/OpenFileDialog.tsx";
+import { dropped, fileName, isImage, isProject } from "../open/model.ts";
 import { EditorBridge, SpecContext } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
+import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
+import {
+  readsDataset,
+  recompileSpeech,
+  specRecompiler,
+} from "../spec/recompile.ts";
 import { SpecStore } from "../spec/store.ts";
+import { FileMenu } from "../project/FileMenu.tsx";
+import { keepFocusOn } from "../project/focus.ts";
+import { recentEntries, unavailable } from "../project/model.ts";
+import { PickDialog } from "../project/PickDialog.tsx";
+import { ProjectPanel } from "../project/ProjectPanel.tsx";
+import { ProjectPrompts } from "../project/ProjectPrompts.tsx";
+import { RelinkDialog, useRelink } from "../project/Relink.tsx";
+import { useProject } from "../project/useProject.ts";
 import { PointsView } from "../points/PointsView.tsx";
 import { SUMMARY_CODE } from "../points/model.ts";
 import { useTransport } from "../transport/useTransport.ts";
@@ -98,7 +128,16 @@ export function App({
       });
     }
   }, [client, gpuFallback, announcer, t]);
-  const transportView = useTransport(client);
+  // Play waits for a compile of corrected data (F-246), unless all audio was stopped
+  // meanwhile (A11Y-15).
+  const recompiler = useRef<ReturnType<typeof specRecompiler> | null>(null);
+  const stops = useRef(0);
+  const beforePlay = useCallback(async () => {
+    const before = stops.current;
+    await recompiler.current?.settle();
+    return stops.current === before;
+  }, []);
+  const transportView = useTransport(client, beforePlay);
   const registry = useCommands();
   useKeymap(registry);
   // The user's keys and the single-key switch (B03-T09; keyboard §13).
@@ -120,11 +159,15 @@ export function App({
   // Stop all audio from any scope, even in a dialog (A11Y-15, T-13): sonification,
   // earcons and self-voicing, through the app core's `stop_all` (B01-T08).
   useCommand("transport.stopAll", () => {
+    stops.current += 1;
     void client?.call({ command: "stop_all" }).catch(() => undefined);
   });
   // The dataset the Table tab shows: the first open one, until the project tree chooses
   // (B03). Rust owns the list (09 §3).
   const [dataset, setDataset] = useState<DatasetSummary | null>(null);
+  // Counts the projects the session has held (B05-T09): what follows the project is read
+  // again at a new one.
+  const [session, setSession] = useState(0);
   useEffect(() => {
     if (client === null) {
       return;
@@ -139,6 +182,26 @@ export function App({
     return () => {
       live = false;
     };
+  }, [client, session]);
+  // A correction, its undo or an import changes a chart's rows: its new summary makes the
+  // plot and the table read them again, so the cursor's row is the same point in each view
+  // (F-246).
+  useEffect(() => {
+    if (client === null) return;
+    return client.subscribe("app", (event) => {
+      if (event.event !== "corrections_changed") return;
+      client.call({ command: "dataset_list" }).then(
+        (reply) => {
+          setDataset(
+            (shown) =>
+              reply.datasets.find(
+                (d) => d.id === shown?.id && d.id === event.dataset,
+              ) ?? shown,
+          );
+        },
+        () => undefined,
+      );
+    });
   }, [client]);
   // The fields the inspector offers for a channel (B05-T02).
   const dataFields = useMemo(
@@ -151,6 +214,16 @@ export function App({
   const [visual, setVisual] = useState(true);
   // Braille output (B, B03-T10): the braille field says when it is off.
   const [braille, setBraille] = useState(false);
+  // The toggles as the app core has them, at the start and after each change. The UI's own
+  // announcements follow speech (T) as the app core's do.
+  const showEffective = useCallback(
+    (settings: readonly EffectiveSetting[]) => {
+      setVisual(visualOn(settings));
+      setBraille(brailleOn(settings));
+      announcer.setSpeech(speechOn(settings));
+    },
+    [announcer],
+  );
   useEffect(() => {
     if (client === null) {
       return;
@@ -158,17 +231,17 @@ export function App({
     let live = true;
     client.call({ command: "settings_effective" }).then(
       (reply) => {
-        if (live) {
-          setVisual(visualOn(reply.settings));
-          setBraille(brailleOn(reply.settings));
-        }
+        if (live) showEffective(reply.settings);
       },
-      () => undefined,
+      () => {
+        if (live) announcer.setSpeech(null);
+      },
     );
     return () => {
       live = false;
     };
-  }, [client]);
+    // A project's profile changes the settings in effect.
+  }, [client, session, announcer, showEffective]);
   // The chart explorer (B03-T09): its commands are the app's, so the palette reaches them
   // from any tab; "Go to the chart explorer" selects the Plot tab, then focuses it.
   const explorer = useRef<HTMLDivElement>(null);
@@ -212,6 +285,53 @@ export function App({
   useEffect(() => {
     void spec?.store.refresh().catch(() => undefined);
   }, [spec]);
+  // A chart's corrections changed (an edit, an undo or redo, an import): the applied spec is
+  // compiled again if it reads that dataset, so Play gives the corrected values; never the
+  // editor's unapplied draft. Nothing is said when it succeeds (F-246).
+  const playback = useRef(transportView.state);
+  useLayoutEffect(() => {
+    playback.current = transportView.state;
+  });
+  const leaving = useRef(false);
+  useEffect(() => {
+    if (client === null || spec === null) return;
+    const { store } = spec;
+    const own = specRecompiler(
+      store,
+      {
+        playing: () => playback.current?.status === "playing",
+        monitoring: () => playback.current?.live === true,
+        leaving: () => leaving.current,
+      },
+      (news) => {
+        const said = recompileSpeech(
+          t,
+          news,
+          playback.current?.loaded === true,
+        );
+        if (said !== null) announcer.announce(said);
+      },
+    );
+    recompiler.current = own;
+    const unsubscribe = client.subscribe("app", (event) => {
+      if (
+        event.event === "corrections_changed" &&
+        readsDataset(store.snapshot().text, event.dataset)
+      ) {
+        own.request();
+      }
+    });
+    return () => {
+      unsubscribe();
+      own.cancel();
+      recompiler.current = null;
+    };
+  }, [client, spec, announcer, t]);
+  // A compile that waited for live monitoring to end goes on now.
+  const monitoring = transportView.state?.live === true;
+  useEffect(() => {
+    if (!monitoring) recompiler.current?.resume();
+  }, [monitoring]);
   const showSpec = () => {
     flushSync(() => {
       setWorkspaceTab("spec");
@@ -241,6 +361,162 @@ export function App({
   useCommand("app.preferences", () => {
     setPreferencesOpen(true);
   });
+  // A dataset just opened ("Open…", a drop, a calibrated chart image; C01-T13) becomes the
+  // one the workspace shows. A chart's template spec is applied as one undoable step and
+  // compiled, so the explorer has its tree; the app core has already said its summary,
+  // which the announcement history keeps. A data file is said here.
+  const showOpened = useCallback(
+    (next: DatasetSummary) => {
+      setDataset(next);
+      const chart = next.diagnostics.some((d) => d.code === SUMMARY_CODE);
+      if (!chart) {
+        announcer.announce({
+          text: t.format("ui-open-opened", {
+            name: next.name,
+            rows: { number: next.rows },
+          }),
+          assertive: false,
+        });
+      }
+      const template = next.chartSpec;
+      if (template === null || spec === null) return;
+      setWorkspaceTab("plot");
+      void spec.store.apply(template).then((outcome) => {
+        if (outcome.kind !== "applied") {
+          announcer.announce({
+            text: t.format("ui-open-template-failed", { name: next.name }),
+            assertive: true,
+          });
+        }
+      });
+    },
+    [announcer, spec, t],
+  );
+  // The project (B05-T09): New, Open, Save, closing the window, recovery and relinking.
+  const projectHeading = useRef<HTMLHeadingElement>(null);
+  const keepFocus = useCallback(() => {
+    keepFocusOn(projectHeading);
+  }, []);
+  const project = useProject({
+    client,
+    announcer,
+    onOffersChanged: keepFocus,
+    onMoved: () => {
+      // A SoundFont's relative path is read from the project's folder when the spec
+      // compiles (C04-T04): it plays from now on, or its warning is said now.
+      if (spec?.store.snapshot().text?.includes('"soundfont"') === true) {
+        void spec.store.recompile().catch(() => undefined);
+      }
+    },
+    onLeaving: (on) => {
+      leaving.current = on;
+      if (!on) recompiler.current?.resume();
+    },
+    hasDraft: () =>
+      spec?.bridge.hasUnapplied(spec.store.snapshot().text) ?? false,
+    onReplaced: (next) => {
+      recompiler.current?.cancel();
+      setSession((count) => count + 1);
+      setDataset(null);
+      setWorkspaceTab((tab) => (tab === "points" ? "plot" : tab));
+      keepFocus();
+      void spec?.store.reload().then(
+        (report) => {
+          // A spec whose data is unavailable cannot compile; opening it has said so.
+          if (report === null || report.ok || unavailable(next).length > 0) {
+            return;
+          }
+          const first = report.diagnostics.find((d) => d.severity === "error");
+          announcer.announce({
+            text: t.format("ui-project-not-compiled", {
+              detail: first?.message ?? "",
+            }),
+            assertive: true,
+          });
+        },
+        () => undefined,
+      );
+    },
+  });
+  const { flow, recent } = project;
+  useCommand("file.new", () => {
+    void flow?.create();
+  });
+  useCommand("file.save", () => {
+    void flow?.save();
+  });
+  useCommand("file.saveAs", () => {
+    void flow?.saveAs();
+  });
+  const recentList = useMemo(() => recentEntries(t, recent ?? []), [t, recent]);
+  const [recentOpen, setRecentOpen] = useState(false);
+  useCommand("file.openRecent", () => {
+    setRecentOpen(true);
+  });
+  const relinking = useRelink(client, announcer, (next, relinked) => {
+    flow?.accept(next);
+    setDataset((shown) => shown ?? relinked);
+    keepFocus();
+    void spec?.store.recompile().catch(() => undefined);
+  });
+  const missing = project.project === null ? [] : unavailable(project.project);
+  const [relinkOpen, setRelinkOpen] = useState(false);
+  useCommand("data.relink", () => {
+    setRelinkOpen(true);
+  });
+  // Opens the file at `path`; rejects with the app core's error, which names the file alone
+  // (rule 9). `false` when the user cancelled the question about unsaved changes.
+  const openPath = useCallback(
+    async (path: string): Promise<boolean> => {
+      if (client === null) return false;
+      if (isProject(path)) {
+        return new Promise((resolve, reject) => {
+          void flow
+            ?.open(path, (cause) => {
+              reject(new Error(cause));
+            })
+            .then(resolve);
+        });
+      }
+      const next = await client.call({
+        command: "dataset_open",
+        args: { path },
+      });
+      showOpened(next);
+      return true;
+    },
+    [client, flow, showOpened],
+  );
+  // "Open…" (C01-T13): Ctrl+O, Cmd+O, and the palette.
+  const [openFileOpen, setOpenFileOpen] = useState(false);
+  useCommand("file.open", () => {
+    setOpenFileOpen(true);
+  });
+  // A file dropped on the window (`files_dropped`, from the host): the first opens; only
+  // file names are said, never the paths (rule 9).
+  useEffect(() => {
+    if (client === null) return;
+    const say = (text: string, assertive: boolean) => {
+      announcer.announce({ text, assertive });
+    };
+    return client.subscribe("app", (event) => {
+      if (event.event !== "files_dropped") return;
+      const drop = dropped(event.paths);
+      if (drop === null) return;
+      const name = fileName(drop.path);
+      // Assertive: the other files were left out.
+      if (drop.more) {
+        say(t.format("ui-open-one-at-a-time", { name }), true);
+      }
+      if (isImage(drop.path)) {
+        say(t.format("ui-open-image-refused"), true);
+        return;
+      }
+      openPath(drop.path).catch((error: unknown) => {
+        say(error instanceof Error ? error.message : String(error), true);
+      });
+    });
+  }, [client, announcer, openPath, t]);
   // "Open chart image…" (C02-T10): a PNG or JPEG chart, calibrated, then read; the chart
   // becomes the dataset the workspace shows.
   const [chartImageOpen, setChartImageOpen] = useState(false);
@@ -251,8 +527,15 @@ export function App({
   // carries the extraction summary (10 §5).
   const isChart =
     dataset?.diagnostics.some((d) => d.code === SUMMARY_CODE) ?? false;
+  // Each moves the focus into the Points tab, so it never drops to the page (the
+  // cross-lane review of C02-T11).
+  const [pointsFocus, setPointsFocus] = useState(0);
   useCommand("view.points", () => {
-    if (isChart) setWorkspaceTab("points");
+    if (!isChart) return;
+    flushSync(() => {
+      setWorkspaceTab("points");
+    });
+    setPointsFocus((n) => n + 1);
   });
   // "Next point of lowest confidence": the Points tab, then its next stretch point.
   const [nextLowest, setNextLowest] = useState(0);
@@ -305,12 +588,43 @@ export function App({
     <SpecContext value={spec}>
       <Frame
         startIn={start.state === "ready" ? "project" : null}
-        top={<TransportBar transport={transportView} announcer={announcer} />}
+        top={
+          <>
+            <FileMenu
+              recent={recentList}
+              onOpenRecent={(index) => {
+                void flow?.openRecent(index);
+              }}
+            />
+            {/* The File menu comes first, but F6 lands on Play (keyboard §3). */}
+            <div data-lands-first="">
+              <TransportBar transport={transportView} announcer={announcer} />
+            </div>
+          </>
+        }
         project={
-          <p className={styles.status}>{t.format("ui-workspace-empty")}</p>
+          <ProjectPanel
+            project={project.project}
+            offers={project.offers}
+            headingRef={projectHeading}
+            onRecover={(id) => {
+              void flow?.recover(id);
+            }}
+            onDiscard={project.discardOffers}
+            onRelink={relinking.start}
+          >
+            {dataset === null && (
+              <p className={styles.status}>{t.format("ui-workspace-empty")}</p>
+            )}
+          </ProjectPanel>
         }
         workspace={
-          <Tabs selectedKey={workspaceTab} onSelectionChange={setWorkspaceTab}>
+          <Tabs
+            selectedKey={workspaceTab}
+            onSelectionChange={setWorkspaceTab}
+            // The editor scrolls, not the workspace, so the tabs stay in view (F-236).
+            fill={workspaceTab === "spec"}
+          >
             <TabList label={t.format("ui-region-workspace")}>
               <Tab id="plot">{t.format("ui-tab-plot")}</Tab>
               <Tab id="table">{t.format("ui-tab-table")}</Tab>
@@ -394,6 +708,7 @@ export function App({
                   announcer={announcer}
                   cursor={cursor}
                   nextLowestRequest={nextLowest}
+                  tableFocusRequest={pointsFocus}
                 />
               </TabPanel>
             )}
@@ -421,6 +736,7 @@ export function App({
         status={
           <>
             <CursorReadout cursor={cursor} />
+            <ModeStatus className={styles.status ?? ""} />
             {gpuFallback && (
               <p className={styles.status}>{t.format("ui-gpu-fallback")}</p>
             )}
@@ -466,13 +782,11 @@ export function App({
       <ExplorerCommands
         client={client}
         announcer={announcer}
-        onEffective={(settings) => {
-          setVisual(visualOn(settings));
-          setBraille(brailleOn(settings));
-        }}
+        onEffective={showEffective}
         onQueryMenu={openQueryMenu}
       />
       <SpecCommands announcer={announcer} showSpec={showSpec} />
+      <ModeCommands announcer={announcer} />
       <FunctionCommands
         client={client}
         announcer={announcer}
@@ -495,6 +809,46 @@ export function App({
         onOpenChange={setConnectOpen}
         onConnected={streams.set}
       />
+      <OpenFileDialog
+        isOpen={openFileOpen}
+        onClose={() => {
+          setOpenFileOpen(false);
+        }}
+        onOpen={openPath}
+      />
+      <PickDialog
+        title={t.format("ui-file-recent-title")}
+        empty={t.format("ui-file-recent-none")}
+        items={recentList.map(({ index, label }) => ({
+          id: index,
+          text: label,
+        }))}
+        isOpen={recentOpen}
+        onClose={() => {
+          setRecentOpen(false);
+        }}
+        onPick={(id) => {
+          void flow?.openRecent(Number(id));
+        }}
+      />
+      <PickDialog
+        title={t.format("ui-relink-choose")}
+        empty={t.format("ui-relink-none")}
+        items={missing.map(({ id, name }) => ({ id, text: name }))}
+        isOpen={relinkOpen}
+        onClose={() => {
+          setRelinkOpen(false);
+        }}
+        onPick={(id) => {
+          relinking.start(String(id));
+        }}
+      />
+      <RelinkDialog relinking={relinking} />
+      <ProjectPrompts
+        flow={flow}
+        project={project.project}
+        prompt={project.prompt}
+      />
       <Preferences
         client={client}
         isOpen={preferencesOpen}
@@ -504,10 +858,7 @@ export function App({
           setAutoComplete(settings.editor.autoComplete);
         }}
         braille={braille}
-        onEffective={(settings) => {
-          setVisual(visualOn(settings));
-          setBraille(brailleOn(settings));
-        }}
+        onEffective={showEffective}
       />
       {client !== null && (
         <ChartImageDialog
@@ -517,7 +868,7 @@ export function App({
           onClose={() => {
             setChartImageOpen(false);
           }}
-          onOpened={setDataset}
+          onOpened={showOpened}
         />
       )}
       <CommandPalette

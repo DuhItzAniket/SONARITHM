@@ -1,0 +1,364 @@
+// SPDX-FileCopyrightText: 2026 SONARITHM contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+import type {
+  AutosaveInfo,
+  DatasetSummary,
+  DiagnosticInfo,
+  Event,
+  MockHandlers,
+  ProjectSummary,
+  Request,
+} from "@sonarithm/ipc";
+import { IpcFailure } from "@sonarithm/ipc";
+
+/** The session the mock project keeps: the mock host's one dataset and its spec. */
+export interface MockSession {
+  dataset(): DatasetSummary | null;
+  setDataset(next: DatasetSummary | null): void;
+  spec(): string | null;
+  /** Replaces the spec and forgets the history, as opening a project does. */
+  loadSpec(text: string | null): void;
+  emit(event: Event): void;
+  say(text: string): void;
+}
+
+export interface MockProject {
+  readonly handlers: MockHandlers;
+  /** Called after each command: marks changes and sends `project_changed`, as Rust does. */
+  after(request: Request): void;
+  /** Waits as long as the test asked before a reply about recovery is given. */
+  settle(request: Request): Promise<void>;
+}
+
+/** Commands that change the project when they succeed. */
+const CHANGES = new Set<string>([
+  "spec_set",
+  "spec_apply",
+  "history_undo",
+  "history_redo",
+  "dataset_open",
+  "function_open",
+]);
+
+/** How the mock's data is stored: `null` until the user has chosen. */
+type Stored = "embedded" | "linked" | null;
+
+const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+const stem = (name: string) => name.replace(/\.sonarithm$/i, "");
+
+function refuse(code: string, message: string): never {
+  throw new IpcFailure({ code, message, hint: null, pointer: null });
+}
+
+/** A list a test set on `window`. */
+function list(name: string): readonly unknown[] {
+  const value: unknown = Reflect.get(window, name);
+  return Array.isArray(value) ? (value as unknown[]) : [];
+}
+
+const SPEC = JSON.stringify(
+  {
+    specVersion: "0.4",
+    mode: "analysis",
+    data: { source: { kind: "dataset", id: "d1" } },
+    tracks: [
+      {
+        id: "t",
+        mark: "tone",
+        channels: { pitch: { field: "temperature" } },
+      },
+    ],
+  },
+  null,
+  2,
+);
+
+/**
+ * The app core's project commands (ADR-0017 "Project state, saving and closing"), with the
+ * rules the UI depends on: new data needs a choice before a plain Save, `overwrite: false`
+ * never replaces a file, and `project_changed` is sent only when the summary differs.
+ *
+ * Tests set, before the page loads: `__SONARITHM_MOCK_RECENT__` (file names, newest
+ * first), `__SONARITHM_MOCK_RECOVERY__` (autosaves) and `__SONARITHM_MOCK_EXISTING__`
+ * (file names that exist). A project whose name has "missing" in it is refused, one with
+ * "unavailable" has linked data that changed, and `__SONARITHM_MOCK_SAVE_FAILS__` makes
+ * every save fail. `__SONARITHM_MOCK_RECOVERY_DELAY__` delays the replies about recovery,
+ * in milliseconds, and `__SONARITHM_MOCK_OPEN_DELAY__` the reply of `project_open`, whose
+ * project is already the session's by then.
+ */
+export function mockProject(session: MockSession): MockProject {
+  let name = "Untitled";
+  let file: string | null = null;
+  let unsaved = false;
+  let embeds: boolean | null = null;
+  let stored: Stored = null;
+  let unavailable: { id: string; name: string } | null = null;
+  let diagnostics: DiagnosticInfo[] = [];
+  let recent = list("__SONARITHM_MOCK_RECENT__") as string[];
+  let offers = list("__SONARITHM_MOCK_RECOVERY__") as AutosaveInfo[];
+
+  const fromFile = (dataset: DatasetSummary) => /\.\w+$/.test(dataset.name);
+
+  const summary = (): ProjectSummary => {
+    const dataset = session.dataset();
+    const storage: Stored =
+      stored ?? (embeds === null ? null : embeds ? "embedded" : "linked");
+    return {
+      name,
+      fileName: file,
+      unsaved,
+      unsavedWork: unsaved && (file !== null || session.spec() !== null),
+      embedsData: embeds,
+      needsDataChoice: dataset !== null && storage === null,
+      specs: ["main"],
+      activeSpec: session.spec() === null ? null : "main",
+      datasets: [
+        ...(dataset === null
+          ? []
+          : [
+              {
+                id: dataset.id,
+                name: dataset.name,
+                linked: storage === "linked",
+                canLink: fromFile(dataset),
+                available: true,
+              },
+            ]),
+        ...(unavailable === null
+          ? []
+          : [
+              { ...unavailable, linked: true, canLink: true, available: false },
+            ]),
+      ],
+      diagnostics,
+    };
+  };
+  let sent = JSON.stringify(summary());
+
+  const reply = () => ({ reply: "project" as const, ...summary() });
+
+  const remember = (opened: string) => {
+    recent = [opened, ...recent.filter((other) => other !== opened)];
+  };
+
+  const load = (next: {
+    readonly name: string;
+    readonly file: string | null;
+    readonly spec: string | null;
+    readonly data: DatasetSummary | null;
+  }) => {
+    name = next.name;
+    file = next.file;
+    unsaved = false;
+    diagnostics = [];
+    unavailable = null;
+    stored = next.data === null ? null : "embedded";
+    embeds = next.data === null || next.file === null ? null : true;
+    session.setDataset(next.data);
+    session.loadSpec(next.spec);
+  };
+
+  const data = (dataName: string): DatasetSummary => ({
+    id: "d1",
+    name: dataName,
+    rows: 3,
+    fields: [],
+    diagnostics: [],
+    chartSpec: null,
+  });
+
+  const open = (opened: string) => {
+    if (opened.includes("missing")) {
+      refuse(
+        "SNR-APP-060",
+        `\`${opened}\` cannot be opened: it does not exist or cannot be read.`,
+      );
+    }
+    const lost = opened.includes("unavailable");
+    load({
+      name: stem(opened),
+      file: opened,
+      spec: SPEC,
+      data: lost ? null : data("temps.csv"),
+    });
+    if (lost) {
+      unavailable = { id: "d1", name: "sensor.csv" };
+      embeds = false;
+      diagnostics = [
+        {
+          severity: "warning",
+          code: "SNR-APP-034",
+          rules: [],
+          message:
+            "The linked data `sensor.csv` has changed since the project was saved, so it is unavailable. Choose Check and relink this file to read it again.",
+          pointer: null,
+        },
+      ];
+    }
+    remember(opened);
+  };
+
+  const save = (target: string) => {
+    if (Reflect.get(window, "__SONARITHM_MOCK_SAVE_FAILS__") === true) {
+      refuse(
+        "SNR-APP-022",
+        "The project could not be saved: there is not enough space on the disk.",
+      );
+    }
+    if (name === "Untitled" || (file !== null && name === stem(file))) {
+      name = stem(target);
+    }
+    file = target;
+    unsaved = false;
+    diagnostics = [];
+    if (session.dataset() !== null) {
+      stored ??= embeds === false ? "linked" : "embedded";
+    }
+    remember(target);
+  };
+
+  const handlers: MockHandlers = {
+    project_get: reply,
+    project_new: () => {
+      load({ name: "Untitled", file: null, spec: null, data: null });
+      return reply();
+    },
+    project_open: ({ args }) => {
+      open(fileName(args.path));
+      return reply();
+    },
+    project_open_recent: ({ args }) => {
+      open(recent[args.index] ?? "missing.sonarithm");
+      return reply();
+    },
+    project_recover: ({ args }) => {
+      if (!offers.some(({ id }) => id === args.id)) {
+        refuse("SNR-APP-060", `No autosave has the ID ${String(args.id)}.`);
+      }
+      load({
+        name: "Untitled",
+        file: null,
+        spec: SPEC,
+        data: data("recovered.csv"),
+      });
+      stored = null;
+      unsaved = true;
+      offers = offers.filter(({ id }) => id !== args.id);
+      return reply();
+    },
+    project_data_choice: ({ args }) => {
+      embeds = args.embedData;
+      return reply();
+    },
+    project_save: () => {
+      if (file === null) {
+        refuse("SNR-APP-030", "The project has not been saved to a file yet.");
+      }
+      if (summary().needsDataChoice) {
+        refuse(
+          "SNR-APP-101",
+          "The project has data that was never saved with it: choose whether to include the data or to link to the files.",
+        );
+      }
+      save(file);
+      return reply();
+    },
+    project_save_as: ({ args }) => {
+      const target = fileName(args.path);
+      if (
+        !args.overwrite &&
+        (target === file ||
+          list("__SONARITHM_MOCK_EXISTING__").includes(target))
+      ) {
+        refuse("SNR-APP-023", `${target} already exists.`);
+      }
+      save(target);
+      if (session.dataset() !== null || unavailable !== null) {
+        embeds = args.embedData;
+        stored = args.embedData ? "embedded" : "linked";
+      }
+      return reply();
+    },
+    project_recent: () => ({
+      reply: "recent" as const,
+      projects: recent.map((recentName, index) => ({
+        index,
+        name: recentName,
+      })),
+    }),
+    project_recovery: () => ({
+      reply: "recovery" as const,
+      autosaves: offers,
+    }),
+    project_discard_recovery: () => {
+      offers = [];
+      return { reply: "recovery" as const, autosaves: offers };
+    },
+    dataset_relink_check: ({ args }) => {
+      if (Reflect.get(window, "__SONARITHM_MOCK_RELINK_MISSING__") === true) {
+        refuse(
+          "SNR-APP-034",
+          "The linked data `sensor.csv` is missing, so it is unavailable.",
+        );
+      }
+      if (unavailable?.id !== args.id) {
+        refuse("SNR-APP-095", `\`${args.id}\` is available.`);
+      }
+      return {
+        reply: "relink_check" as const,
+        name: unavailable.name,
+        rows: 4,
+        recordedRows: 3,
+        reason: "changed" as const,
+      };
+    },
+    dataset_relink: ({ args }) => {
+      if (unavailable?.id !== args.id) {
+        refuse("SNR-APP-095", `\`${args.id}\` is available.`);
+      }
+      const dataset = { ...data(unavailable.name), id: args.id, rows: 4 };
+      unavailable = null;
+      stored = "linked";
+      unsaved = true;
+      session.setDataset(dataset);
+      session.say(
+        `${dataset.name} is relinked. Save the project to keep it, or close without saving to undo.`,
+      );
+      return { reply: "relinked" as const, dataset, project: summary() };
+    },
+  };
+
+  return {
+    handlers,
+    settle: ({ command }) => {
+      const delay: unknown = Reflect.get(
+        window,
+        "__SONARITHM_MOCK_RECOVERY_DELAY__",
+      );
+      const slow: unknown = Reflect.get(
+        window,
+        "__SONARITHM_MOCK_OPEN_DELAY__",
+      );
+      const wait = command.includes("recovery")
+        ? delay
+        : command === "project_open"
+          ? slow
+          : null;
+      return typeof wait === "number"
+        ? new Promise((resolve) => setTimeout(resolve, wait))
+        : Promise.resolve();
+    },
+    after: ({ command }) => {
+      if (CHANGES.has(command)) {
+        unsaved = true;
+        if (command === "dataset_open") stored = null;
+      }
+      const project = summary();
+      const text = JSON.stringify(project);
+      if (text === sent) return;
+      sent = text;
+      session.emit({ event: "project_changed", project });
+    },
+  };
+}

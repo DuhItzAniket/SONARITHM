@@ -4,6 +4,11 @@
 /* Fixed regions separated by hairlines (design-language §4, §8). Only Medium's expanded
    side rails overlay the workspace, as anchored sheets with the overlay shadow. */
 
+/* The frame is the whole window: the page itself never scrolls. */
+:global(body) {
+  margin: 0;
+}
+
 .frame {
   display: flex;
   flex-direction: column;
@@ -70,14 +75,21 @@
 }
 
 .workspace {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-inline-size: 0;
   padding: var(--space-3);
   overflow: auto;
 }
 
+/* A long list, such as the notes of an ordinary spec, scrolls here: the workspace keeps most
+   of the window. */
 .status {
+  flex: none;
   min-block-size: 9rem;
+  max-block-size: 40%;
+  overflow: auto;
   padding: var(--space-2) var(--space-3);
   border-block-start: var(--border-width) solid var(--border);
   background: var(--surface-1);

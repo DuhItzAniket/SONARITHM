@@ -290,3 +290,25 @@ fn rfc_0008_manifest_version_3_names_the_fingerprint_scheme() {
     assert_eq!(read.data.fingerprint_scheme, 1);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// ADR-0014 amendment (2026-12-26), SNR-RENDER-001: a Score that names an instrument that
+/// does not exist is refused, with nothing written; speech tracks are not instruments.
+#[test]
+fn an_unknown_instrument_is_refused_and_writes_nothing() {
+    let dir = scratch("unknown-instrument");
+    let mut score = score();
+    score.tracks[0].instrument = InstrumentRef("malet".to_owned());
+    let failure = export(
+        &score,
+        &ExportOptions::new(AudioFormat::Wav(WavEncoding::Pcm24)).with_stems(),
+        &provenance(),
+        &dir,
+        "refused",
+    )
+    .unwrap_err();
+    let text = failure.to_string();
+    assert!(text.contains("`malet`"), "{text}");
+    assert!(text.contains("The closest name is `mallet`."), "{text}");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    let _ = std::fs::remove_dir_all(dir);
+}

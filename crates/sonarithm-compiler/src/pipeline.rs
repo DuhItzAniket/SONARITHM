@@ -16,7 +16,7 @@ use sonarithm_core::diagnostic::{Diagnostic, Diagnostics, SpecPointer};
 use sonarithm_core::digest::Sha256Digest;
 use sonarithm_core::engine::{
     AnalysisRequest, AnalyzedField, Annotation, Budget, CancelToken, CompileContext, CompileError,
-    Engine, MarkKind, Registry, SourceKind, SpecFragment, TrackRequest,
+    Engine, InstrumentInfo, MarkKind, Registry, SourceKind, SpecFragment, TrackRequest,
 };
 use sonarithm_core::ids::{AnalyzerId, EngineId, RuleId, TrackId};
 use sonarithm_core::nav::NavTree;
@@ -84,6 +84,27 @@ pub trait CompilerData {
     fn default_series(&self, _time: Option<&str>) -> Option<String> {
         None
     }
+
+    /// A field's numbers by table row, for the lint pass's facts (ADR-0032); `None` when
+    /// this data type cannot tell or the field is not numeric.
+    fn field_numbers(&self, _field: &str) -> Option<std::sync::Arc<[Option<f64>]>> {
+        None
+    }
+
+    /// How many distinct categories a categorical field has, for the lint pass's facts.
+    fn category_count(&self, _field: &str) -> Option<usize> {
+        None
+    }
+
+    /// A categorical field's labels by row, for the lint pass's facts.
+    fn category_labels(&self, _field: &str) -> Option<std::sync::Arc<[Option<String>]>> {
+        None
+    }
+
+    /// The concept the data's own metadata gives a field, for the lint pass's facts.
+    fn field_concept(&self, _field: &str) -> Option<String> {
+        None
+    }
 }
 
 /// A successful compile.
@@ -105,6 +126,10 @@ pub struct Compiled {
     /// The keys of the experimental switches that are on (RFC-0006), sorted, for the
     /// render manifest and the description.
     pub experiments: Vec<String>,
+    /// The spec's `instruments` entries that a registered engine plays, as their providers
+    /// described them (C04-T04), in name order. Not part of the Score: the host reads each
+    /// file and has the provider prepare it before rendering.
+    pub instruments: Vec<InstrumentInfo>,
     /// Every analyzer's annotations, in `analysis.detect` order (RFC-0009 §1): with their
     /// field and parameters. Not part of the Score.
     pub annotations: Vec<Annotation>,
@@ -190,6 +215,7 @@ impl<D: CompilerData> Compiler<D> {
                 provenance,
                 nav,
                 annotations,
+                instruments,
             }) => {
                 let mut diagnostics = run.diagnostics;
                 diagnostics.extend(run.cx.take_diagnostics());
@@ -204,6 +230,7 @@ impl<D: CompilerData> Compiler<D> {
                     nav,
                     experiments,
                     annotations,
+                    instruments,
                 })
             }
             Err(Stop::Cancelled) => Err(Failure::Cancelled),
@@ -228,6 +255,7 @@ struct Finished {
     provenance: BTreeMap<String, f64>,
     nav: Option<NavTree>,
     annotations: Vec<Annotation>,
+    instruments: Vec<InstrumentInfo>,
 }
 
 /// Why the stages stopped early.
@@ -284,12 +312,24 @@ impl<D: CompilerData> Run<'_, D> {
         header.data_fingerprint_scheme = data.fingerprint_scheme();
         let mut score = Score::new(header);
         self.encode(spec, &data, &annotations, &mut score)?;
+        // Insight markers (RFC-0009 §2), timed on the encoded data tracks. They are added
+        // before the context providers so ECHOMETRIC's cue track can read them; no shaper
+        // moves time, so they are the times "after the shapers" the RFC names.
+        score.markers = crate::markers::insight_markers(spec, &data, &score, &annotations);
         self.add_context(spec, &data, &annotations, &mut score)?;
         score.header.duration = duration(&score);
         self.cx
             .check_duration(score.header.duration)
             .map_err(stop)?;
         self.shape(spec, &mut score)?;
+        // RFC-0009 §2: the markers were added before the shapers, so a shaper that moved
+        // events in time had to move them too (the `Shaper` contract). `score.check` below
+        // enforces this in every build; this names the cause in a debug build.
+        debug_assert!(
+            markers_inside(&score),
+            "a shaper moved events but not the markers (RFC-0009 §2)"
+        );
+        let instruments = self.instruments(spec, &score)?;
         score.header.engines.clone_from(&self.used);
         // The lowest IR version that can read the Score (RFC-0007 §4).
         score.header.ir_version = score.required_ir_version();
@@ -303,12 +343,15 @@ impl<D: CompilerData> Run<'_, D> {
                 ),
             ))));
         }
+        // The lint pass reads the finished Score and records nothing in it (ADR-0032).
+        self.lint(spec, &data, &score, &annotations)?;
         let nav = self.navigate(spec, &score, &data, &annotations)?;
         Ok(Finished {
             provenance: data.provenance_mix(),
             score,
             nav,
             annotations,
+            instruments,
         })
     }
 
@@ -566,6 +609,89 @@ impl<D: CompilerData> Run<'_, D> {
         Ok(())
     }
 
+    /// Runs every linter, in registration order, on the finished Score (ADR-0032). No
+    /// linter is recorded in the Score: neither its engine nor a shaper stage.
+    fn lint(
+        &mut self,
+        spec: &Spec,
+        data: &D,
+        score: &Score,
+        annotations: &[sonarithm_core::engine::Annotation],
+    ) -> Result<(), Stop> {
+        let registry = self.registry;
+        if registry.linters().next().is_none() {
+            return Ok(());
+        }
+        let config = crate::lint::config(spec);
+        let tracks = crate::lint::tracks(spec);
+        let fields = crate::lint::fields(spec, data);
+        let input =
+            sonarithm_core::lint::LintInput::new(score, &config, annotations, &tracks, &fields);
+        for (_, linter) in registry.linters() {
+            linter.lint(&input, &mut self.cx).map_err(stop)?;
+            self.cx.check_cancelled().map_err(stop)?;
+        }
+        Ok(())
+    }
+
+    /// Checks the spec's `instruments` entries with the voice providers of their kinds, and
+    /// each track that plays one (C04-T04). Reports `SNR-COMP-038` for a kind no engine
+    /// plays and `SNR-COMP-035` for a name that hides a built-in preset. Never changes the
+    /// Score; a provider that checks an entry is recorded in the header.
+    fn instruments(&mut self, spec: &Spec, score: &Score) -> Result<Vec<InstrumentInfo>, Stop> {
+        let registry = self.registry;
+        let mut found = Vec::with_capacity(spec.instruments.len());
+        for (name, definition) in &spec.instruments {
+            let at = SpecPointer::root().key("instruments").key(name);
+            let fragment = fragment(at.clone(), definition)?;
+            let kind = serde_json::to_value(definition)
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get("kind")
+                        .and_then(|k| k.as_str().map(str::to_owned))
+                })
+                .unwrap_or_default();
+            let Some((engine, provider)) = registry.voice_provider(&kind) else {
+                self.diagnostics.push(
+                    Diagnostic::new(
+                        &codes::NO_VOICE_PROVIDER,
+                        format!(
+                            "No engine in this build plays `{kind}` instruments, so tracks that name `{name}` play the mallet preset."
+                        ),
+                    )
+                    .at(at),
+                );
+                continue;
+            };
+            self.use_engine(&engine.clone());
+            let info = provider
+                .check(name, &fragment, &mut self.cx)
+                .map_err(stop)?;
+            if provider.is_builtin(name) {
+                self.diagnostics.push(
+                    Diagnostic::new(
+                        &codes::INSTRUMENT_HIDES_PRESET,
+                        format!(
+                            "The instrument `{name}` defined here hides the built-in preset of the same name."
+                        ),
+                    )
+                    .at(at),
+                );
+            }
+            for (index, track) in score.tracks.iter().enumerate() {
+                if track.instrument.0 == *name {
+                    provider
+                        .check_track(&info, track, index, &mut self.cx)
+                        .map_err(stop)?;
+                }
+            }
+            self.cx.check_cancelled().map_err(stop)?;
+            found.push(info);
+        }
+        Ok(found)
+    }
+
     fn use_engine(&mut self, engine: &EngineId) {
         if let Some(manifest) = self
             .registry
@@ -748,18 +874,7 @@ fn detector_id(detector: Detector) -> &'static str {
 /// SDR-25), over the rows it plays in play order. The time field is chosen as the encoders
 /// choose it: the substrate's, else the spec's field with role `x`, else the data's own.
 fn analyzed_fields<D: CompilerData>(spec: &Spec, data: &D) -> Vec<AnalyzedField> {
-    let time = spec
-        .substrate
-        .as_ref()
-        .and_then(|s| s.time.as_ref())
-        .and_then(|t| t.field.clone())
-        .or_else(|| {
-            spec.data
-                .fields
-                .iter()
-                .find(|(_, field)| field.role == Some(sonarithm_spec::data::Role::X))
-                .map(|(name, _)| name.clone())
-        });
+    let time = time_field(spec);
     let mut fields: Vec<AnalyzedField> = Vec::new();
     for track in &spec.tracks {
         let present = track.channels.present();
@@ -773,17 +888,17 @@ fn analyzed_fields<D: CompilerData>(spec: &Spec, data: &D) -> Vec<AnalyzedField>
                 .filter(|(name, _)| *name != ChannelName::Timbre)
                 .find_map(|(_, channel)| channel.field.as_ref())
         });
-        // An `audify` track has no field channel (only `loudness`); it plays the data's
-        // default series, which its encoder chooses the same way (#506 review).
-        let field = match main {
-            Some(field) => field.clone(),
-            None if track.mark == sonarithm_spec::track::Mark::Audify => {
-                let Some(field) = data.default_series(time.as_deref()) else {
-                    continue;
-                };
-                field
-            }
-            None => continue,
+        // An `audify` track plays the data's default series, which its encoder chooses the
+        // same way, whatever its channels carry: a `loudness` field shapes the level, not
+        // the waveform (#506 review).
+        let field = if track.mark == sonarithm_spec::track::Mark::Audify {
+            let Some(field) = data.default_series(time.as_deref()) else {
+                continue;
+            };
+            field
+        } else {
+            let Some(field) = main else { continue };
+            field.clone()
         };
         let filter = track.filter.as_ref().map(|f| f.expr.as_str());
         let rows = data.play_rows(filter, time.as_deref());
@@ -794,6 +909,48 @@ fn analyzed_fields<D: CompilerData>(spec: &Spec, data: &D) -> Vec<AnalyzedField>
         ));
     }
     fields
+}
+
+/// Whether every marker lies inside the Score: from 0 to its duration, in time order.
+fn markers_inside(score: &Score) -> bool {
+    let duration = score.header.duration.0;
+    score
+        .markers
+        .iter()
+        .all(|m| (0.0..=duration).contains(&m.t.0))
+        && score.markers.windows(2).all(|w| w[0].t.0 <= w[1].t.0)
+}
+
+/// The time field as the spec names it: the substrate's, else the spec's field with role
+/// `x`. `None` leaves the choice to the data (`play_rows`, `default_series`).
+pub(crate) fn time_field(spec: &Spec) -> Option<String> {
+    spec.substrate
+        .as_ref()
+        .and_then(|s| s.time.as_ref())
+        .and_then(|t| t.field.clone())
+        .or_else(|| {
+            spec.data
+                .fields
+                .iter()
+                .find(|(_, field)| field.role == Some(sonarithm_spec::data::Role::X))
+                .map(|(name, _)| name.clone())
+        })
+}
+
+/// The analyzer IDs of the spec's ECHOMETRIC detectors, the ones that get insight markers
+/// (RFC-0009 §2; CURVASONA's `critical-points` does not, Unresolved question 1).
+pub(crate) fn echometric_detectors(spec: &Spec) -> Vec<&'static str> {
+    spec.analysis
+        .as_ref()
+        .map(|analysis| {
+            analysis
+                .detect
+                .iter()
+                .filter(|d| detector_owner(**d) == "echometric")
+                .map(|d| detector_id(*d))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn detector_owner(detector: Detector) -> &'static str {
@@ -809,7 +966,7 @@ mod tests {
     use proptest::prelude::*;
     use sonarithm_core::testing::valid_score;
 
-    use super::{analyzed_fields, duration};
+    use super::{analyzed_fields, duration, markers_inside};
 
     /// Data with no rows of its own, for the analyzed-field rule.
     struct NoRows;
@@ -834,6 +991,26 @@ mod tests {
         > {
             None
         }
+    }
+
+    /// RFC-0009 §2 and the `Shaper` contract: the compiler's check that a shaper left every
+    /// marker inside the Score, in time order.
+    #[test]
+    fn rfc_0009_markers_must_stay_inside_the_score() {
+        use sonarithm_core::score::{Marker, MarkerKind, Mode, Score, ScoreHeader, SpecVersion};
+        use sonarithm_core::units::Seconds;
+        let mut score = Score::new(ScoreHeader::new(SpecVersion::V0_1, Mode::Analysis, 0));
+        score.header.duration = Seconds(4.0);
+        score.markers = vec![
+            Marker::new(Seconds(1.0), MarkerKind::Insight, "maximum"),
+            Marker::new(Seconds(3.0), MarkerKind::Insight, "outlier"),
+        ];
+        assert!(markers_inside(&score));
+        // A marker past the end, or out of order, is caught.
+        score.markers[1].t = Seconds(5.0);
+        assert!(!markers_inside(&score));
+        score.markers[1].t = Seconds(0.5);
+        assert!(!markers_inside(&score), "out of order");
     }
 
     /// RFC-0009 §1: one series per track that maps a field, its pitch field, else its first

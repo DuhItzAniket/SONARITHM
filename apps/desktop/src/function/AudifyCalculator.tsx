@@ -106,6 +106,7 @@ export function AudifyCalculator({
       announcer.announce({
         text: t.format("ui-audify-will-not-compile"),
         assertive: false,
+        error: true,
       });
     }
     wasBlocked.current = blocked;

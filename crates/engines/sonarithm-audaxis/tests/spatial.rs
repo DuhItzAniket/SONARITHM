@@ -161,8 +161,9 @@ fn a11y_14_information_survives_a_mono_downmix() {
     assert!(high - low < 6.0, "mono levels stay close: {levels:?}");
 }
 
-/// A11Y-14: a track that differs only in pan is reported, by the encoder for its own spec
-/// (`SNR-ENG-052`) and by AUDAXIS for any other Score, never twice.
+/// A11Y-14: a track that differs only in pan is reported by AUDAXIS (`SNR-ENG-100`). Since
+/// C05-T07 the encoder no longer warns (its `SNR-ENG-052` moved to ECHOMETRIC's lint pass,
+/// which steps aside for a track AUDAXIS has reported), so it is said once.
 #[test]
 fn a11y_14_pan_alone_is_reported_once() {
     let values: Vec<Value> = (0..4).map(|x| json!({"x": x, "y": x})).collect();
@@ -172,8 +173,8 @@ fn a11y_14_pan_alone_is_reported_once() {
         Some(&json!({"field": "y"})),
     );
     let found = codes(&compile(&spec.to_string(), None));
-    assert!(found.contains(&"SNR-ENG-052".to_owned()), "{found:?}");
-    assert!(!found.contains(&"SNR-ENG-100".to_owned()), "{found:?}");
+    assert!(found.contains(&"SNR-ENG-100".to_owned()), "{found:?}");
+    assert!(!found.contains(&"SNR-ENG-052".to_owned()), "{found:?}");
 
     let mut score = score_of(&[(0.0, -1.0, None), (0.0, 0.0, None), (0.0, 1.0, None)]);
     assert_eq!(shape(&mut score), ["SNR-ENG-100"]);

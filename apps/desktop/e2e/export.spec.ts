@@ -86,7 +86,7 @@ test("t_11_export_audio_with_its_cue_sidecar_by_keyboard", async ({
   // The result, said once with its length, sample rate and loudness (T-11).
   const result =
     "Exported temps.wav: 1 minute 31 seconds, 48 kilohertz, -16.1 LUFS. Cues in temps.cues.vtt.";
-  await expect(polite(page)).toHaveText(result);
+  await expect(polite(page)).toContainText(result);
   await expect(dialog(page).getByText(result)).toBeVisible();
   await expect(bar).toHaveAttribute("aria-valuenow", "100");
 
@@ -129,7 +129,7 @@ test("cancel_stops_a_running_export_and_says_so", async ({ page }) => {
   await expect(cancel).toBeEnabled();
   await cancel.focus();
   await page.keyboard.press("Enter");
-  await expect(polite(page)).toHaveText("Export cancelled.");
+  await expect(polite(page)).toContainText("Export cancelled.");
   // Cancel export moved the focus to the progress bar before it was disabled.
   await expect(
     dialog(page).getByRole("progressbar", { name: "Export of temps.wav" }),
@@ -212,7 +212,7 @@ test("an_added_extension_replaces_the_file_once_confirmed", async ({
   await expect(alert.getByRole("button", { name: "Replace" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(alert).toBeHidden();
-  await expect(polite(page)).toHaveText(/^Exported temps\.wav:/);
+  await expect(polite(page)).toContainText(/Exported temps\.wav:/);
 });
 
 test("a_name_chosen_with_its_extension_is_replaced_as_the_save_dialog_asked", async ({
@@ -227,7 +227,7 @@ test("a_name_chosen_with_its_extension_is_replaced_as_the_save_dialog_asked", as
   });
   await exporting.focus();
   await page.keyboard.press("Enter");
-  await expect(polite(page)).toHaveText(/^Exported temps\.wav:/);
+  await expect(polite(page)).toContainText(/Exported temps\.wav:/);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
 

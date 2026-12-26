@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use sonarithm_core::{
-    Cents, Db, EngineId, Frames, InstrumentRef, Mode, Note, SampleRate, Score, ScoreEvent,
-    ScoreHeader, ScoreTrack, Seconds, SpecVersion, TrackId, TrackRole,
+    Breakpoint, Cents, Db, EngineId, Frames, Glide, InstrumentRef, Mode, Note, SampleRate, Score,
+    ScoreEvent, ScoreHeader, ScoreTrack, Seconds, SpecVersion, TrackId, TrackRole,
 };
 
 use super::*;
@@ -101,6 +101,157 @@ fn a_plan_swap_keeps_the_transport_and_retires_the_old_graph() {
     assert_eq!(control.live_allocations(), 2, "queued, not yet freed");
     control.collect();
     assert_eq!(control.live_allocations(), 1);
+}
+
+/// A plan with one steady glide, like SONOTRACE's monitoring bed: a dark triangle at A3 on
+/// the monitor bus.
+fn bed() -> Graph {
+    let mut header = ScoreHeader::new(SpecVersion::V0_1, Mode::Monitoring, 3);
+    header.duration = Seconds(4.0);
+    let mut score = Score::new(header);
+    let mut track = ScoreTrack::new(
+        TrackId::new("monitor-bed"),
+        TrackRole::Monitor,
+        EngineId::from_static("sonotrace"),
+        InstrumentRef("triangle".to_owned()),
+    );
+    let curve = [0.0, 4.0].map(|t| {
+        let mut point = Breakpoint::new(Seconds(t), Cents(-1_200.0));
+        point.brightness = 0.15;
+        point
+    });
+    track.events = vec![ScoreEvent::Glide(Glide::new(
+        Seconds(0.0),
+        Seconds(4.0),
+        curve.to_vec(),
+    ))];
+    score.tracks = vec![track];
+    let plan = RenderPlan::build(&score, &PlanConfig::new(SampleRate::HZ_48000))
+        .unwrap()
+        .plan;
+    Graph::new(plan, GraphConfig::new(256))
+}
+
+/// The left channel of 48,000 frames of the bed from 1.03 s, past the start-up ramp, with
+/// the same plan swapped in at the start or not: what a live window does (B06-T07). There
+/// the bed is 0.6 of a cycle in, so a voice restarted at phase 0 nearly cancels it.
+fn bed_after_a_second(swap: bool) -> Vec<f32> {
+    let (mut control, mut audio) = realtime(bed());
+    control.send(Command::Play);
+    let mut out = vec![0.0; 2 * 480];
+    for _ in 0..103 {
+        audio.process(&mut out, None);
+    }
+    if swap {
+        control.swap(bed()).map_err(|_| "ring full").unwrap();
+    }
+    let mut heard = Vec::with_capacity(48_000);
+    for _ in 0..100 {
+        audio.process(&mut out, None);
+        heard.extend(out.iter().step_by(2));
+    }
+    heard
+}
+
+/// F-263, NFR-10: the start-up ramp belongs to an opening stream. A swap into a playing one
+/// must not take the whole mix 20 dB down again.
+#[test]
+fn nfr_10_a_plan_swap_keeps_the_master_level() {
+    // From 40 ms, past the swap's crossfade, to 100 ms.
+    let level = |heard: &[f32]| {
+        let window = &heard[1_920..4_800];
+        (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
+    };
+    let (kept, swapped) = (
+        level(&bed_after_a_second(false)),
+        level(&bed_after_a_second(true)),
+    );
+    // Within 1 dB either way.
+    let ratio = swapped / kept;
+    assert!(
+        (0.89..1.12).contains(&ratio),
+        "the level changed by a factor of {ratio}"
+    );
+}
+
+/// F-263: a sound both plans hold plays on through a swap. It does not fade out while a new
+/// voice fades in from another phase, which would double or cancel it for 20 ms.
+#[test]
+#[ignore = "F-263: a plan swap restarts every sounding voice"]
+fn a_plan_swap_does_not_restart_a_sounding_glide() {
+    let (kept, swapped) = (bed_after_a_second(false), bed_after_a_second(true));
+    let apart = kept
+        .iter()
+        .zip(&swapped)
+        .fold(0.0_f32, |most, (a, b)| most.max((a - b).abs()));
+    let peak = kept.iter().fold(0.0_f32, |most, s| most.max(s.abs()));
+    assert!(
+        apart < 0.01 * peak,
+        "the swap changed the bed by {apart}, against a peak of {peak}"
+    );
+}
+
+/// F-263: a swap that arrives during another's crossfade waits for its end, so the gains of
+/// the graphs being mixed always add to 1.
+#[test]
+fn a_swap_during_a_swap_waits_for_the_crossfade() {
+    let (mut control, mut audio) = realtime(bed());
+    control.send(Command::Play);
+    let mut out = vec![0.0; 2 * 480];
+    for _ in 0..100 {
+        audio.process(&mut out, None);
+    }
+    control.swap(bed()).map_err(|_| "ring full").unwrap();
+    audio.process(&mut out, None);
+    assert_eq!(control.state().swaps, 1);
+    // 10 ms into the first swap, which takes 22 ms: the limiter's delay and the crossfade.
+    control.swap(bed()).map_err(|_| "ring full").unwrap();
+    for _ in 0..2 {
+        audio.process(&mut out, None);
+        assert_eq!(control.state().swaps, 1, "the first swap is still fading");
+    }
+    audio.process(&mut out, None);
+    let state = control.state();
+    assert_eq!(state.swaps, 2, "then the second one is taken");
+    assert!(state.graph.playing);
+    assert_eq!(state.graph.position, Frames(104 * 480));
+    for _ in 0..3 {
+        audio.process(&mut out, None);
+    }
+    control.collect();
+    assert_eq!(control.live_allocations(), 1, "both old graphs are gone");
+}
+
+/// F-263: only a sounding graph is faded over. Playback that starts right after a swap into
+/// a stopped transport is, sample for sample, what it is without the swap.
+#[test]
+fn a_swap_into_a_stopped_transport_changes_nothing() {
+    let play = |swap: bool| {
+        let (mut control, mut audio) = realtime(bed());
+        let mut out = vec![0.0; 2 * 64];
+        for _ in 0..100 {
+            audio.process(&mut out, None);
+        }
+        if swap {
+            control.swap(bed()).map_err(|_| "ring full").unwrap();
+        }
+        audio.process(&mut out, None);
+        control.send(Command::Play);
+        let mut heard = Vec::new();
+        for _ in 0..100 {
+            audio.process(&mut out, None);
+            heard.extend_from_slice(&out);
+        }
+        heard
+    };
+    let kept = play(false);
+    assert!(kept.iter().any(|s| s.abs() > 1e-3), "the bed is audible");
+    // The first sample that differs, not two long lists of samples.
+    let differs = play(true)
+        .iter()
+        .zip(&kept)
+        .position(|(a, b)| a.to_bits() != b.to_bits());
+    assert_eq!(differs, None);
 }
 
 #[test]

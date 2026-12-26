@@ -33,11 +33,11 @@
     },
     "score": {
       "irVersion": 3,
-      "releaseIndependentHash": "sha256:ec90d45ffc8c7c85fb40f73cb097c0043acf91dd533963a189d32de9e0b87e4b"
+      "releaseIndependentHash": "sha256:3e242d1d31ef951c3668ccfaff2dc0f078d058058ec347a31b0c7a8443ea949e"
     },
     "spec": {
       "embedded": null,
-      "hash": "sha256:468ac7f0ed0f5d459e716f2d56d85b7a355a4ee10238a8483f0ca8d6d3ffdd77",
+      "hash": "sha256:20fa7b199dcdb0b9ffe4baecb2cb2129629a3dcce0d199744122e24329af1fbe",
       "version": "0.1"
     },
     "tracks": [
@@ -45,7 +45,7 @@
         "events": 5,
         "firstOnsetS": 0.0,
         "id": "y",
-        "instrument": "piano",
+        "instrument": "mallet",
         "lastOnsetS": 2.0,
         "noteDurationsS": [
           "0.5"

@@ -44,8 +44,6 @@ import {
 
 type RasterChart = ReplyFor<"chart_raster_open">;
 
-/** The code of the extraction summary, which is said when the chart opens (10 §5). */
-const SUMMARY_CODE = "SNR-ENG-385";
 /** The code of a raster session that has ended (ADR-0017 "Raster calibration"). */
 const SESSION_ENDED = "SNR-APP-096";
 
@@ -156,13 +154,9 @@ export function ChartImageDialog({
               session.current = null;
               setImage(null);
               close();
+              // The app core says the extraction summary, so the announcement history
+              // keeps it (C01-T13); the workspace applies the chart's template.
               onOpened(dataset);
-              const summary = dataset.diagnostics.find(
-                (d) => d.code === SUMMARY_CODE,
-              );
-              if (summary !== undefined) {
-                announcer.announce({ text: summary.message, assertive: false });
-              }
             }}
           />
         )
@@ -379,8 +373,8 @@ function Calibrate({
   }, [state.anchors]);
 
   // The checks in words; said only when a new check changes them, never on every crosshair
-  // step. The live region speaks only the latest polite message, so an anchor added or
-  // deleted since the last check is said again at the start of the checks it changed.
+  // step. An anchor added or deleted since the last check is said again at the start of the
+  // checks it changed; the announcer says it once if it still waits.
   // The lines describe one state: the anchors the last check was asked about, not ones
   // entered since, which the next check describes.
   const lines = checkLines(
@@ -465,6 +459,13 @@ function Calibrate({
             void client
               .call({ command: "dataset_close", args: { id: dataset.id } })
               .catch(() => undefined);
+            // The app core may already have said the summary: say that it was undone.
+            announcer.announce({
+              text: t.format("ui-calibrate-read-cancelled", {
+                name: image.name,
+              }),
+              assertive: false,
+            });
             return;
           }
           setFailure(null);

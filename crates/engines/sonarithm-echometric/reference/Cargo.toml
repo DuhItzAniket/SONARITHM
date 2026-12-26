@@ -14,6 +14,7 @@ publish = false
 
 [dev-dependencies]
 proptest.workspace = true
+sonarithm-core.workspace = true
 sonarithm-echometric.workspace = true
 # augurs-changepoint's results are pinned in tests/fixtures (ADR-0031's fallback): its
 # dependencies (argmin through rv) carry unmaintained-crate advisories that `cargo deny`

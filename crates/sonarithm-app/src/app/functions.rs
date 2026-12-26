@@ -146,8 +146,10 @@ impl App {
                 summary: summary.clone(),
                 bundle: function.into_bundle(),
                 origin: None,
+                stored: None,
                 chart: None,
                 function: Some(source),
+                function_info: Some(info.clone()),
                 file: None,
             },
         );
@@ -157,30 +159,29 @@ impl App {
         })
     }
 
-    /// `function_info`: the function behind an open dataset, sampled again from the source
-    /// the dataset keeps (as a project reopens it), so its critical points are the ones
-    /// `function_open` gave.
-    fn function_info(&self, dataset: &str) -> Result<Reply, IpcError> {
+    /// `function_info`: the function behind an open dataset. It is computed once per open,
+    /// by `function_open` or, for a function reopened from a project, from the definition the
+    /// dataset keeps on its first query, then kept with the dataset.
+    fn function_info(&mut self, dataset: &str) -> Result<Reply, IpcError> {
         let open = self
             .datasets
-            .values()
+            .values_mut()
             .find(|open| open.summary.id == dataset)
             .ok_or_else(|| unknown_dataset(dataset))?;
-        let function = match &open.function {
-            Some(source) => {
-                let function = sonarithm::read_function(source).map_err(|err| {
-                    err.diagnostics().iter().next().map_or_else(
-                        || IpcError::new(&codes::BAD_REQUEST, err.to_string()),
-                        IpcError::from_diagnostic,
-                    )
-                })?;
-                Some(info_of(&function))
-            }
-            None => None,
-        };
+        if open.function_info.is_none()
+            && let Some(source) = &open.function
+        {
+            let function = sonarithm::read_function(source).map_err(|err| {
+                err.diagnostics().iter().next().map_or_else(
+                    || IpcError::new(&codes::BAD_REQUEST, err.to_string()),
+                    IpcError::from_diagnostic,
+                )
+            })?;
+            open.function_info = Some(info_of(&function));
+        }
         Ok(Reply::FunctionDetails {
             dataset: dataset.to_owned(),
-            function,
+            function: open.function_info.clone(),
         })
     }
 

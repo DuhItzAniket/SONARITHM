@@ -73,30 +73,57 @@ export default function SpecEditor({
   // Changes made outside the editor while it holds unapplied edits: each one is said.
   const [outsideChanges, setOutsideChanges] = useState(0);
   const changedOutside = outsideChanges > 0;
+  // Counts the texts the editor must take over from the session; what it reported itself
+  // needs none (F-270).
+  const [loaded, setLoaded] = useState(0);
   const [schema, setSchema] = useState<Schema | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let live = true;
-    void loadSchema().then((loaded) => {
-      if (live) setSchema(loaded);
+    void loadSchema().then((read) => {
+      if (live) setSchema(read);
     });
     return () => {
       live = false;
     };
   }, []);
 
-  // The session's spec changed (any view, or undo): follow it unless edits would be lost.
+  // The text this editor's Apply set is the new base, also when more was typed before the
+  // app core answered: that typing is a new edit, not a change made outside.
+  const [seenApplied, setSeenApplied] = useState(snapshot.applied);
+  let from = base;
+  if (snapshot.applied !== seenApplied) {
+    setSeenApplied(snapshot.applied);
+    if (snapshot.applied !== null) {
+      from = snapshot.applied.text;
+      setBase(from);
+      setOutsideChanges(0);
+    }
+  }
+  // Another project: its spec replaces the draft, which the user has answered for.
+  const [seenSession, setSeenSession] = useState(snapshot.session);
   const [seenRevision, setSeenRevision] = useState(snapshot.revision);
-  if (snapshot.revision !== seenRevision) {
+  if (snapshot.session !== seenSession) {
+    setSeenSession(snapshot.session);
     setSeenRevision(snapshot.revision);
     const text = snapshot.text ?? "";
-    if (text === draft || draft === base) {
+    setLoaded((count) => count + 1);
+    setDraft(text);
+    setBase(text);
+    setOutsideChanges(0);
+  } else if (snapshot.revision !== seenRevision) {
+    // The session's spec changed (any view, or undo): follow it unless edits would be lost.
+    setSeenRevision(snapshot.revision);
+    const text = snapshot.text ?? "";
+    if (text === draft || draft === from) {
+      if (text !== draft) setLoaded((count) => count + 1);
       setDraft(text);
       setBase(text);
       setOutsideChanges(0);
     } else {
-      setOutsideChanges((count) => count + 1);
+      // The base itself (just applied, or changed elsewhere and back) is no outside change.
+      setOutsideChanges((count) => (text === from ? 0 : count + 1));
     }
   }
   // Said for every further change too, politely; a burst of changes is said once more.
@@ -136,7 +163,10 @@ export default function SpecEditor({
       timer.current = null;
       // An empty editor has nothing to check: clear the list rather than keep an old one.
       if (draft.trim() === "") store.clearChecked(draft);
-      else void store.validate(draft);
+      // A compile has checked this very text, and knows more than a validation does.
+      else if (store.snapshot().checked?.text !== draft) {
+        void store.validate(draft);
+      }
     }, VALIDATE_AFTER_MS);
     return () => {
       if (timer.current !== null) clearTimeout(timer.current);
@@ -268,6 +298,7 @@ export default function SpecEditor({
         label={t.format("ui-spec-editor")}
         descriptionId="spec-summary"
         value={draft}
+        revision={loaded}
         onChange={setDraft}
         diagnostics={marks}
         completion={completion}

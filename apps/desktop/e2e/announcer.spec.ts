@@ -12,6 +12,8 @@ async function announce(
   fields: { seq: number; speech: string; display: string } & Partial<{
     assertive: boolean;
     selfVoiced: boolean;
+    class: string;
+    interrupt: boolean;
   }>,
 ): Promise<void> {
   await page.evaluate((f) => {
@@ -95,3 +97,148 @@ test("a11y_19_self_voiced_announcements_are_logged_not_spoken", async ({
   ).toHaveText(["Spoken by SONARITHM"]);
   await expect(polite(page)).toHaveText("");
 });
+
+test("a11y_24_a_warning_that_self_voicing_cuts_off_stays_in_the_history", async ({
+  page,
+}) => {
+  // SONARITHM speaks both itself; the move stops the warning's speech, as a key press does
+  // in a screen reader (08 §4). The words stay to be read.
+  const warning = "Track t plays the mallet until the project is saved.";
+  await announce(page, {
+    seq: 1,
+    speech: warning,
+    display: warning,
+    class: "status",
+    selfVoiced: true,
+  });
+  for (const seq of [2, 3]) {
+    await announce(page, {
+      seq,
+      speech: `${String(seq)} degrees`,
+      display: `${String(seq)} °C`,
+      interrupt: true,
+      selfVoiced: true,
+    });
+  }
+  await expect(
+    page.getByRole("log", { name: "Announcements" }).getByRole("listitem"),
+  ).toHaveText([warning, "2 °C", "3 °C"]);
+});
+
+test("a11y_17_the_native_route_tells_the_host_what_may_be_replaced", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_NATIVE__", true);
+  });
+  await page.reload();
+  await expect(
+    page.getByRole("main").getByText("No dataset is open."),
+  ).toBeVisible();
+  const natives = () =>
+    page.evaluate(() =>
+      (
+        Reflect.get(window, "__SONARITHM_MOCK__") as { natives(): string[] }
+      ).natives(),
+    );
+  const say = async (seq: number, speech: string, fields = {}) => {
+    await announce(page, { seq, speech, display: speech, ...fields });
+    await expect.poll(async () => (await natives()).at(-1)).toContain(speech);
+  };
+  await say(1, "28.7 degrees", { interrupt: true });
+  await say(2, "Export finished.", { class: "status" });
+  await say(3, "Device lost.", { class: "status", assertive: true });
+  expect((await natives()).map((call) => JSON.parse(call) as unknown)).toEqual([
+    { text: "28.7 degrees", assertive: false, passing: true },
+    { text: "Export finished.", assertive: false, passing: false },
+    { text: "Device lost.", assertive: true, passing: false },
+  ]);
+  await expect(polite(page)).toHaveText("");
+});
+
+for (const native of [false, true]) {
+  const route = native ? "native" : "live-region";
+  test(`b03_t09_speech_off_silences_the_uis_own_texts_on_the_${route}_route`, async ({
+    page,
+  }) => {
+    if (native) {
+      await page.addInitScript(() => {
+        Reflect.set(window, "__SONARITHM_MOCK_NATIVE__", true);
+      });
+    }
+    await page.reload();
+    await expect(
+      page.getByRole("main").getByText("No dataset is open."),
+    ).toBeVisible();
+    // Everything a screen reader is given, by either route.
+    await page.evaluate(() => {
+      const heard: string[] = [];
+      Reflect.set(window, "__HEARD__", heard);
+      for (const region of document.querySelectorAll(
+        "[data-announcer] [aria-live]",
+      )) {
+        new MutationObserver(() => {
+          if (region.textContent !== "") heard.push(region.textContent);
+        }).observe(region, { childList: true, subtree: true });
+      }
+    });
+    const heard = async () =>
+      (
+        await page.evaluate(() => [
+          ...(Reflect.get(window, "__HEARD__") as string[]),
+          ...(
+            Reflect.get(window, "__SONARITHM_MOCK__") as { natives(): string[] }
+          ).natives(),
+        ])
+      ).join("\n");
+    // By attribute: an open dialog hides the page behind it from the role query.
+    const log = page.locator('[role="log"]');
+    const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
+    const mod = mac ? "Meta" : "Control";
+    const toggleSpeech = async () => {
+      await page.keyboard.press(`${mod}+Shift+P`);
+      const input = page.getByRole("dialog").getByRole("searchbox");
+      await expect(input).toBeFocused();
+      await page.keyboard.insertText("speech on or off");
+      await expect(log).toContainText("1 command");
+      await page.keyboard.press("Enter");
+      await expect(input).toBeHidden();
+    };
+    const apply = async (spec: string) => {
+      const editor = page.getByRole("textbox", { name: "Spec (JSON)" });
+      await editor.focus();
+      // Select all is the editor's own key, by the system the browser runs on.
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.insertText(spec);
+      await page.keyboard.press(`${mod}+Enter`);
+    };
+    const SPEC = '{"specVersion":"0.4","tracks":[]}';
+    // Its pitch names a field the data does not have (SNR-SPEC-070).
+    const BROKEN =
+      '{"specVersion":"0.4","tracks":[{"id":"t","mark":"tone","channels":{"pitch":{"field":"tempx"}}}]}';
+    const times = async (words: string) =>
+      (await heard()).split(words).length - 1;
+    const logged = (words: string) => log.getByText(words);
+
+    await page.getByRole("tab", { name: "Spec" }).focus();
+    await page.keyboard.press("Enter");
+    await toggleSpeech();
+    // Turning speech off is itself said.
+    await expect.poll(() => times("Speech off")).toBe(1);
+
+    // A result is written to the history, and not spoken.
+    await apply(SPEC);
+    await expect(logged("Spec applied.")).toHaveCount(1);
+    // A failure is still spoken (INFER, OD-30), and comes after the result.
+    await apply(BROKEN);
+    await expect.poll(() => times("Spec applied, not compiled")).toBe(1);
+    expect(await times("Spec applied.")).toBe(0);
+
+    // Turning speech on is said, and results are spoken again.
+    await toggleSpeech();
+    await expect.poll(() => times("Speech on")).toBe(1);
+    await apply(SPEC);
+    await expect(logged("Spec applied.")).toHaveCount(2);
+    await expect.poll(() => times("Spec applied.")).toBe(1);
+  });
+}

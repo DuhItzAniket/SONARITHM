@@ -44,7 +44,7 @@ use sonarithm_core::units::{Cents, Seconds};
 use sonarithm_data::{DataBundle, RowProvenance, Table};
 use sonarithm_spec::data::Role;
 use sonarithm_spec::spec::Spec;
-use sonarithm_spec::track::{Filter, TrackSpec};
+use sonarithm_spec::track::{Filter, Mark, TrackSpec};
 
 use crate::ENGINE;
 use crate::columns::{self, Values};
@@ -204,7 +204,7 @@ fn series(spec: &Spec, track: &ScoreTrack, data: &DataBundle) -> Result<Series, 
     let Some(table) = table_of(track, data) else {
         return Ok(series);
     };
-    if let Some(field) = track_spec.and_then(value_field) {
+    if let Some(field) = track_spec.and_then(|track| value_field(spec, table, track)) {
         series.value_field = field_info(spec, table, &field);
     }
     let mut rows = filtered_rows(table, track_spec.and_then(|t| t.filter.as_ref()))?;
@@ -299,9 +299,14 @@ fn table_of<'d>(track: &ScoreTrack, data: &'d DataBundle) -> Option<&'d Table> {
         .or_else(|| data.primary())
 }
 
-/// The field whose values a track's points carry: the pitch field, else the first channel
-/// with a field.
-fn value_field(track: &TrackSpec) -> Option<String> {
+/// The field whose values a track's points carry: for an `audify` track, the series it
+/// plays (`sonarithm_data::default_series`, as its encoder and the compiler choose it,
+/// whatever its channels carry); otherwise the pitch field, else the first channel with a
+/// field.
+fn value_field(spec: &Spec, table: &Table, track: &TrackSpec) -> Option<String> {
+    if track.mark == Mark::Audify {
+        return sonarithm_data::default_series(table, time_field(spec, table).as_deref());
+    }
     track
         .channels
         .pitch

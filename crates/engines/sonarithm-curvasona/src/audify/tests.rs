@@ -195,3 +195,35 @@ fn uniform_interpolates_uneven_rows() {
     assert!((got[1] - 1.5).abs() < 1e-12, "{got:?}");
     assert!(uniform(&values, &[Some(1.0), Some(1.0), Some(1.0)]).is_none());
 }
+
+/// #520 review: audify reads every time type `play_rows` orders by, temporal ones in
+/// seconds, so its rate is per second whatever the unit.
+#[test]
+fn times_are_read_in_seconds_for_every_temporal_type() {
+    use std::sync::Arc;
+
+    use arrow_array::{
+        ArrayRef, Date32Array, Float64Array, RecordBatch, TimestampMicrosecondArray, UInt16Array,
+    };
+    use arrow_schema::{DataType, Field, Schema, TimeUnit};
+    use sonarithm_core::TableId;
+
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("day", DataType::Date32, true),
+        Field::new("at", DataType::Timestamp(TimeUnit::Microsecond, None), true),
+        Field::new("step", DataType::UInt16, true),
+        Field::new("y", DataType::Float64, true),
+    ]));
+    let columns: Vec<ArrayRef> = vec![
+        Arc::new(Date32Array::from(vec![0, 1, 2])),
+        Arc::new(TimestampMicrosecondArray::from(vec![0, 500_000, 1_000_000])),
+        Arc::new(UInt16Array::from(vec![10, 20, 30])),
+        Arc::new(Float64Array::from(vec![1.0, 2.0, 3.0])),
+    ];
+    let batch = RecordBatch::try_new(Arc::clone(&schema), columns).unwrap();
+    let table = Table::new(TableId(1), "t", schema, vec![batch]).unwrap();
+    let seconds = |name| times(&table, name).unwrap();
+    assert_eq!(seconds("day"), [Some(0.0), Some(86_400.0), Some(172_800.0)]);
+    assert_eq!(seconds("at"), [Some(0.0), Some(0.5), Some(1.0)]);
+    assert_eq!(seconds("step"), [Some(10.0), Some(20.0), Some(30.0)]);
+}

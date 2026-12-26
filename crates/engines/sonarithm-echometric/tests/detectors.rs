@@ -154,6 +154,40 @@ fn c05_t03_changepoints_precision_and_recall_on_gen_012() {
     assert!(recall >= 0.9, "recall {recall}");
 }
 
+/// #520 review (F-261): a noisy ramp, 0.1 per point plus noise of σ 1 over 100 points
+/// (GEN-011 without spikes or sine), has no level shift, so every change point on it is
+/// false. The review measured about 4.8 per series before the trend was removed.
+#[test]
+fn f_261_a_noisy_ramp_has_few_false_change_points() {
+    let ramp = OutlierParams {
+        points: 100,
+        outliers: 0,
+        amplitude: 0.0,
+        slope: 0.1,
+        ..OutlierParams::default()
+    };
+    // The same noise with no trend is the baseline: what PELT's penalty lets through anyway.
+    let flat = OutlierParams {
+        slope: 0.0,
+        ..ramp.clone()
+    };
+    let (mut on_ramp, mut on_noise) = (0usize, 0usize);
+    for seed in 0..100 {
+        let stimulus = generate(&Params::Outliers(ramp.clone()), seed).unwrap();
+        on_ramp += changepoints::starts(series(&stimulus, "value").values()).len();
+        let stimulus = generate(&Params::Outliers(flat.clone()), seed).unwrap();
+        on_noise += changepoints::starts(series(&stimulus, "value").values()).len();
+    }
+    println!(
+        "changepoints, 100 seeds of 100 points, σ 1: {on_ramp} false changes on a ramp of slope 0.1, {on_noise} on noise alone"
+    );
+    // The review measured about 480 on the ramp before the trend was removed.
+    assert!(
+        on_ramp <= on_noise + 25,
+        "{on_ramp} false changes on noisy ramps against {on_noise} on noise"
+    );
+}
+
 /// GEN-012 with a 25-point sine and no shifts: the period is found within a point; with
 /// noise alone, none is reported.
 #[test]

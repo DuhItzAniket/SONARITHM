@@ -354,7 +354,7 @@ React Aria Components (RAC) is the single primitive layer; mixing Radix, Base UI
 | Select, ComboBox **B02** | `Select`, `ComboBox` | Listbox, Combobox | Concept selector, scale selector. |
 | ListBox, GridList | `ListBox`, `GridList` | Listbox, Grid | Announcement-part ordering uses `GridList` with keyboard-accessible drag and drop and explicit "Move up/down" actions. |
 | Checkbox, Switch, RadioGroup | `Checkbox`, `Switch`, `RadioGroup` | Checkbox, Switch, Radio group | Mode switch is a radio group or toggle-button group (decided in B02). |
-| Dialog, Modal **B02** | `Dialog`, `Modal`, `ModalOverlay` | Dialog (modal) | Focus returns to the invoker. |
+| Dialog, Modal **B02** | `Dialog`, `Modal`, `ModalOverlay` | Dialog (modal) | Focus starts on the first control, or on Cancel in an alert dialog; a dialog that is only read starts at its top. Focus returns to the invoker. A dialog is as wide as its content asks for, up to the window; nothing in it may be cut off sideways, down to 320 px and at 200 % text (F-236). |
 | Popover, Tooltip | `Popover`, `TooltipTrigger`, `Tooltip` | Tooltip | Tooltips never hold information that is not also reachable by keyboard and AT. |
 | Disclosure | `Disclosure`, `DisclosureGroup` | Disclosure | Engine sections in the inspector. |
 | Meter, ProgressBar | `Meter`, `ProgressBar` | Meter, Progressbar | Level meter values are throttled for AT; render jobs report progress. |

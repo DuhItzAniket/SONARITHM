@@ -1,0 +1,1295 @@
+{
+  "header": {
+    "ir_version": 3,
+    "spec_version": "0.1",
+    "spec_hash": "f4b508ea4783aa89682a7ca81999c364348ed7cc84bcae3ce307cc345d52214c",
+    "data_fingerprint": "ec6f7c88d59b0f52f4df1c4a8d001d94c1aea47233dc4df135f1f7fc54343166",
+    "data_fingerprint_scheme": 2,
+    "seed": 0,
+    "mode": "analysis",
+    "duration": 5.0,
+    "engines": {
+      "audaxis": "*",
+      "echometric": "*",
+      "numisona": "*",
+      "platform": "*"
+    },
+    "shapers": [
+      "spatial"
+    ]
+  },
+  "tracks": [
+    {
+      "id": "temp",
+      "role": "data",
+      "engine": "numisona",
+      "instrument": "mallet",
+      "gain": 0.0,
+      "pan": 0.0,
+      "pitch_range": {
+        "low": -165.00422849992196,
+        "high": 2003.821677969203
+      },
+      "events": [
+        {
+          "type": "note",
+          "t": 0.0,
+          "dur": 0.25,
+          "pitch": -165.00422849992196,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 0
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 0.25,
+          "dur": 0.25,
+          "pitch": 919.4087247346404,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 1
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 0.5,
+          "dur": 0.25,
+          "pitch": 2003.821677969203,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 2
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 0.75,
+          "dur": 0.25,
+          "pitch": -165.00422849992196,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 3
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 1.0,
+          "dur": 0.25,
+          "pitch": 919.4087247346404,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 4
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 1.25,
+          "dur": 0.25,
+          "pitch": 2003.821677969203,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 5
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 1.5,
+          "dur": 0.25,
+          "pitch": -165.00422849992196,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 6
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 1.75,
+          "dur": 0.25,
+          "pitch": 919.4087247346404,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 7
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 2.0,
+          "dur": 0.25,
+          "pitch": 2003.821677969203,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 8
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 2.25,
+          "dur": 0.25,
+          "pitch": -165.00422849992196,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 9
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 2.5,
+          "dur": 0.25,
+          "pitch": 919.4087247346404,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 10
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 2.75,
+          "dur": 0.25,
+          "pitch": 2003.821677969203,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 11
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 3.0,
+          "dur": 0.25,
+          "pitch": -165.00422849992196,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 12
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 3.25,
+          "dur": 0.25,
+          "pitch": 919.4087247346404,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 13
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 3.5,
+          "dur": 0.25,
+          "pitch": 2003.821677969203,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 14
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 3.75,
+          "dur": 0.25,
+          "pitch": -165.00422849992196,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 15
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 4.0,
+          "dur": 0.25,
+          "pitch": 919.4087247346404,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 16
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 4.25,
+          "dur": 0.25,
+          "pitch": 2003.821677969203,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 17
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 4.5,
+          "dur": 0.25,
+          "pitch": -165.00422849992196,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 18
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 4.75,
+          "dur": 0.25,
+          "pitch": 919.4087247346404,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 19
+          },
+          "conf": null
+        }
+      ]
+    },
+    {
+      "id": "humidity",
+      "role": "data",
+      "engine": "numisona",
+      "instrument": "mallet",
+      "gain": 0.0,
+      "pan": 0.0,
+      "pitch_range": {
+        "low": -165.00422849992196,
+        "high": 2003.821677969203
+      },
+      "events": [
+        {
+          "type": "note",
+          "t": 0.0,
+          "dur": 0.25,
+          "pitch": -165.00422849992196,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 0
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 0.25,
+          "dur": 0.25,
+          "pitch": -135.42932977534298,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 1
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 0.5,
+          "dur": 0.25,
+          "pitch": -105.85443105076402,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 2
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 0.75,
+          "dur": 0.25,
+          "pitch": -76.27953232618505,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 3
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 1.0,
+          "dur": 0.25,
+          "pitch": -86.1378319010447,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 4
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 1.25,
+          "dur": 0.25,
+          "pitch": -56.56293317646572,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 5
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 1.5,
+          "dur": 0.25,
+          "pitch": -26.98803445188676,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 6
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 1.75,
+          "dur": 0.25,
+          "pitch": 2.5868642726922246,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 7
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 2.0,
+          "dur": 0.25,
+          "pitch": -7.271435302167447,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 8
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 2.25,
+          "dur": 0.25,
+          "pitch": 22.30346342241154,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 9
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 2.5,
+          "dur": 0.25,
+          "pitch": 51.878362146990526,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 10
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 2.75,
+          "dur": 0.25,
+          "pitch": 81.45326087156946,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 11
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 3.0,
+          "dur": 0.25,
+          "pitch": 2003.821677969203,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 12
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 3.25,
+          "dur": 0.25,
+          "pitch": 101.1698600212888,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 13
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 3.5,
+          "dur": 0.25,
+          "pitch": 130.74475874586773,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 14
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 3.75,
+          "dur": 0.25,
+          "pitch": 160.3196574704467,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 15
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 4.0,
+          "dur": 0.25,
+          "pitch": 150.46135789558707,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 16
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 4.25,
+          "dur": 0.25,
+          "pitch": 180.03625662016606,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 17
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 4.5,
+          "dur": 0.25,
+          "pitch": 209.61115534474504,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 18
+          },
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 4.75,
+          "dur": 0.25,
+          "pitch": 239.18605406932403,
+          "gain": -18.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 19
+          },
+          "conf": null
+        }
+      ]
+    },
+    {
+      "id": "echometric.insights",
+      "role": "earcon",
+      "engine": "echometric",
+      "instrument": "sine",
+      "gain": 0.0,
+      "pan": 0.0,
+      "pitch_range": null,
+      "events": [
+        {
+          "type": "earcon",
+          "t": 0.0,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 0
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 0.5,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 2
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 0.75,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 3
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 1.25,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 5
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 1.5,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 6
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 2.0,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 8
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 2.25,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 9
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 2.75,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 11
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 3.0,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 12
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 3.25,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 13
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 3.5,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 14
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 3.75,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 15
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 4.25,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 17
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 4.5,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 18
+          }
+        }
+      ]
+    },
+    {
+      "id": "audaxis.ticks",
+      "role": "context",
+      "engine": "audaxis",
+      "instrument": "click",
+      "gain": 0.0,
+      "pan": 0.0,
+      "pitch_range": null,
+      "events": [
+        {
+          "type": "note",
+          "t": 0.0,
+          "dur": 0.01,
+          "pitch": 0.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 1.25,
+          "dur": 0.01,
+          "pitch": 0.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 2.5,
+          "dur": 0.01,
+          "pitch": 0.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 3.75,
+          "dur": 0.01,
+          "pitch": 0.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        }
+      ]
+    },
+    {
+      "id": "audaxis.reference",
+      "role": "context",
+      "engine": "audaxis",
+      "instrument": "triangle",
+      "gain": 0.0,
+      "pan": 0.0,
+      "pitch_range": null,
+      "events": [
+        {
+          "type": "note",
+          "t": 0.0,
+          "dur": 4.79,
+          "pitch": 2003.821677969203,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        },
+        {
+          "type": "note",
+          "t": 4.75,
+          "dur": 0.25,
+          "pitch": -165.00422849992196,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        }
+      ]
+    },
+    {
+      "id": "audaxis.legend",
+      "role": "speech",
+      "engine": "audaxis",
+      "instrument": "speech",
+      "gain": 0.0,
+      "pan": 0.0,
+      "pitch_range": null,
+      "events": [
+        {
+          "type": "speech",
+          "t": 0.0,
+          "text": "X axis t, 0 to 19. temp, 10 to 10.2. Pitch from 400 to 1,400 hertz; higher values sound higher. humidity, 40 to 95. Pitch from 400 to 1,400 hertz; higher values sound higher. Analysis mode. Ticks and reference tone on",
+          "priority": "normal",
+          "src": null
+        }
+      ]
+    }
+  ],
+  "markers": [
+    {
+      "t": 0.0,
+      "kind": "insight",
+      "label": "minimum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 0,
+        "end": 1
+      }
+    },
+    {
+      "t": 0.0,
+      "kind": "insight",
+      "label": "minimum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 0,
+        "end": 1
+      }
+    },
+    {
+      "t": 0.5,
+      "kind": "insight",
+      "label": "maximum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 2,
+        "end": 3
+      }
+    },
+    {
+      "t": 0.75,
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 3,
+        "end": 4
+      }
+    },
+    {
+      "t": 1.25,
+      "kind": "insight",
+      "label": "local maximum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 5,
+        "end": 6
+      }
+    },
+    {
+      "t": 1.5,
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 6,
+        "end": 7
+      }
+    },
+    {
+      "t": 2.0,
+      "kind": "insight",
+      "label": "local maximum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 8,
+        "end": 9
+      }
+    },
+    {
+      "t": 2.25,
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 9,
+        "end": 10
+      }
+    },
+    {
+      "t": 2.75,
+      "kind": "insight",
+      "label": "local maximum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 11,
+        "end": 12
+      }
+    },
+    {
+      "t": 3.0,
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 12,
+        "end": 13
+      }
+    },
+    {
+      "t": 3.0,
+      "kind": "insight",
+      "label": "maximum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 12,
+        "end": 13
+      }
+    },
+    {
+      "t": 3.0,
+      "kind": "insight",
+      "label": "outlier",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 12,
+        "end": 13
+      }
+    },
+    {
+      "t": 3.25,
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 13,
+        "end": 14
+      }
+    },
+    {
+      "t": 3.5,
+      "kind": "insight",
+      "label": "local maximum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 14,
+        "end": 15
+      }
+    },
+    {
+      "t": 3.75,
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 15,
+        "end": 16
+      }
+    },
+    {
+      "t": 4.25,
+      "kind": "insight",
+      "label": "local maximum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 17,
+        "end": 18
+      }
+    },
+    {
+      "t": 4.5,
+      "kind": "insight",
+      "label": "local minimum",
+      "src": {
+        "table": 0,
+        "generation": 0,
+        "start": 18,
+        "end": 19
+      }
+    }
+  ]
+}

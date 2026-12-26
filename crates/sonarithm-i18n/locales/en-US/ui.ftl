@@ -257,6 +257,9 @@ ui-width-pixels = { $value } pixels
 ui-tab-announcements = Announcements
 ui-tab-diagnostics = Diagnostics
 ui-tab-streams = Streams
+# Two announcements spoken together, when the first ends its own sentence (announce-join
+# adds the stop otherwise).
+ui-announcements-join = { $first } { $rest }
 ui-no-announcements = No announcements yet.
 ui-no-diagnostics = No diagnostics.
 ui-inspector-empty = Nothing is selected.
@@ -342,11 +345,13 @@ ui-audify-apply-blocked = This speed-up will not compile, so it cannot be applie
 
 command-app-palette = Show the command palette
 command-file-new = New project
-command-file-open = Open a project or data file
+command-file-open = Open a project, data or chart file…
+command-file-open-recent = Open a recent project…
 command-file-save = Save the project
 command-file-save-as = Save the project as
 command-file-export = Export audio
 command-data-new-function = New function…
+command-data-relink = Check and relink linked data…
 command-edit-undo = Undo
 command-edit-redo = Redo
 command-edit-find = Find in this region
@@ -480,6 +485,8 @@ ui-calibrate-area-hint = Place anchors on the outermost ticks: anything beyond t
 ui-calibrate-area-none-hint = Place anchors on the outermost ticks: anything beyond them is not read. No plot area was found from the axis lines.
 # A check or read whose image session has ended (SNR-APP-096).
 ui-calibrate-session-ended = The image is no longer open. Cancel, then open the image again.
+# A read that finished after Cancel: its dataset is closed again (C01-T13).
+ui-calibrate-read-cancelled = Read cancelled: { $name } was not opened.
 
 ## The spec editor (B05-T03; keyboard-and-navigation §5.9, §5.10). Diagnostics are said with
 ## their severity, place, code and message; $detail is the code and the app core's message.
@@ -538,6 +545,20 @@ ui-spec-not-applied = Spec not applied: { $cause }
 ui-spec-applied-compile-failed = Spec applied, but it could not be compiled: { $cause }
 # A part of the app that loads on demand failed to load; $name is the part.
 ui-chunk-failed = { $name } could not load: { $cause } Close SONARITHM and start it again to retry.
+# Corrections made while a live stream is monitored: said once, politely.
+ui-recompile-held = Corrections are kept and will be heard after live monitoring stops.
+# The compile after a correction paused playback; may be followed by ui-recompile-warnings.
+ui-recompile-paused = Playback paused to use the corrected values.
+# A chart's corrections changed (an edit, an undo or redo, an import), so the applied spec was
+# compiled again with them. Said only for new warnings and failures; $detail and $cause are the
+# first diagnostic's code and message.
+ui-recompile-warnings =
+    { $count ->
+        [one] Compiled with the corrected chart: { $count } new warning. { $detail }
+       *[other] Compiled with the corrected chart: { $count } new warnings. First: { $detail }
+    }
+ui-recompile-failed = The corrections are kept, but the spec could not be compiled with them. Playback and exports still have the old values. { $cause }
+ui-recompile-failed-no-score = The corrections are kept, but the spec could not be compiled with them. There is nothing to play yet. { $cause }
 ui-spec-format-failed = Cannot format the spec: it is not valid JSON. Fix the syntax error first.
 ui-spec-formatted = Spec formatted.
 ui-spec-no-completions = No completions here.
@@ -565,6 +586,9 @@ ui-redo-correction = Redid correction: { $label }
 ui-nothing-to-undo = Nothing to undo.
 ui-nothing-to-redo = Nothing to redo.
 command-spec-edit = Edit the spec
+command-spec-mode-analysis = Analysis mode
+command-spec-mode-presentation = Presentation mode
+command-spec-mode-monitoring = Monitoring mode
 command-spec-apply = Apply the spec
 command-spec-next-diagnostic = Go to the next diagnostic
 command-spec-previous-diagnostic = Go to the previous diagnostic
@@ -659,13 +683,24 @@ ui-inspector-pace-value =
         [one] { $value } point per second
        *[other] { $value } points per second
     }
-ui-inspector-mode =
+# The mode switch (B05-T06; SDR-36, sound-design §2): the Inspector's radio group, its
+# effect text (the group's description), the Status region's line and the palette commands.
+ui-mode-analysis = Analysis
+ui-mode-presentation = Presentation
+ui-mode-monitoring = Monitoring
+ui-mode-effect =
     { $mode ->
-        [presentation] Presentation mode.
-        [monitoring] Monitoring mode.
-       *[analysis] Analysis mode.
+        [presentation] Presentation: for an audience. Musical settings may change how values sound.
+        [monitoring] Monitoring: for background awareness of live data.
+       *[analysis] Analysis: pitch is continuous, for reading exact values.
     }
-ui-inspector-mode-note = Change the mode in the Spec tab for now.
+ui-status-mode =
+    { $mode ->
+        [presentation] Presentation mode
+        [monitoring] Monitoring mode
+       *[analysis] Analysis mode
+    }
+ui-mode-no-spec = There is no spec to set the mode of. Open a dataset or write a spec first.
 
 ## The export dialog (B05-T05; FR-100, FR-101; A11Y-17, A11Y-24). The result is said once,
 ## with its length, sample rate and loudness; progress is shown, never spoken step by step.
@@ -744,6 +779,8 @@ ui-points-overlay = { $name }, with { $count } points marked
 ui-points-mark = { $point }: { $value }
 ui-points-selected = Selected point
 ui-points-none-selected = Select a point in the table.
+# The selected point was deleted or undone elsewhere; $point is its ID, such as "+e1".
+ui-points-gone = { $point } is no longer in the chart. Select a point in the table.
 ui-points-new-value = New value
 ui-points-correct = Correct value
 ui-points-delete = Delete point
@@ -857,3 +894,140 @@ ui-stream-control-failed =
         [show] show the notices of
        *[stop] stop
     } { $target }. { $detail }
+
+## Opening a data or chart file (C01-T13; keyboard-and-navigation §5.13). Only file names
+## are shown or said, never paths.
+
+ui-open-title = Open a project, data or chart file
+ui-open-path = File
+ui-open-path-hint = The full path of a project (.sonarithm), a data file (CSV, TSV, JSON, Parquet, Arrow, XLSX, ODS) or a chart file (SVG, PDF, HTML, PPTX, DOCX, or chart JSON).
+ui-open-choose = Choose…
+ui-open-open = Open
+ui-open-filter-all = Projects, data and charts
+ui-open-filter-data = Data files
+ui-open-filter-chart = Chart files
+ui-open-filter-project = SONARITHM projects
+ui-open-image-refused = Open chart images with "Open chart image…": they need a calibration first.
+# $name is the file that opened from a drop of several files.
+ui-open-one-at-a-time = Only one file opens at a time: { $name } is opening.
+# A data file opened; a chart says its extraction summary instead.
+ui-open-opened =
+    { $rows ->
+        [one] { $name } opened: one row.
+       *[other] { $name } opened: { $rows } rows.
+    }
+ui-open-template-failed = { $name } opened, but its chart spec could not be applied. The Spec tab shows why.
+
+## Projects (B05-T09; ADR-0017, RFC-0002, RFC-0008). $name is a project's name or a file's
+## name, never a path.
+
+# The File menu, first in the top bar.
+ui-file-menu = File
+ui-file-recent = Open recent
+ui-file-recent-none = No recent projects
+ui-file-recent-title = Open a recent project
+# Two recent projects share a file name, so each says which it is.
+ui-file-recent-same = { $name }, { $index } of { $total }
+
+ui-project-untitled = Untitled project
+ui-project-unsaved = Unsaved changes
+ui-project-saved = Saved
+# A new project that nothing has changed: there is nothing to save yet.
+ui-project-unchanged = No changes yet
+ui-project-window-title = { $name } - SONARITHM
+ui-project-window-title-unsaved = { $name }, unsaved changes - SONARITHM
+
+ui-project-new-done = New project
+ui-project-opened = { $name } opened.
+ui-project-opened-unavailable =
+    { $count ->
+        [one] { $name } opened. One linked data file is unavailable.
+       *[other] { $name } opened. { $count } linked data files are unavailable.
+    }
+# The project's diagnostics are listed in the Project region.
+ui-project-opened-notes = The Project region has notes about it.
+ui-project-save-done = { $name } saved.
+ui-project-save-done-draft = { $name } saved, without the edits in the Spec tab that are not applied.
+ui-project-failed = The project was not saved. { $cause }
+ui-project-open-failed = The project was not opened. { $cause }
+# The window was asked to close while a dialog waits for an answer.
+ui-project-answer-first = The window stays open until you answer this dialog.
+# The project opened, but its spec did not compile, so there is nothing to play. $detail is
+# the first error.
+ui-project-not-compiled = The project's spec could not be compiled. { $detail }
+ui-project-no-spec = This project has no spec yet, so it cannot be saved. Quick spec in the command palette makes one.
+
+# Save as: what happens to the data, in plain words.
+ui-project-save-as-title = Save the project as
+ui-project-data = Data in the project
+ui-project-embed = Include the data
+ui-project-embed-note = The data is copied into the project file. Anyone you give the file to can read it.
+ui-project-link = Link to the data files
+ui-project-link-note = The project keeps only where the files are, starting from its own folder, so it can hold folder names. It needs those files to stay where they are, unchanged. Anyone you give it to needs them too.
+# Data that came from no file, such as a function or recovered work.
+ui-project-data-always =
+    { $count ->
+        [one] One dataset came from no file, so it is saved in the project either way.
+       *[other] { $count } datasets came from no file, so they are saved in the project either way.
+    }
+# Save met data that was never saved with this project.
+ui-project-data-title = Include the new data in { $name }?
+ui-project-data-body = The project has data that has not been saved with it before. Your choice is used for this save and the next ones. Data already saved stays as it is.
+ui-project-path = File
+ui-project-path-hint = The full path of the project file. It ends in .sonarithm.
+ui-project-choose = Choose where to save…
+ui-project-save = Save
+ui-project-exists = { $name } already exists. Replace it?
+ui-project-replace = Replace
+
+# The unsaved-changes question. Cancel is the default and changes nothing.
+ui-project-ask-title = Save the changes to { $name }?
+ui-project-ask-body = If you don't save, the changes are lost.
+ui-project-ask-draft = The Spec tab also has edits that are not applied. Saving does not include them, so they are lost either way.
+ui-project-ask-draft-only = The Spec tab has edits that are not applied. They are lost if you go on.
+ui-project-ask-draft-title = Discard the edits in the Spec tab?
+ui-project-ask-no-spec-title = Discard the changes to { $name }?
+ui-project-dont-save = Don't save
+ui-project-discard = Discard
+
+# The Project region (B05-T09). $name is a data file's name.
+ui-project-unavailable = Unavailable data
+ui-project-relink = Check and relink this file
+ui-project-notes = Notes
+
+# Checking a linked file the project could not verify (RFC-0008 §6, ADR-0017). $rows is the
+# file's row count now, $total the one the project recorded.
+ui-relink-title = Relink { $name }?
+ui-relink-older = This data could not be verified against the project: the project has no record of the file's contents to compare it with.
+ui-relink-changed = This file has changed since the project was saved.
+ui-relink-rows = It has { $rows } rows now; the project recorded { $total }.
+ui-relink-rows-differ = The number of rows has changed.
+ui-relink-effect = If you relink it, SONARITHM uses the file as it is now. Relinking changes the project: save it to keep the link, or close it without saving to undo.
+ui-relink-relink = Relink
+ui-relink-none = No linked data is unavailable.
+ui-relink-choose = Check and relink linked data
+
+# Work left by sessions that did not close properly: $count is how many.
+ui-recovery-title = Recovered work
+ui-recovery-announce =
+    { $count ->
+        [one] SONARITHM did not close properly last time. The Project region offers the work it had not saved.
+       *[other] SONARITHM did not close properly { $count } times. The Project region offers the work it had not saved.
+    }
+ui-recovery-offer = SONARITHM did not close properly. The last changes may be missing from this work.
+ui-recovery-recover = Recover the work from { $time }
+ui-recovery-discard =
+    { $count ->
+        [one] Discard the recovered work…
+       *[other] Discard all recovered work…
+    }
+ui-recovery-discard-title = Discard the recovered work?
+ui-recovery-discard-body =
+    { $count ->
+        [one] It is deleted and cannot be brought back.
+       *[other] The work of { $count } sessions is deleted and cannot be brought back.
+    }
+ui-recovery-discard-now = Discard
+ui-recovery-recovered = The work is recovered. Save it to keep it.
+ui-recovery-discarded = The recovered work is deleted.
+ui-recovery-failed = The work could not be recovered. { $cause }

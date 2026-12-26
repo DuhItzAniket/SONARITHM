@@ -1,0 +1,18 @@
+{
+  "specVersion": "0.4",
+  "name": "Temperature anomaly, loudness suppressed",
+  "description": "As loud.spec.json, with SDR-23 suppressed for the track.",
+  "data": {
+    "source": { "kind": "file", "path": "temps.csv" },
+    "fields": { "anomaly": { "unit": "K", "concept": "temperature" } }
+  },
+  "substrate": { "time": { "field": "year", "pace": { "pointsPerSecond": 3 } } },
+  "tracks": [
+    {
+      "id": "anomaly",
+      "mark": "tone",
+      "channels": { "pitch": { "field": "anomaly" }, "loudness": { "field": "anomaly" } }
+    }
+  ],
+  "lint": { "suppress": [{ "rule": "SDR-23", "track": "anomaly", "reason": "a demonstration" }] }
+}

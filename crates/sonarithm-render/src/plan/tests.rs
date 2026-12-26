@@ -366,3 +366,79 @@ fn sdr_24_compensation_can_be_turned_off_and_is_not_applied_twice() {
         "the compiler's loudness shaper already ran"
     );
 }
+
+/// The instrument of every tone of track 0, in order.
+fn tone_instruments(plan: &RenderPlan) -> Vec<Instrument> {
+    plan.tracks[0]
+        .events
+        .iter()
+        .filter_map(|event| match event.kind {
+            EventKind::Tone(tone) => Some(tone.instrument),
+            _ => None,
+        })
+        .collect()
+}
+
+/// SDR-29 (MUST): the mallet is the default timbre, and an unknown name plays it with
+/// SNR-RENDER-001 (C04-T03).
+#[test]
+fn sdr_29_default_instrument_is_mallet_and_unknown_names_play_it() {
+    assert_eq!(Instrument::default(), Instrument::Mallet);
+    let mut header = ScoreHeader::new(SpecVersion::V0_1, Mode::Analysis, 0);
+    header.duration = Seconds(1.0);
+    let mut score = Score::new(header);
+    score.tracks = vec![track(
+        "t",
+        TrackRole::Data,
+        "piano",
+        vec![note(0.0, 0.4, 0.0)],
+    )];
+    let planned = RenderPlan::build(&score, &PlanConfig::new(RATE)).unwrap();
+    assert_eq!(planned.plan.tracks[0].instrument, Instrument::Mallet);
+    let codes: Vec<&str> = planned
+        .diagnostics
+        .iter()
+        .map(|d| d.code.as_str())
+        .collect();
+    assert_eq!(codes, ["SNR-RENDER-001"]);
+}
+
+/// SDR-29: every preset's Score name reads back as the same preset, and the names are
+/// distinct (C04-T03's library: clarinet-like and soft-pad join).
+#[test]
+fn sdr_29_every_preset_name_round_trips() {
+    let mut names = std::collections::BTreeSet::new();
+    for instrument in Instrument::ALL {
+        assert_eq!(Instrument::from_name(instrument.name()), Some(instrument));
+        assert!(names.insert(instrument.name()), "{}", instrument.name());
+    }
+    for name in ["clarinet-like", "soft-pad", "mallet", "sine", "square"] {
+        assert!(names.contains(name), "{name}");
+    }
+}
+
+/// SDR-38 (personalized timbre): a track's instrument and a note's preset reach each new
+/// preset, with no diagnostic.
+#[test]
+fn sdr_38_track_and_note_presets_select_the_new_presets() {
+    let mut header = ScoreHeader::new(SpecVersion::V0_1, Mode::Presentation, 0);
+    header.duration = Seconds(2.0);
+    let mut score = Score::new(header);
+    let mut padded = note(0.5, 0.4, 0.0);
+    if let ScoreEvent::Note(note) = &mut padded {
+        note.timbre.preset = Some(InstrumentRef("soft-pad".to_owned()));
+    }
+    score.tracks = vec![track(
+        "t",
+        TrackRole::Data,
+        "clarinet-like",
+        vec![note(0.0, 0.4, 0.0), padded],
+    )];
+    let planned = RenderPlan::build(&score, &PlanConfig::new(RATE)).unwrap();
+    assert_eq!(planned.plan.tracks[0].instrument, Instrument::ClarinetLike);
+    assert_eq!(
+        tone_instruments(&planned.plan),
+        [Instrument::ClarinetLike, Instrument::SoftPad]
+    );
+    assert!(planned.diagnostics.is_empty(), "{:?}", planned.diagnostics);
+}

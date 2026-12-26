@@ -169,6 +169,20 @@ fn compile(source: &Source) -> Result<Compiled, Failed> {
     Ok(Sonarithm::new().compile(&spec)?)
 }
 
+/// Compiles a spec with navigation (AUDAXIS) registered, for `lint` only: lint is the one
+/// command whose job is to report every perceptual rule, and AUDAXIS still reports SDR-17's
+/// static reference (`SNR-ENG-104`) and a track whose pan alone varies (`SNR-ENG-100`)
+/// (ADR-0032). The other commands keep their registration, so their Scores do not change.
+fn compile_for_lint(source: &Source) -> Result<Compiled, Failed> {
+    let spec = source.spec().map_err(Failed::Diagnostics)?;
+    let sonarithm = Sonarithm::builder()
+        .with_default_engines()
+        .with_navigation()
+        .build()
+        .map_err(Failed::from)?;
+    Ok(sonarithm.compile(&spec)?)
+}
+
 #[derive(Serialize)]
 struct Inspected<'a> {
     spec: &'a str,
@@ -548,6 +562,9 @@ fn render_options(audio: &Output) -> RenderOptions {
     if audio.no_cues {
         options = options.without_cues();
     }
+    if audio.stems {
+        options = options.with_stems();
+    }
     options
 }
 
@@ -604,6 +621,7 @@ fn print_rendered(rendered: &Rendered) {
     if let Some(cues) = &rendered.cues {
         also.push(file_name(cues));
     }
+    also.extend(rendered.stems.iter().map(|stem| file_name(stem)));
     line(format!("Also wrote {}.", also.join(" and ")));
     if output.limited_frames > 0 {
         line(format!(
@@ -748,6 +766,8 @@ fn play(args: &Play, out: Out) -> Exit {
             device: args.device.as_deref(),
             speed: args.speed,
             json: out.json(),
+            osc: args.osc.as_deref(),
+            midi_out: args.midi_out.as_deref(),
         };
         match crate::play::play(compiled, args.backend, &settings) {
             Ok(done) => played = Some(done),
@@ -793,6 +813,9 @@ struct DeviceJson {
 }
 
 fn devices(args: &Devices, out: Out) -> Exit {
+    if args.midi {
+        return midi_ports(out);
+    }
     let devices = match crate::play::devices(args.backend) {
         Ok(devices) => devices,
         Err(message) => return unreadable(out, "devices", &message),
@@ -843,10 +866,32 @@ fn devices(args: &Devices, out: Out) -> Exit {
 struct Linted<'a> {
     spec: &'a str,
     ok: bool,
-    /// The perceptual lint is a stub until ECHOMETRIC (C05).
+    /// Always `false` since C05-T07: the perceptual lint runs. Kept so the JSON shape does
+    /// not change for readers of the earlier stub.
     stub: bool,
     counts: Counts,
     diagnostics: Diagnostics,
+}
+
+/// The lint findings: the lint pass's (`SNR-LINT-*`, ADR-0032), every other diagnostic that
+/// carries a rule `lint` governs (SDR-14's flagged concept, SDR-17's static reference and
+/// AUDAXIS's pan-alone check, still reported by their engines under their own codes), and
+/// any error, which stops the compile before lint can say anything.
+fn lint_findings(all: &Diagnostics) -> Diagnostics {
+    let mut kept = Diagnostics::new();
+    for diagnostic in all {
+        let governed = diagnostic
+            .rules
+            .iter()
+            .any(|rule| sonarithm::LINT_RULES.contains(&rule.as_str()));
+        if diagnostic.code.as_str().starts_with("SNR-LINT-")
+            || governed
+            || diagnostic.severity == sonarithm::Severity::Error
+        {
+            kept.push(diagnostic.clone());
+        }
+    }
+    kept
 }
 
 fn lint(args: &Checked, out: Out) -> Exit {
@@ -854,18 +899,20 @@ fn lint(args: &Checked, out: Out) -> Exit {
         Ok(source) => source,
         Err(message) => return unreadable(out, &file_name(&args.spec), &message),
     };
-    let diagnostics = match compile(&source) {
+    let compiled = match compile_for_lint(&source) {
         Ok(compiled) => compiled.diagnostics().clone(),
         Err(Failed::Diagnostics(diagnostics)) => diagnostics,
         Err(Failed::Message(message)) => return unreadable(out, &source.name, &message),
     };
+    // The perceptual lint (C05-T07): its findings, at their levels, decide the exit code.
+    let diagnostics = lint_findings(&compiled);
     let exit = Exit::of(&diagnostics, args.deny_warnings);
     let findings = shown(&diagnostics, args.verbose);
     if out.json() {
         json_value(&Linted {
             spec: &source.name,
             ok: !diagnostics.has_errors(),
-            stub: true,
+            stub: false,
             counts: Counts::of(&diagnostics),
             diagnostics: findings,
         });
@@ -873,9 +920,6 @@ fn lint(args: &Checked, out: Out) -> Exit {
     }
     line(format!("{}: {}.", source.name, counts(&diagnostics)));
     out.diagnostics(&source.name, &source.text, &diagnostics, args.verbose);
-    out.note(
-        "this lint is a stub: it lists the compiler's warnings and their rules. The perceptual lint (ECHOMETRIC) arrives in phase C05.",
-    );
     exit
 }
 
@@ -1061,6 +1105,8 @@ fn quick(args: &Quick, out: Out) -> Exit {
         device: args.device.as_deref(),
         speed: None,
         json: out.json(),
+        osc: None,
+        midi_out: None,
     };
     if out.json() {
         let played = match playable {
@@ -1325,6 +1371,27 @@ fn migrate(args: &Migrate, out: Out) -> Exit {
             ));
         }
         raw(&migration.text);
+    }
+    Exit::Success
+}
+
+/// `sonarithm devices --midi`: the MIDI output ports `play --midi-out` accepts (C04-T06).
+fn midi_ports(out: Out) -> Exit {
+    let ports = match sonarithm_axonote_live::MidiSink::ports() {
+        Ok(ports) => ports,
+        Err(err) => return unreadable(out, "devices", &err.to_string()),
+    };
+    if out.json() {
+        json_value(&json!({ "ok": true, "midiPorts": ports }));
+        return Exit::Success;
+    }
+    line(match ports.len() {
+        0 => "No MIDI output ports.".to_owned(),
+        1 => "1 MIDI output port:".to_owned(),
+        n => format!("{n} MIDI output ports:"),
+    });
+    for (index, port) in ports.iter().enumerate() {
+        line(format!("{index}: {port}"));
     }
     Exit::Success
 }

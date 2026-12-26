@@ -63,6 +63,14 @@ export function SpecCommands({
   const say = (text: string, assertive = false) => {
     announcer.announce({ text, assertive });
   };
+  /** Says a failure politely; it is spoken with speech off too. */
+  const sayError = (text: string) => {
+    announcer.announce({ text, assertive: false, error: true });
+  };
+  /** Says what a key that can be held just did: the next press makes it stale. */
+  const sayStep = (text: string) => {
+    announcer.announce({ text, assertive: false, passing: true });
+  };
   const withEditor: NonNullable<typeof context>["bridge"]["withEditor"] = (
     action,
   ) => {
@@ -92,7 +100,7 @@ export function SpecCommands({
       }
       editor.select(target.from);
       if (bridge !== undefined) bridge.lastStep = { index, caret: target.from };
-      say(diagnosticSpeech(t, target.d));
+      sayStep(diagnosticSpeech(t, target.d));
     });
   };
 
@@ -106,14 +114,17 @@ export function SpecCommands({
       const store = context?.store;
       if (store === undefined) return;
       void store
-        .apply(editor.text(), () => {
+        .applyDraft(editor.text(), () => {
           // The applied text is now a spec change: Undo outside steps it back, and the
           // editor's own undo starts again from here, as soon as the spec is set, so what
           // is typed while the compile runs keeps its own undo.
           editor.resetHistory();
         })
         .then((outcome) => {
-          say(applySpeech(t, outcome), outcome.kind !== "applied");
+          const text = applySpeech(t, outcome);
+          if (outcome.kind !== "applied") say(text, true);
+          else if (outcome.report.ok) say(text);
+          else sayError(text);
         });
     });
   });
@@ -130,7 +141,7 @@ export function SpecCommands({
         const formatted = formatJson(editor.text());
         if (!formatted.ok) {
           editor.select(formatted.offset);
-          say(t.format("ui-spec-format-failed"));
+          sayError(t.format("ui-spec-format-failed"));
           return;
         }
         editor.replaceAll(formatted.text);
@@ -154,7 +165,9 @@ export function SpecCommands({
     const store = context?.store;
     if (store === undefined) return;
     void (step === "undo" ? store.undo() : store.redo()).then((outcome) => {
-      say(historySpeech(t, step, outcome));
+      const text = historySpeech(t, step, outcome);
+      if (outcome.kind === "failed") sayError(text);
+      else sayStep(text);
     });
   };
   useCommand("edit.undo", () => {

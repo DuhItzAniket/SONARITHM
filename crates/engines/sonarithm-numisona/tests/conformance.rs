@@ -22,9 +22,8 @@ use std::path::Path;
 
 use serde_json::json;
 use sonarithm_data::DataBundle;
-use sonarithm_numisona::examples;
 use sonarithm_numisona::import::erie;
-use support::{compile, has_code, render};
+use support::{compile, render};
 
 /// The rule IDs whose owner names NUMISONA in docs/research/design-rules.md.
 fn owned_rules() -> Vec<String> {
@@ -137,45 +136,8 @@ fn penguins() -> DataBundle {
     .bundle
 }
 
-/// SDR-21 (SHOULD): volatile series are slowed or smoothed. NUMISONA counts the trend
-/// reversals of the pitch field and, beyond those studied, advises smoothing or a slower
-/// pace; a zigzag around a ramp gets the advice, and the 2-point moving average that makes
-/// it monotone does not.
-#[test]
-fn sdr_21_volatile_series_get_smoothing_advice() {
-    let values: Vec<serde_json::Value> = (0..20)
-        .map(|i| json!({ "i": i, "y": f64::from(i) + if i % 2 == 0 { 0.8 } else { -0.8 } }))
-        .collect();
-    let spec = |transform: serde_json::Value| {
-        json!({
-            "specVersion": "0.1",
-            "data": { "source": { "kind": "inline", "values": values } },
-            "transform": transform,
-            "tracks": [{ "id": "t", "mark": "tone", "channels": { "pitch": { "field": "y" } } }],
-        })
-        .to_string()
-    };
-    let raw = compile(&spec(json!([])), None);
-    let advice = raw
-        .diagnostics
-        .iter()
-        .find(|d| d.code.as_str() == "SNR-ENG-012")
-        .unwrap();
-    assert!(advice.message.contains("18 times") && advice.rules[0].as_str() == "SDR-21");
-    let smooth = json!([{ "op": "smooth", "field": "y", "method": "sma", "window": 2 }]);
-    let smoothed = compile(&spec(smooth), None);
-    assert!(!has_code(&smoothed, "SNR-ENG-012"));
-    // The temperature example's daily noise is volatile too.
-    let daily = json!({
-        "specVersion": "0.1",
-        "data": { "source": { "kind": "file", "path": "temperature.json" } },
-        "tracks": [{ "id": "t", "mark": "tone", "channels": { "pitch": { "field": "temp" } } }],
-    });
-    assert!(has_code(
-        &compile(&daily.to_string(), Some(examples::temperature().unwrap())),
-        "SNR-ENG-012"
-    ));
-}
+// SDR-21's volatility advice moved to ECHOMETRIC's lint pass (C05-T07, `SNR-LINT-002`);
+// its conformance test is `sdr_21_*` in ECHOMETRIC's `tests/lint.rs`.
 
 /// The NUMISONA owners in the catalogue are the ones this suite expects; a catalogue
 /// change shows up here.
@@ -193,5 +155,6 @@ fn the_owned_rules_are_known() {
             .or_default() += 1;
     }
     insta::assert_snapshot!(format!("{owned:?}"));
-    assert!(counts["SDR"] >= 15);
+    // 14 since C05-T07 moved SDR-21 and SDR-27 to ECHOMETRIC's lint pass.
+    assert!(counts["SDR"] >= 14);
 }

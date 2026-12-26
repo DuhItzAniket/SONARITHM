@@ -489,12 +489,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-084 · NUMISONA calls a series volatile beyond three trend reversals, the most the cited density study used
 
-- **Date:** 2026-10-19 · **Phase:** A06 · **Type:** engineering · **Status:** new
+- **Date:** 2026-10-19 · **Phase:** A06 · **Type:** engineering · **Status:** resolved in part (2026-12-06)
 - **Statement:** SDR-21 asks that volatile series be slowed or smoothed, because trend reversals hurt estimates more than density (Nees & Walker 2008). The encoder counts sign changes between successive non-zero steps of the pitch field and, above three reversals, reports `SNR-ENG-012` with the count and rate and advises a `smooth` transform or a slower pace; it never alters the data. Three is the largest reversal count the research notes report for the study's stimuli ("one or three reversals"), so the exact levels need checking against the paper (TODO(verify)). Without hysteresis, noisy series exceed it easily: the DS-001-like temperature example reverses 76 times in 120 points.
 - **Evidence:** A06-T09 PR (`encode::STUDIED_REVERSALS`, test `sdr_21_volatile_series_get_smoothing_advice`); research notes 02 §2 (Nees & Walker 2008)
 - **Evidence level / confidence:** EV-C / Weak (the threshold is anchored on a summary of the study, not the paper itself)
 - **Affects:** SDR-21; ECHOMETRIC lint (C05), which should own this check with hysteresis; H-02 and EXP-002 (reversals × density)
 - **Papers:** none yet
+- **Update (2026-12-06, C05-T07):**
+  - The check moved to ECHOMETRIC's lint pass, as `SNR-LINT-002`.
+  - The threshold of 3 stands (F-110 resolved its TODO(verify)), and the default count is unchanged.
+  - Hysteresis, which this finding suggested, is available as an INFER option behind `lint.experimental`, because no evidence sets the band's size. The DS-001-like series' 76 reversals are still reported by default.
 
 ### F-110 · Nees & Walker (2008) crossed 1, 2, 4 and 8 points/s with 0, 1, 2 and 3 reversals, but publish no generating function
 
@@ -1042,6 +1046,73 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-264 · One outlier gives two change points
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new
+- **Statement:** on a rising 20-row series with one spike at row 12 (95, among values near 46), `changepoints` reports a change at row 8 and one at row 13. The level never shifts.
+- **Cause (read, not tested):** a segment has at least 5 rows (`MIN_SEGMENT`), so the spike and the four rows before it become a level of their own.
+- **Consequence:** with `changepoints` on, a lone outlier gets two false insights, each with a marker and a cue. `outliers` finds the same row correctly, once.
+- **Not measured:** how often this happens on GEN-011's spikes, or how large a spike must be.
+- **Evidence:** the `insights_changepoints` snapshot (`crates/engines/sonarithm-echometric/tests/insights.rs`), found while reviewing it
+- **Evidence level / confidence:** EV-D / Moderate: one constructed series
+- **Affects:** `detect/changepoints.rs`, ADR-0031
+- **Papers:** none
+
+### F-263 · Every live window takes the whole mix 20 dB down for half a second, and restarts every sounding voice
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (render, live playback) · **Status:** triaged; confirmed by a run on 2026-12-26 at `dc94dfbc`, the commit before the fix: the mix fell by 17.2 dB between 40 and 100 ms after a swap, and the restarted bed differed from the unswapped one by 0.139 against a peak of 0.157. The level is fixed in this batch; the voices still restart
+- **Statement:** live playback swaps in a new graph about once a second, and the new graph does not continue the old one's sound.
+  - **The level:** `Player::swap` builds the graph with the start-up ramp on, and `Graph::adopt` does not carry the old graph's ramp over. So the master starts again at −20 dB and rises for 500 ms at each window, data included.
+  - **The voices:** the old graph fades out over 20 ms while each event sounding at the playhead starts again in the new one, with a 5 ms fade-in and from phase 0. A glide restarts, a mallet note is struck again, and an earcon plays again from its beginning.
+- **What follows once the ramp is fixed:** at 5 ms into a swap the new voice is at full level and the old one still at 85 %. In phase they sum to 1.85 times the level (+5.4 dB); in opposite phase they nearly cancel. Each graph has its own limiter and the sum has none, so near full scale the sum could pass the −1 dBTP ceiling (HS-02).
+- **What holds:** every voice starts from and ends at silence, so there is no step, and `no_alloc.rs` already covers a swap without allocation.
+- **Why the tests pass:** they check that a swap keeps the position and the play state, not what is heard.
+- **Consequence for F-262:** its fix would make the monitoring bed audible, dipping and restarting every second, against sound-design §10.2. It waits for this one.
+- **Proposed fix:** carry the ramp over in `adopt`; then hand the sounding voices to the new graph instead of restarting them.
+- **Evidence:** `crates/sonarithm-render/src/graph.rs` (`adopt`, `resume`), `rt.rs` (`Processor::process`), `voice.rs` (`Voice::start`), `crates/sonarithm-audio/src/player.rs` (`swap`); the ignored tests `nfr_10_a_plan_swap_keeps_the_master_level` and `a_plan_swap_does_not_restart_a_sounding_glide`
+- **Evidence level / confidence:** EV-C / Moderate (read, not run)
+- **Affects:** B06-T07, SDR-23, SDR-35, NFR-10
+- **Papers:** none
+
+### F-262 · The monitoring soundscape is silent in a real compile, because it is built before the Score has a duration
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** engineering (compiler) · **Status:** triaged; confirmed by a run on 2026-12-26 at `dc94dfbc`: a compiled Monitoring stream has a bed track with no glide. The fix waits for F-263's voice handover
+- **Statement:** the compiler runs the context providers before it sets `header.duration`, which is still 0. SONOTRACE's provider uses that duration as the session's length, so its bed gets no glide and every event earcon falls outside the session.
+- **Why the tests pass:** the unit tests and the `monitoring-soundscape` golden give the soundscape a duration themselves. No test compiles a Monitoring stream through the pipeline and looks for its tracks' events.
+- **Consequence for C05-T04:** the insight cues must not assume from the mode that a soundscape sounds. RFC-0009's §3 amendment reads the Score's own earcons instead.
+- **Proposed fix:** set the duration once from the data tracks before the context providers, and again after them; add a facade test of a Monitoring stream.
+- **Evidence:** `crates/sonarithm-compiler/src/pipeline.rs` (`stages`), `crates/engines/sonarithm-sonotrace/src/monitor.rs` (`context_tracks`, `soundscape`)
+- **Evidence level / confidence:** EV-C / Moderate (read, not run)
+- **Affects:** B06-T04, SDR-35
+- **Papers:** none
+
+### F-261 · Change points cut every trend into a staircase; choosing the slope by PELT's own penalised cost removed it
+
+- **Date:** 2026-12-06 · **Phase:** C05 · **Type:** engineering (detector design) · **Status:** new
+- **Statement:** a02-closeout's re-check of #520 found that `changepoints` cut trends into a staircase.
+  - **On exact lines:** an exact line has a difference MAD of 0, takes the zero-noise fallback, and was cut every `MIN_SEGMENT` rows. A 0..59 ramp gave 5, 10 … 55; 2x + 1 over 100 points gave 19 cuts; a 365-day counter gave 72.
+  - **On the normal path:** noisy ramps were cut too, about 4.8 times per 100 points at slope 0.1 and σ = 1. A mean-shift model sees a ramp as a run of level shifts.
+- **What did not work (HW-01, same sets):**
+  - **A least-squares detrend:** it tilts the plateaus of a real step.
+  - **The median first difference as the slope:** it varies so much on noise that it induced drifts of many σ. On the offset test, a flat series gained 10 cuts.
+  - **The slope pooled within one pass's segments:** 351 false changes per 100 ramps. PELT places cuts where the noise makes pieces flattest, so the pooled slope is understated.
+  - **Iterating it to a fixed point:** 176 false changes per 100 ramps.
+- **Fix:** the slope is chosen the way PELT chooses segments.
+  - **The candidates:** no slope, the least-squares line, and the iterated pooled slope (at most 8 passes, INFER).
+  - **The choice:** whichever slope gives the least penalised cost (squared deviations from each segment's mean, plus the same penalty per cut). Ties keep no slope.
+  - **The fallback:** with no measurable noise, it uses the smallest departure from the median difference, so an exact line has none.
+  - **The score:** the level shift against the chosen line.
+  - **The record:** the annotation records `trend` `penalised-choice`.
+- **Measured after the fix (100 seeds, 100 points, σ = 1):**
+  - **Noisy ramps (slope 0.1):** 30 false changes in all, against about 480 before the fix (the review's 4.8 per series), and against 17 on the same noise with no trend. Those 17 are what PELT's penalty lets through on any noise. So the trend still adds about 13 false changes per 100 ramps, the gap that remains.
+  - **The slope penalty:** maint-decisions' review gave a fitted slope one more penalty (2026-12-06). Before that, the counts were 21 and 13. The penalty keeps level noise from picking a tiny slope, and the measured counts moved within the same order.
+  - **GEN-012:** precision 0.9868 and recall 1.0, unchanged.
+  - **Exact lines:** 0..59, 2x + 1 over 100 points and a 365-day counter all give none.
+  - **A step of 10 on a ramp of 0.5 per row:** found at its row, with a shift of about 10.
+- **Evidence:** `f_261_an_exact_line_has_no_change_points`, `f_261_a_step_on_a_ramp_is_found_against_the_line`, `f_261_a_noisy_ramp_has_few_false_change_points`, `c05_t03_changepoints_precision_and_recall_on_gen_012`.
+- **Evidence level / confidence:** EV-D / Strong on generated sets with ground truth. Curved trends are not covered: a parabola is still cut, by design of a level-shift model.
+- **Affects:** `detect/changepoints.rs`; `changepoints`' parameters.
+
 ### F-260 · Removing only the mean made a noisy trend look periodic; removing a least-squares line fixed it
 
 - **Date:** 2026-11-28 · **Phase:** C05 · **Type:** engineering (detector design) · **Status:** new
@@ -1494,6 +1565,81 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** keyboard-and-navigation §5.8; design-language §11 (NumberField); any field that says a unit
 - **Papers:** none yet
 
+### F-231 · With a million rows open, the app core holds 87 MB and the web view's processes the rest of a 727 MB working-set total
+
+- **Date:** 2026-12-06 · **Phase:** B05-T07 · **Type:** engineering (performance, memory) · **Status:** new
+- **Statement:** The first PB-10 run on HW-01 (release build, WebView2 158.0.4370.61; 1,000,000-row CSV open; a 300 s hold reading a zoomed 2,000-pixel view each second; the smoke checks before it, including PB-08's 1M-point WebGL2 scene) peaked at 86.9 MB resident for the host process, which holds the app core and the dataset, and at 727.0 MB for the host and all its descendant processes. PB-10 counts the whole application (12 §8, decided 2026-12-06), so the run is over the 500 MB budget by that reading.
+- **Caveat:** On Windows each process's working set includes the shared pages it maps, and the total adds them per process, so pages shared between the WebView2 browser, GPU, utility and renderer processes are counted more than once: 727.0 MB is an upper bound on what the app costs the machine. Two-minute single-core fuzz runs ran alongside on the same machine; they are separate processes and not in the total. One run, not repeated.
+- **Decision (2026-12-06, coordinator under delegation):** PB-10 is judged on the sum of each process's private memory (private bytes on Windows, PSS on Linux), and the working-set total is reported beside it (12 §8). The sampler now reads both, and the private working set on Windows, from one CIM query, and the report lists the processes at the peak. Windows private bytes count committed private memory whether or not it is resident; the private working set is the resident part.
+- **Open:** the private-memory figure for this run (to measure); if it is still over 500 MB, what the web view holds: the PB-08 scene (`--skip-dense` leaves it out for comparison), typed arrays, retained views (the report now carries the web view's JavaScript heap where Chromium gives it); and the same run on WKWebView and WebKitGTK. Until then the measurement is evidence that the web view, not the app core, dominates memory.
+- **Evidence:** [the run's report](benchmarks/b05-pb10/pb10-hw01-2026-12-06.json); `apps/desktop/src-tauri/src/memory.rs` (how it is sampled).
+- **Evidence level / confidence:** EV-B / Moderate: one run, one machine, an upper-bound method for the total
+- **Affects:** PB-10 (12 §8); the benchmarks log's desktop table; the v0.4.0 checklist
+- **Papers:** none yet
+
+### F-232 · A mock host with one diagnostic hid a layout that left the workspace no height with a real spec
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** engineering (testing, accessibility) · **Status:** new
+- **Statement:** On the real desktop build (Windows, WebView2, 1280 by 801 CSS pixels) an ordinary spec with one track gets some twenty `SNR-SPEC-080` notes. With the Diagnostics tab open, the Status region grew with the list to 760 pixels, and the Project region, workspace and Inspector were left with no height. The browser tests did not see it, because the mock host's compile returned at most a few diagnostics. The same run showed that a warning only a compile finds was announced ("with 1 warning") but not listed: the live validation that runs when typing pauses had replaced the compile's list.
+- **Fix:** the Status region is at most 40 % of the window and scrolls; a text that a compile has checked is not validated again. The mock can now return as many diagnostics as a real spec (`__SONARITHM_MOCK_COMPILE_NOTES__`).
+- **Evidence:** `apps/desktop/e2e/frame.spec.ts` (`b05_t03_what_only_a_compile_finds_stays_listed_and_the_list_leaves_room`), which fails with either fix removed; the real-app run in [the worklog](../sdlc/worklog/2026-12-26-b05-t09-project-ui.md).
+- **Evidence level / confidence:** EV-B / Strong for this build and window size
+- **Affects:** `apps/desktop/src/e2e/`; testing-strategy (what the mock host can and cannot show)
+- **Papers:** none yet
+
+### F-233 · One "latest wins" rule for all polite announcements lost results and warnings, not only stale cursor moves
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** accessibility · **Status:** new
+- **Statement:** The live-region announcer replaced any polite text that had waited less than 50 ms. That is right for cursor moves (A11Y-17), but the app core and the UI each announce their own part of one action, often within that time. On the real build, "Spec applied … with 1 warning" replaced the app core's sentence that a track plays the mallet. The browser tests hid the loss: with it fixed, one expected only "New project" where "first.sonarithm saved." had been lost, and others expected exactly one of two texts.
+- **Fix:** the announcer now follows the app core's queue policy (08 §4 "What waits"): only passing texts are replaced; messages that wait together are spoken as one text.
+- **Evidence:** `apps/desktop/test/announcer.test.ts`; `apps/desktop/e2e/frame.spec.ts` (`a11y_17_a_warning_the_app_core_says_is_heard_with_the_result_that_follows`), which fails with the old rule.
+- **Evidence level / confidence:** EV-B / Strong for what the live region is given; what screen readers speak of it is unchecked (HP-07)
+- **Later (2026-12-26):** the native route now asks for every message to be delivered (ADR-0025 amendment), unchecked with a screen reader. In self-voicing a move still cuts off a status that is being spoken, by decision; the text stays in the history (08 §4).
+- **Affects:** 08 §4; keyboard §9.1; B07 screen-reader checks
+- **Papers:** none yet
+
+### F-234 · "Speech off" silenced only half of the announcements, because each side muted its own and one side did not
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** accessibility · **Status:** resolved
+- **Statement:** keyboard §5.5 says that turning speech off stops SONARITHM sending announcements. The app core muted its own (B03-T09), but the UI's own, such as "Spec applied" and the palette's result count, were still given to the screen reader on both routes. The tests covered only announcements from the app core. It was found by reading the code for the self-voicing proposal. The same reading showed that the desktop app has no self-voicing at all, although a comment in `sonarithm-speech` says that the app enables it.
+- **Fix:** the UI's announcer follows the app core's effective speech setting (08 §4 "Speech off"). Polite messages that report a failure are now marked as errors, so they are not lost with speech off.
+- **Evidence:** `apps/desktop/e2e/announcer.spec.ts` (`b03_t09_speech_off_silences_the_uis_own_texts_on_the_*_route`), which failed on both routes before the fix; `apps/desktop/test/toggles.test.ts`.
+- **Evidence level / confidence:** EV-B / Strong for what the announcer is given; not checked with a screen reader (HP-07)
+- **Affects:** 08 §4; keyboard §5.5; OD-30; B07-T11
+- **Papers:** none yet
+
+### F-235 · Saving one preference undid others, because the dialog saved the copy of all settings it had read when it opened
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 (B01-T08, B03-T09 and B03-T10 code) · **Type:** accessibility · **Status:** resolved
+- **Statement:** `settings_set` replaces every setting. Every control of Preferences sent the copy read when the dialog opened, with its own change. Braille turned on in the same dialog, which goes through `modality_toggle`, was therefore turned off again by the next change of the volume, and the switch still showed it as on. Shift+B read the settings first, but a toggle pressed while it waited was undone too. No test changed two settings in one dialog.
+- **Fix:** one function in the UI writes the settings: it reads them, changes one value and saves, and the UI's commands that change settings run one after another. The protocol did not change. This relies on the UI being the only client that writes settings; a second one would need a request that changes a single setting.
+- **Evidence:** `apps/desktop/e2e/settings.spec.ts`: 12 tests, one for each saving control, the reported case and Shift+B; all failed before the fix. `apps/desktop/test/settings.test.ts` also checks that nothing else in the UI sends `settings_set`.
+- **Evidence level / confidence:** EV-B / Strong for the UI with the mock host; not run in the real app
+- **Affects:** 09 (Preferences); A11Y-10
+- **Papers:** none yet
+
+### F-236 · A run with a screen reader on the real window found UI faults that the browser tests had passed over, because none of them looked at size or at where the focus starts
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 (B01-T07, B02-T05, B02-T06, B03-T09 and B05-T03 code too) · **Type:** accessibility · **Status:** resolved
+- **Statement:** an agent worked through the project checklist with NVDA 2026.3.3 on a Windows build (9627a6ec), reading the speech as text. The project flow passed. Four faults were ours: (1) dialogs asked for up to 40 rem of content in a 32 rem box, so text and buttons such as Save and Relink were cut off sideways at every window size; (2) the start focus landed on the splitter at the edge of the Project region, taken for the region's first control; (3) a long line in the spec editor widened the whole Workspace, whose scrolling took the tabs out of view; (4) dialogs without an `autoFocus` put the focus on the dialog itself, so arrow keys read text instead of changing the choice.
+- **Fix:** a dialog is as wide as its content asks for up to the window, and long names break; the splitter is never a region's first control; only the editor scrolls in the Spec tab; every dialog with a control to use starts on it. The keyboard reference, which is only read, still starts at its top.
+- **Evidence:** `apps/desktop/e2e/dialogs.spec.ts` opens 24 dialogs and checks each at five window sizes down to 320 CSS px, at three sizes with the text at 200 %, and for its first focus; `workspace.spec.ts` (`b01_t07_the_start_focus_is_the_project_region_not_its_splitter`); `spec.spec.ts` (`b05_t03_a_long_spec_scrolls_only_the_editor_*`). In Chromium before the fixes, 17 of the 24 dialogs were cut off and 12 had no focused control; the other tests failed too. A test of the recovery offer had expected the start focus on the splitter, so it had kept the fault in place.
+- **Evidence level / confidence:** EV-B / Strong for layout and focus in Chromium and WebKit; the fixes have not been heard with NVDA yet
+- **Affects:** A11Y-25; KB-05; 09 "Focus on start"; design-language §11 (Dialog)
+- **Papers:** none yet
+
+### F-237 · NVDA reads an alert dialog twice, and one stray toolbar button after a dialog closes, by its own rules
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** accessibility · **Status:** recorded; no change on our side
+- **Statement:** in the run of F-236, NVDA 2026.3.3 read each alert dialog as a dialog with its text and then again as a page, and after some dialogs closed it said "Back 5 seconds, button" or "Forward 5 seconds" before the right place. NVDA's source accounts for both. For an `alertdialog` it collects the dialog's text as a description, which it does not do for `dialog`; it also gives every web dialog a browse-mode document of its own and reads it out when a control that keeps browse mode, such as Cancel, gets the focus. When the focus goes back to the page, it first says the line its browse cursor is on, before the focused control. While a modal is open React Aria makes the rest of the page `inert`, so that cursor's place is out of date and points at the start of the page, where the transport is.
+- **What our focus does:** a trace in Chromium shows the focus on the page itself for a moment after a dialog closes, 1 to about 50 ms, then on the right control, and never on a transport button. React Aria waits a frame because the page is `inert` until then.
+- **Not done:** dropping the `alertdialog` role would remove one reading and also what tells other screen readers that the question interrupts (APG Alert Dialog).
+- **Not explained:** a single "R" said before "Resize Project, separator". No text in the page is "R", and only the two splitters' names begin with it. The start focus is no longer there.
+- **Evidence:** NVDA source at tag release-2026.3.3: `NVDAObjects/IAccessible/ia2Web.py` (`findExtraOverlayClasses`), `NVDAObjects/behaviors.py` (`Dialog`, `WebDialog`), `browseMode.py` (`event_treeInterceptor_gainFocus`), `eventHandler.py` (`doPreGainFocus`); a focus trace of the app with the mock host
+- **Evidence level / confidence:** EV-C / Moderate: read from the source and consistent with what was heard, not proved with NVDA's log
+- **Affects:** HP-07; the known issues of v0.4.0
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)
@@ -1601,13 +1747,49 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** B02-T07, #528
 - **Papers:** none
 
+### F-246 · The correction view could delete or correct another point than the one the person was on, because it took its target from a row number reported by the app core
+
+- **Date:** 2026-12-26 · **Phase:** C02-T11 (maintenance, #528) · **Type:** engineering (defect; accessibility, data integrity) · **Status:** resolved on `next-batch`; on `main` since #528, in no release
+- **Statement:** the Points tab kept no selection of its own. The form, the selected row and the edits all used the point on the row of the last `cursor` report. That row could be another point than the one the person had just heard, in four ways:
+  - **A late focus (the flaky test).** The palette's "Points" focuses a row some frames later, or once the points have loaded. If the person had moved to another row by then, it took the focus, and the cursor, back to the first row.
+  - **A report on its way.** Between focusing a row and the app core's report, Delete and Correct used the row before.
+  - **A row returned to.** The table remembered only the last row it had sent itself. After the cursor had moved elsewhere, moving within that row, or back to it, sent nothing: the screen reader read one point and the form held another. This needs no race. "Next at this level" run from the palette on the Points tab, then an arrow key within the row, does it every time.
+  - **Rows numbered anew.** The cursor is a row number. After Delete, then Undo from outside the table, the same number is the point that came back, not the one selected.
+- **The fix:** the view holds its own selection, by point ID. A focused row or a clicked mark is the selection at once; a cursor move made elsewhere replaces it only if the app core numbered that move (`seq`) after it. Reports with no origin, which follow the data, select nothing. A selected point that is gone is not replaced: a press edits nothing and says why. A command that would focus a row late gives up once the focus has moved on.
+- **Also:** the dataset table had the third fault, with no edit at stake: the cursor stayed on another row than the one being read. Both tables now share the code. Correcting it naively broke something else: a palette that closes focuses its row again, which would have pulled the cursor back between two runs of "Next at this level". A dialog giving the focus back is therefore not a cursor move.
+- **Evidence:** `apps/desktop/e2e/points.spec.ts` and `cursor.spec.ts`, tests named `f246`: one per cause, with the mock host's replies or the page's frames held back, not repeated. All eight fail on the old code. The two flaky tests, 40 runs each in WebKit with one worker: 4 of 80 failed before, 0 of 80 after (another session had counted 7 of 80).
+- **Lesson:** an edit should name its target by identity, from what the person was last told, never from a position reported back. The edit's guard (`was`, `SNR-APP-098`) could not catch this: the wrong point's value was read from the same wrong point.
+- **Follow-up (2026-12-26, branch `c02-cursor-after-edit`):** the app core also kept the cursor's row number through a correction, so the readout and the explorer could stand on a neighbouring point. It now follows the point by its ID, or goes to the neighbour the Points tab chooses. Two more places counted rows from before the correction: the compiled Score, whose rows a correction does not renumber until the next compile (so a row was looked up as its neighbour, with the neighbour's cue), and the table and the plot, which did not read a corrected chart again. Tests named `f246` in `crates/sonarithm-app/tests/cursor.rs`, `app/points.rs` and `points.spec.ts`. The Rust was written without compiling it; its first build and test run are the batch's.
+- **Then the compile (2026-12-26, same branch):** a correction did not compile, so Play gave the old value and nothing said so. The UI now compiles the applied spec again after a chart's corrections change (ADR-0017 "Chart points and edits"). Waiting for a burst of corrections to end brought a fault of its own: Play pressed within the wait would have started the old Score, and the compile would then have paused it. So Play runs the waiting compile first.
+- **Then what a compile interrupts (2026-12-26, same branch):** a compile pauses playback and ends live monitoring, and nothing said why. A pause is now said, once per burst. During monitoring the compile waits until it stops, which is said once. A compile that waits can outlive its project: the app core reports the end of the monitoring before the UI hears that another project was opened, so nothing compiles between asking for a project and having it. A test with a slow reply fails without that guard.
+- **Still open:** no control of the desktop UI starts live monitoring yet, so that rule is tested with the mock host only.
+- **Evidence level / confidence:** EV-C / Strong: every cause is reproduced and fixed under a test. That the late focus caused the flaky failures is inferred from the match (always the first point) and from their absence after the fix.
+- **Affects:** C02-T11, B04-T06, T-17; keyboard §5.6 and §5.12
+- **Papers:** none
+
+### F-247 · In WebKit, Primary+Home after Primary+End could leave the focus on row 1,000, because the browser scrolled the table back to an element that had become another row
+
+- **Date:** 2026-12-26 · **Phase:** B04-T05 (maintenance) · **Type:** engineering (defect; accessibility) · **Status:** fixed on `table-end-home-flake`
+- **Statement:** the grid draws only the visible rows and reuses their elements. After Primary+Home loaded the first window, the focused element of row 1,000,000 showed row 1,000. The app scrolled to the top, and WebKit then scrolled back to the focused element. Row 1 was not drawn within the five frames the app waited, so the focus stayed on row 1,000, column 4, while the visible line and the announcement said "Rows 1 to 1,000". The person's next arrow key went on from there.
+- **Cause:** the app had focused row 1,000,000 with a plain `focus()`, which leaves the scrolling to the browser. A trace found no script behind the scroll back. That WebKit does the focus's scroll late is inferred: with `preventScroll` on that one call the fault did not come in 80 runs, against 11 of 70 without it (same traced test).
+- **A second fault, in every browser:** Primary+Home pressed while the last window was still loading was not taken as a jump, because the window shown was still the first. The last window then arrived and took the focus: the person asked for the first row last and got the last one. The other order had the same fault.
+- **The fix:** the table scrolls the cell into view itself, at once; it scrolls again on each frame until the row is drawn; and a jump pressed during another starts from where that one is going. A window that was given up is neither shown nor said.
+- **Evidence:** `apps/desktop/e2e/table.spec.ts`, two tests named `f247`: one takes the first scroll back as WebKit did, one holds the page back. Both fail every time on the old code, in Chromium and WebKit. The flaky test in WebKit, one worker: 3 of 40 failed before. After: 0 of 40, and 0 of 20 in Chromium.
+- **Lesson:** a flaky focus test was a real fault again (F-246). In a list that reuses its elements, never leave the scroll of a focus to the browser.
+- **Evidence level / confidence:** EV-C / Strong for the fault and the fix; Moderate for WebKit's part.
+- **Affects:** B04-T05; keyboard §5.6
+- **Papers:** none
+
 ### F-270 · The spec editor lost typed letters when React was slower than the typing
 
 - **Date:** 2026-12-25 · **Phase:** B05-T03 · **Type:** engineering (defect) · **Status:** fixed
 - **Statement:** `CodeEditor` wrote its `value` back into the document whenever the two differed. Under load React hands back an older text after the next key was typed, so the editor replaced the newer document with the older one. The letters typed in between were lost, and so was the undo history, which a text from outside resets.
 - **How it showed:** the `Completion` story failed once on #528 (CI job 160225170336, one theme of four): after typing `"n`, the document held `""`. The same job had passed before.
 - **Reproduced:** a story whose parent hands each text back 40 ms late, typed at 5 ms a key, fails with the old editor and passes with the new one.
-- **Fix:** the editor remembers the texts it reported and ignores one that comes back. Only a text it did not report replaces the document.
+- **First fix (c930842a), replaced:** the editor remembered the texts it had reported and ignored one that came back. It guessed whose text it was by comparing, and a text can come from both sides. Typed and deleted within one React batch, a text never comes back, so it stayed on the list; when an undo or the inspector then set that same text, the editor took it for its own and went on showing the old one, with the session on another. The B05-T03 review found and reproduced this before the code was released.
+- **Fix:** the owner says whose text it is. `CodeEditor` takes a `revision`, which the Spec tab raises only when it follows a change of the session, and the editor writes `value` to the document only then. Whatever else comes back is its own text, perhaps late, and is left alone.
+- **Found with it:** text typed between Apply and the app core's answer was reported as "changed outside the editor", because the applied text came back to a draft that had moved on. The store now says which text the editor's own Apply set, and that text becomes the base.
+- **Evidence:** the stories `TypingWhileBusy` and `OutsideTextOnceTyped` (the second fails on c930842a), and `b05_t03_typing_before_apply_is_answered_is_not_an_outside_change` in `apps/desktop/e2e/spec.spec.ts` (fails on c930842a).
 - **Lesson:** a story that fails once in CI can be showing a real race. The earlier fix for this story (#505) made it wait for the typed text, which treated the symptom.
 - **Evidence level / confidence:** EV-C / Strong for the race, which the story reproduces; the CI failure itself is matched by its symptom, not traced.
 - **Affects:** `packages/ui/src/editor/CodeEditor.tsx`, and the Spec tab that uses it. No release has shipped the editor.
@@ -1630,4 +1812,86 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** a read of `origin/main` (`app/functions.rs`, `app/profiles.rs::spec_quick`, `compiler/pipeline.rs::detector_id`, `sonarithm/src/function.rs::function_spec`); `crates/sonarithm-app/tests/functions.rs::a11y_28_quick_spec_on_a_function_has_its_critical_points`; `tests/profiles.rs::c03_t08c_quick_spec_on_data_is_unchanged`.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
+
+### F-280 · A shaper cannot see the spec, so AXONOTE is built for each spec and joins only compiles that use `music.quantize`
+
+- **Date:** 2026-12-06 · **Phase:** C04-T02 · **Type:** engineering (architecture) · **Status:** resolved in code; no contract change
+- **Statement:** `Shaper::shape(score, cx)` (ADR-0014) receives the Score and the compile context, but not the spec. The Quantize shaper needs the spec's scale and tuning. AXONOTE therefore holds them itself: `Axonote::for_spec(&json)` builds the engine for one spec, and the facade registers it only when `music.quantize` is present (`sonarithm_axonote::is_used_by`), as it does CURVASONA and ECHOMETRIC (F-197). If it were registered for every compile, the compiler would run and record a Quantize stage in every Presentation Score, which would change the hashes of Scores it does not touch (05 §4, #434).
+- **Reading:** the Score IR, the spec and the core traits stay unchanged. A future shaper that needs spec input faces the same choice: build per spec, or add a defaulted trait method that takes the whole spec, as `ContextProvider::context_tracks` already does (B03-T05). The second option is an ADR-0014 amendment.
+- **Also decided:** quantization moves only `Data` tracks' note and glide pitches, within the track's resolved range (05 §4.2 invariant 3). Context tracks keep their pitches, so the dynamic reference tone still marks the data's true extreme (SDR-17). This is a design choice, not evidence, and C04-T09's listening check (HP-21) can revisit it.
+- **Evidence:** `crates/engines/sonarithm-axonote/tests/quantize.rs` (`a_spec_without_music_registers_nothing`, `sdr_10_quantization_never_runs_in_analysis_mode`); `crates/sonarithm/tests/facade.rs` (`sdr_10_presentation_quantizes_through_the_facade`)
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 07 AXONOTE; 05 §2; ADR-0014 (no change)
+- **Papers:** none
+
+### F-281 · `just` tuning stays reserved: C04-T02 shipped no cited 5-limit ratio table
+
+- **Date:** 2026-12-06 · **Phase:** C04-T02 · **Type:** research gap · **Status:** open (RFC-0004 Q13)
+- **Statement:** RFC-0004 Q13 accepts `just` only with a cited ratio table. Several 5-limit tables are in use, and they differ in the tritone and the minor seventh. C04-T02 was done offline and verified no source, so it ships `12-TET` and custom cents only. The spec crate keeps refusing `just` with `SNR-SPEC-044`, and AXONOTE refuses it the same way (`ScaleError::InvalidTuning`). A user who wants just intonation can write its twelve cents as a custom tuning.
+- **Reading:** adding `just` later is a minor spec version with a cited table (TODO(verify)), not a change to the snapping code.
+- **Evidence:** `scales::tests::rfc_0004_refusals_match_the_spec_codes`
+- **Evidence level / confidence:** n/a (gap)
+- **Affects:** RFC-0004 §7 and Q13; C04-T09's tuning picker
+- **Papers:** none
+
+### F-282 · Stems sum to the master only if they share the master limiter's gain, and `limitedFrames == 0` does not prove the limiter left the audio alone
+
+- **Date:** 2026-12-06 · **Phase:** C04-T07 · **Type:** engineering (DSP, determinism) · **Status:** resolved in code (unbuilt at the time of writing; tests in `sonarithm-render` `offline.rs` and `sonarithm-export/tests/stems.rs`)
+- **Statement:** the master true-peak limiter is the only nonlinear stage between the buses and the file. Its output is the delayed input times one gain per frame, and that gain is computed from the summed, stereo-linked master. Two naive ways to make stems would not sum to the master:
+  - **Mute the other buses and render again.** Each such render runs its own limiter, with a different gain.
+  - **Skip the limiter for stems.** This also shifts the stems by the limiter's latency.
+  
+  Worse, "the limiter never engaged" is not the safe case it looks like. `engaged_frames` counts frames with a gain below 0.999. After any engagement, the one-pole release (100 ms) takes about a second to climb back to exactly 1.0, and those frames are not counted. A gain of 0.9999 on a 0.5 sample is an error of 5e-5, about −86 dBFS, which is outside the −90 dBFS golden tolerance.
+- **The fix:** stems are taken from the master render itself. `TruePeakLimiter::process_tapped` applies the master's delay and per-frame gain to a second stereo signal, the bus's part of the master, scaled by the same smoothed bus, master and duck gains. Stems also share the master's normalization gain. The sum then equals the master up to f32 rounding, whether or not the limiter engaged.
+- **The cost:** a stem played alone carries limiting that the master needed, so it can "pump" where the master was loud.
+- **Manifest:** listing stems needs manifest version 4. To avoid moving the 91 committed replication records and every existing manifest hash, a manifest now records the lowest version that can read it, as the Score IR does (RFC-0007 §4).
+- **Evidence:** `crates/sonarithm-dsp/src/limiter.rs` (`process`, `ENGAGED`, `RELEASE`); the tests `tapped_parts_sum_to_the_limited_master`, `stems_sum_to_the_master_under_limiting` and `fr_102_stems_sum_to_the_master`
+- **Evidence level / confidence:** EV-C / Strong by analysis; the tests confirm it once built
+- **Affects:** 06 §7; ADR-0013 (amendment 2026-12-06); `sonarithm-dsp`, `sonarithm-render`, `sonarithm-export`
+- **Papers:** none
+
+### F-283 · rustysynth allocates nothing on the real-time path, but computes with the `std` float functions
+
+- **Date:** 2026-12-07 · **Phase:** C04-T04 (spike) · **Type:** engineering (real-time safety, determinism) · **Status:** resolved by design (ADR-0013 and ADR-0014 amendments, 2026-12-07)
+- **Statement:**
+  - **Allocations.** rustysynth 1.3.8, release build, measured with `allocation-counter`, made 0 allocations in each of: `note_on` on 15 channels, pitch bend, the RPN-0 bend range, 200 render blocks while notes sounded, `note_off` with its release, 64 `note_on`s past its polyphony, and `note_off_all`. A control allocation inside the measured closure was counted, so the counter was live.
+  - **Source read.** It allocates only in its constructors: channels, the voice pool, and its block, reverb and chorus buffers.
+  - **Platform dependence.** It computes with `std` `powf`, `exp`, `sin`, `cos` and `log10` (11 call sites), whose last bits may differ between platforms.
+  - **Internal block.** It renders in internal blocks of 64 frames.
+- **Reading:** it can be the real-time SoundFont voice without a pre-render buffer. SoundFont audio is deterministic on one platform but only within the golden tolerance across platforms, so ADR-0013 now says so and the Score and manifest never depend on the synth. Note onsets fall on its 64-frame grid, which is fixed from the start of the stream, so the output does not depend on the render block size.
+- **Evidence:** the spike in the shared session notes (`c04-rustysynth-spike/src/main.rs`, a self-written looped-sine SF2); the rustysynth 1.3.8 source (`synthesizer.rs`, `voice.rs`, `voice_collection.rs`)
+- **Evidence level / confidence:** EV-C / Strong on Windows x86_64; other platforms TODO(verify) with the C04-T04 allocation test in CI
+- **Affects:** C04-T04; ADR-0013; ADR-0014; 06 §12
+- **Papers:** none
+
+### F-284 · A crafted SoundFont makes rustysynth read out of bounds while playing, so every region is checked before use
+
+- **Date:** 2026-12-07 · **Phase:** C04-T04 · **Type:** engineering (robustness, real-time safety, fuzzing) · **Status:** fixed in code; seeded fuzz re-run pending (unbuilt at the time of writing)
+- **Statement:**
+  - **Before the seed.** An unseeded 2-minute run of `sf2_prepare` (3.65 M runs) found nothing, because random bytes rarely pass the RIFF structure check.
+  - **After the seed.** With a valid SF2 seed, it panicked within about 13 s in rustysynth 1.3.8 `oscillator.rs:155`, an out-of-bounds index in the looping reader, while the target played the file.
+  - **The cause.** rustysynth checks none of a region's sample and loop points (after generator offsets) against the sample data. Its looping reader steps back by one loop length at most per sample. So a loop past the data, a start beyond the loop's end, or a loop shorter than the per-sample step at a high pitch reads past the data. The panic is in `render`, so it would happen on the audio thread.
+  - **No artifact.** libFuzzer wrote no crash artifact on Windows, because the panic aborted first. The corpus that reproduces it is kept in the shared session notes.
+- **The fix:** `prepare` now walks every region the chosen preset can play (`soundfont/regions.rs`) and refuses the file with `SNR-ENG-521` unless all of these hold:
+  - `0 ≤ start < end < len`;
+  - for a looping region: `0 ≤ start_loop`, `end_loop ≤ len` and `start < end_loop`;
+  - the loop is longer than the largest per-sample step plus one.
+
+  The largest step comes from the top of the region's key range, plus the ±2-semitone bend and its pitch-modulation depths, through its tunings and root key. It assumes the lowest output rate SoundFont voices play at, 22.05 kHz. Below that rate the voices are silent.
+- **Evidence:** `tests/soundfont.rs` (`f_284_*`); the seeded fuzz run and its corpus
+- **Evidence level / confidence:** EV-C / Strong for the cause (the code read matches the panic site); the fix TODO(verify) with a seeded fuzz run
+- **Affects:** C04-T04; 12 §6; the `sf2_prepare` fuzz target
+- **Papers:** none
+
+### F-285 · A Python dict spec with a relative SoundFont path rendered with the mallet, with no error and no trace in the manifest
+
+- **Date:** 2026-12-26 · **Phase:** C04-T04 · **Type:** engineering (provenance, silent fallback) · **Status:** fixed
+- **Statement:**
+  - **What happened.** A spec built from a dict or from text has no folder, so its relative SoundFont path was not read. The instrument was listed as `unresolved`, which the desktop app reports, but no other caller looked. Python's `render` and `wav`, and the Rust facade, played the mallet and returned normally.
+  - **No trace.** The manifest was version 3, with no instruments: the same as that of a spec that never named one.
+  - **The cause.** The rule was written for the app, where a warning is spoken. A library has no listener to tell, so there the same rule hid the change.
+- **The fix:** every render refuses an unresolved instrument (`SNR-RENDER-002`), and Python specs take `base_dir`
+- **Evidence:** `crates/sonarithm/tests/soundfont.rs`; `bindings/python/tests/test_sonarithm.py`
+- **Evidence level / confidence:** EV-C / Strong (reproduced before the fix, tested after it)
+- **Affects:** C04-T04; ADR-0014 amendment 2026-12-26
 - **Papers:** none

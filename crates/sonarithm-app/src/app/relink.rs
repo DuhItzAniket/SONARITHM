@@ -21,7 +21,8 @@ use crate::ipc::{IpcError, RelinkReason, Reply};
 use crate::project::{self, ProjectDataset};
 
 impl App {
-    /// The unavailable linked dataset `id`, with the project's folder its link starts from.
+    /// The unavailable linked dataset `id`, with the folder its link starts from:
+    /// the one of the file it was read from, also after a save to another folder.
     fn relinkable(&self, id: &str) -> Result<(usize, &Path), IpcError> {
         let Some(index) = self
             .project
@@ -50,16 +51,14 @@ impl App {
                 ),
             ));
         }
-        let folder = self
-            .project
-            .path
+        let folder = dataset
+            .link_folder
             .as_deref()
-            .and_then(Path::parent)
             .ok_or_else(|| {
                 IpcError::new(
                     &codes::LINKED_DATA,
                     format!(
-                        "The linked data `{}` cannot be found, because the project has no folder yet, so it is unavailable.",
+                        "The linked data `{}` cannot be found, because its folder is not known, so it is unavailable.",
                         file_name(Path::new(&dataset.name))
                     ),
                 )
@@ -108,8 +107,10 @@ impl App {
                 summary: summary.clone(),
                 bundle: read.loaded.bundle,
                 origin: Some(read.origin),
+                stored: Some(super::Stored::Linked),
                 chart: None,
                 function: None,
+                function_info: None,
                 file: Some(read.file),
             },
         );

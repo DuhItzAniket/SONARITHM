@@ -57,6 +57,23 @@ impl CompilerData for DataBundle {
         sonarithm_data::default_series(self.primary()?, time)
     }
 
+    fn field_numbers(&self, field: &str) -> Option<std::sync::Arc<[Option<f64>]>> {
+        sonarithm_data::view::field_numbers(self.primary()?, field).map(Into::into)
+    }
+
+    fn category_count(&self, field: &str) -> Option<usize> {
+        sonarithm_data::view::category_count(self.primary()?, field)
+    }
+
+    fn category_labels(&self, field: &str) -> Option<std::sync::Arc<[Option<String>]>> {
+        sonarithm_data::view::category_labels(self.primary()?, field).map(Into::into)
+    }
+
+    fn field_concept(&self, field: &str) -> Option<String> {
+        let meta = self.primary()?.field_meta(field).ok()?;
+        meta.concept.map(|concept| concept.to_string())
+    }
+
     fn transform(
         &mut self,
         transforms: &[Transform],

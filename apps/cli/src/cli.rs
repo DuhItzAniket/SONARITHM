@@ -89,6 +89,10 @@ pub(crate) struct Output {
     /// Do not write the cue sidecar (.cues.vtt).
     #[arg(long)]
     pub(crate) no_cues: bool,
+    /// Also write one file per mix bus that has tracks (data, context, earcon, monitor),
+    /// named like temps.data.flac; the stems add up to the main file.
+    #[arg(long)]
+    pub(crate) stems: bool,
 }
 
 #[derive(Debug, Args)]
@@ -131,6 +135,15 @@ pub(crate) struct Play {
     /// Playback speed, 0.25 to 4; pitch is unchanged.
     #[arg(long, value_parser = parse_speed)]
     pub(crate) speed: Option<f64>,
+    /// Also send the Score as OSC (/sonarithm/v1/...) to this address and port, such as
+    /// 127.0.0.1:57120. Giving it is your consent to open the socket; no host name is
+    /// looked up.
+    #[arg(long, value_name = "ADDRESS:PORT")]
+    pub(crate) osc: Option<String>,
+    /// Also send the Score as MIDI to this output port, by name or number
+    /// (`sonarithm devices --midi` lists them); one channel per note keeps pitch continuous.
+    #[arg(long, value_name = "PORT")]
+    pub(crate) midi_out: Option<String>,
     /// The audio backend: the system's devices, or `null`, a silent device for testing.
     #[arg(long, value_enum, env = "SONARITHM_BACKEND", default_value_t = BackendArg::Default)]
     pub(crate) backend: BackendArg,
@@ -144,6 +157,9 @@ pub(crate) struct Play {
 
 #[derive(Debug, Args)]
 pub(crate) struct Devices {
+    /// List MIDI output ports instead of audio devices.
+    #[arg(long)]
+    pub(crate) midi: bool,
     /// The audio backend whose devices to list.
     #[arg(long, value_enum, env = "SONARITHM_BACKEND", default_value_t = BackendArg::Default)]
     pub(crate) backend: BackendArg,

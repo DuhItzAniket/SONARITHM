@@ -85,6 +85,10 @@ pub enum Limit {
     Depth,
     /// [`Limits::max_nodes`].
     Nodes,
+    /// [`Limits::max_chars`], for the expression as written out: its canonical form, with
+    /// constants such as `e` and `pi` as their digits and numbers in full. The text itself
+    /// fits; what it reads as would not.
+    WrittenOut,
 }
 
 /// Why an expression or its variables cannot be used. Positions count characters from 1,
@@ -160,6 +164,13 @@ impl fmt::Display for ExprError {
             } => {
                 write!(f, "{message} ({})", place(*at, *len))
             }
+            Self::TooLarge {
+                limit: Limit::WrittenOut,
+                max,
+            } => write!(
+                f,
+                "written out in full (constants such as e and pi as their digits, numbers in full), the expression would be longer than {max} characters; shorten it"
+            ),
             Self::TooLarge { limit, max } => {
                 write!(
                     f,
@@ -182,6 +193,7 @@ impl Limit {
             Self::Chars => "length",
             Self::Depth => "nesting depth",
             Self::Nodes => "size",
+            Self::WrittenOut => "written-out length",
         }
     }
 }
@@ -1111,7 +1123,7 @@ impl Expr {
         // parses to itself (fuzzing found 245 characters of `e`s whose form ran past 1024).
         if expr.canonical.chars().count() > limits.max_chars {
             return Err(ExprError::TooLarge {
-                limit: Limit::Chars,
+                limit: Limit::WrittenOut,
                 max: limits.max_chars,
             });
         }

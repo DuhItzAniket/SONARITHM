@@ -47,6 +47,9 @@ export function GoToRow({
         >
           <NumberField
             label={t.format("ui-go-to-row-number")}
+            // The dialog exists to be typed into; focus starts in its field (APG Dialog).
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+            autoFocus
             value={row}
             onChange={(value) => {
               latest.current = value;

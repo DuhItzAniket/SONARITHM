@@ -13,7 +13,7 @@ import { useId, useState } from "react";
 
 import { useLocalizer } from "../i18n.ts";
 import styles from "./explorer.module.css";
-import type { MenuQuery, Statistic } from "./queries.ts";
+import type { Statistic } from "./queries.ts";
 import { PLAIN_QUERIES, STATISTICS, statisticMessage } from "./queries.ts";
 import { ValueDialog } from "./ValueDialog.tsx";
 
@@ -53,11 +53,9 @@ export function Explorer({
   const hint = useId();
   // Value at x asks for the x first (the go-to dialog's "valueAt" kind).
   const [valueAt, setValueAt] = useState(false);
-  const ask = (query: MenuQuery) => {
+  const ask = (query: NavQuery) => {
     void client
-      // The statistics are approved IPC (C05-T06) not yet in the generated union; the app
-      // core takes them as they are (queries.ts).
-      .call({ command: "nav_query", args: { query: query as NavQuery } })
+      .call({ command: "nav_query", args: { query } })
       .catch(() => undefined);
   };
   const position = cursor?.path.at(-1);
@@ -102,7 +100,7 @@ export function Explorer({
           if (key === "valueAt") {
             setValueAt(true);
           } else if (typeof key === "string" && PLAIN_QUERIES.has(key)) {
-            ask({ query: key } as MenuQuery);
+            ask({ query: key } as NavQuery);
           }
         }}
       >

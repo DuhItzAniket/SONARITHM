@@ -253,16 +253,60 @@ fn the_cli_compiles_the_same_score_as_the_facade() {
     );
 }
 
+/// C05-T07: `sonarithm lint` reports the perceptual lint's findings (`SNR-LINT-*`), and
+/// its exit code follows them: 0 when clean, 3 with `--deny-warnings` on a warning, and 0
+/// again when the rule is suppressed (which is reported as information).
 #[test]
-fn lint_is_a_stub_that_lists_warnings() {
-    let linted = run(&["--plain", "lint", "temps.spec.json"]);
-    assert_eq!(linted.code, 0);
-    assert!(linted.stderr.contains("SNR-COMP-023"), "{}", linted.stderr);
-    assert!(linted.stderr.contains("ECHOMETRIC"), "{}", linted.stderr);
-    assert_eq!(run(&["lint", "--deny-warnings", "temps.spec.json"]).code, 3);
+fn lint_reports_the_perceptual_rules_with_their_exit_codes() {
+    let clean = run(&["--plain", "lint", "temps.spec.json"]);
+    assert_eq!(clean.code, 0, "{}", clean.transcript());
+    assert!(!clean.stderr.contains("SNR-LINT-"), "{}", clean.stderr);
+    assert_eq!(run(&["lint", "--deny-warnings", "temps.spec.json"]).code, 0);
     let json = run(&["--json", "lint", "temps.spec.json"]);
-    assert_eq!(json.json()["stub"], true);
+    assert_eq!(json.json()["stub"], false);
+    assert_eq!(json.json()["counts"]["warnings"], 0);
+
+    let loud = run(&["--plain", "lint", "loud.spec.json"]);
+    assert_eq!(
+        loud.code,
+        0,
+        "a warning alone does not fail: {}",
+        loud.transcript()
+    );
+    assert!(loud.stderr.contains("SNR-LINT-003"), "{}", loud.stderr);
+    assert!(loud.stderr.contains("SDR-23"), "{}", loud.stderr);
+    assert_eq!(run(&["lint", "--deny-warnings", "loud.spec.json"]).code, 3);
+    let json = run(&["--json", "lint", "loud.spec.json"]);
     assert_eq!(json.json()["counts"]["warnings"], 1);
+
+    // Rules `lint` governs but other engines still report keep their own codes, and count
+    // for the exit code (maint-decisions review): A11Y-14's pan alone, SDR-14's flagged
+    // concept (SNR-SPEC-042 when the spec declares it) and SDR-17's static reference. `lint`
+    // compiles with navigation, so AUDAXIS reports pan alone (SNR-ENG-100, and the lint pass
+    // steps aside: one of the two, never both) and the static reference (SNR-ENG-104).
+    for (fixture, codes) in [
+        ("pan-only.spec.json", &["SNR-ENG-100", "SNR-LINT-004"][..]),
+        ("prices.spec.json", &["SNR-SPEC-042"][..]),
+        ("static-reference.spec.json", &["SNR-ENG-104"][..]),
+    ] {
+        let linted = run(&["--plain", "lint", fixture]);
+        let found = codes.iter().filter(|c| linted.stderr.contains(**c)).count();
+        assert_eq!(found, 1, "{fixture}: {}", linted.stderr);
+        assert_eq!(
+            run(&["lint", "--deny-warnings", fixture]).code,
+            3,
+            "{fixture}"
+        );
+    }
+
+    let quiet = run(&["lint", "--deny-warnings", "loud-suppressed.spec.json"]);
+    assert_eq!(quiet.code, 0, "{}", quiet.transcript());
+    let verbose = run(&["--plain", "lint", "--verbose", "loud-suppressed.spec.json"]);
+    assert!(
+        verbose.stderr.contains("SNR-LINT-007"),
+        "{}",
+        verbose.stderr
+    );
 }
 
 #[test]
@@ -525,6 +569,35 @@ fn render_writes_audio_manifest_and_cues() {
         !manifest.contains("cli-render") && !manifest.contains("fixtures"),
         "no user paths"
     );
+}
+
+/// C04-T07, 11 §2: `--stems` also writes one file per bus that has tracks, names them on
+/// standard output, and the manifest lists them (version 4) without paths.
+#[test]
+fn render_stems_writes_one_file_per_bus() {
+    let dir = render_dir("stems");
+    let wav = dir.join("temps.wav");
+    let rendered = run(&[
+        "--plain",
+        "render",
+        "temps.spec.json",
+        "-o",
+        wav.to_str().unwrap(),
+        "--stems",
+    ]);
+    assert_eq!(rendered.code, 0, "{}", rendered.transcript());
+    assert!(dir.join("temps.data.wav").is_file());
+    assert!(
+        rendered.stdout.contains("temps.data.wav"),
+        "{}",
+        rendered.stdout
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("temps.render.json")).unwrap())
+            .unwrap();
+    assert_eq!(manifest["manifestVersion"], 4);
+    assert_eq!(manifest["stems"][0]["bus"], "data");
+    assert_eq!(manifest["stems"][0]["file"], "temps.data.wav");
 }
 
 #[test]

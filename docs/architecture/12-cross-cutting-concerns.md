@@ -94,6 +94,7 @@ project.sonarithm
 | Asset | Threat | Vector | Mitigation |
 |---|---|---|---|
 | User's machine | Code execution via a malicious file | Crafted CSV, XLSX, SVG, PDF, image, project zip | Memory-safe Rust parsers; `cargo-fuzz` on every importer; size and time budgets; zip-slip protection; no macro or script execution from files |
+| User's machine | Crash or denial of service from a crafted instrument file | A user-supplied SoundFont (SF2) in a spec's `instruments` (C04-T04) | The host reads it; AXONOTE checks its RIFF structure and counts against budgets before rustysynth parses it (`SNR-ENG-521`, `522`), with any parser panic contained on native targets; the `sf2_prepare` fuzz target. Every region the chosen preset can play is then checked against the sample data and the largest per-sample step (F-284), because rustysynth's player does not check them; the fuzz target plays each file it loads |
 | User's machine | Malicious plugin | Third-party WASM engine | wasmtime sandbox; no FS or network capabilities; fuel and epoch limits; compile-time only; manifest checksum; signatures (v1.1) |
 | User's machine | Malicious stream endpoint | WebSocket or MQTT payloads | Schema validation; bounded buffers; rate limits; connections only on explicit user action |
 | User's hearing | Excessive level | Bad spec or bug | Start-up gain ramp; true-peak limiter; level warnings ([06 §10](06-audio-engine.md#10-hearing-safety-and-levels)) |
@@ -138,7 +139,7 @@ Covered in [06 §10](06-audio-engine.md#10-hearing-safety-and-levels) and [08](0
 | PB-07 | Cold start | ≤ 2 s to an interactive workspace | Startup bench | B01 |
 | PB-08 | UI frame time | 60 fps playhead; ≤ 8 ms script per frame with 1M-point series | Frontend perf test | B04 |
 | PB-09 | IPC bulk transfer | ≤ 30 ms for a 1 MB binary view on all OSes | IPC bench | A02, B01 |
-| PB-10 | Memory | ≤ 500 MB resident with a 1M-row dataset open | Desktop soak | B05 |
+| PB-10 | Memory | ≤ 500 MB resident with a 1M-row dataset open: the memory of the whole application, including the web view's processes, at its peak, judged on the sum of each process's **private** memory (private bytes on Windows, PSS from `smaps_rollup` on Linux; the resident size on macOS, which gives nothing private), because working sets count pages shared between the web view's processes once per process (F-231). The working-set total is reported beside it and is never dropped. Both decided 2026-12-06 by the coordinator under delegation | Desktop soak (`--smoke … --rows 1000000 --hold <s>`, B05-T07), which reports the private and working-set totals, the host's alone and the processes at the peak | B05 |
 | PB-11 | Streaming | 1 kHz input for 1 h: 0 xruns, bounded memory | Stream soak | B06 |
 | PB-12 | Installer size | ≤ 40 MB without ML models | Release CI | C06 |
 | PB-13 | Python wheel size | ≤ 15 MB per platform | Release CI | A07 |

@@ -73,6 +73,9 @@ export function ValueDialog({
         >
           <NumberField
             label={t.format(TEXT[shown].field)}
+            // The dialog exists to be typed into; focus starts in its field (APG Dialog).
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+            autoFocus
             value={value}
             onChange={(next) => {
               latest.current = next;

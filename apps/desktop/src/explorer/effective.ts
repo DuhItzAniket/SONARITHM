@@ -15,6 +15,17 @@ export function visualOn(settings: readonly EffectiveSetting[]): boolean {
 }
 
 /**
+ * Whether speech is on in the app core's effective settings (T, keyboard §5.5, B03-T09).
+ * Missing means on, so nobody is left in silence by a host that does not say.
+ */
+export function speechOn(settings: readonly EffectiveSetting[]): boolean {
+  const speech = settings.find(
+    (setting) => setting.key === "interaction.modalities.speech",
+  );
+  return speech?.value !== false;
+}
+
+/**
  * Whether braille output is on in the app core's effective settings (B, keyboard §5.5,
  * B03-T10). Missing means off: the braille field then says so instead of waiting.
  */

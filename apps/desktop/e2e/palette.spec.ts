@@ -155,7 +155,8 @@ test("kb_01_every_registered_command_runs_from_the_palette", async ({
     // These open a dialog of their own, just after the palette closes: the palette again,
     // the key references (help.explorer is the explorer's, B03-T09), Preferences, and
     // the explorer's value dialogs (G, Primary+F), Open chart image (C02-T10), New
-    // function (C03-T08b), Export audio (B05-T05) and the stream connect dialog (B06-T06).
+    // function (C03-T08b), Export audio (B05-T05), the stream connect dialog (B06-T06) and
+    // Open a project, data or chart file (C01-T13).
     if (
       [
         "app.palette",
@@ -167,6 +168,9 @@ test("kb_01_every_registered_command_runs_from_the_palette", async ({
         "chart.openImage",
         "data.newFunction",
         "file.export",
+        "data.relink",
+        "file.open",
+        "file.openRecent",
         "stream.connect",
       ].includes(id)
     ) {

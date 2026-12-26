@@ -3,7 +3,7 @@
 
 import type { Settings } from "@sonarithm/ipc";
 import { Button, DialogActions, ModalDialog, Switch } from "@sonarithm/ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { Chord } from "../commands/chords.ts";
 import { chordOf, displayChord } from "../commands/chords.ts";
@@ -14,20 +14,21 @@ import type { Recorded } from "../commands/recorder.ts";
 import { record } from "../commands/recorder.ts";
 import { useLocalizer } from "../i18n.ts";
 import styles from "./preferences.module.css";
+import type { SettingsChange } from "./settings.ts";
 
 /**
  * Preferences › Keyboard (B03-T09; keyboard-and-navigation §13): the group switch for the
  * explorer's single keys, the two presets, and each command's keys with a recorder. Keys
  * are saved in the user's settings (`settings_set`), never in a project; the app core
- * refuses reserved combinations again (`SNR-APP-091`). `onChange` saves, and the app then
- * applies the keymap to the command registry.
+ * refuses reserved combinations again (`SNR-APP-091`). `onChange` saves the change
+ * over the current settings, and the app then applies the keymap to the command registry.
  */
 export function KeyboardPreferences({
   settings,
   onChange,
 }: {
   readonly settings: Settings | null;
-  readonly onChange: (next: Settings) => void;
+  readonly onChange: (change: SettingsChange) => void;
 }) {
   const t = useLocalizer();
   const registry = useCommands();
@@ -39,11 +40,8 @@ export function KeyboardPreferences({
     chords.length === 0
       ? t.format("keyboard-no-binding")
       : chords.map((c) => displayChord(c, registry.platform)).join(", ");
-  const save = (change: (current: Settings) => Settings) => {
-    if (settings !== null) onChange(change(settings));
-  };
   const setKeys = (id: string, keys: string | null) => {
-    save((current) => {
+    onChange((current) => {
       const others = Object.entries(current.keymap).filter(
         ([command]) => command !== id,
       );
@@ -63,7 +61,7 @@ export function KeyboardPreferences({
         isDisabled={settings === null}
         description={t.format("ui-single-keys-note")}
         onChange={(on) => {
-          save((current) => ({
+          onChange((current) => ({
             ...current,
             keyboard: { ...current.keyboard, singleKeyCommands: on },
           }));
@@ -75,7 +73,7 @@ export function KeyboardPreferences({
         <Button
           isDisabled={settings === null}
           onPress={() => {
-            save((current) => ({
+            onChange((current) => ({
               ...current,
               keymap: {},
               keyboard: { ...current.keyboard, singleKeyCommands: true },
@@ -87,7 +85,7 @@ export function KeyboardPreferences({
         <Button
           isDisabled={settings === null}
           onPress={() => {
-            save((current) => ({
+            onChange((current) => ({
               ...current,
               keyboard: { ...current.keyboard, singleKeyCommands: false },
             }));
@@ -169,6 +167,13 @@ function KeyRecorder({
   const t = useLocalizer();
   const registry = useCommands();
   const [recorded, setRecorded] = useState<Recorded | null>(null);
+  // The dialog exists to record keys, so the focus starts where they are pressed. An
+  // `autoFocus` here loses to the focus scope of Preferences, which is open under it.
+  const field = useRef<HTMLInputElement>(null);
+  const open = spec !== null;
+  useEffect(() => {
+    if (open) field.current?.focus();
+  }, [open]);
   const name = spec === null ? "" : t.format(spec.name);
   const verdict = (() => {
     if (recorded === null) return t.format("ui-keys-press");
@@ -204,6 +209,7 @@ function KeyRecorder({
           <input
             className={styles.recorder}
             readOnly
+            ref={field}
             aria-label={t.format("ui-keys-recorder")}
             aria-describedby="key-recorder-verdict"
             value={

@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use sonarithm_audaxis::Audaxis;
+use sonarithm_axonote::Axonote;
 use sonarithm_compiler::{Compiler, Failure, Platform};
 use sonarithm_core::engine::{CancelToken, Engine, EngineManifest};
 use sonarithm_curvasona::Curvasona;
@@ -80,6 +81,7 @@ impl Sonarithm {
             engines.push(Plotsona::manifest());
             engines.push(Curvasona::manifest());
             engines.push(Echometric::manifest());
+            engines.push(Axonote::manifest());
         }
         if let Some(audaxis) = &self.audaxis {
             engines.push(Engine::<DataBundle>::manifest(audaxis));
@@ -162,26 +164,35 @@ impl Sonarithm {
             .map_or_else(Plotsona::new, Plotsona::with_base_dir);
         let curvasona = Curvasona::new();
         let echometric = Echometric;
+        let parsed = serde_json::from_str::<serde_json::Value>(spec.text()).ok();
+        // Built for this spec: a shaper does not see the spec, so AXONOTE holds its scale.
+        let axonote = parsed
+            .as_ref()
+            .filter(|value| sonarithm_axonote::is_used_by(value))
+            .map(Axonote::for_spec);
         let mut engines: Vec<&dyn Engine<DataBundle>> = vec![&platform];
+        // Before ECHOMETRIC, whose insight cues leave out the insights the monitoring
+        // soundscape already sounds (RFC-0009 §3 amendment 2026-12-26). In the other order
+        // both would sound, but nothing would be silent.
+        if let Some(sonotrace) = stream {
+            engines.push(sonotrace);
+        }
         if let Some(numisona) = &self.numisona {
             engines.push(numisona);
             engines.push(&plotsona);
-            let parsed = serde_json::from_str::<serde_json::Value>(spec.text()).ok();
             if parsed.as_ref().is_some_and(sonarithm_curvasona::is_used_by) {
                 engines.push(&curvasona);
             }
-            if parsed
-                .as_ref()
-                .is_some_and(sonarithm_echometric::engine::is_used_by)
-            {
-                engines.push(&echometric);
+            // Always: ECHOMETRIC's lint pass checks every compile's tracks (C05-T07,
+            // ADR-0032). It records nothing in the Score, and its analyzers still run only
+            // for the detectors a spec names, so a Score is the same with or without it.
+            engines.push(&echometric);
+            if let Some(axonote) = &axonote {
+                engines.push(axonote);
             }
         }
         if let Some(audaxis) = &self.audaxis {
             engines.push(audaxis);
-        }
-        if let Some(sonotrace) = stream {
-            engines.push(sonotrace);
         }
         let compiler = Compiler::new(&engines).map_err(|diagnostic| {
             let mut one = sonarithm_core::Diagnostics::new();
@@ -189,7 +200,7 @@ impl Sonarithm {
             Error::Spec(one)
         })?;
         match compiler.compile(spec.text(), cancel) {
-            Ok(output) => Ok(Compiled::new(output, spec.name())),
+            Ok(output) => Ok(Compiled::new(output, spec.name(), spec.base_dir())),
             Err(Failure::Invalid(diagnostics)) => Err(Error::Spec(diagnostics)),
             Err(Failure::Cancelled) => Err(Error::Cancelled),
             Err(_) => Err(Error::Spec(sonarithm_core::Diagnostics::new())),
@@ -221,6 +232,8 @@ impl Builder {
     /// CURVASONA joins only the compiles whose spec uses it, because it also provides
     /// context tracks: registered for every spec, it would be recorded in every Score's
     /// header and hide the warning that context cues need AUDAXIS (`SNR-COMP-023`).
+    /// AXONOTE (C04) likewise joins only the compiles whose spec has `music.quantize`, and
+    /// quantizes only in Presentation mode (SDR-10).
     pub fn with_default_engines(mut self) -> Self {
         self.default_engines = true;
         self
@@ -260,12 +273,18 @@ impl Builder {
         let plotsona = Plotsona::new();
         let curvasona = Curvasona::new();
         let echometric = Echometric;
+        // A chromatic scale stands in for a spec's, so a conflict over the Quantize slot
+        // shows here too.
+        let axonote = Axonote::for_spec(&serde_json::json!({
+            "music": { "quantize": { "scale": "C chromatic" } }
+        }));
         let mut engines: Vec<&dyn Engine<DataBundle>> = vec![&platform];
         if let Some(numisona) = &snr.numisona {
             engines.push(numisona);
             engines.push(&plotsona);
             engines.push(&curvasona);
             engines.push(&echometric);
+            engines.push(&axonote);
         }
         if let Some(audaxis) = &snr.audaxis {
             engines.push(audaxis);

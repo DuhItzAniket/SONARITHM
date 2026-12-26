@@ -218,7 +218,8 @@ fn an_interrupted_save_leaves_the_previous_project_readable() {
 #[test]
 fn a_crash_leaves_autosaves_that_the_next_start_recovers() {
     let dir = TempDir::new("recover");
-    let app = session(dir.path());
+    let mut app = session(dir.path());
+    assert!(app.autosave_now());
     // Dropped without shutdown: what a crash looks like.
     drop(app);
     let mut next = self::app(dir.path());
@@ -237,7 +238,7 @@ fn a_crash_leaves_autosaves_that_the_next_start_recovers() {
         spec("d1")
     );
     assert_eq!(recovered["datasets"][0]["available"], true);
-    // A clean exit removes them.
+    // The session took the work over, and a clean exit removes its autosaves.
     next.shutdown();
     let mut third = self::app(dir.path());
     let recovery = ok(&mut third, &json!({ "command": "project_recovery" }));
@@ -247,13 +248,13 @@ fn a_crash_leaves_autosaves_that_the_next_start_recovers() {
 #[test]
 fn autosaves_keep_the_newest_five_within_the_budget() {
     let dir = TempDir::new("autosaves");
-    let autosaves = project::Autosaves::new(dir.path().join("a"));
+    let mut autosaves = project::Autosaves::new(dir.path().join("a"));
     for i in 0..8 {
         autosaves.write(format!("bundle {i}").as_bytes()).unwrap();
     }
     let ids: Vec<u64> = autosaves.list().into_iter().map(|a| a.id).collect();
     assert_eq!(ids, [8, 7, 6, 5, 4]);
-    let small = project::Autosaves::new(dir.path().join("b")).with_budget(10);
+    let mut small = project::Autosaves::new(dir.path().join("b")).with_budget(10);
     for i in 0..3 {
         small.write(format!("bundle {i}").as_bytes()).unwrap();
     }

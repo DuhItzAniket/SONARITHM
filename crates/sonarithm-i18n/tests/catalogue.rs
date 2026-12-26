@@ -42,6 +42,10 @@ fn message_ids(locale: &str) -> BTreeSet<String> {
 
 /// Arguments that cover every variable the catalogues use. A new variable needs a sample
 /// here, so every message is rendered by these tests.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one sample value per catalogue variable"
+)]
 fn sample_args(style: UnitStyle) -> Args {
     Args::new()
         .number_with("value", Number::with_options(28.7, NumberOptions::fixed(1)))
@@ -52,6 +56,7 @@ fn sample_args(style: UnitStyle) -> Args {
         // The correction view (C02-T11).
         .number("shown", 4.0)
         .number("applies", 3.0)
+        .number("rows", 12.0)
         .number("conflicts", 1.0)
         .number("duplicates", 0.0)
         .text("point", "29")
@@ -80,6 +85,11 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("included", "yes")
         .text("edge", "last")
         .text("reason", "one-series")
+        // The query menu's statistics (C05-T06).
+        .text("statistic", "mean")
+        .text("ties", "28")
+        .number("others", 2.0)
+        .number("missing", 2.0)
         .number("points", 146.0)
         .number("exact", 0.0)
         .number("calibrated", 0.0)
@@ -123,6 +133,8 @@ fn sample_args(style: UnitStyle) -> Args {
         // The chart explorer toggles (B03-T09).
         .text("modality", "speech")
         .text("on", "yes")
+        // Mode changes (B05-T06).
+        .text("quantized", "yes")
         .text("verbosity", "verbose")
         // The query answers (B03-T09).
         .text("span", "19")

@@ -176,6 +176,13 @@ const RESTRICTED: &[Restricted] = &[
         optional: false,
         rule: Rule::Three,
     },
+    // Live MIDI ports (C04-T06, 02 §3 rule 3): only the AXONOTE leaf crate opens them.
+    Restricted {
+        name: "midir",
+        owners: &["sonarithm-axonote-live"],
+        optional: false,
+        rule: Rule::Three,
+    },
     Restricted {
         name: "tokio",
         owners: &[
