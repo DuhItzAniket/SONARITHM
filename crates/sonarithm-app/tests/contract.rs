@@ -127,10 +127,16 @@ fn requests(dir: &TempDir) -> Vec<Value> {
         // The first offer's token.
         json!({ "command": "stream_connect", "args": { "token": 1 } }),
         json!({ "command": "stream_list" }),
+        json!({ "command": "stream_fields", "args": { "id": "s1" } }),
+        // No row has come (a followed file is read from its end), so no field is checked.
+        json!({ "command": "spec_live", "args": { "stream": "s1", "sound": {
+            "y": "temp", "time": "day", "domain": [5, 15], "events": false } } }),
         json!({ "command": "spec_set", "args": { "text": live } }),
         json!({ "command": "live_start", "args": { "stream": "s1" } }),
         json!({ "command": "live_stop" }),
         json!({ "command": "spec_set", "args": { "text": spec } }),
+        // Listening unloaded the Score that the export below renders.
+        json!({ "command": "compile" }),
         json!({ "command": "stream_hide", "args": { "id": "s1" } }),
         json!({ "command": "stream_pause", "args": { "id": "s1" } }),
         json!({ "command": "stream_set", "args": { "id": "s1", "paused": true, "hidden": true } }),

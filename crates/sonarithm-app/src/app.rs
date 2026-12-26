@@ -3,15 +3,15 @@
 
 //! [`App`]: the session and the command bus behind the IPC protocol.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use sonarithm::{Compiled, DataBundle, Datasets, Normalization, RenderOptions, Sonarithm, Spec};
 use sonarithm_audaxis::announce::{Announcement, Composer};
+use sonarithm_core::TableId;
 use sonarithm_core::nav::{NavKind, NavNodeId, NavTree};
-use sonarithm_core::{TableId, TrackId};
 use sonarithm_data::{BundleId, ReadOptions, Table, TileCache, read_file};
 use sonarithm_i18n::Localizer;
 use sonarithm_speech::WordsPerMinute;
@@ -31,13 +31,16 @@ use crate::settings::{Settings, SettingsStore};
 use crate::speech::{SequencerConfig, SpeakerSource};
 use crate::streams::StreamConnector;
 use crate::streams::{self, StreamAction};
-use crate::transport::{Action, AudioOutput, OutputConfig, Transport};
+use crate::transport::{Action, AudioOutput, LiveStart, OutputConfig, Transport};
 
 mod braille;
 mod corrections;
 pub(crate) mod cue;
 mod cursor;
 mod functions;
+mod listen;
+#[cfg(test)]
+mod live_tests;
 mod modalities;
 mod mode;
 mod nav;
@@ -206,8 +209,8 @@ pub struct App {
     /// The live worker while playback follows a stream (B06-T07).
     live: Option<crate::live::LiveWorker>,
     next_live: u64,
-    /// Whether the transport was given to a live stream since [`App::load_playback`]: its
-    /// Score is then a window of the stream, also after `live_stop`, and not `compiled`.
+    /// Whether the transport was given to a live stream since [`App::load_playback`]: what
+    /// it plays is then a window of the stream, and not `compiled`.
     live_heard: bool,
     /// The one cursor (B04-T06).
     cursor: cursor::CursorModel,
@@ -357,6 +360,7 @@ impl App {
             Request::TransportState => self.act(Action::State),
             Request::TransportPlay => self.act(Action::Play),
             Request::TransportPause => self.pause(),
+            Request::TransportStop if self.live.is_some() => self.live_stop(),
             Request::TransportStop => self.act(Action::Stop),
             Request::TransportSeek { seconds } => self.act(Action::Seek(seconds)),
             Request::TransportSeekBy { delta_s } => self.act(Action::SeekBy(delta_s)),
@@ -382,8 +386,9 @@ impl App {
             | Request::StreamHide { .. }
             | Request::StreamSet { .. }
             | Request::StreamStop { .. }
-            | Request::StreamList) => self.streams_request(request),
-            Request::LiveStart { stream } => self.live_start(stream),
+            | Request::StreamList
+            | Request::StreamFields { .. }) => self.streams_request(request),
+            Request::LiveStart { stream, play } => self.live_start(stream, play),
             Request::LiveStop => self.live_stop(),
             Request::ProfileList => Ok(self.profile_list(&[])),
             Request::ProfileGet { id } => self.profile_get(&id),
@@ -396,6 +401,7 @@ impl App {
             Request::SpecQuick { dataset, x, y } => {
                 self.edit(|app| app.spec_quick(&dataset, x, &y))
             }
+            Request::SpecLive { stream, sound } => self.spec_live(&stream, sound.as_ref()),
             request @ (Request::CorrectionsGet { .. }
             | Request::CorrectionsApply { .. }
             | Request::CorrectionsExport { .. }
@@ -484,9 +490,8 @@ impl App {
                 self.stream_act(id, StreamAction::Set { paused, hidden })
             }
             Request::StreamStop { id } => self.stream_act(id, StreamAction::Stop),
-            _ => Ok(Reply::Streams {
-                streams: self.transport.stream_list()?,
-            }),
+            Request::StreamFields { id } => self.stream_fields(id),
+            _ => Ok(self.streams_reply(self.transport.stream_list()?)),
         }
     }
 
@@ -541,38 +546,37 @@ impl App {
         let id = format!("s{}", self.next_stream);
         self.next_stream += 1;
         self.transport.stream_open(id, endpoint, connection);
-        Ok(Reply::Streams {
-            streams: self.transport.stream_list()?,
-        })
+        Ok(self.streams_reply(self.transport.stream_list()?))
     }
 
     /// Plays stream `stream` live through the session's spec (B06-T07): a worker compiles
     /// the newest window about once a second and the transport swaps it in.
-    fn live_start(&mut self, stream: String) -> Result<Reply, IpcError> {
+    /// What was loaded is unloaded, and with `play` the sound starts with the first window.
+    fn live_start(&mut self, stream: String, play: bool) -> Result<Reply, IpcError> {
         let text = self.spec.as_deref().ok_or_else(|| {
             IpcError::new(&codes::NO_SPEC, "The session has no spec to play live.")
         })?;
         let (effective, _) = self.effective_spec(text)?;
-        let plan = crate::live::plan(&effective)?;
+        let mut live = crate::live::plan(&effective)?;
+        let warning = live.warning.take();
         let reader = self.transport.stream_reader(stream.clone())?;
         self.live = None;
         let session = self.next_live;
         self.next_live += 1;
         let feed = self.transport.feed(session);
-        let state = self.transport.live(Some(session))?;
+        self.transport.live(Some(LiveStart {
+            session,
+            stream: stream.clone(),
+            play,
+        }))?;
         self.live_heard = true;
-        // The explorer's filters apply to live windows too (B03-T09): the series they took
-        // out before monitoring started stay out of every window. They cannot change while
-        // it runs, so the worker gets the tracks the transport reports as left out.
-        let excluded = state
-            .excluded_tracks
-            .iter()
-            .map(|id| TrackId::new(id.as_str()))
-            .collect();
+        // A filter belongs to the Score it was set on. Kept, it would take a track of the
+        // same name out of every window, and could not be lifted while listening.
+        self.cursor.excluded.clear();
+        self.cursor.nav = None;
         let worker = crate::live::LiveWorker::spawn(
             self.snr.clone(),
-            plan,
-            excluded,
+            live,
             crate::live::Said {
                 stream,
                 settings: self.composer_settings(),
@@ -589,20 +593,57 @@ impl App {
                 return Err(err);
             }
         }
+        // Once, however many windows the worker compiles.
+        if let Some(warning) = warning {
+            self.sink.emit(Event::LiveNotice {
+                error: IpcError {
+                    hint: Some(sonarithm_spec::codes::DEFAULT_LIVE_WINDOW.help.to_owned()),
+                    ..IpcError::from_diagnostic(&warning)
+                },
+            });
+        }
         self.act(Action::State)
     }
 
-    /// Stops live playback (B06-T07): drops the worker and takes the transport off the
-    /// live session.
+    /// Ends listening: drops the worker and unloads the last window. The stream's connection
+    /// stays open. The Score compiled before listening goes too: the session's spec is the
+    /// stream's, so nothing may play or read that one as if it were the spec's.
     fn live_stop(&mut self) -> Result<Reply, IpcError> {
-        self.live = None;
+        if self.live.take().is_some() {
+            self.forget_score();
+        }
         Ok(Reply::Transport(self.transport.live(None)?))
     }
 
+    /// Forgets the compiled Score, and what was explored in it.
+    fn forget_score(&mut self) {
+        self.compiled = None;
+        self.instruments = crate::transport::Instruments::new();
+        self.renumber_nav(&BTreeSet::new(), None);
+    }
+
+    /// Refuses, with a reason, what would use the Score from before while a live stream is
+    /// heard.
+    fn not_while_live(&self, what: &str) -> Result<(), IpcError> {
+        if self.live.is_none() {
+            return Ok(());
+        }
+        Err(IpcError::new(
+            &codes::NOT_WHILE_LIVE,
+            format!("{what} Stop listening live first."),
+        ))
+    }
+
     fn stream_act(&mut self, id: String, action: StreamAction) -> Result<Reply, IpcError> {
-        Ok(Reply::Streams {
-            streams: self.transport.stream_act(id, action)?,
-        })
+        // Stopping the stream that is heard ends listening (it is said).
+        if action == StreamAction::Stop
+            && self.act(Action::State).is_ok_and(
+                |reply| matches!(&reply, Reply::Transport(state) if state.live_stream.as_ref() == Some(&id)),
+            )
+        {
+            self.live_stop()?;
+        }
+        Ok(self.streams_reply(self.transport.stream_act(id, action)?))
     }
 
     /// The transport's output configuration: the settings' device and volume, and the
@@ -622,6 +663,19 @@ impl App {
     /// Pauses, then announces the current value (A11Y-09, keyboard §9.2 item 3).
     fn pause(&mut self) -> Result<Reply, IpcError> {
         let reply = self.act(Action::Pause)?;
+        // The compiled Score is not what is heard live, so no value of it is said.
+        if self.live.is_some() {
+            if let Some(text) = self.localizer.as_ref().and_then(|localizer| {
+                localizer
+                    .format("announce-paused", &sonarithm_i18n::Args::new())
+                    .ok()
+            }) {
+                let mut paused = Announcement::status(text.clone(), text);
+                paused.class = sonarithm_audaxis::announce::Class::Response;
+                self.transport.announce(paused);
+            }
+            return Ok(reply);
+        }
         if let Reply::Transport(state) = &reply
             && state.status == PlaybackStatus::Paused
             && let Some(announcement) = self.current_value(state.position_s)
@@ -962,11 +1016,20 @@ impl App {
             .ok_or_else(|| IpcError::new(&codes::NO_SPEC, "The session has no spec to compile."))?;
         // The profile and project layers fill what the spec leaves unset (ADR-0020 §3).
         let (effective, _) = self.effective_spec(text)?;
-        let spec = Spec::from_json_str(effective).map_err(|err| first_error(&err))?;
+        let spec = Spec::from_json_str(effective.as_str()).map_err(|err| first_error(&err))?;
         let datasets = self.open_datasets();
-        // A compile replaces a live stream's Scores; the transport leaves live mode.
-        self.live = None;
-        match self.snr.compile_with(&spec, &datasets) {
+        if crate::live::is_stream(&effective) {
+            return self.check_stream_spec(&effective, &spec, &datasets);
+        }
+        // Another Score replaces a live stream's: listening ends, whether the compile works
+        // or not. The transport leaves live mode as it loads the new Score.
+        let listening = self.live.take().is_some();
+        let compiled = self.snr.compile_with(&spec, &datasets);
+        if listening && compiled.is_err() {
+            self.forget_score();
+            self.transport.live(None)?;
+        }
+        match compiled {
             Ok(compiled) => {
                 let mut report = report(true, compiled.diagnostics().iter(), Some(&compiled));
                 // The filters' excluded series carry over by label (B03-T09), so the
@@ -1005,6 +1068,47 @@ impl App {
                 Ok(Reply::Compile(report(false, diagnostics.iter(), None)))
             }
         }
+    }
+
+    /// `compile` of a spec that plays a stream: checks it against the rows received so far,
+    /// and does not touch what is heard. Listening goes on with the spec it started with.
+    /// Before any row there is nothing to check it against, so the report has no Score.
+    fn check_stream_spec(
+        &mut self,
+        effective: &str,
+        spec: &Spec,
+        datasets: &Datasets,
+    ) -> Result<Reply, IpcError> {
+        let plan = crate::live::plan(effective)?;
+        let window = self.played_rows()?.map(|rows| plan.window(&rows));
+        let mut report = match window.map(|rows| self.snr.compile_stream(spec, datasets, &rows)) {
+            None => {
+                let diagnostics = spec.validate();
+                let ok = !diagnostics.iter().any(sonarithm::Diagnostic::is_error);
+                report(ok, diagnostics.iter(), None)
+            }
+            Some(Ok(compiled)) => report(true, compiled.diagnostics().iter(), Some(&compiled)),
+            Some(Err(err)) => {
+                let diagnostics = err.diagnostics();
+                if diagnostics.is_empty() {
+                    return Err(IpcError::new(
+                        &codes::COMPILE_FAILED,
+                        format!("The compile failed: {err}."),
+                    ));
+                }
+                report(false, diagnostics.iter(), None)
+            }
+        };
+        if let Some(warning) = &plan.warning {
+            report.diagnostics.push(DiagnosticInfo::from(warning));
+            report.counts = count(&report.diagnostics);
+        }
+        if self.live.is_none() {
+            // Play must not play an older Score as if it were this spec's.
+            self.forget_score();
+            self.load_playback();
+        }
+        Ok(Reply::Compile(report))
     }
 
     /// The folder relative instrument paths are read from: the saved project's (C04-T04).
@@ -1124,6 +1228,7 @@ impl App {
     }
 
     fn export(&mut self, request: &ExportRequest) -> Result<Reply, IpcError> {
+        self.not_while_live("The sound of a live stream cannot be exported.")?;
         let compiled = self.compiled.clone().ok_or_else(|| {
             IpcError::new(
                 &codes::NOT_COMPILED,

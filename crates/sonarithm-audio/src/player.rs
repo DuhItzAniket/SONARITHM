@@ -124,6 +124,11 @@ impl<B: AudioBackend> Player<B> {
     /// thread only adopts the finished graph. A device rebuilt after a loss plays the new
     /// Score.
     ///
+    /// Only for the next window of a live stream. When the Score in use has played to its end
+    /// and nobody has paused or stopped it, the new one goes on sounding from there. After an
+    /// ordinary edit that would start a finished sound by itself (A11Y-15): load that Score
+    /// instead.
+    ///
     /// # Errors
     ///
     /// [`PlayerError::Plan`] if the Score cannot be planned; [`PlayerError::SwapBusy`] if

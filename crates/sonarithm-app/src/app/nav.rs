@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use sonarithm::query::{self, Statistic};
-use sonarithm_audaxis::announce::{Composer, Query};
+use sonarithm_audaxis::announce::{Announcement, Composer, Query};
 use sonarithm_audaxis::nav::{Cursor, Edge, Invalid, Landmark, Outcome, Verb, XTarget};
 use sonarithm_core::nav::{NavKind, NavNodeId, NavTree};
 use sonarithm_core::{Score, TrackId};
@@ -60,6 +60,9 @@ impl App {
     ///
     /// `SNR-APP-090` when no compiled Score has a navigation tree.
     pub(super) fn nav_move(&mut self, verb: &NavVerb) -> Result<Reply, IpcError> {
+        if self.live.is_some() {
+            return Ok(self.refuse_move_while_live());
+        }
         let verb = to_verb(verb);
         let settings = self.composer_settings();
         let tree = self
@@ -72,16 +75,6 @@ impl App {
             cursor.set_excluded(self.cursor.excluded.iter().copied());
             cursor
         });
-        // While a live stream is monitored, a filter cannot change: reloading playback
-        // would end monitoring. The cursor stays, and the listener is told why.
-        let on_filter = matches!(
-            tree.node(cursor.node()).map(|node| &node.kind),
-            Some(NavKind::Filter(_))
-        );
-        if self.live.is_some() && on_filter && matches!(verb, Verb::Activate) {
-            self.cursor.nav = Some(cursor);
-            return Ok(self.refuse_filter_while_live());
-        }
         let before: BTreeSet<NavNodeId> = cursor.excluded().collect();
         let outcome = cursor.apply(tree, &verb);
         let excluded: BTreeSet<NavNodeId> = cursor.excluded().collect();
@@ -125,21 +118,27 @@ impl App {
         Ok(self.finish_move(step))
     }
 
-    /// The reply to Enter on a filter while a live stream is monitored: invalid, with the
-    /// reason announced and `E-INVALID`.
-    fn refuse_filter_while_live(&mut self) -> Reply {
+    /// Says that the explorer cannot be used while a live stream is heard; whether it did.
+    fn say_not_while_live(&self) -> bool {
         let text = self.localizer.as_ref().and_then(|localizer| {
             localizer
-                .format("announce-filter-live", &sonarithm_i18n::Args::new())
+                .format("announce-explorer-live", &sonarithm_i18n::Args::new())
                 .ok()
         });
-        let announced = text.is_some();
-        if let Some(text) = text {
-            let mut announcement =
-                sonarithm_audaxis::announce::Announcement::status(text.clone(), text);
-            announcement.earcon = Some(sonarithm_audaxis::earcons::EarconId::Invalid);
-            self.transport.announce(announcement);
-        }
+        let Some(text) = text else { return false };
+        let mut announcement = Announcement::status(text.clone(), text);
+        // Something was refused, so it is said at once, over the sound; a response would pause it.
+        announcement.error = true;
+        announcement.earcon = Some(sonarithm_audaxis::earcons::EarconId::Invalid);
+        self.transport.announce(announcement);
+        true
+    }
+
+    /// The reply to an explorer move while a live stream is heard: invalid, with the reason
+    /// announced and `E-INVALID`. The tree is that of the Score before, whose values are not
+    /// what is heard, and a filter could not change without ending the sound.
+    fn refuse_move_while_live(&mut self) -> Reply {
+        let announced = self.say_not_while_live();
         let cursor = self.send_cursor(Some(CursorOrigin::Nav), true);
         Reply::Nav(NavResult {
             cursor,
@@ -215,6 +214,11 @@ impl App {
     ///
     /// `SNR-APP-090` when no compiled Score has a navigation tree.
     pub(super) fn nav_where(&self) -> Result<Reply, IpcError> {
+        if self.live.is_some() {
+            return Ok(Reply::Announce {
+                queued: self.say_not_while_live(),
+            });
+        }
         let settings = self.composer_settings();
         let tree = self
             .compiled
@@ -294,6 +298,11 @@ impl App {
     ///
     /// `SNR-APP-090` when no compiled Score has a navigation tree.
     pub(super) fn nav_query(&self, query: &NavQuery) -> Result<Reply, IpcError> {
+        if self.live.is_some() {
+            return Ok(Reply::Announce {
+                queued: self.say_not_while_live(),
+            });
+        }
         let settings = self.composer_settings();
         let tree = self
             .compiled
@@ -793,68 +802,11 @@ mod tests {
         );
     }
 
-    /// B03-T09, C05-T14: a series taken out before monitoring started is out of every live
-    /// window: its track, its markers and its insight cues.
-    #[test]
-    fn a11y_24_a_live_window_leaves_out_the_excluded_series_insights() {
-        let dir = TempDir::new("nav-live-insights");
-        let (mut app, _) = on_the_first_filter(&dir);
-        assert!(!toggle(&mut app));
-
-        let file = dir.path().join("live.ndjson");
-        std::fs::write(&file, "").unwrap();
-        let offer =
-            json!({ "command": "stream_offer", "args": { "transport": "tail", "path": file } });
-        let token = send(&mut app, &offer)["token"].clone();
-        for request in [
-            json!({ "command": "stream_connect", "args": { "token": token } }),
-            outliers_spec(&json!({ "kind": "stream", "transport": "tail", "path": file })),
-            json!({ "command": "live_start", "args": { "stream": "s1" } }),
-        ] {
-            send(&mut app, &request);
-        }
-        // Rows keep coming, the same 40 values with later days, until a window has them.
-        let compiled = app.compiled.as_ref().unwrap().score().header.spec_hash;
-        let mut out = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&file)
-            .unwrap();
-        let start = Instant::now();
-        let window = (0_u32..)
-            .find_map(|round| {
-                assert!(start.elapsed() < Duration::from_secs(10), "no live window");
-                for (day, temp, rain) in rows() {
-                    let row = json!({ "day": round * 40 + day, "temp": temp, "rain": rain });
-                    writeln!(out, "{row}").unwrap();
-                }
-                std::thread::sleep(Duration::from_millis(50));
-                let score = app.transport.loaded().unwrap();
-                (score.header.spec_hash != compiled && !score.markers.is_empty()).then_some(score)
-            })
-            .unwrap();
-        let (cues, tracks) = insights(&window);
-        // One cue in each round of 40 rows. The follower starts at the end the file has when
-        // it opens it, so the first round may be cut and row 0 need not be day 0.
-        assert!(
-            !cues.is_empty() && cues.iter().all(|row| row % 40 == cues[0] % 40),
-            "{cues:?}"
-        );
-        assert!(tracks.iter().all(|track| *track == "rain"), "{tracks:?}");
-        assert!(
-            window
-                .tracks
-                .iter()
-                .all(|track| track.id.as_str() != "temp")
-        );
-        send(&mut app, &json!({ "command": "live_stop" }));
-    }
-
     /// Keyboard §9.1 and §11, 08 §4, SDR-35: the configured alarms of a live stream are
-    /// spoken while it plays, with speech off, and for a series a filter took out too. Each
-    /// is said once although the windows overlap, and names its series and its value with
-    /// the unit. While a series' alarm stays on, the next one is logged and not spoken.
+    /// spoken while it plays, with speech off. Each is said once although the windows overlap,
+    /// and names its series and its value with the unit. While a series' alarm stays on, the next one is logged and not spoken.
     #[test]
-    fn sdr_35_live_alarms_are_spoken_once_with_speech_off_and_a_series_out() {
+    fn sdr_35_live_alarms_are_spoken_once_with_speech_off() {
         live_alarms("nav-live-alarms", "tone", None);
     }
 
@@ -877,7 +829,6 @@ mod tests {
     fn live_alarms(label: &str, mark: &str, window: Option<u32>) {
         let dir = TempDir::new(label);
         let (mut app, sink) = on_the_first_filter(&dir);
-        assert!(!toggle(&mut app), "temp is out");
         let file = dir.path().join("live.ndjson");
         std::fs::write(&file, "").unwrap();
         let offer =
@@ -907,6 +858,13 @@ mod tests {
             json!({ "command": "live_start", "args": { "stream": "s1" } }),
         ] {
             send(&mut app, &request);
+        }
+        // A followed file is read from its end, so rows count once it is open.
+        let list = json!({ "command": "stream_list" });
+        let begin = Instant::now();
+        while send(&mut app, &list)["streams"][0]["connection"] != "connected" {
+            assert!(begin.elapsed() < Duration::from_secs(10), "no connection");
+            std::thread::sleep(Duration::from_millis(10));
         }
         // 20 rows a second, as the pace plays them, after three seconds at once. `temp` has
         // outliers at rows 5, before playback starts, 130 and 170, `rain` at row 130 too: two

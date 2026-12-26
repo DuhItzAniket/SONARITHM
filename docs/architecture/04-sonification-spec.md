@@ -325,11 +325,21 @@ Time follows x: 0.2 s per unit plays the domain of 40 units in 8 s, so each crit
 {
   "specVersion": "0.1", "mode": "monitoring",
   "data": { "source": { "kind": "stream", "transport": "websocket", "url": "ws://127.0.0.1:9000/cpu", "window": { "s": 300 } } },
-  "tracks": [{ "id": "cpu", "mark": "glide", "channels": { "pitch": { "field": "load", "range": { "hz": [300, 900] } } } }],
+  "substrate": { "time": { "pace": { "pointsPerSecond": 4 } } },
+  "tracks": [{ "id": "cpu", "mark": "glide", "channels": { "pitch": { "field": "load", "scale": { "domain": [0, 100] }, "range": { "hz": [300, 900] } } } }],
   "analysis": { "detect": ["outliers"], "cue": "earcon" },
   "playback": { "monitor": { "soundscape": "forest" } }
 }
 ```
+
+A live spec needs a **fixed domain**: without one the scale is fitted to each window, and the same value changes pitch as the window moves. Its **pace** should be the rate at which rows come, or `secondsPerUnit` with a time field.
+
+**The window** (`data.source.window`) is how much of the stream each live compile covers, from the newest row back.
+
+- **Its unit.** With a time field it counts in that field: seconds for a date or a time, else the field's own numbers, so `{ "s": 30 }` over a field in milliseconds is 30 ms. Without a time field it is seconds of sound at the pace.
+- **Left out,** live playback uses the newest 30 seconds of **sound**, whatever the time field counts in, and warns once (`SNR-SPEC-049`). INFER: an engineering value. A detector judges only the rows of the window, so a slow stream may need a longer one. The canonical spec and its hash stay as written. A host that compiles a stream itself (`compile_stream`) chooses the rows, and gets neither the default nor the warning.
+- **The longest one.** A Score lasts at most 6 hours, its last sound included, so listening refuses a window of more than 5 hours and 59 minutes of sound (`SNR-APP-073`). With a time field and `pointsPerSecond` the length depends on how many rows come, so it is not checked at the start, and a window that grows too long stops compiling.
+- **Known limit.** Wide windows with many tracks take long to compile: 100,000 rows of tones took 115 ms for 1 track and 1.7 s for 16, where the sound broke up 4 times in a minute (F-269).
 
 ### 6.5 From a template (v0.2)
 

@@ -478,12 +478,18 @@ pub struct Graph {
     limiter: TruePeakLimiter,
     meter: MeterWindow,
     playing: bool,
+    /// The plan ran out while it played, and nobody has paused or stopped it since: the next
+    /// plan goes on (F-269).
+    ran_out: bool,
     /// Score frame at the anchor.
     anchor: f64,
     /// Device frames since the anchor.
     since_anchor: u64,
     speed: f64,
     looping: Option<LoopRange>,
+    /// Where the last seek went, when that is past the end of the plan: the next plan may be
+    /// long enough (F-269).
+    beyond: Option<u64>,
     age: u64,
     stats: GraphStats,
 }
@@ -572,6 +578,8 @@ impl Graph {
             since_anchor: 0,
             speed: 1.0,
             looping: None,
+            ran_out: false,
+            beyond: None,
             age: 0,
             stats: GraphStats {
                 speed: 1.0,
@@ -640,12 +648,23 @@ impl Graph {
     /// start-up ramp, which belongs to an opening stream (NFR-10, F-263). Live cues and
     /// earcons go on. If `previous` was playing, so do the events sounding at the position
     /// that it was playing too, from the same phase and envelope; the others start
-    /// part-way through with a fade-in. `previous` itself plays on unchanged, to be faded
+    /// part-way through with a fade-in. A seek past the end of `previous` goes where it was
+    /// meant to, as far as this plan has it. One that ran out while it played goes on.
+    /// `previous` itself plays on unchanged, to be faded
     /// out by the caller.
+    ///
+    /// Only for the next window of a live stream, which is one sound that goes on: a plan that
+    /// ran out would start again by itself after an ordinary edit (A11Y-15). For those, load
+    /// the new Score instead.
     ///
     /// RT-safe: no allocation, and bounded by both plans' tracks and voice pools.
     pub fn adopt(&mut self, previous: &mut Self) {
-        let position = previous.position().min(self.length());
+        #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
+        let wanted = previous.beyond.map(|frame| frame as f64);
+        let position = wanted
+            .unwrap_or_else(|| previous.position())
+            .min(self.length());
+        self.beyond = previous.beyond.filter(|frame| *frame > self.plan.length.0);
         self.speed = previous.speed;
         self.looping = previous.looping;
         self.bus_gains = previous.bus_gains;
@@ -656,7 +675,7 @@ impl Graph {
         self.cues.copy_from(&previous.cues);
         self.earcons.copy_from(&previous.earcons);
         self.reanchor(position);
-        self.playing = previous.playing;
+        self.playing = previous.playing || previous.ran_out;
         if self.playing {
             self.resume(Some(previous));
         }
@@ -668,12 +687,14 @@ impl Graph {
             Command::Play => {
                 if !self.playing {
                     self.playing = true;
+                    self.ran_out = false;
                     self.resume(None);
                 }
             }
             Command::Pause => self.halt(),
             Command::Stop => {
                 self.halt();
+                self.beyond = None;
                 self.reanchor(0.0);
             }
             Command::StopAll => {
@@ -719,6 +740,7 @@ impl Graph {
             external.release_all();
         }
         self.playing = false;
+        self.ran_out = false;
     }
 
     /// Releases every external note (C04-T04) on a seek or loop wrap, so release tails
@@ -740,6 +762,7 @@ impl Graph {
     }
 
     fn seek(&mut self, frame: u64) {
+        self.beyond = (frame > self.plan.length.0).then_some(frame);
         let frame = frame.min(self.plan.length.0);
         self.fade_all(ramp_frames(SEEK_FADE, self.rate));
         self.release_external();
@@ -962,6 +985,7 @@ impl Graph {
                 self.since_anchor += (end - seg) as u64;
                 if self.looping.is_none() && self.position() >= self.length() {
                     self.playing = false;
+                    self.ran_out = true;
                 }
             }
             seg = end;

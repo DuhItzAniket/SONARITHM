@@ -426,18 +426,67 @@ impl Snapshot {
             return self.clone();
         };
         let cutoff = newest - seconds;
-        let mut dropped = 0_u64;
+        let old = self
+            .batches
+            .iter()
+            .flat_map(|batch| times(batch, field))
+            .take_while(|t| t.is_some_and(|t| t < cutoff))
+            .count();
+        self.last(self.rows - u64::try_from(old).unwrap_or(self.rows).min(self.rows))
+    }
+
+    /// The rows since the time in `field` last started again, as after a sensor restarts and
+    /// counts from 0: since the last row whose time is more than `back` seconds before the
+    /// latest one until then. Rows that come a little out of order do not count as a start.
+    /// Every row, when it never did.
+    #[must_use]
+    pub fn since_restart(&self, field: &str, back: f64) -> Self {
+        let mut latest = f64::NEG_INFINITY;
+        let mut from = 0_u64;
+        for (row, t) in (0_u64..).zip(self.batches.iter().flat_map(|b| times(b, field))) {
+            let Some(t) = t else { continue };
+            if t < latest - back {
+                from = row;
+                latest = t;
+            } else {
+                latest = latest.max(t);
+            }
+        }
+        self.last(self.rows - from)
+    }
+
+    /// The rows before row `seq` of the stream.
+    #[must_use]
+    pub fn before(&self, seq: u64) -> Self {
+        let rows = seq.saturating_sub(self.first).min(self.rows);
+        let mut left = usize::try_from(rows).unwrap_or(usize::MAX);
         let mut batches = Vec::with_capacity(self.batches.len());
         for batch in &self.batches {
-            if !batches.is_empty() {
-                batches.push(batch.clone());
-                continue;
+            let kept = left.min(batch.num_rows());
+            left -= kept;
+            if kept > 0 {
+                batches.push(batch.slice(0, kept));
             }
-            let old = times(batch, field)
-                .iter()
-                .take_while(|t| t.is_some_and(|t| t < cutoff))
-                .count();
-            dropped += u64::try_from(old).unwrap_or(u64::MAX);
+        }
+        Self {
+            schema: Arc::clone(&self.schema),
+            name: self.name.clone(),
+            first: self.first,
+            rows,
+            skipped: self.skipped,
+            batches,
+        }
+    }
+
+    /// The newest `rows` rows, or every row when there are fewer.
+    #[must_use]
+    pub fn last(&self, rows: u64) -> Self {
+        let dropped = self.rows.saturating_sub(rows);
+        let mut skip = usize::try_from(dropped).unwrap_or(usize::MAX);
+        let mut batches = Vec::with_capacity(self.batches.len());
+        for batch in &self.batches {
+            let old = skip.min(batch.num_rows());
+            skip -= old;
             if old < batch.num_rows() {
                 batches.push(batch.slice(old, batch.num_rows() - old));
             }

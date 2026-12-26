@@ -97,7 +97,11 @@ impl App {
         // Every origin plays the point's cue (keyboard §5, the table; A11Y-10); only the
         // speech depends on where the move came from. The cue goes first, so the
         // announcement waits for it (A11Y-20).
-        if let Some(node) = state.node.map(NavNodeId) {
+        // While a live stream is heard, the point still has its text but no tone: that would be
+        // of the Score before.
+        if let Some(node) = state.node.map(NavNodeId)
+            && self.live.is_none()
+        {
             self.play_cue(node);
         }
         // The table and braille routing keys are not announced: the screen reader already

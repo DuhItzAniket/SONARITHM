@@ -195,6 +195,10 @@ pub fn typescript() -> String {
     declare::<crate::ipc::StreamOfferInfo>(&mut out, &cfg);
     declare::<crate::ipc::StreamInfo>(&mut out, &cfg);
     declare::<crate::ipc::StreamConnection>(&mut out, &cfg);
+    declare::<crate::ipc::StreamFieldsInfo>(&mut out, &cfg);
+    declare::<crate::ipc::StreamFieldInfo>(&mut out, &cfg);
+    declare::<crate::ipc::StreamFieldKind>(&mut out, &cfg);
+    declare::<crate::ipc::LiveSound>(&mut out, &cfg);
     declare::<crate::ipc::StreamNotices>(&mut out, &cfg);
     declare::<crate::ipc::ProfileInfo>(&mut out, &cfg);
     declare::<crate::profile::Profile>(&mut out, &cfg);

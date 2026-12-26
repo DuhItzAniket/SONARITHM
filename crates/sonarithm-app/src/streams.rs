@@ -32,6 +32,7 @@ use sonarithm_stream::{Connection, ConnectionState, Consent, Endpoint, Options, 
 use crate::alarms::LiveAlarm;
 use crate::codes;
 use crate::ipc::{IpcError, StreamConnection, StreamInfo, StreamNotices};
+use crate::listen::Arrivals;
 
 /// Rows a stream keeps: memory stays bounded at any rate (PB-11), and at 1 kHz this is
 /// 100 s of history. Live playback compiles only the spec's `window` of it (B06-T07).
@@ -176,11 +177,19 @@ fn without_userinfo(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return url.to_owned();
     };
-    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, path) = rest.split_at(end);
     let host = authority
         .rsplit_once('@')
         .map_or(authority, |(_, host)| host);
     format!("{scheme}://{host}{path}")
+}
+
+/// A URL as an open stream shows, says and saves it: without user information, query and
+/// fragment. A query can hold a token (AGENTS rule 9). The consent prompt still shows it.
+pub(crate) fn shown_url(url: &str) -> String {
+    let url = without_userinfo(url);
+    url.split(['?', '#']).next().unwrap_or_default().to_owned()
 }
 
 /// The endpoint of a stream source the user chose, from its text alone: nothing on disk or
@@ -229,6 +238,9 @@ pub(crate) enum StreamAction {
 struct Live {
     transport: &'static str,
     target: String,
+    topic: Option<String>,
+    /// When its rows came.
+    arrivals: Arrivals,
     connection: Connection,
     last: ConnectionState,
     /// The user was told that a followed file's columns have changed.
@@ -255,13 +267,18 @@ impl LiveStreams {
     }
 
     pub(crate) fn open(&mut self, id: String, endpoint: &Endpoint, connection: Connection) {
-        let (transport, target, _) = target(endpoint);
+        let (transport, mut target, topic) = target(endpoint);
+        if matches!(endpoint, Endpoint::WebSocket { .. } | Endpoint::Mqtt { .. }) {
+            target = shown_url(&target);
+        }
         self.names.insert(id.clone(), target.clone());
         self.streams.insert(
             id,
             Live {
                 transport,
                 target,
+                topic,
+                arrivals: Arrivals::default(),
                 connection,
                 last: ConnectionState::Connecting,
                 columns_told: false,
@@ -311,15 +328,25 @@ impl LiveStreams {
 
     /// A read handle on stream `id`'s rows (B06-T07).
     pub(crate) fn reader(&self, id: &str) -> Result<sonarithm_stream::TableReader, IpcError> {
-        self.streams
-            .get(id)
-            .map(|live| live.connection.reader())
-            .ok_or_else(|| {
-                IpcError::new(
-                    &codes::UNKNOWN_STREAM,
-                    format!("No open stream has the ID {id}."),
-                )
-            })
+        self.live(id).map(|live| live.connection.reader())
+    }
+
+    /// A read handle on stream `id`'s rows, and when they came ("Listen live").
+    pub(crate) fn rows(
+        &self,
+        id: &str,
+    ) -> Result<(sonarithm_stream::TableReader, Arrivals), IpcError> {
+        self.live(id)
+            .map(|live| (live.connection.reader(), live.arrivals.clone()))
+    }
+
+    fn live(&self, id: &str) -> Result<&Live, IpcError> {
+        self.streams.get(id).ok_or_else(|| {
+            IpcError::new(
+                &codes::UNKNOWN_STREAM,
+                format!("No open stream has the ID {id}."),
+            )
+        })
     }
 
     /// Stops every stream (shutdown).
@@ -339,6 +366,10 @@ impl LiveStreams {
                     id: id.clone(),
                     transport: live.transport.to_owned(),
                     target: live.target.clone(),
+                    topic: live.topic.clone(),
+                    // Only the session knows its spec: the app core fills it in.
+                    playable: false,
+                    quiet: live.arrivals.quiet(),
                     connection: match status.state {
                         ConnectionState::Connecting => StreamConnection::Connecting,
                         ConnectionState::Connected => StreamConnection::Connected,
@@ -353,9 +384,32 @@ impl LiveStreams {
                     },
                     received: status.received,
                     invalid: status.invalid,
+                    repaired: status.repaired,
                 }
             })
             .collect()
+    }
+
+    /// The name of stream `id` as the user knows it.
+    pub(crate) fn name(&self, id: &str) -> String {
+        self.names.get(id).cloned().unwrap_or_else(|| id.to_owned())
+    }
+
+    /// Whether stream `id` has rows.
+    pub(crate) fn has_rows(&self, id: &str) -> bool {
+        self.streams.get(id).is_some_and(|live| {
+            let rows = live
+                .connection
+                .read(sonarithm_stream::StreamTable::next_seq);
+            rows.is_some_and(|rows| rows > 0)
+        })
+    }
+
+    /// Whether stream `id` is connected and had data, and none has come for a while.
+    pub(crate) fn ran_dry(&self, id: &str) -> bool {
+        self.streams
+            .get(id)
+            .is_some_and(|live| live.arrivals.ran_dry())
     }
 
     /// Whether `alarm`, whose earcon has sounded at `now`, is spoken, or only logged while
@@ -376,6 +430,11 @@ impl LiveStreams {
     pub(crate) fn tick(&mut self, now: Seconds) -> Vec<Announcement> {
         for (id, live) in &mut self.streams {
             let status = live.connection.status();
+            let rows = live
+                .connection
+                .read(sonarithm_stream::StreamTable::next_seq)
+                .unwrap_or(0);
+            live.arrivals.observe(now.0, rows, status.state);
             let event = match (live.last, status.state) {
                 (before, after) if before == after => None,
                 // Resuming is the user's own action, not news.
@@ -421,11 +480,7 @@ impl LiveStreams {
     /// The announcement for a notice, from the `stream-*` messages.
     fn announcement(&self, notice: &Notice) -> Option<Announcement> {
         let localizer = self.localizer.as_ref()?;
-        let name = self
-            .names
-            .get(&notice.stream)
-            .cloned()
-            .unwrap_or_else(|| notice.stream.clone());
+        let name = self.name(&notice.stream);
         let args = Args::new()
             .text("stream", name)
             .text("detail", notice.detail.clone());
@@ -486,6 +541,22 @@ mod tests {
             "ws://localhost:9000"
         );
         assert_eq!(without_userinfo("not a url"), "not a url");
+        // An `@` in the query belongs to it, not to a user name.
+        assert_eq!(
+            without_userinfo("ws://ann@example.org?to=bob@home"),
+            "ws://example.org?to=bob@home"
+        );
+    }
+
+    /// An open stream is shown, said and saved without its query, which can hold a token.
+    #[test]
+    fn listen_live_an_open_stream_is_named_without_its_query() {
+        assert_eq!(
+            shown_url("ws://ann:secret@example.org:9000/feed?token=abc#x"),
+            "ws://example.org:9000/feed"
+        );
+        assert_eq!(shown_url("ws://example.org?token=a/b"), "ws://example.org");
+        assert_eq!(shown_url("mqtt://localhost:1883"), "mqtt://localhost:1883");
     }
 
     #[test]

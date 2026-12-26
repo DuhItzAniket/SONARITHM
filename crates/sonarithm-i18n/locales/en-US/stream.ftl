@@ -48,3 +48,33 @@ stream-summary = { $stream }: { $count } { $kind ->
         [one] { $seconds } second
        *[other] { $seconds } seconds
     }
+
+## Listening to a live stream (ADR-0017 "Listen live"). $stream is its name.
+
+# Listening has started and no data has come yet.
+stream-live-waiting = Waiting for data from { $stream }.
+# Said just before the first sound, which waits for it. $seconds is how far the sound is
+# behind the newest data; $lifted is whether filters were on, which listening turns off.
+stream-live-started =
+    { $lifted ->
+        [yes]
+            Listening live to { $stream }, about { $seconds ->
+                [one] { $seconds } second
+               *[other] { $seconds } seconds
+            } behind. Filters are off.
+       *[no]
+            Listening live to { $stream }, about { $seconds ->
+                [one] { $seconds } second
+               *[other] { $seconds } seconds
+            } behind.
+    }
+stream-live-stopped = Stopped listening to { $stream }.
+# Once each time data stops coming while the stream is connected.
+stream-live-quiet = No new data from { $stream }.
+# The newest data cannot be played. $problem says why in a sentence; $before is whether
+# sound from before goes on.
+stream-live-failed =
+    { $before ->
+        [yes] Live sound: { $problem } Playing what came before.
+       *[no] Live sound: { $problem }
+    }

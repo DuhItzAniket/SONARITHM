@@ -221,9 +221,10 @@ announce-legend-cues =
             }
     }
 
-## The explorer's filters (B03-T09): Enter on a filter while a live stream is monitored.
+## The explorer while listening to a live stream (ADR-0017 "Listen live"): what it would
+## read is the data heard before.
 
-announce-filter-live = Filters cannot change while a live stream is monitored. Stop monitoring first.
+announce-explorer-live = The explorer is not available while you listen live. Stop listening first.
 
 ## Queries (B03-T09; keyboard-and-navigation §7): answers about the series under the
 ## cursor. $series is its name, $value and $x a point's value and position, $from, $to and

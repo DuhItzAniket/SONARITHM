@@ -29,6 +29,8 @@ const state = (
     device: null,
     live: liveBand !== null,
     liveBand,
+    liveStream: liveBand === null ? null : "s1",
+    liveWaiting: false,
     xruns: 0,
     muted: false,
     excludedTracks: [],

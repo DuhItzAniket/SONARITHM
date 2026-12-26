@@ -160,7 +160,7 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
 
 5. **Monitoring, a separate SONOTRACE step of the same task.** `E-STREAM` is muted for an excluded series. A configured `E-ALARM` still sounds, because the user asked for that alarm, and its text names the series.
 
-   *Implementation note (2026-12-26, C05-T14).* A marker does not say which detector made it, so a Score alone cannot always tell whose `E-STREAM` sounds on a row where two series have an event. The function is therefore a method of the compile, `Compiled::playback_score`, which also has the annotations and the configured alarms, and live playback calls it for each window. The alarm's text is a line of `Compiled::alarm_log`, such as `2.000 s: outlier, humidity`; it names the series of every alarm, excluded or not. In a live stream the app says each alarm (keyboard §9.1), also for an excluded series.
+   *Implementation note (2026-12-26, C05-T14).* A marker does not say which detector made it, so a Score alone cannot always tell whose `E-STREAM` sounds on a row where two series have an event. The function is therefore a method of the compile, `Compiled::playback_score`, which also has the annotations and the configured alarms. (Live playback has no filters since 2026-12-26: they are cleared when listening starts, ADR-0017 "Listen live".) The alarm's text is a line of `Compiled::alarm_log`, such as `2.000 s: outlier, humidity`; it names the series of every alarm, excluded or not. In a live stream the app says each alarm (keyboard §9.1), also for an excluded series.
 6. **Unchanged.** The bed still brightens for an excluded series' event. `curvasona.cues` keep playing: critical points have no markers (unresolved question 1). Exports keep every series and every cue. The insights of an excluded series stay in the navigation tree.
 
 ### 4. Navigation
@@ -235,5 +235,5 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
   - a marker without a track survives any exclusion;
   - IR version 4 with a marker track, and every other snapshot unchanged;
   - in the app, toggling a filter twice gives back the compiled Score, byte for byte;
-  - exclusions made before monitoring started apply to every live window's cues;
+  - ~~exclusions made before monitoring started apply to every live window's cues;~~ (superseded 2026-12-26: listening clears them, ADR-0017 "Listen live")
   - with an excluded series, `E-STREAM` is silent and a configured `E-ALARM` sounds and names the series.

@@ -200,7 +200,7 @@ impl App {
     }
 
     /// The marks the profile layers prefer, if any.
-    fn preferred_marks(&self) -> Option<MarkPreference> {
+    pub(super) fn preferred_marks(&self) -> Option<MarkPreference> {
         let active = self.active_profile();
         let project = self.project_profile();
         profile::sound(active.as_ref(), project.as_ref())

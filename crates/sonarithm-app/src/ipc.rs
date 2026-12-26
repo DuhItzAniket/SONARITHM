@@ -91,6 +91,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("stream_set", "streams"),
     ("stream_stop", "streams"),
     ("stream_list", "streams"),
+    ("stream_fields", "stream_fields"),
     ("live_start", "transport"),
     ("live_stop", "transport"),
     ("profile_list", "profiles"),
@@ -102,6 +103,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("profile_flip_polarity", "compile"),
     ("settings_effective", "effective"),
     ("spec_quick", "spec"),
+    ("spec_live", "spec"),
     ("corrections_get", "corrections"),
     ("corrections_apply", "corrections"),
     ("corrections_export", "corrections"),
@@ -214,6 +216,12 @@ pub enum Request {
     /// [`Reply::SpecEffective`].
     SpecEffective,
     /// Compiles the session's spec against the open datasets. Replies [`Reply::Compile`].
+    ///
+    /// A spec whose source is a stream is checked against the rows received so far, and
+    /// listening goes on with the spec it started with: the change is heard once listening
+    /// stops and starts again. Before any row has come there is nothing to check it against,
+    /// so the report is `ok` with no `score` ("Listen live", approved by the coordinator on
+    /// 2026-12-26).
     /// Compiling never starts playback (A11Y-15).
     Compile,
     /// The authoritative transport state. Replies [`Reply::Transport`].
@@ -405,16 +413,33 @@ pub enum Request {
     },
     /// The open streams. Replies [`Reply::Streams`].
     StreamList,
+    /// What a stream's rows hold, for the setup of listening: its fields, how fast rows
+    /// come, and a suggested first sound. Read from the rows kept now; it opens and changes
+    /// nothing. Before the first row the reply has no fields. Replies
+    /// [`Reply::StreamFields`]. Added in protocol 1 ("Listen live"; additive, approved by the
+    /// coordinator on 2026-12-26).
+    StreamFields {
+        /// The stream's ID.
+        id: String,
+    },
     /// Plays an open stream live through the session's spec, whose source must be a
     /// stream (B06-T07). About once a second the newest window is compiled and swapped in;
     /// playback follows about 2 s behind the newest data and never stops at a window's
-    /// end. Nothing sounds until `transport_play` (A11Y-15). Replies [`Reply::Transport`].
+    /// end. The Score that was loaded is unloaded at once, so nothing of it can sound as if
+    /// it were the stream. Another stream's listening ends. Replies [`Reply::Transport`].
     LiveStart {
         /// The stream's ID.
         stream: String,
+        /// Whether to play as soon as the first window comes: the user pressed "Listen
+        /// live", which is the command that starts the sound (A11Y-15). Until then the
+        /// transport is `playing` with `liveWaiting`, so Pause, Stop and Stop all audio
+        /// cancel it. Without it nothing sounds until `transport_play`. Added in protocol 1
+        /// ("Listen live"; additive, approved by the coordinator on 2026-12-26).
+        #[serde(default)]
+        play: bool,
     },
-    /// Stops following the stream; playback pauses on the last window. Replies
-    /// [`Reply::Transport`].
+    /// Stops listening: the last window is unloaded, and the stream's connection stays open.
+    /// `transport_stop` does the same while listening. Replies [`Reply::Transport`].
     LiveStop,
     /// The profiles: the presets, the user's, and the project's (ADR-0020). Replies
     /// [`Reply::Profiles`].
@@ -471,6 +496,21 @@ pub enum Request {
         x: Option<String>,
         /// The y field.
         y: String,
+    },
+    /// A spec that plays an open stream, set as one undoable edit, as `spec_quick` is for a
+    /// dataset. It replaces the session's spec, or with no `sound` changes only its data
+    /// source. The source names no folder, user name, password or query (AGENTS rule 9),
+    /// because `live_start` takes the stream by its ID. A mode it changes is not announced:
+    /// listening says itself what starts. It neither compiles nor plays. Replies
+    /// [`Reply::Spec`]. Added in protocol 1 ("Listen live"; additive, approved by the
+    /// coordinator on 2026-12-26).
+    SpecLive {
+        /// The stream's ID.
+        stream: String,
+        /// What to hear. `null` keeps the sound of the session's spec, which must play a
+        /// stream already, and changes only which stream it reads: a reopened project whose
+        /// stream now has another address (`SNR-APP-073` otherwise).
+        sound: Option<LiveSound>,
     },
     /// The corrections of a dataset opened from a chart (C02-T06, RFC-0005). Replies
     /// [`Reply::Corrections`].
@@ -828,6 +868,7 @@ impl Request {
             Self::StreamSet { .. } => "stream_set",
             Self::StreamStop { .. } => "stream_stop",
             Self::StreamList => "stream_list",
+            Self::StreamFields { .. } => "stream_fields",
             Self::LiveStart { .. } => "live_start",
             Self::LiveStop => "live_stop",
             Self::ProfileList => "profile_list",
@@ -839,6 +880,7 @@ impl Request {
             Self::ProfileFlipPolarity { .. } => "profile_flip_polarity",
             Self::SettingsEffective => "settings_effective",
             Self::SpecQuick { .. } => "spec_quick",
+            Self::SpecLive { .. } => "spec_live",
             Self::CorrectionsGet { .. } => "corrections_get",
             Self::CorrectionsApply { .. } => "corrections_apply",
             Self::CorrectionsExport { .. } => "corrections_export",
@@ -1058,6 +1100,8 @@ pub enum Reply {
         /// In the order they were opened.
         streams: Vec<StreamInfo>,
     },
+    /// What a stream's rows hold.
+    StreamFields(StreamFieldsInfo),
     /// The profiles.
     Profiles {
         /// Presets first, then the user's by ID, then the project's.
@@ -1292,7 +1336,8 @@ pub enum Event {
     /// Text for the announcer (08 §4), in the order it may be spoken.
     Announcement(AnnouncementInfo),
     /// A live window did not compile (`SNR-APP-074`); playback goes on with the last one
-    /// that did. Sent once per distinct problem.
+    /// that did. Sent once per distinct problem. Also a warning about the spec when listening
+    /// starts, sent once: that it has no window (`SNR-SPEC-049`).
     LiveNotice {
         /// What happened.
         error: IpcError,
@@ -1780,16 +1825,107 @@ pub struct StreamInfo {
     pub id: String,
     /// The transport.
     pub transport: String,
-    /// What it connects to: a URL, a port, or a file name.
+    /// What it connects to: a URL without its user name, password and query, a port, or a
+    /// file name. It is shown, spoken and saved with a project, and a query can hold a
+    /// token (AGENTS rule 9; since 2026-12-26 for the query). The consent prompt's offer
+    /// still shows the query: there the user checks what will be opened.
     pub target: String,
+    /// The MQTT topic, if any: two streams of one broker differ only by it. Added in
+    /// protocol 1, as `playable` and `quiet` (additive, approved by the coordinator on
+    /// 2026-12-26).
+    pub topic: Option<String>,
     /// The connection.
     pub connection: StreamConnection,
     /// Whether its notices are spoken, waiting or logged only.
     pub notices: StreamNotices,
     /// Messages received.
     pub received: u64,
-    /// Messages dropped because they did not fit the schema.
+    /// Messages dropped because they did not fit the schema, and lines that could not be
+    /// read.
     pub invalid: u64,
+    /// Rows kept although something in them did not fit a followed file's columns: a value
+    /// is missing, a short row was filled up or extra fields were left out. Added in
+    /// protocol 1 (additive, approved by the coordinator on 2026-12-26).
+    pub repaired: u64,
+    /// Whether the session's spec plays this stream, so `live_start` can start with no
+    /// setup: its source is a stream with this transport, target and topic, and its pace
+    /// has a fixed place for new rows.
+    pub playable: bool,
+    /// Whether it is connected but no row has come for a while: three times the usual gap
+    /// between its rows, from 10 seconds to 5 minutes (a proposal), or 10 seconds while that
+    /// gap is not known. Never while it is paused or its connection is
+    /// lost: `connection` says that.
+    pub quiet: bool,
+}
+
+/// What a stream's rows hold (`stream_fields`), from the rows kept now.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct StreamFieldsInfo {
+    /// The stream's ID.
+    pub id: String,
+    /// The rows kept now; 0 until the first one has come.
+    pub rows: u64,
+    /// How many rows come each second, over the time they have been coming; `None` until
+    /// that can be measured. The spec's pace follows it for a stream without a time field.
+    pub rows_per_s: Option<f64>,
+    /// The fields, in the order of the stream's columns; empty until the first row.
+    pub fields: Vec<StreamFieldInfo>,
+    /// What the setup starts with. `None` when no field has numbers, and until rows have
+    /// come long enough to tell how fast and which field is the time: about 2 seconds, at
+    /// most 10 after the first row. A setup that fills its fields once waits for it.
+    pub suggested: Option<LiveSound>,
+}
+
+/// A field of a stream's rows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct StreamFieldInfo {
+    /// Its name.
+    pub name: String,
+    /// What it holds. Only numbers can be heard.
+    pub kind: StreamFieldKind,
+    /// Its smallest and largest finite value so far; `None` for a field without one.
+    pub range: Option<[f64; 2]>,
+    /// The lowest and highest value to start with when this field is heard: `range`,
+    /// rounded outwards, and never empty. `None` when `range` is.
+    pub domain: Option<[f64; 2]>,
+    /// Whether it can be the time: numbers in seconds that only rise, about one for each
+    /// second in which rows come. Milliseconds and dates as text cannot: the spec's
+    /// `window` reads numbers as seconds.
+    pub time: bool,
+}
+
+/// What a field of a stream holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum StreamFieldKind {
+    /// Numbers.
+    Number,
+    /// Text, dates written as text among it.
+    Text,
+    /// True or false.
+    Boolean,
+}
+
+/// What to hear of a stream (`spec_live`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveSound {
+    /// The field to hear, as pitch.
+    pub y: String,
+    /// The field with the time in seconds; `None` plays the rows as they arrive, at the
+    /// rate they have been coming.
+    pub time: Option<String>,
+    /// The lowest and highest value, as numbers. It is always written into the spec, so a
+    /// value keeps its pitch from one window to the next. Values outside sound at the
+    /// nearest end.
+    pub domain: [f64; 2],
+    /// Whether unusual values also chime (the `outliers` detector).
+    pub events: bool,
 }
 
 /// Where a stream's connection is.
@@ -2305,7 +2441,8 @@ pub struct ConceptInfo {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct CompileReport {
-    /// Whether a Score was produced. When `false`, the previous Score stays loaded.
+    /// Whether the spec compiled. When `false`, the previous Score stays loaded. A spec that
+    /// plays a stream is `ok` with no `score` until the stream has rows to compile.
     pub ok: bool,
     /// Every diagnostic, applied defaults included.
     pub diagnostics: Vec<DiagnosticInfo>,
@@ -2402,6 +2539,10 @@ pub struct LoopSpan {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one state, as the UI reads them"
+)]
 pub struct TransportState {
     /// Stopped, playing or paused.
     pub status: PlaybackStatus,
@@ -2423,6 +2564,13 @@ pub struct TransportState {
     /// (scrubbing, B06-T06) can stay inside it; `None` otherwise. Added in protocol 1
     /// (additive, approved by the coordinator on 2026-11-28).
     pub live_band: Option<LiveBand>,
+    /// The ID of the stream listened to; `None` unless `live`. Added in protocol 1, as
+    /// `liveWaiting` ("Listen live"; additive, approved by the coordinator on 2026-12-26).
+    pub live_stream: Option<String>,
+    /// While live, whether no window has come yet, so there is nothing to hear and `loaded`
+    /// is `false`. With `status` `playing` the sound starts by itself when the first one
+    /// comes; Pause, Stop and Stop all audio cancel that (A11Y-15).
+    pub live_waiting: bool,
     /// Underruns the output reported since the session started (PB-02, PB-11).
     pub xruns: u64,
     /// Sonification is off (B03-T09): the output is silent until it is turned on again.
@@ -2693,6 +2841,8 @@ mod tests {
             device: None,
             live: false,
             live_band: None,
+            live_stream: None,
+            live_waiting: false,
             xruns: 0,
             muted: false,
             excluded_tracks: Vec::new(),

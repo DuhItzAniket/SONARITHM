@@ -202,6 +202,17 @@ Design rules:
 6. **Equivalents.** Events appear as visual markers and in the announcement log (A11Y-24).
 7. **Validation.** The default soundscape is a B06 deliverable, evaluated with users and recorded as a finding before it becomes a default.
 
+**The first sound of a live stream** (`spec_live`, [ADR-0017](../decisions/0017-ipc-protocol-v1.md) "Listen live"). All values are proposals until the listening check (HP-21):
+
+| Setting | Value | Why |
+|---|---|---|
+| Mode | Monitoring | Section 2; ticks, reference tone and legend are off |
+| Domain | Always written: the range seen, rounded outwards | Otherwise the scale is fitted to each window, and the same value changes pitch about once a second |
+| Pace | 1 second per second of the time field, else the measured rate of the rows | A fixed pace runs dry or falls behind |
+| Mark | The profile's preference (SDR-38), else tones up to 8 rows per second and a glide above | SDR-19 |
+| Window | 30 seconds | Bounds what each compile reads |
+| Unusual values | No chime until the person asks (the `outliers` detector) | Rule 4 |
+
 ## 11. Comfort and fatigue
 
 The comfort budget is an inference, not a validated standard (SDR-39, INFER). No validated psychoacoustic thresholds for long sonification sessions and no longitudinal fatigue study were found ([notes 02 §3](../research/notes/02-theory-perception.md)).
