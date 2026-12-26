@@ -1608,6 +1608,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** 08 §4; keyboard §5.5; OD-30; B07-T11
 - **Papers:** none yet
 
+### F-235 · Saving one preference undid others, because the dialog saved the copy of all settings it had read when it opened
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 (B01-T08, B03-T09 and B03-T10 code) · **Type:** accessibility · **Status:** resolved
+- **Statement:** `settings_set` replaces every setting. Every control of Preferences sent the copy read when the dialog opened, with its own change. Braille turned on in the same dialog, which goes through `modality_toggle`, was therefore turned off again by the next change of the volume, and the switch still showed it as on. Shift+B read the settings first, but a toggle pressed while it waited was undone too. No test changed two settings in one dialog.
+- **Fix:** one function in the UI writes the settings: it reads them, changes one value and saves, and the UI's commands that change settings run one after another. The protocol did not change. This relies on the UI being the only client that writes settings; a second one would need a request that changes a single setting.
+- **Evidence:** `apps/desktop/e2e/settings.spec.ts`: 12 tests, one for each saving control, the reported case and Shift+B; all failed before the fix. `apps/desktop/test/settings.test.ts` also checks that nothing else in the UI sends `settings_set`.
+- **Evidence level / confidence:** EV-B / Strong for the UI with the mock host; not run in the real app
+- **Affects:** 09 (Preferences); A11Y-10
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)

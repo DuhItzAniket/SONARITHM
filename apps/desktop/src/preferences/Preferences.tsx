@@ -24,7 +24,8 @@ import { useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import { KeyboardPreferences } from "./KeyboardPreferences.tsx";
 import styles from "./preferences.module.css";
-import { settingsOf } from "./settings.ts";
+import type { SettingsChange } from "./settings.ts";
+import { changeSettings, inTurn, settingsOf } from "./settings.ts";
 
 /** The key of the "System default" device option. */
 const SYSTEM_DEFAULT = "system-default";
@@ -45,7 +46,8 @@ const GPU_CHOOSABLE = navigator.userAgent.includes("Windows");
  * Preferences (B01-T08), opened by `app.preferences` (Ctrl+Comma, Cmd+Comma). The Audio
  * section picks the output device (`devices_list`, `device_select`) and sets the
  * sonification volume, which is SONARITHM's own level and never the system volume (A11Y-15).
- * Rust owns both values (09 §3): the dialog shows what the app core reports.
+ * Rust owns both values (09 §3): the dialog shows what the app core reports, and saves only
+ * the setting the person changed ({@link changeSettings}).
  */
 export function Preferences({
   client,
@@ -103,8 +105,9 @@ export function Preferences({
       return;
     }
     const id = key === SYSTEM_DEFAULT ? null : key;
-    client
-      .call({ command: "device_select", args: { id } })
+    inTurn(client, () =>
+      client.call({ command: "device_select", args: { id } }),
+    )
       .then(() => client.call({ command: "settings_get" }))
       .then(
         (current) => {
@@ -114,17 +117,26 @@ export function Preferences({
       );
   };
 
-  const saveVolume = (volumeDb: number) => {
-    if (client === null || settings === null) {
+  /** Saves one change over the current settings, then shows what was saved. */
+  const save = (change: SettingsChange, then?: (saved: Settings) => void) => {
+    if (client === null) {
       return;
     }
-    const next = { ...settings, audio: { ...settings.audio, volumeDb } };
-    client.call({ command: "settings_set", args: { settings: next } }).then(
+    changeSettings(client, change).then(
       (saved) => {
-        setSettings(settingsOf(saved));
-        setVolume(saved.audio.volumeDb);
+        setSettings(saved);
+        then?.(saved);
       },
       () => undefined,
+    );
+  };
+
+  const saveVolume = (volumeDb: number) => {
+    save(
+      (current) => ({ ...current, audio: { ...current.audio, volumeDb } }),
+      (saved) => {
+        setVolume(saved.audio.volumeDb);
+      },
     );
   };
 
@@ -144,41 +156,28 @@ export function Preferences({
    * device ID stays in the local settings file only (rule 9).
    */
   const saveLatency = (milliseconds: number) => {
-    if (client === null || settings === null || latencyDevice === null) {
+    if (latencyDevice === null) {
       return;
     }
-    const latencies = { ...settings.audio.calibratedLatencyS };
-    if (Number.isNaN(milliseconds)) {
-      Reflect.deleteProperty(latencies, latencyDevice);
-    } else {
-      latencies[latencyDevice] = milliseconds / 1000;
-    }
-    const next: Settings = {
-      ...settings,
-      audio: { ...settings.audio, calibratedLatencyS: latencies },
-    };
-    client.call({ command: "settings_set", args: { settings: next } }).then(
-      (saved) => {
-        setSettings(settingsOf(saved));
-      },
-      () => undefined,
-    );
+    save((current) => {
+      const latencies = { ...current.audio.calibratedLatencyS };
+      if (Number.isNaN(milliseconds)) {
+        Reflect.deleteProperty(latencies, latencyDevice);
+      } else {
+        latencies[latencyDevice] = milliseconds / 1000;
+      }
+      return {
+        ...current,
+        audio: { ...current.audio, calibratedLatencyS: latencies },
+      };
+    });
   };
 
   const saveGpu = (highPerformance: boolean) => {
-    if (client === null || settings === null) {
-      return;
-    }
-    const next: Settings = {
-      ...settings,
+    save((current) => ({
+      ...current,
       gpu: highPerformance ? "highPerformance" : "default",
-    };
-    client.call({ command: "settings_set", args: { settings: next } }).then(
-      (saved) => {
-        setSettings(settingsOf(saved));
-      },
-      () => undefined,
-    );
+    }));
   };
 
   /**
@@ -186,17 +185,12 @@ export function Preferences({
    * a list that opens while typing interrupts speech (INFER, OD-30).
    */
   const saveAutoComplete = (autoComplete: boolean) => {
-    if (client === null || settings === null) {
-      return;
-    }
-    const next: Settings = { ...settings, editor: { autoComplete } };
-    client.call({ command: "settings_set", args: { settings: next } }).then(
-      (saved) => {
-        const current = settingsOf(saved);
-        setSettings(current);
-        onSaved?.(current);
-      },
-      () => undefined,
+    save(
+      (current) => ({
+        ...current,
+        editor: { ...current.editor, autoComplete },
+      }),
+      onSaved,
     );
   };
 
@@ -296,17 +290,18 @@ export function Preferences({
               isSelected={braille}
               isDisabled={client === null}
               onChange={() => {
-                client
-                  ?.call({
+                if (client === null) return;
+                inTurn(client, () =>
+                  client.call({
                     command: "modality_toggle",
                     args: { modality: "braille" },
-                  })
-                  .then(
-                    (reply) => {
-                      onEffective?.(reply.settings);
-                    },
-                    () => undefined,
-                  );
+                  }),
+                ).then(
+                  (reply) => {
+                    onEffective?.(reply.settings);
+                  },
+                  () => undefined,
+                );
               }}
             >
               {t.format("ui-braille-output")}
@@ -321,35 +316,20 @@ export function Preferences({
               step={1}
               isDisabled={settings === null}
               onChange={(value) => {
-                if (settings === null) return;
                 const cells = Number.isFinite(value) ? value : null;
-                const next: Settings = {
-                  ...settings,
-                  braille: { ...settings.braille, cells },
-                };
-                client
-                  ?.call({ command: "settings_set", args: { settings: next } })
-                  .then(
-                    (saved) => {
-                      setSettings(settingsOf(saved));
-                    },
-                    () => undefined,
-                  );
+                save((current) => ({
+                  ...current,
+                  braille: { ...current.braille, cells },
+                }));
               }}
             />
           </section>
           <KeyboardPreferences
             settings={settings}
-            onChange={(next) => {
-              client
-                ?.call({ command: "settings_set", args: { settings: next } })
-                .then(
-                  (saved) => {
-                    setSettings(settingsOf(saved));
-                    onKeysChange?.();
-                  },
-                  () => undefined,
-                );
+            onChange={(change) => {
+              save(change, () => {
+                onKeysChange?.();
+              });
             }}
           />
           <section
