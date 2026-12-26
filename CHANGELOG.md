@@ -87,6 +87,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- A CSV file or spreadsheet without a header keeps its first row when that row has a decimal above whole numbers, such as `3.5` above `4` (F-256). Before, the row was taken for column names. A header made of decimals above whole numbers is now read as data; set `header` if you read the file through the Rust API.
 - Every question of the explorer's query menu is answered at every level of the chart, and one without an answer says why. Before, "Maximum" on the dataset could end in silence.
 - Dates are shown as dates in the explorer's position, on the plot's axis and in its shown range, and "Go to x" takes a date such as 2026-01-31. Before, 1 January 2026 was "20454". Years are written "1980", not "1,980".
 - "Choose what to hear" now says that it changes the mode, before and after, when it replaces a spec in Presentation or Monitoring mode. Before, the mode went back to Analysis without a word.

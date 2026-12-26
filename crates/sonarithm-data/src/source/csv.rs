@@ -545,6 +545,21 @@ mod tests {
         assert_eq!(first.as_primitive::<Int64Type>().value(0), 1);
     }
 
+    /// F-256: a decimal above whole numbers is a value, so the first row is not lost.
+    #[test]
+    fn f_256_a_first_row_with_a_decimal_above_whole_numbers_is_data() {
+        let (table, _) = read("2026-12-26,ok,3.5\n2026-12-27,ok,4\n2026-12-28,ok,5\n");
+        assert_eq!(table.num_rows(), 3);
+        assert_eq!(
+            types(&table),
+            [DataType::Date32, DataType::Utf8, DataType::Float64]
+        );
+        assert_eq!(table.schema().field(2).name(), "column_3");
+        // Words above whole numbers are still names.
+        let (table, _) = read("day,state,temp\n2026-12-27,ok,4\n");
+        assert_eq!(table.schema().field(2).name(), "temp");
+    }
+
     #[test]
     fn ragged_rows_preambles_and_renamed_columns_are_reported() {
         let (table, codes) = read("Monthly report\nx,,x\n1,2,3\n4,5\n6,7,8,9\n");
