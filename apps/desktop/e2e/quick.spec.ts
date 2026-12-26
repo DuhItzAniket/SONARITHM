@@ -394,7 +394,7 @@ test("columns_are_offered_and_said_by_the_names_the_file_gives_them", async ({
     await expect(value).toBeFocused();
     await expect(make(page)).toHaveAccessibleDescription(
       new RegExp(
-        `^Plays ${name.replace(/[()]/g, "\\$&")} along time, from rooms`,
+        `^Plays ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} along time, from rooms`,
       ),
     );
     for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
