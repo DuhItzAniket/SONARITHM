@@ -115,7 +115,7 @@ export const EVENT_CHANNELS = {
 } as const;
 
 /** The commands whose reply is a binary view (ADR-0017 §6). */
-export const BINARY_COMMANDS = ["view_get", "table_page"] as const;
+export const BINARY_COMMANDS = ["view_get", "table_page", "playhead_map"] as const;
 
 /** The reply each JSON command gives, as a type. */
 export type ReplyKinds = typeof REPLY_KINDS;
@@ -138,7 +138,7 @@ export type ReplyFor<C extends JsonCommand> = Extract<Reply, { reply: ReplyKinds
 /** The binary view layout (ADR-0017 §6); see crates/sonarithm-app/src/ipc/binary.rs. */
 export const BINARY = {
   magic: "SNRV",
-  headerVersion: 1,
+  headerVersion: 2,
   headerBytes: 32,
   columnEntryBytes: 16,
   align: 8,
@@ -161,6 +161,7 @@ export const BINARY = {
     m4Tile: 1,
     lttbTile: 2,
     tablePage: 3,
+    playheadMap: 4,
   },
   dataType: {
     f64: 1,
@@ -634,7 +635,27 @@ limit: number,
 /**
  * The order; by default the table's.
  */
-sort: TableSort | null, } };
+sort: TableSort | null, } } | { "command": "playhead_map", "args": { 
+/**
+ * The dataset's ID.
+ */
+dataset: string, 
+/**
+ * The plot's x field.
+ */
+x: string, 
+/**
+ * The plot's y field: the series that plays it, else the first that is heard.
+ */
+y: string, 
+/**
+ * The x range drawn; by default all of x.
+ */
+range: ViewRange | null, 
+/**
+ * The plot's width in device pixels: at most two points are kept per pixel column.
+ */
+pxWidth: number, } };
 
 /**
  * A successful reply.

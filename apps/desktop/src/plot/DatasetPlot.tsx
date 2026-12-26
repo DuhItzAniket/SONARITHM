@@ -4,7 +4,7 @@
 import type { Client, CursorState, DatasetSummary } from "@sonarithm/ipc";
 import { isValid, readView } from "@sonarithm/ipc";
 import { Button, Toolbar } from "@sonarithm/ui";
-import type { PlotCursor } from "@sonarithm/viz";
+import type { PlotCursor, PlotSeries } from "@sonarithm/viz";
 import { Plot } from "@sonarithm/viz";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -12,7 +12,9 @@ import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useCommand } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import { headingOf } from "../table/paging.ts";
+import type { PlayheadSource } from "../transport/playhead.ts";
 import { axesOf, nearest } from "./axes.ts";
+import { usePlayheadPath } from "./usePlayheadPath.ts";
 import type { Range } from "./zoom.ts";
 import { isFull, pan, zoom } from "./zoom.ts";
 import styles from "./plot.module.css";
@@ -54,6 +56,10 @@ function valueAt(
  * keyboard (Ctrl+Plus, Ctrl+Minus, Ctrl+0) and the palette. Zooming centres on the cursor
  * when it is in view. The shown range is visible text, and announced politely when it
  * changes.
+ *
+ * The playhead (B04-T04) stands at the x value that is heard. The app core says which that
+ * is, and when it cannot, because these data are not what plays, there is none. It is not
+ * announced: Pause and the readout say where playback is.
  */
 export function DatasetPlot({
   client,
@@ -61,6 +67,8 @@ export function DatasetPlot({
   cursor,
   highlight,
   announcer,
+  playhead,
+  heard,
 }: {
   readonly client: Client;
   readonly dataset: DatasetSummary;
@@ -68,6 +76,9 @@ export function DatasetPlot({
   /** Show the cursor's crosshair: the effective visual modality (V, B03-T09). */
   readonly highlight: boolean;
   readonly announcer: RoutedAnnouncer;
+  readonly playhead: PlayheadSource;
+  /** Names what is heard: a new value means that the data play at other times. */
+  readonly heard: string;
 }) {
   const t = useLocalizer();
   const axes = useMemo(() => axesOf(dataset), [dataset]);
@@ -184,6 +195,31 @@ export function DatasetPlot({
     };
   }, [client, dataset, axes, cursorRow, index, tile, fetched]);
 
+  const wanted = useMemo(
+    () =>
+      axes === null || width === 0
+        ? null
+        : {
+            dataset,
+            x: axes.x.name,
+            y: axes.y.name,
+            range: view,
+            pxWidth: width,
+          },
+    [dataset, axes, view, width],
+  );
+  const path = usePlayheadPath(client, wanted, heard);
+  const head = useMemo(
+    () => (path === null ? null : { ...playhead, path }),
+    [playhead, path],
+  );
+  // The same object while the data are the same: a new one draws the whole plot again.
+  const label = axes === null ? "" : headingOf(t, axes.y);
+  const series = useMemo<readonly PlotSeries[]>(
+    () => (tile === null ? [] : [{ label, values: tile.y }]),
+    [tile, label],
+  );
+
   const point: PlotCursor | null =
     cursorRow === null || tile === null
       ? null
@@ -235,7 +271,6 @@ export function DatasetPlot({
   if (axes === null) {
     return <p className={styles.status}>{t.format("ui-plot-no-fields")}</p>;
   }
-  const label = headingOf(t, axes.y);
   const whole = view === null;
   return (
     <div ref={box} className={styles.plot}>
@@ -292,9 +327,10 @@ export function DatasetPlot({
             }),
           }}
           x={tile.x}
-          series={[{ label, values: tile.y }]}
+          series={series}
           height={HEIGHT}
           cursor={highlight ? point : null}
+          playhead={highlight ? head : null}
           onZoom={show}
           onPick={(value) => {
             const at = nearest(tile.x, value);

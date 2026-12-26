@@ -63,6 +63,8 @@ let transport: TransportState = {
 
 function reply(next: TransportState) {
   transport = next;
+  // As the app core: every change sends an anchor too (09, "Clock anchors").
+  sendClock();
   return { reply: "transport" as const, ...next };
 }
 
@@ -609,6 +611,30 @@ function viewTile(
       { name: "row", dataType: "i64", values: rows.map((r) => BigInt(r)) },
       { name: "x", dataType: "f64", values: rows.map((r) => r / 10) },
       { name: "y", dataType: "f64", values: rows.map((r) => valueOn(id, r)) },
+    ],
+  });
+}
+
+/**
+ * `playhead_map` for the mock's one Score: every row of the dataset in turn over the whole
+ * Score, or the path a test set. No rows when nothing is loaded or a stream is heard.
+ */
+let path: { readonly t: number[]; readonly x: number[] } | null = null;
+function playheadMap(): ArrayBuffer {
+  const total = dataset?.rows ?? 0;
+  const heard = transport.loaded && !transport.live && total > 0;
+  const { t, x } = heard
+    ? (path ?? {
+        t: [0, transport.durationS],
+        x: [0, (total - 1) / 10],
+      })
+    : { t: [], x: [] };
+  return encodeView({
+    kind: 4,
+    generation: 1,
+    columns: [
+      { name: "t", dataType: "f64", values: t },
+      { name: "x", dataType: "f64", values: x },
     ],
   });
 }
@@ -1643,6 +1669,7 @@ const host = createMockTransport(handlers, {
             request.args.range,
           )
         : new ArrayBuffer(0),
+    playhead_map: playheadMap,
   },
 });
 
@@ -1802,6 +1829,10 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
    */
   undoCorrection() {
     void spec.handlers.history_undo?.({ command: "history_undo" });
+  },
+  /** Which x value plays when, from the next `playhead_map` on; `null` for an even one. */
+  setPath(next: { t: number[]; x: number[] } | null) {
+    path = next;
   },
   /** Starts (`true`) or stops live monitoring, as `live_start` and `live_stop` do. */
   monitor(on: boolean) {

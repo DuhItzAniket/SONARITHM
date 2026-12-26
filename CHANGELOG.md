@@ -10,6 +10,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Added
 
+- The playhead in the plot: a solid line at the data that is heard, also when the values are unevenly spaced. It is not there when the sound is of other data or of a live stream.
 - A spec whose configured alarm can never sound, because `analysis.detect` does not name its detector, now warns (`SNR-SPEC-048`).
 - Theme: Preferences › Display lets you choose Light, Dark, High contrast light, High contrast dark or the same as the system. It changes at once and is kept. A Windows contrast theme always wins.
 - Playback speed: the transport toolbar has a Speed menu, from 0.25 to 4 times normal, and the chart explorer has Shift+Up and Shift+Down. The pitch stays the same, except for audified data, which plays higher when faster. While a live stream is heard, the speed cannot be changed, and the button says so.

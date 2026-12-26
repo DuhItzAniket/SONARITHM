@@ -41,6 +41,7 @@ mod functions;
 mod modalities;
 mod mode;
 mod nav;
+mod playhead;
 mod points;
 mod profiles;
 mod projects;
@@ -205,6 +206,9 @@ pub struct App {
     /// The live worker while playback follows a stream (B06-T07).
     live: Option<crate::live::LiveWorker>,
     next_live: u64,
+    /// Whether the transport was given to a live stream since [`App::load_playback`]: its
+    /// Score is then a window of the stream, also after `live_stop`, and not `compiled`.
+    live_heard: bool,
     /// The one cursor (B04-T06).
     cursor: cursor::CursorModel,
     // Dropped in this order: the live worker and jobs stop before the transport.
@@ -283,6 +287,7 @@ impl App {
             autosaves,
             live: None,
             next_live: 1,
+            live_heard: false,
             cursor: cursor::CursorModel::default(),
             jobs,
             transport,
@@ -341,7 +346,8 @@ impl App {
             | Request::DatasetRelinkCheck { .. }
             | Request::DatasetRelink { .. }
             | Request::ViewGet { .. }
-            | Request::TablePage { .. }) => self.datasets_request(request),
+            | Request::TablePage { .. }
+            | Request::PlayheadMap { .. }) => self.datasets_request(request),
             Request::SpecGet => Ok(self.spec_get()),
             Request::SpecSet { text } => self.edit(|app| app.spec_set(text)),
             Request::SpecApply { patch, label } => self.edit(|app| app.spec_apply(&patch, label)),
@@ -552,6 +558,7 @@ impl App {
         self.next_live += 1;
         let feed = self.transport.feed(session);
         let state = self.transport.live(Some(session))?;
+        self.live_heard = true;
         // The explorer's filters apply to live windows too (B03-T09): the series they took
         // out before monitoring started stay out of every window. They cannot change while
         // it runs, so the worker gets the tracks the transport reports as left out.
@@ -640,8 +647,8 @@ impl App {
             .ok()
     }
 
-    /// Runs a command whose reply is a binary view (ADR-0017 §6): `view_get` and
-    /// `table_page`.
+    /// Runs a command whose reply is a binary view (ADR-0017 §6): `view_get`, `table_page`
+    /// and `playhead_map`.
     ///
     /// # Errors
     ///
@@ -666,6 +673,13 @@ impl App {
                 limit,
                 sort,
             } => crate::views::page(&self.table(&dataset)?, offset, limit, sort.as_ref()),
+            Request::PlayheadMap {
+                dataset,
+                x,
+                y,
+                range,
+                px_width,
+            } => self.playhead_map(&dataset, &x, &y, range, px_width),
             other => Err(IpcError::new(
                 &codes::BAD_REQUEST,
                 format!("{} replies in JSON; send it with dispatch.", other.name()),

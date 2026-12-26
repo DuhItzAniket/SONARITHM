@@ -123,6 +123,7 @@ const NO_SPEC: SpecSnapshot = {
   revision: 0,
   applied: null,
   session: 0,
+  scores: 0,
   checked: null,
   checking: false,
   effective: null,
@@ -135,6 +136,14 @@ export function useSpecText(store: SpecStore | null): string | null {
   return useSyncExternalStore(
     store?.subscribe ?? noop,
     () => store?.snapshot().text ?? null,
+  );
+}
+
+/** How many Scores the session has made ({@link SpecSnapshot.scores}). */
+export function useScores(store: SpecStore | null): number {
+  return useSyncExternalStore(
+    store?.subscribe ?? noop,
+    () => store?.snapshot().scores ?? 0,
   );
 }
 

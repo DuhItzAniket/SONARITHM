@@ -128,7 +128,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
 
 /// The commands whose reply is a binary view (ADR-0017 §6), sent with
 /// [`crate::App::dispatch_binary`] and the transport's `binary`.
-pub const BINARY_COMMANDS: &[&str] = &["view_get", "table_page"];
+pub const BINARY_COMMANDS: &[&str] = &["view_get", "table_page", "playhead_map"];
 
 /// Every event kind with the channel that carries it ([`Event::channel`]).
 pub const EVENTS: &[(&str, &str)] = &[
@@ -718,6 +718,26 @@ pub enum Request {
         /// The order; by default the table's.
         sort: Option<TableSort>,
     },
+    /// Where the playhead is on a plot of a dataset (B04-T04, ADR-0017 §6): which x value
+    /// plays at which Score time. Binary: a `playheadMap` view with the columns `t` (seconds,
+    /// ascending) and `x`; between two rows the line moves evenly, after the last it stays.
+    /// It has no rows when nothing of the dataset plays, when `x` is not a number or a time,
+    /// and while a live stream is heard: then there is no playhead to show. Ask again after
+    /// each compile. Times are Score time, whatever the playback speed. Added in protocol 1
+    /// (additive, approved by the coordinator on 2026-12-26).
+    PlayheadMap {
+        /// The dataset's ID.
+        dataset: String,
+        /// The plot's x field.
+        x: String,
+        /// The plot's y field: the series that plays it, else the first that is heard.
+        y: String,
+        /// The x range drawn; by default all of x.
+        range: Option<ViewRange>,
+        /// The plot's width in device pixels: at most two points are kept per visit to a pixel
+        /// column.
+        px_width: u32,
+    },
 }
 
 /// An x range for [`Request::ViewGet`], in the x field's units (seconds for times).
@@ -843,6 +863,7 @@ impl Request {
             Self::NavQuery { .. } => "nav_query",
             Self::ViewGet { .. } => "view_get",
             Self::TablePage { .. } => "table_page",
+            Self::PlayheadMap { .. } => "playhead_map",
         }
     }
 }

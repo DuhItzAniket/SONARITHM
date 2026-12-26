@@ -506,13 +506,13 @@ Layout: `crates/sonarithm-app/src/ipc/meters.rs`. TypeScript: the generated `MET
 
 ### 6. Binary views
 
-Bulk responses (`view_get`, `table_page`; B04) are one little-endian buffer: a 32-byte header, a column directory and 8-byte-aligned column data, so the UI makes typed-array views without copying.
+Bulk responses (`view_get`, `table_page`, `playhead_map`; B04) are one little-endian buffer: a 32-byte header, a column directory and 8-byte-aligned column data, so the UI makes typed-array views without copying.
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `SNRV` |
-| 4 | 2 | Header version, `1` |
-| 6 | 2 | Kind: `1` M4 tile, `2` LTTB tile, `3` table page |
+| 4 | 2 | Header version, `2` (`1` before the kind `4`) |
+| 6 | 2 | Kind: `1` M4 tile, `2` LTTB tile, `3` table page, `4` playhead map |
 | 8 | 4 | Column count `c` |
 | 12 | 4 | Reserved, `0` |
 | 16 | 8 | Row count `n` |
@@ -531,6 +531,15 @@ Column names follow the directory, then each column's validity bitmap (if any, `
 | `6` confidence | 4 bytes per row (f32 in `[0, 1]`); null (not applicable) through the validity bitmap |
 
 **Provenance (AGENTS.md rule 7, 03 §4).** A table page of a table that has provenance columns carries them as a `5` column named `__snr_prov` and a `6` column named `__snr_conf`, so the UI can qualify estimates. A table without them is all `exact`, and its pages omit both columns (03 §4 rule 1). Tiles carry no provenance: they are for drawing; the UI reads a point's provenance from its table row.
+
+**The playhead's path (`playhead_map`, B04-T04).** Added 2026-12-26, additive, approved by the coordinator; `PROTOCOL_VERSION` stays 1, and the header version rises to 2 by the rule below.
+
+* **Why.** A clock anchor gives Score time, and a plot's x axis is a field. Rows are placed by their rank, not by their x (07 NUMISONA), so by default the two are not proportional, and only the compile knows which row plays when. A UI that guessed would point at other data than the one heard.
+* `playhead_map { dataset, x, y, range, pxWidth }` replies a view of kind `4` with the columns `t` (f64, Score seconds, ascending) and `x` (f64, in the units `view_get` gives). Between two rows the line moves evenly; before the first it is at the first, and after the last it stays there.
+* **Which series.** The one that plays the field `y`, else the first that is heard. A series that the explorer's filters took out is not heard.
+* **No rows** when there is no true answer: nothing is compiled, the Score plays other data, every series is filtered out, `x` holds categories, or a live stream was given the transport since the last compile (its last window stays loaded after `live_stop`). The plot then shows no playhead. A dataset that is not open is `SNR-APP-002`.
+* **Thinned.** Of consecutive points in one pixel column of `range` only the first and the last are sent, so the line is at most a pixel off. `range` is the shown x range, as for `view_get`; `null` is all of x.
+* **When to ask.** After each compile, and when the shown fields, range or width change. The playback speed changes nothing: times are Score time.
 
 **Readers are strict.** A reader rejects a buffer with another magic, an unknown header version, an unknown view kind or an unknown data-type code, or one that ends early, with `SNR-APP-050` ("not a binary view this version reads"); it never guesses. Adding a data-type code or a view kind, or changing the layout, increments the header version; host and UI ship together, so a mismatch is a development error, as for `PROTOCOL_VERSION`.
 
