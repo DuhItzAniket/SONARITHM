@@ -1866,21 +1866,6 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     if (heldNotices === null) emit({ event: "settings_notice", ...info });
     else heldNotices.push(info);
   },
-  /**
-   * Live sound over data that stay open, on (`true`) and off, for the playhead's tests: the
-   * Score is there again after it. Others listen as a person does (`e2e/live.ts`).
-   */
-  monitor(on: boolean) {
-    transport = {
-      ...transport,
-      loaded: true,
-      live: on,
-      liveStream: on ? "s1" : null,
-      liveWaiting: false,
-      status: on ? "playing" : "paused",
-    };
-    sendClock();
-  },
   /** The points' values the last Play had: those of the last compile (F-246). */
   playedValues(): (number | null)[] | null {
     return played;

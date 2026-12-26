@@ -8,12 +8,12 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { expectNoSeriousViolations } from "./axe.ts";
+import { startListening, stopListening } from "./live.ts";
 
 interface Mock {
   loadScore(durationS: number): void;
   setPath(path: { t: number[]; x: number[] } | null): void;
   moveCursor(row: number, origin: "plot" | "nav"): unknown;
-  monitor(on: boolean): void;
 }
 
 const host = (page: Page) =>
@@ -122,32 +122,31 @@ test("b04_t04_the_playhead_moves_in_silence_also_with_reduced_motion", async ({
 test("b04_t04_there_is_no_playhead_when_these_data_are_not_heard", async ({
   page,
 }) => {
-  const monitor = async (on: boolean, next: typeof UNEVEN) => {
-    await (
-      await host(page)
-    ).evaluate(
-      (mock, [live, path]) => {
-        mock.setPath(path);
-        mock.monitor(live);
-      },
-      [on, next] as const,
-    );
-  };
   await load(page, UNEVEN);
   await expect(head(page)).toBeVisible();
-  // A live stream instead, then a Score of other data: the app core gives no rows.
-  await monitor(true, UNEVEN);
-  await expect(head(page)).toBeHidden();
-  await monitor(false, { t: [], x: [] });
-  await page.waitForTimeout(300);
-  await expect(head(page)).toBeHidden();
-  await monitor(true, UNEVEN);
-  // Unavailable while live, so the page has seen it before it ends.
+  // A live stream instead: the app core gives no rows.
+  await startListening(page);
   await expect(page.getByRole("button", { name: /^Speed:/ })).toHaveAttribute(
     "aria-disabled",
     "true",
   );
-  await monitor(false, UNEVEN);
+  await expect(head(page)).toBeHidden();
+  // Nothing is loaded once listening has ended.
+  await stopListening(page);
+  await expect(head(page)).toBeHidden();
+  // A Score of other data.
+  await load(page, { t: [], x: [] });
+  await expect(page.getByRole("button", { name: "Go to time" })).toBeEnabled();
+  await page.waitForTimeout(300);
+  await expect(head(page)).toBeHidden();
+  // These data again: a plot that is opened asks which x value plays when.
+  await (
+    await host(page)
+  ).evaluate((mock, next) => {
+    mock.setPath(next);
+  }, UNEVEN);
+  await page.getByRole("tab", { name: "Table" }).click();
+  await page.getByRole("tab", { name: "Plot" }).click();
   await expect(head(page)).toBeVisible();
   // Off with the visual modality, as the cursor is (V, B03-T09).
   await page.getByRole("application", { name: /^Chart explorer/ }).focus();
