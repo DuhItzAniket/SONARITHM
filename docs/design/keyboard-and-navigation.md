@@ -444,6 +444,8 @@ While listening: **Play** and **Pause** act on the live sound, before its first 
 
 **Opening a project that plays a stream** never connects (ADR-0012). It says what to do, in one message with "live opened.": "It plays the live stream ws://localhost:8080. To hear it, use "Connect to a live stream…" in the command palette." A file is saved by its name alone, so its message asks for the full path again. A stream that is still connected is named with "Listen live" instead. Play's description says that the project plays a live stream. Save as and the unsaved-changes question say: "Data from the live stream … is not saved, only where it comes from."
 
+**Choosing another sound ends the listening,** whether that sound can be made or not: the app core stops listening for the compile of any spec that is not a stream's. So while a stream is heard, the description of "Make the sound" (§5.15) goes on: "You will stop hearing the live stream." When no sound can be made, the alert says what has changed: "The sound could not be made, and you no longer hear the live stream. The spec was not changed. …"
+
 **With several streams,** `stream.listen` ends the one that is heard, else it goes to the Streams tab; `stream.setUp` asks which. With none, both open the connect dialog.
 
 ## 6. Where am I

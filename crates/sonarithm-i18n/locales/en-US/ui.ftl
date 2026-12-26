@@ -1072,6 +1072,8 @@ ui-quick-summary =
         [yes] Plays { $field } along { $x }, from { $name }. This replaces the project's spec; Undo brings the old spec back.
        *[no] Plays { $field } along { $x }, from { $name }.
     }
+# Added to it while a live stream is heard.
+ui-quick-ends-listening = You will stop hearing the live stream.
 ui-quick-make = Make the sound
 # $duration is the sound's length.
 ui-quick-ready =
@@ -1086,6 +1088,12 @@ ui-quick-failed =
     { $restored ->
         [yes] The sound could not be made, and nothing was changed. { $cause }
        *[no] The sound could not be made. { $cause }
+    }
+# The same when a live stream was heard: the try has ended that.
+ui-quick-failed-ended =
+    { $restored ->
+        [yes] The sound could not be made, and you no longer hear the live stream. The spec was not changed. { $cause }
+       *[no] The sound could not be made, and you no longer hear the live stream. { $cause }
     }
 ui-quick-no-data = No data is open yet. Open a data file or make a new function first.
 ui-quick-no-numbers = Nothing in { $name } can be heard: it has no field with numbers.
