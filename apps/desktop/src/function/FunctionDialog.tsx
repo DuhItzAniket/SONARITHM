@@ -28,6 +28,20 @@ type Check =
   | { readonly ok: true; readonly canonical: string }
   | { readonly ok: false; readonly reason: Reason };
 
+/** Asks the app core how `expr` reads. */
+async function checkOf(client: Client, expr: string): Promise<Check> {
+  const reply = await client.call({
+    command: "function_check",
+    args: { expr, variables: {} },
+  });
+  return reply.ok && reply.canonical !== null
+    ? { ok: true, canonical: reply.canonical }
+    : {
+        ok: false,
+        reason: expressionReason(reply.diagnostics[0]?.message, reply.span),
+      };
+}
+
 /** The number fields, which must hold a finite number before Open samples anything. */
 type NumberKey = "from" | "to" | "samples";
 
@@ -88,27 +102,12 @@ export function FunctionDialog({
     }
     let live = true;
     const timer = window.setTimeout(() => {
-      client
-        .call({ command: "function_check", args: { expr, variables: {} } })
-        .then(
-          (reply) => {
-            if (!live) return;
-            setChecked({
-              expr,
-              result:
-                reply.ok && reply.canonical !== null
-                  ? { ok: true, canonical: reply.canonical }
-                  : {
-                      ok: false,
-                      reason: expressionReason(
-                        reply.diagnostics[0]?.message,
-                        reply.span,
-                      ),
-                    },
-            });
-          },
-          () => undefined,
-        );
+      checkOf(client, expr).then(
+        (result) => {
+          if (live) setChecked({ expr, result });
+        },
+        () => undefined,
+      );
     }, CHECK_DELAY_MS);
     return () => {
       live = false;
@@ -117,15 +116,31 @@ export function FunctionDialog({
   }, [client, expr, isOpen]);
 
   const invalid = check !== null && !check.ok;
-  const reason =
-    check !== null && !check.ok
-      ? "text" in check.reason
-        ? check.reason.text
-        : t.format(check.reason.id, check.reason.args)
+  const reasonOf = (result: Check | null) =>
+    result !== null && !result.ok
+      ? "text" in result.reason
+        ? result.reason.text
+        : t.format(result.reason.id, result.reason.args)
       : undefined;
+  const reason = reasonOf(check);
   // The expression Open last refused: a failure, so it is linked with speech off too.
   const [refused, setRefused] = useState<string | null>(null);
-  const linked = speech || refused === expr;
+  // The field that had the focus when Open refused what it holds. The announcer says why,
+  // and some screen readers also read a focused field's description again when it changes,
+  // so until the focus leaves it the reason is beside the field and only then marks and
+  // describes it (08 §4, F-294).
+  const focused = useRef<"expr" | NumberKey | null>(null);
+  const [spoken, setSpoken] = useState<"expr" | NumberKey | null>(null);
+  const follow = (key: "expr" | NumberKey) => ({
+    onFocus: () => {
+      focused.current = key;
+    },
+    onBlur: () => {
+      focused.current = null;
+      setSpoken(null);
+    },
+  });
+  const linked = (speech || refused === expr) && spoken !== "expr";
   const readsAs =
     check?.ok === true
       ? t.format("ui-function-reads-as", { text: check.canonical })
@@ -137,14 +152,11 @@ export function FunctionDialog({
     to: t.format("ui-function-to"),
     samples: t.format("ui-function-samples"),
   };
+  const neededText = (key: NumberKey) =>
+    t.format("ui-function-number-needed", { name: names[key] });
   const needed = (key: NumberKey) =>
-    missing.has(key)
-      ? {
-          isInvalid: true,
-          errorMessage: t.format("ui-function-number-needed", {
-            name: names[key],
-          }),
-        }
+    missing.has(key) && spoken !== key
+      ? { isInvalid: true, errorMessage: neededText(key) }
       : {};
   const edited = (key: NumberKey) => {
     if (missing.has(key)) {
@@ -156,9 +168,23 @@ export function FunctionDialog({
 
   const open = async (close: () => void) => {
     if (client === null) return;
-    if (reason !== undefined) {
+    // Enter can come before the check of what was typed last. The check is asked for now, so
+    // that its reason comes by the same route, not in an alert and then in the description.
+    let result = check;
+    if (result === null && expr.trim() !== "") {
+      result = await checkOf(client, expr).catch(() => null);
+      if (result !== null) setChecked({ expr, result });
+    }
+    const why = reasonOf(result);
+    if (why !== undefined) {
       setRefused(expr);
-      announcer.announce({ text: reason, assertive: false, error: true });
+      // With speech on, a check that came first is the field's description already.
+      setSpoken(
+        focused.current === "expr" && (check === null || !speech)
+          ? "expr"
+          : null,
+      );
+      announcer.announce({ text: why, assertive: false, error: true });
       return;
     }
     const { from: min, to: max, samples: count } = latest.current;
@@ -168,10 +194,11 @@ export function FunctionDialog({
     );
     if (empty.length > 0) {
       setMissing(new Set(empty));
+      // Only this one's reason is said; another empty field gets its own as before.
+      const first = empty[0] ?? "from";
+      setSpoken(focused.current === first ? first : null);
       announcer.announce({
-        text: t.format("ui-function-number-needed", {
-          name: names[empty[0] ?? "from"],
-        }),
+        text: neededText(first),
         assertive: false,
         error: true,
       });
@@ -205,6 +232,9 @@ export function FunctionDialog({
       onOpenChange={(next) => {
         if (!next) {
           setFailure(null);
+          // A field that goes away with the dialog is not told that it loses the focus.
+          focused.current = null;
+          setSpoken(null);
           onClose();
         }
       }}
@@ -227,8 +257,10 @@ export function FunctionDialog({
             onChange={(next) => {
               // An earlier Open's failure no longer describes what is typed (#498 review).
               setFailure(null);
+              setSpoken(null);
               setExpr(next);
             }}
+            {...follow("expr")}
             isInvalid={linked && invalid}
             // The app core judges the expression; the browser's own validation would
             // stop Enter from reaching the form, so the reason could not be announced.
@@ -256,6 +288,7 @@ export function FunctionDialog({
               value={from}
               validationBehavior="aria"
               {...needed("from")}
+              {...follow("from")}
               onChange={(next) => {
                 setFailure(null);
                 latest.current = { ...latest.current, from: next };
@@ -268,6 +301,7 @@ export function FunctionDialog({
               value={to}
               validationBehavior="aria"
               {...needed("to")}
+              {...follow("to")}
               onChange={(next) => {
                 setFailure(null);
                 latest.current = { ...latest.current, to: next };
@@ -284,6 +318,7 @@ export function FunctionDialog({
             step={1}
             validationBehavior="aria"
             {...needed("samples")}
+            {...follow("samples")}
             onChange={(next) => {
               setFailure(null);
               latest.current = { ...latest.current, samples: next };
@@ -291,6 +326,9 @@ export function FunctionDialog({
               edited("samples");
             }}
           />
+          {spoken !== null && spoken !== "expr" && missing.has(spoken) && (
+            <p className={styles.failure}>{neededText(spoken)}</p>
+          )}
           {failure !== null && (
             <p role="alert" className={styles.failure}>
               {failure}

@@ -373,8 +373,8 @@ function Calibrate({
   }, [state.anchors]);
 
   // The checks in words; said only when a new check changes them, never on every crosshair
-  // step. An anchor added or deleted since the last check is said again at the start of the
-  // checks it changed; the announcer says it once if it still waits.
+  // step. An anchor added or deleted is said by itself, before the check it changes comes;
+  // the announcer joins the two when both still wait, and drops neither (F-294).
   // The lines describe one state: the anchors the last check was asked about, not ones
   // entered since, which the next check describes.
   const lines = checkLines(
@@ -386,23 +386,15 @@ function Calibrate({
   const summary = lines.join(" ");
   const said = useRef<string | null>(null);
   const seen = useRef<typeof checked>(null);
-  const acted = useRef<string | null>(null);
   useEffect(() => {
     if (checked === null || checked === seen.current) return;
     seen.current = checked;
     if (said.current !== null && said.current !== summary) {
-      const action = acted.current;
-      announcer.announce({
-        text: action === null ? summary : `${action} ${summary}`,
-        assertive: false,
-      });
+      announcer.announce({ text: summary, assertive: false });
     }
     said.current = summary;
-    acted.current = null;
   }, [checked, summary, announcer]);
-  /** Says an anchor action now, and keeps it for the checks it changes. */
   const sayAction = (text: string) => {
-    acted.current = text;
     announcer.announce({ text, assertive: false });
   };
 

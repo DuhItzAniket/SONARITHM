@@ -60,6 +60,57 @@ test("a11y_17_announcing_never_moves_focus", async ({ page }) => {
   );
 });
 
+// An open overlay makes the page behind it inert, and what is inert is not in the
+// accessibility tree: a text in the live region alone proves nothing (F-294).
+const OVERLAYS: Readonly<Record<string, (page: Page) => Promise<void>>> = {
+  dialog: async (page) => {
+    await openExport(page);
+  },
+  menu: async (page) => {
+    await page.getByRole("button", { name: "File", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menu")).toBeVisible();
+  },
+  list: async (page) => {
+    await openExport(page);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("listbox")).toBeVisible();
+  },
+};
+
+async function openExport(page: Page): Promise<void> {
+  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
+  await page.keyboard.press(`${mac ? "Meta" : "Control"}+E`);
+  await expect(
+    page.getByRole("dialog").getByRole("button", { name: /Format/ }),
+  ).toBeFocused();
+}
+
+for (const [overlay, open] of Object.entries(OVERLAYS)) {
+  test(`a11y_17_an_announcement_is_not_hidden_behind_an_open_${overlay}`, async ({
+    page,
+  }) => {
+    await open(page);
+    for (const assertiveText of [false, true]) {
+      const text = assertiveText ? "Audio device lost." : "Export finished.";
+      await announce(page, {
+        seq: assertiveText ? 2 : 1,
+        speech: text,
+        display: text,
+        class: "status",
+        assertive: assertiveText,
+      });
+      const region = assertiveText ? assertive(page) : polite(page);
+      await expect(region).toHaveText(text);
+      const hidden = (element: Element) =>
+        element.closest('[inert], [aria-hidden="true"]') !== null;
+      expect(await region.evaluate(hidden)).toBe(false);
+      // The overlay does hide the page, or this would prove nothing.
+      expect(await page.locator("main").evaluate(hidden)).toBe(true);
+    }
+  });
+}
+
 test("announcements reach the log with their display text", async ({
   page,
 }) => {
