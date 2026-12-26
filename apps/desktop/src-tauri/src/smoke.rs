@@ -236,7 +236,8 @@ const BREAKDOWN: usize = 8;
 /// Linux, the resident size on macOS where `ps` gives nothing private (12 §8, decided
 /// 2026-12-06). The working-set totals, which count shared pages once per process, stay in
 /// the report beside it (F-231). The median of the judged total, over every sample of the
-/// run, shows whether the peak lasted. `probeExcluded` marks the reports that leave out the
+/// run, shows whether the peak lasted; `medianIncludesStartUp` says that these start with the
+/// app, before the dataset is open, so it can be below the median of the hold. `probeExcluded` marks the reports that leave out the
 /// process that takes the samples; earlier ones counted it.
 fn memory_report(peaks: &Peaks, rows: usize, hold_seconds: u64) -> serde_json::Value {
     let judged = peaks.judged_peak();
@@ -265,6 +266,7 @@ fn memory_report(peaks: &Peaks, rows: usize, hold_seconds: u64) -> serde_json::V
         "judgedOn": if peaks.total_private.is_some() { "private" } else { "resident" },
         "judgedPeakBytes": judged,
         "judgedMedianBytes": peaks.judged_median(),
+        "medianIncludesStartUp": true,
         "probeExcluded": true,
         "budgetBytes": PB10_BUDGET_BYTES,
         "withinBudget": peaks.samples > 0 && judged <= PB10_BUDGET_BYTES,
@@ -318,6 +320,7 @@ mod tests {
         assert_eq!(report["judgedOn"], "private");
         assert_eq!(report["judgedPeakBytes"], 450_000_000);
         assert_eq!(report["judgedMedianBytes"], 450_000_000);
+        assert_eq!(report["medianIncludesStartUp"], true);
         assert_eq!(report["samples"], 1);
         assert_eq!(report["probeExcluded"], true);
         assert_eq!(report["totalPeakBytes"], 750_000_000);
