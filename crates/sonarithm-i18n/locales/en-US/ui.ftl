@@ -25,6 +25,14 @@ ui-play = Play
 ui-pause = Pause
 ui-stop = Stop
 ui-loop = Loop
+# Beside Play and as its description while there is no compiled sound; also said when Play is
+# pressed. $reason is what is missing: no open data, no spec, or a spec not yet compiled.
+ui-transport-nothing =
+    { $reason ->
+        [no-data] Nothing to play yet. Open a file first.
+        [not-compiled] Nothing to play yet. Apply the spec in the Spec tab first.
+       *[no-spec] Nothing to play yet. Use "Choose what to hear" in the File menu.
+    }
 # Scrubbing without a drag (B06-T06; A11Y-26): steps and a typed time.
 ui-seek-back = Back 5 seconds
 ui-seek-forward = Forward 5 seconds
@@ -35,6 +43,32 @@ ui-go-to-time-note = Seconds, or minutes and seconds such as 1:15, from { $from 
 ui-go-to-time-invalid = Type seconds, or minutes and seconds such as 1:15.
 ui-go-to-time-outside = Choose a time from { $from } to { $to } seconds.
 ui-go-to-time-action = Go
+# The playback speed (FR-050): the button, its menu's items and what is said after a change.
+# The button does not start with "Play", which is another button (WCAG 2.5.3).
+# $speed is how many times as fast as compiled, 0.25 to 4; 1 is the Score as it is.
+ui-speed =
+    { $speed ->
+        [1] Speed: normal
+       *[other] Speed: { $speed } times
+    }
+ui-speed-option =
+    { $speed ->
+        [1] Normal
+       *[other] { $speed } times
+    }
+ui-speed-is =
+    { $speed ->
+        [1] Playback speed normal
+       *[other] Playback speed { $speed } times normal
+    }
+# The heading over the menu's items.
+ui-speed-pitch = Pitch stays the same, except for audified data
+# Faster or Slower at the last step.
+ui-speed-fastest = Playback speed { $speed } times normal, the fastest
+ui-speed-slowest = Playback speed { $speed } times normal, the slowest
+# Why the speed is unavailable: shown beside the button, and said when it is pressed.
+ui-speed-live = The playback speed cannot be changed while a live stream is heard.
+ui-speed-failed = The playback speed could not be changed.
 # Said once after each seek.
 ui-transport-at = At { $seconds } seconds
 # A control's name with its shortcut, for tooltips; $name is the name, $key the binding.
@@ -112,6 +146,17 @@ ui-table-no = no
 # Said after a sort; $field is the column header.
 ui-table-sorted-ascending = Sorted by { $field }, ascending
 ui-table-sorted-descending = Sorted by { $field }, descending
+# The rows asked for could not be read; the table stays where it is. $row is the row the
+# person is on. May be followed by one of the ui-table-unread-* reasons.
+ui-table-rows-unread-on-row = Rows { $from } to { $to } could not be read. You are still on row { $row }.
+# The same when the person is on no row: on a column header, or elsewhere.
+ui-table-rows-unread = Rows { $from } to { $to } could not be read.
+# No rows at all could be read, so there is no table to show; with ui-table-try-again.
+ui-table-unread = The table could not be read.
+ui-table-try-again = Try again
+ui-table-unread-closed = The dataset is no longer open.
+ui-table-unread-provenance = The columns that say where the values came from are not valid.
+ui-table-unread-column = The column the rows are sorted by cannot be used.
 ui-go-to-row = Go to row
 ui-go-to-row-number = Row number
 ui-go-to-row-action = Go
@@ -204,6 +249,15 @@ ui-keys-save = Save
 
 ui-explorer-label = Chart explorer, { $name }
 ui-explorer-hint = Arrow keys move through the chart. Press H for its keys.
+# Instead of the hint, and said when a key does nothing: $reason as for Play, or that the
+# sound is still that of data opened earlier; $name is the dataset shown.
+ui-explorer-nothing =
+    { $reason ->
+        [no-data] Nothing to explore yet. Open a file first.
+        [not-compiled] Nothing to explore yet. Apply the spec in the Spec tab first.
+        [other-data] The arrow keys explore the data that plays now, not { $name }. Choose what to hear to change that.
+       *[no-spec] Nothing to explore yet. Choose what to hear first.
+    }
 ui-explorer-start = At the dataset
 ui-explorer-go-to = Go to an x value
 ui-explorer-go-to-value = X value
@@ -276,6 +330,13 @@ ui-volume-note = Sets the level of SONARITHM's sound only; the system volume doe
 ui-output-latency = Measured output latency
 ui-output-latency-note = For the selected device, from a loopback or cable test. The playhead uses it instead of the system's estimate; leave it empty to use the estimate.
 ui-display = Display
+ui-theme = Theme
+ui-theme-note = A Windows contrast theme always wins over this setting.
+ui-theme-system = Same as the system
+ui-theme-light = Light
+ui-theme-dark = Dark
+ui-theme-high-contrast-light = High contrast, light
+ui-theme-high-contrast-dark = High contrast, dark
 ui-gpu-high-performance = Use the high-performance GPU for plots
 ui-gpu-restart-hint = Takes effect after a restart.
 ui-gpu-unavailable = Only Windows lets SONARITHM choose the GPU; this system makes its own choice.
@@ -351,6 +412,7 @@ command-file-save = Save the project
 command-file-save-as = Save the project as
 command-file-export = Export audio
 command-data-new-function = New function…
+command-data-quick-spec = Choose what to hear…
 command-data-relink = Check and relink linked data…
 command-edit-undo = Undo
 command-edit-redo = Redo
@@ -371,6 +433,9 @@ command-transport-loop = Loop on or off
 command-transport-back = Back 5 seconds
 command-transport-forward = Forward 5 seconds
 command-transport-go-to-time = Go to a time…
+command-transport-faster = Play faster
+command-transport-slower = Play slower
+command-transport-normal-speed = Play at normal speed
 command-transport-stop-all = Stop all audio
 command-view-next-region = Next region
 command-view-prev-region = Previous region
@@ -493,7 +558,7 @@ ui-calibrate-read-cancelled = Read cancelled: { $name } was not opened.
 
 ui-spec-editor = Spec (JSON)
 ui-spec-loading = Loading the spec editor.
-ui-spec-empty-hint = No spec yet. Type one here, then apply it with { $key }.
+ui-spec-empty-hint = No spec yet. Choose what to hear to make one, or type one here and apply it with { $key }.
 # The editor's description: a summary of the live diagnostics, read when the editor is focused.
 ui-spec-summary =
     { $errors ->
@@ -549,6 +614,10 @@ ui-chunk-failed = { $name } could not load: { $cause } Close SONARITHM and start
 ui-recompile-held = Corrections are kept and will be heard after live monitoring stops.
 # The compile after a correction paused playback; may be followed by ui-recompile-warnings.
 ui-recompile-paused = Playback paused to use the corrected values.
+# The same two after another change that needs a compile: a file relinked, or a project saved
+# to another folder, which its SoundFonts are read from.
+ui-recompile-held-change = The change is kept and will be heard after live monitoring stops.
+ui-recompile-paused-change = Playback paused to use the change.
 # A chart's corrections changed (an edit, an undo or redo, an import), so the applied spec was
 # compiled again with them. Said only for new warnings and failures; $detail and $cause are the
 # first diagnostic's code and message.
@@ -603,7 +672,7 @@ ui-section-mapping = Mapping, NUMISONA
 ui-section-concepts = Data concepts, NUMISONA
 ui-section-cues = Context cues, AUDAXIS
 ui-section-mode = Mode
-ui-inspector-no-spec = No spec yet. Make one in the Spec tab.
+ui-inspector-no-spec = No spec yet. Choose what to hear to make one.
 ui-inspector-migrated = This spec is from an older version, so it is shown here without editing. Update it with `sonarithm spec migrate` to edit it here.
 ui-inspector-track = Track
 ui-inspector-mark = Mark
@@ -700,7 +769,7 @@ ui-status-mode =
         [monitoring] Monitoring mode
        *[analysis] Analysis mode
     }
-ui-mode-no-spec = There is no spec to set the mode of. Open a dataset or write a spec first.
+ui-mode-no-spec = There is no spec to set the mode of. Open a file, then choose what to hear.
 
 ## The export dialog (B05-T05; FR-100, FR-101; A11Y-17, A11Y-24). The result is said once,
 ## with its length, sample rate and loudness; progress is shown, never spoken step by step.
@@ -916,7 +985,44 @@ ui-open-opened =
         [one] { $name } opened: one row.
        *[other] { $name } opened: { $rows } rows.
     }
+# Said once after opening data or a function that has no spec of its own.
+ui-open-next-step = To hear it, use "Choose what to hear" in the File menu.
 ui-open-template-failed = { $name } opened, but its chart spec could not be applied. The Spec tab shows why.
+
+## Choose what to hear: a first sound for a data file or a function (11 §1). $field is the
+## field to hear, $x the one to play it along, $name the dataset's name; fields are data.
+
+ui-quick-title = Choose what to hear
+ui-quick-value = Value
+ui-quick-value-hint = Its numbers become the pitch.
+ui-quick-along = X axis
+ui-quick-along-hint = The sound moves along this field, as a line chart does from left to right.
+# A field with its unit, as an option.
+ui-quick-field-unit = { $field } ({ $unit })
+# What the button will do, read with it. $replaces is whether the project has a spec already.
+ui-quick-summary =
+    { $replaces ->
+        [yes] Plays { $field } along { $x }, from { $name }. This replaces the project's spec; Undo brings the old spec back.
+       *[no] Plays { $field } along { $x }, from { $name }.
+    }
+ui-quick-make = Make the sound
+# $duration is the sound's length.
+ui-quick-ready =
+    { $warnings ->
+        [0] Ready to play: { $field }, { $duration }.
+        [one] Ready to play: { $field }, { $duration }, with { $warnings } warning.
+       *[other] Ready to play: { $field }, { $duration }, with { $warnings } warnings.
+    }
+# In the dialog, which stays open: $cause is the app core's sentence, and $restored whether
+# the project still has the spec it had.
+ui-quick-failed =
+    { $restored ->
+        [yes] The sound could not be made, and nothing was changed. { $cause }
+       *[no] The sound could not be made. { $cause }
+    }
+ui-quick-no-data = No data is open yet. Open a data file or make a new function first.
+ui-quick-no-numbers = Nothing in { $name } can be heard: it has no field with numbers.
+ui-quick-one-field = Only { $field } in { $name } holds numbers. A second field with numbers or dates is needed to play it along.
 
 ## Projects (B05-T09; ADR-0017, RFC-0002, RFC-0008). $name is a project's name or a file's
 ## name, never a path.
@@ -955,7 +1061,7 @@ ui-project-answer-first = The window stays open until you answer this dialog.
 # The project opened, but its spec did not compile, so there is nothing to play. $detail is
 # the first error.
 ui-project-not-compiled = The project's spec could not be compiled. { $detail }
-ui-project-no-spec = This project has no spec yet, so it cannot be saved. Quick spec in the command palette makes one.
+ui-project-no-spec = This project has no spec yet, so it cannot be saved. "Choose what to hear" in the File menu makes one.
 
 # Save as: what happens to the data, in plain words.
 ui-project-save-as-title = Save the project as

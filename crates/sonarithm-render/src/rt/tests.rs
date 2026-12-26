@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use sonarithm_core::{
-    Breakpoint, Cents, Db, EngineId, Frames, Glide, InstrumentRef, Mode, Note, SampleRate, Score,
-    ScoreEvent, ScoreHeader, ScoreTrack, Seconds, SpecVersion, TrackId, TrackRole,
+    Breakpoint, Cents, Db, Earcon, EarconKind, EngineId, Frames, Glide, Hz, InstrumentRef, Mode,
+    Note, Pan, SampleRate, Score, ScoreEvent, ScoreHeader, ScoreTrack, Seconds, SpecVersion,
+    TrackId, TrackRole,
 };
 
 use super::*;
-use crate::graph::{GainTarget, GraphConfig};
-use crate::plan::{PlanConfig, RenderPlan};
+use crate::earcon::EarconSound;
+use crate::graph::{Cue, GainTarget, GraphConfig};
+use crate::plan::{Instrument, PlanConfig, RenderPlan};
 
 /// A plan with one note per second for `seconds`.
 fn graph(seconds: u32) -> Graph {
@@ -103,28 +105,24 @@ fn a_plan_swap_keeps_the_transport_and_retires_the_old_graph() {
     assert_eq!(control.live_allocations(), 1);
 }
 
-/// A plan with one steady glide, like SONOTRACE's monitoring bed: a dark triangle at A3 on
-/// the monitor bus.
-fn bed() -> Graph {
+/// A graph of one track with `events`, lasting `seconds`.
+fn one_track(
+    id: &str,
+    role: TrackRole,
+    instrument: &str,
+    seconds: f64,
+    events: Vec<ScoreEvent>,
+) -> Graph {
     let mut header = ScoreHeader::new(SpecVersion::V0_1, Mode::Monitoring, 3);
-    header.duration = Seconds(4.0);
+    header.duration = Seconds(seconds);
     let mut score = Score::new(header);
     let mut track = ScoreTrack::new(
-        TrackId::new("monitor-bed"),
-        TrackRole::Monitor,
+        TrackId::new(id),
+        role,
         EngineId::from_static("sonotrace"),
-        InstrumentRef("triangle".to_owned()),
+        InstrumentRef(instrument.to_owned()),
     );
-    let curve = [0.0, 4.0].map(|t| {
-        let mut point = Breakpoint::new(Seconds(t), Cents(-1_200.0));
-        point.brightness = 0.15;
-        point
-    });
-    track.events = vec![ScoreEvent::Glide(Glide::new(
-        Seconds(0.0),
-        Seconds(4.0),
-        curve.to_vec(),
-    ))];
+    track.events = events;
     score.tracks = vec![track];
     let plan = RenderPlan::build(&score, &PlanConfig::new(SampleRate::HZ_48000))
         .unwrap()
@@ -132,25 +130,73 @@ fn bed() -> Graph {
     Graph::new(plan, GraphConfig::new(256))
 }
 
-/// The left channel of 48,000 frames of the bed from 1.03 s, past the start-up ramp, with
-/// the same plan swapped in at the start or not: what a live window does (B06-T07). There
-/// the bed is 0.6 of a cycle in, so a voice restarted at phase 0 nearly cancels it.
-fn bed_after_a_second(swap: bool) -> Vec<f32> {
-    let (mut control, mut audio) = realtime(bed());
+/// One steady glide over a live window from `start` to `end`, like SONOTRACE's monitoring
+/// bed: a dark triangle at A3 on the monitor bus.
+fn bed_window(id: &str, start: f64, end: f64) -> Graph {
+    let curve = [start, end].map(|t| {
+        let mut point = Breakpoint::new(Seconds(t), Cents(-1_200.0));
+        point.brightness = 0.15;
+        point
+    });
+    let glide = Glide::new(Seconds(start), Seconds(end), curve.to_vec());
+    one_track(
+        id,
+        TrackRole::Monitor,
+        "triangle",
+        end,
+        vec![ScoreEvent::Glide(glide)],
+    )
+}
+
+fn bed() -> Graph {
+    bed_window("monitor-bed", 0.0, 10.0)
+}
+
+/// The left channel from 1.03 s, past the start-up ramp, sending `command` at that moment
+/// and swapping in one graph of `swaps` at the start of each second. At 1.03 s the bed is
+/// 0.6 of a cycle in, so a voice restarted at phase 0 would nearly cancel it.
+fn from_a_second(
+    first: Graph,
+    command: Option<Command>,
+    seconds: usize,
+    swaps: Vec<Graph>,
+) -> Vec<f32> {
+    let (mut control, mut audio) = realtime(first);
     control.send(Command::Play);
     let mut out = vec![0.0; 2 * 480];
     for _ in 0..103 {
         audio.process(&mut out, None);
     }
-    if swap {
-        control.swap(bed()).map_err(|_| "ring full").unwrap();
-    }
-    let mut heard = Vec::with_capacity(48_000);
-    for _ in 0..100 {
+    if let Some(command) = command {
+        control.send(command);
         audio.process(&mut out, None);
-        heard.extend(out.iter().step_by(2));
+    }
+    let mut swaps = swaps.into_iter();
+    let mut heard = Vec::with_capacity(seconds * 48_000);
+    for _ in 0..seconds {
+        if let Some(graph) = swaps.next() {
+            control.swap(graph).map_err(|_| "ring full").unwrap();
+        }
+        for _ in 0..100 {
+            audio.process(&mut out, None);
+            heard.extend(out.iter().step_by(2));
+        }
     }
     heard
+}
+
+/// Fails if two renders differ by more than 1 % of the first one's peak.
+fn assert_same_sound(what: &str, kept: &[f32], swapped: &[f32]) {
+    let apart = kept
+        .iter()
+        .zip(swapped)
+        .fold(0.0_f32, |most, (a, b)| most.max((a - b).abs()));
+    let peak = kept.iter().fold(0.0_f32, |most, s| most.max(s.abs()));
+    assert!(peak > 1e-3, "{what} is audible: {peak}");
+    assert!(
+        apart < 0.01 * peak,
+        "a swap changed {what} by {apart}, against a peak of {peak}"
+    );
 }
 
 /// F-263, NFR-10: the start-up ramp belongs to an opening stream. A swap into a playing one
@@ -163,8 +209,8 @@ fn nfr_10_a_plan_swap_keeps_the_master_level() {
         (window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32).sqrt()
     };
     let (kept, swapped) = (
-        level(&bed_after_a_second(false)),
-        level(&bed_after_a_second(true)),
+        level(&from_a_second(bed(), None, 1, Vec::new())),
+        level(&from_a_second(bed(), None, 1, vec![bed()])),
     );
     // Within 1 dB either way.
     let ratio = swapped / kept;
@@ -174,21 +220,92 @@ fn nfr_10_a_plan_swap_keeps_the_master_level() {
     );
 }
 
-/// F-263: a sound both plans hold plays on through a swap. It does not fade out while a new
-/// voice fades in from another phase, which would double or cancel it for 20 ms.
+/// F-263, F-262: the monitoring bed plays on through one live window after another, each
+/// with its own glide that starts a second later. It neither restarts nor dips.
 #[test]
-#[ignore = "F-263: a plan swap restarts every sounding voice"]
 fn a_plan_swap_does_not_restart_a_sounding_glide() {
-    let (kept, swapped) = (bed_after_a_second(false), bed_after_a_second(true));
-    let apart = kept
-        .iter()
-        .zip(&swapped)
-        .fold(0.0_f32, |most, (a, b)| most.max((a - b).abs()));
-    let peak = kept.iter().fold(0.0_f32, |most, s| most.max(s.abs()));
-    assert!(
-        apart < 0.01 * peak,
-        "the swap changed the bed by {apart}, against a peak of {peak}"
+    let windows = (1..=4_u32)
+        .map(|k| bed_window("monitor-bed", f64::from(k), f64::from(k) + 10.0))
+        .collect();
+    assert_same_sound(
+        "the bed",
+        &from_a_second(bed(), None, 4, Vec::new()),
+        &from_a_second(bed(), None, 4, windows),
     );
+}
+
+/// F-263: notes, earcons and live cues that are sounding go on through a swap. A mallet is
+/// not struck again, and an earcon does not play again from its beginning.
+#[test]
+fn a_plan_swap_carries_on_notes_earcons_and_live_cues() {
+    /// A name, the graph played and swapped in, and a command sent just before.
+    type Case<'a> = (&'a str, &'a dyn Fn() -> Graph, Option<Command>);
+
+    let mallet = || {
+        let note = Note::new(Seconds(1.0), Seconds(0.8), Cents(0.0));
+        one_track(
+            "notes",
+            TrackRole::Data,
+            "mallet",
+            4.0,
+            vec![ScoreEvent::Note(note)],
+        )
+    };
+    let earcon = || {
+        let earcon = Earcon::new(Seconds(1.0), EarconKind::Stream);
+        one_track(
+            "monitor-events",
+            TrackRole::Earcon,
+            "sine",
+            4.0,
+            vec![ScoreEvent::Earcon(earcon)],
+        )
+    };
+    let cue = Command::Cue(Cue {
+        frequency: Hz(660.0),
+        gain: Db(-12.0),
+        pan: Pan::CENTRE,
+        instrument: Instrument::Square,
+        duration: Seconds(0.12),
+    });
+    let heard = |graph: &dyn Fn() -> Graph, command, swap: bool| {
+        let swaps = if swap { vec![graph()] } else { Vec::new() };
+        from_a_second(graph(), command, 1, swaps)
+    };
+    let sine = || graph(4);
+    let cases: [Case<'_>; 5] = [
+        ("a mallet note", &mallet, None),
+        ("a sine note", &sine, None),
+        ("an earcon", &earcon, None),
+        ("a live cue", &sine, Some(cue)),
+        (
+            "a live earcon",
+            &sine,
+            Some(Command::Earcon(EarconSound::Landmark)),
+        ),
+    ];
+    for (what, graph, command) in cases {
+        assert_same_sound(
+            what,
+            &heard(graph, command, false),
+            &heard(graph, command, true),
+        );
+    }
+}
+
+/// F-263: a sound the new plan does not hold fades out, without a step.
+#[test]
+fn a_plan_swap_fades_out_a_track_the_new_plan_drops() {
+    let kept = from_a_second(bed(), None, 1, Vec::new());
+    let dropped = from_a_second(bed(), None, 1, vec![bed_window("other", 5.0, 6.0)]);
+    let step = |heard: &[f32]| {
+        heard
+            .windows(2)
+            .fold(0.0_f32, |most, pair| most.max((pair[1] - pair[0]).abs()))
+    };
+    assert!(step(&dropped) <= 1.1 * step(&kept), "no click");
+    // The limiter's delay and the 20 ms crossfade are over well within 30 ms.
+    assert!(dropped[1_440..].iter().all(|s| s.abs() < 1e-6), "silent");
 }
 
 /// F-263: a swap that arrives during another's crossfade waits for its end, so the gains of

@@ -130,13 +130,13 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
 
 1. **Monitoring.** In `mode: "monitoring"`, the track adds no earcon for an insight that the Score already sounds as `E-STREAM` or `E-ALARM`. SONOTRACE's soundscape carries the salience of events (SDR-35), and two earcons at once mask each other.
    - **How it is decided:** from the Score. An insight counts as sounded when an `E-STREAM` or `E-ALARM` earcon's `src` is the insight's first row. ECHOMETRIC does not depend on SONOTRACE, and does not assume from the mode that a soundscape is there: only a live stream's compile has one.
-   - **What the soundscape leaves out keeps its landmark.** SONOTRACE sounds an annotation of any detector, but only when a *note* plays the annotation's first row. Insights on glides, on audifications and on rows no note plays keep `E-LANDMARK`, so nothing becomes silent. Cues merge after the sounded insights are taken out.
+   - **What the soundscape leaves out keeps its landmark.** SONOTRACE sounds an annotation of any detector, but only when a *note* plays the annotation's first row. Insights on glides, on audifications and on rows no note plays keep `E-LANDMARK`, so nothing becomes silent. Cues merge after the sounded insights are taken out. A configured alarm is never left out. When no note plays its first row, it sounds at the time of its insight's marker (C05, F-265; approved by the coordinator under the owner's delegation, 2026-12-26).
    - **Order:** the host registers SONOTRACE before ECHOMETRIC, so its earcons are in the Score when ECHOMETRIC reads it. In the other order both would sound.
    - **Text equivalents (A11Y-08, A11Y-24):** SONOTRACE's earcon now carries the event's first row in `src`, which leads to the insight's marker and its label.
    - **Unchanged:** markers, navigation, captions, `"cue": "speech"` and every other mode.
 2. **Captions.** The WebVTT sidecar writes every marker and every speech event, so `"cue": "speech"` captioned each insight twice. A marker is now left out when a speech event says it: the event starts at the first insight's time and its text is exactly the labels of the insights from there on, joined by a comma and a space. A merged spoken cue is one caption that names every insight. With `"earcon"` and `"none"` every marker keeps its own caption.
 
-**Amendment (2026-12-26, approved by the coordinator under the owner's delegation; task C05-T14, not implemented yet): insight cues follow the listener's excluded series.** When a listener excludes a series, playback drops its track (ADR-0017 "Filters and playback") but still plays its insights, because the Score cannot tell whose they are: a marker names its rows, and two series can share rows.
+**Amendment (2026-12-26, approved by the coordinator under the owner's delegation; task C05-T14, implemented 2026-12-26): insight cues follow the listener's excluded series.** When a listener excludes a series, playback drops its track (ADR-0017 "Filters and playback") but still plays its insights, because the Score cannot tell whose they are: a marker names its rows, and two series can share rows.
 
 1. **The marker's track (amends §2 and §5).** `Marker` gains `track: Option<TrackId>`: the data track whose series the insight is about, copied from the annotation's `track` (§1). It is serialised with `default` and `skip_serializing_if = "Option::is_none"`.
    - A marker of an annotation without a track has none. It is about no single series, so excluding a series never removes it.
@@ -159,7 +159,9 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
    | A and B | No cue | none |
 
 5. **Monitoring, a separate SONOTRACE step of the same task.** `E-STREAM` is muted for an excluded series. A configured `E-ALARM` still sounds, because the user asked for that alarm, and its text names the series.
-6. **Unchanged.** `curvasona.cues` keep playing: critical points have no markers (unresolved question 1). Exports keep every series and every cue. The insights of an excluded series stay in the navigation tree.
+
+   *Implementation note (2026-12-26, C05-T14).* A marker does not say which detector made it, so a Score alone cannot always tell whose `E-STREAM` sounds on a row where two series have an event. The function is therefore a method of the compile, `Compiled::playback_score`, which also has the annotations and the configured alarms, and live playback calls it for each window. The alarm's text is a line of `Compiled::alarm_log`, such as `2.000 s: outlier, humidity`; it names the series of every alarm, excluded or not. In a live stream the app says each alarm (keyboard §9.1), also for an excluded series.
+6. **Unchanged.** The bed still brightens for an excluded series' event. `curvasona.cues` keep playing: critical points have no markers (unresolved question 1). Exports keep every series and every cue. The insights of an excluded series stay in the navigation tree.
 
 ### 4. Navigation
 

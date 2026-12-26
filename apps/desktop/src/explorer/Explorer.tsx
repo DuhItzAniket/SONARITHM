@@ -7,10 +7,11 @@ import type {
   DatasetSummary,
   NavQuery,
 } from "@sonarithm/ipc";
-import { MenuButton, MenuItem, MenuSection } from "@sonarithm/ui";
+import { Button, MenuButton, MenuItem, MenuSection } from "@sonarithm/ui";
 import type { RefObject } from "react";
 import { useId, useState } from "react";
 
+import { useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import styles from "./explorer.module.css";
 import type { Statistic } from "./queries.ts";
@@ -28,6 +29,9 @@ import { ValueDialog } from "./ValueDialog.tsx";
  * core's announcement, never also as a focus change (OD-30). It holds no position of its
  * own: it shows the level of Rust's one cursor.
  *
+ * Before there is anything to explore, the hint says so and what to do, and a button beside
+ * it opens "Choose what to hear"; the same while the keys still explore other data.
+ *
  * The query menu (Q, `query.menu`; keyboard §7) sits beside the surface. Its answers are
  * announced by the app core (`nav_query`) and never move the cursor; closing it returns
  * the focus to the surface. The app opens it, so the palette can too.
@@ -37,6 +41,8 @@ export function Explorer({
   dataset,
   cursor,
   surface,
+  nothing,
+  onRefused,
   queryOpen,
   onQueryOpenChange,
 }: {
@@ -45,18 +51,23 @@ export function Explorer({
   readonly cursor: CursorState | null;
   /** The surface, for `view.focusExplorer`. */
   readonly surface: RefObject<HTMLDivElement | null>;
+  /** Why the keys do not explore this data, in words; `null` when they do. */
+  readonly nothing: string | null;
+  /** The app core refused a question. */
+  readonly onRefused: (error: unknown) => void;
   /** Whether the query menu is open. */
   readonly queryOpen: boolean;
   readonly onQueryOpenChange: (open: boolean) => void;
 }) {
   const t = useLocalizer();
+  const registry = useCommands();
   const hint = useId();
   // Value at x asks for the x first (the go-to dialog's "valueAt" kind).
   const [valueAt, setValueAt] = useState(false);
   const ask = (query: NavQuery) => {
     void client
       .call({ command: "nav_query", args: { query } })
-      .catch(() => undefined);
+      .catch(onRefused);
   };
   const position = cursor?.path.at(-1);
   return (
@@ -83,8 +94,17 @@ export function Explorer({
         </span>
       </div>
       <p id={hint} className={styles.hint}>
-        {t.format("ui-explorer-hint")}
+        {nothing ?? t.format("ui-explorer-hint")}
       </p>
+      {nothing !== null && (
+        <Button
+          onPress={() => {
+            registry.run("data.quickSpec");
+          }}
+        >
+          {t.format("command-data-quick-spec")}
+        </Button>
+      )}
       <MenuButton
         label={t.format("ui-explorer-query")}
         isOpen={queryOpen}

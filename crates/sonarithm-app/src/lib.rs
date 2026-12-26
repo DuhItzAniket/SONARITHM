@@ -34,6 +34,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod alarms;
 mod app;
 mod autosave;
 pub mod codes;

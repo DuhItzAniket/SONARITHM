@@ -12,6 +12,7 @@ mod v02;
 use std::collections::{BTreeMap, BTreeSet};
 
 use sonarithm_core::diagnostic::{Diagnostic, Diagnostics, SpecPointer};
+use sonarithm_core::digest::Sha256Digest;
 
 use crate::codes;
 use crate::data::{FieldType, Source};
@@ -121,6 +122,7 @@ pub fn validate(spec: &Spec, fields: Option<&FieldCatalog>) -> Diagnostics {
     sections::context(spec, &ids, &mut out);
     v02::check(spec, &ids, &mut out);
     sections::analysis(spec, &mut out);
+    sections::alarms(spec, &mut out);
     if spec.music.is_some() && spec.mode.unwrap_or(Mode::Analysis) != Mode::Presentation {
         out.push(
             Diagnostic::new(
@@ -177,6 +179,55 @@ fn track_ids(spec: &Spec, out: &mut Diagnostics) -> BTreeSet<String> {
         }
     }
     seen
+}
+
+/// The IDs of tracks an engine adds that a spec's own track could have. (The others have a
+/// dot, which no spec's track can.)
+const ENGINE_TRACKS: [&str; 2] = ["monitor-bed", "monitor-events"];
+
+/// A track ID for a track named after `name`, such as the field it plays: `name` itself when
+/// it is a valid ID, else what an ID can hold of it, with `-` for the rest (RFC-0001 Q18). A
+/// CSV column is often called `Temp (°C)` or `2nd`, which no track may be.
+///
+/// - The same name gives the same ID everywhere (ADR-0013).
+/// - Where letters or digits are lost, as in `温度`, the ID ends with a digest of the name, so
+///   names that differ in them have different IDs. A filter follows its track by ID.
+/// - It is never the ID of a track an engine adds.
+///
+/// [`track_name`] gives the name back, for what a person hears or reads.
+#[must_use]
+pub fn track_id(name: &str) -> String {
+    if valid_id(name) && !ENGINE_TRACKS.contains(&name) {
+        return name.to_owned();
+    }
+    let kept = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let words: Vec<&str> = name
+        .split(|c| !kept(c))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let mut id = words.join("-");
+    if !id.starts_with(|c: char| c.is_ascii_alphabetic()) || ENGINE_TRACKS.contains(&id.as_str()) {
+        id = format!("track-{id}");
+    }
+    let lost = name.chars().any(|c| c.is_alphanumeric() && !kept(c));
+    if lost || words.is_empty() || id.len() > 64 {
+        let digest = Sha256Digest::of(name.as_bytes()).to_string();
+        let digest = digest.get(..8).unwrap_or_default();
+        // Only ASCII is left, so every byte is a character.
+        id.truncate(64 - 1 - digest.len());
+        id = format!("{}-{digest}", id.trim_end_matches('-'));
+    }
+    id
+}
+
+/// What a person hears or reads for the track `id` that plays `field`: the field's own name
+/// when the ID was made from it by [`track_id`], else the ID, which the spec's author chose.
+#[must_use]
+pub fn track_name<'a>(id: &'a str, field: Option<&'a str>) -> &'a str {
+    match field {
+        Some(field) if track_id(field) == id => field,
+        _ => id,
+    }
 }
 
 /// `^[A-Za-z][A-Za-z0-9_-]{0,63}$` (RFC-0001 Q18).

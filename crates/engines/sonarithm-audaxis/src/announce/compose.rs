@@ -19,7 +19,7 @@
 
 use std::collections::BTreeSet;
 
-use sonarithm_core::ids::RowRange;
+use sonarithm_core::ids::{AnalyzerId, RowRange, RowRef, TrackId};
 use sonarithm_core::nav::{
     AxisName, NavKind, NavNode, NavNodeId, NavTree, PointNode, Polarity, XType, XValue,
 };
@@ -492,6 +492,84 @@ impl<'l> Composer<'l> {
         announcement.display = paused(self.localizer, &announcement.display)?;
         announcement.class = Class::Response;
         Ok(announcement)
+    }
+
+    /// The text of a configured alarm (`E-ALARM`; keyboard §11, 08 §4): "Alarm: outlier,
+    /// humidity, 95 percent, estimated". The insight of `detector` that starts at `row` on
+    /// the series of `track` says what happened, in which series and at which value, with
+    /// its unit and, for an estimate, its qualifier (AGENTS rule 7). The series is always
+    /// named, whatever the listener's part order, because an alarm interrupts. `None` when
+    /// `tree` has no such insight.
+    ///
+    /// It is assertive and an error for the queue, so it is spoken during playback and never
+    /// dropped. It names no node: the tree of a live window is not the one being explored.
+    ///
+    /// # Errors
+    ///
+    /// As [`Composer::outcome`].
+    pub fn alarm(
+        &self,
+        tree: &NavTree,
+        detector: &AnalyzerId,
+        track: Option<&TrackId>,
+        row: RowRef,
+    ) -> Result<Option<Announcement>, I18nError> {
+        let series_at = |target: Option<NavNodeId>| {
+            let id = target.and_then(|target| series_of(tree, target))?;
+            match tree.node(id).map(|node| (&node.kind, &node.label)) {
+                Some((NavKind::Series(series), label)) => Some((&series.track, label.as_deref())),
+                _ => None,
+            }
+        };
+        let found = tree.iter().find_map(|(id, node)| match &node.kind {
+            NavKind::Insight(insight)
+                if insight.analyzer == *detector
+                    && insight.rows.table == row.table
+                    && insight.rows.start == row.row =>
+            {
+                let series = series_at(insight.target);
+                let same = track.is_none() || series.map(|(id, _)| id) == track;
+                same.then_some((id, node, series.and_then(|(_, label)| label)))
+            }
+            _ => None,
+        });
+        let Some((id, node, series)) = found else {
+            return Ok(None);
+        };
+        let plan = Plan {
+            verbosity: self.settings.verbosity,
+            with_series: false,
+            with_hint: false,
+        };
+        let label = node
+            .label
+            .as_deref()
+            .map(|label| self.insight_label(detector.as_str(), label))
+            .transpose()?;
+        let series = series.map(|label| self.text(label)).transpose()?;
+        let text = |units| -> Result<String, I18nError> {
+            let pieces = self.pieces(tree, id, node, None, plan, units)?;
+            let parts: Vec<String> = [
+                label.clone(),
+                series.clone(),
+                pieces.value,
+                pieces.provenance,
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            self.message(
+                "earcon-alarm",
+                &Args::new().text("condition", self.join(&parts)?),
+            )
+        };
+        let speech = match self.settings.verbosity {
+            Verbosity::Terse => text(UnitStyle::Terse)?,
+            Verbosity::Verbose => text(UnitStyle::Verbose)?,
+        };
+        let mut announcement = Announcement::error(speech, text(UnitStyle::Symbol)?);
+        announcement.earcon = Some(EarconId::Alarm);
+        Ok(Some(announcement))
     }
 
     /// The spoken legend (SDR-18, sound-design §7.3), verbose whatever the setting: the

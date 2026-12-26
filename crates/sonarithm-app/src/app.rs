@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use sonarithm::{Compiled, DataBundle, Datasets, Normalization, RenderOptions, Sonarithm, Spec};
 use sonarithm_audaxis::announce::{Announcement, Composer};
-use sonarithm_core::TableId;
 use sonarithm_core::nav::{NavKind, NavNodeId, NavTree};
+use sonarithm_core::{TableId, TrackId};
 use sonarithm_data::{BundleId, ReadOptions, Table, TileCache, read_file};
 use sonarithm_i18n::Localizer;
 use sonarithm_speech::WordsPerMinute;
@@ -381,7 +381,7 @@ impl App {
             Request::ProfileExport { id, path } => self.profile_export(&id, &path),
             Request::ProfileFlipPolarity { field } => self.profile_flip_polarity(&field),
             Request::SettingsEffective => self.settings_effective(),
-            Request::SpecQuick { dataset, x, y } => self.spec_quick(&dataset, x, y),
+            Request::SpecQuick { dataset, x, y } => self.spec_quick(&dataset, x, &y),
             request @ (Request::CorrectionsGet { .. }
             | Request::CorrectionsApply { .. }
             | Request::CorrectionsExport { .. }
@@ -540,15 +540,29 @@ impl App {
         })?;
         let (effective, _) = self.effective_spec(text)?;
         let plan = crate::live::plan(&effective)?;
-        let reader = self.transport.stream_reader(stream)?;
+        let reader = self.transport.stream_reader(stream.clone())?;
         self.live = None;
         let session = self.next_live;
         self.next_live += 1;
         let feed = self.transport.feed(session);
-        self.transport.live(Some(session))?;
+        let state = self.transport.live(Some(session))?;
+        // The explorer's filters apply to live windows too (B03-T09): the series they took
+        // out before monitoring started stay out of every window. They cannot change while
+        // it runs, so the worker gets the tracks the transport reports as left out.
+        let excluded = state
+            .excluded_tracks
+            .iter()
+            .map(|id| TrackId::new(id.as_str()))
+            .collect();
         let worker = crate::live::LiveWorker::spawn(
             self.snr.clone(),
             plan,
+            excluded,
+            crate::live::Said {
+                stream,
+                settings: self.composer_settings(),
+                localizer: Localizer::new(LOCALE).ok(),
+            },
             self.open_datasets(),
             reader,
             feed,
@@ -988,7 +1002,7 @@ impl App {
                 .tracks
                 .iter()
                 .filter(|track| track.instrument == instrument)
-                .map(|track| track.id.clone())
+                .map(|track| compiled.track_name(&track.id))
                 .collect::<Vec<_>>()
                 .join(", ")
         };

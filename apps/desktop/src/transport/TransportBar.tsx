@@ -2,14 +2,17 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import { Button, ToggleButton, Toolbar } from "@sonarithm/ui";
-import { useEffect, useRef, useState } from "react";
+import type { Ref } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { Announcer } from "../announcer/announcer.ts";
 import { useCommand } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import type { TransportIntent } from "./machine.ts";
+import { SpeedMenu } from "./SpeedMenu.tsx";
 import { SEEK_STEP_S, seekRange } from "./seek.ts";
 import { TimeDialog } from "./TimeDialog.tsx";
+import styles from "./transport.module.css";
 import type { TransportView } from "./useTransport.ts";
 
 /** The intent of Play/Pause in this status: pause while playing, play otherwise. */
@@ -36,6 +39,10 @@ export function loopIntent(
  * just pressed (B01-T05), and stay disabled until a Score is loaded. Play/Pause and Loop
  * are also commands, so the palette and the keymap reach them (DL-P06).
  *
+ * Without a Score, Play is unavailable but keeps its place in the Tab order: its
+ * description says why and what to do, and pressing it says the same (A11Y-18). A button
+ * that is only disabled cannot be reached, so nobody could learn the reason from it.
+ *
  * Scrubbing without a drag (B06-T06; A11Y-26): Back and Forward move 5 seconds, and
  * "Go to time…" takes a typed time, within the Score, or within the band behind the
  * newest data while live. Back and Forward are relative seeks, so the app core moves
@@ -45,9 +52,15 @@ export function loopIntent(
  */
 export function TransportBar({
   transport,
+  nothing = null,
   announcer,
+  playRef,
 }: {
   readonly transport: TransportView;
+  /** Why there is nothing to play yet, in words; `null` when there is. */
+  readonly nothing?: string | null;
+  /** The Play button, for moving the focus to it. */
+  readonly playRef?: Ref<HTMLButtonElement>;
   /** Says the position after a seek. */
   readonly announcer?: Announcer;
 }) {
@@ -56,6 +69,16 @@ export function TransportBar({
   const loaded = state?.loaded === true;
   const looping = state?.loopRange !== null && state?.loopRange !== undefined;
   const [timeOpen, setTimeOpen] = useState(false);
+  const why = useId();
+  const whySpeed = useId();
+  const playPause = () => {
+    if (loaded) {
+      intend(playPauseIntent(status));
+    } else if (nothing !== null) {
+      // The answer to a press that did nothing, so it is said with speech off too.
+      announcer?.announce({ text: nothing, assertive: false, error: true });
+    }
+  };
   const seek = (seconds: number) => {
     if (loaded) intend({ kind: "seek", seconds });
   };
@@ -85,9 +108,7 @@ export function TransportBar({
     if (loaded) setTimeOpen(true);
   });
 
-  useCommand("transport.playPause", () => {
-    if (loaded) intend(playPauseIntent(status));
-  });
+  useCommand("transport.playPause", playPause);
   useCommand("transport.stop", () => {
     if (loaded) intend({ kind: "stop" });
   });
@@ -96,69 +117,86 @@ export function TransportBar({
   });
 
   return (
-    <Toolbar label={t.format("ui-transport")}>
-      <Button
-        variant="quiet"
-        isDisabled={!loaded}
-        onPress={() => {
-          intend(playPauseIntent(status));
-        }}
-      >
-        {t.format(status === "playing" ? "ui-pause" : "ui-play")}
-      </Button>
-      <Button
-        variant="quiet"
-        // Enabled even when stopped (it then returns to the start): disabling the focused
-        // button after a press would drop the keyboard focus.
-        isDisabled={!loaded}
-        onPress={() => {
-          intend({ kind: "stop" });
-        }}
-      >
-        {t.format("ui-stop")}
-      </Button>
-      <ToggleButton
-        isSelected={looping}
-        isDisabled={!loaded}
-        onChange={(on) => {
-          intend(loopIntent(state, on));
-        }}
-      >
-        {t.format("ui-loop")}
-      </ToggleButton>
-      <Button
-        variant="quiet"
-        isDisabled={!loaded}
-        onPress={() => {
-          step(-1);
-        }}
-      >
-        {t.format("ui-seek-back")}
-      </Button>
-      <Button
-        variant="quiet"
-        isDisabled={!loaded}
-        onPress={() => {
-          step(1);
-        }}
-      >
-        {t.format("ui-seek-forward")}
-      </Button>
-      <Button
-        variant="quiet"
-        isDisabled={!loaded}
-        onPress={() => {
-          setTimeOpen(true);
-        }}
-      >
-        {t.format("ui-go-to-time")}
-      </Button>
-      <TimeDialog
-        range={state === null ? { min: 0, max: 0 } : seekRange(state)}
-        isOpen={timeOpen}
-        onOpenChange={setTimeOpen}
-        onGo={seek}
-      />
-    </Toolbar>
+    <div className={styles.bar}>
+      <Toolbar label={t.format("ui-transport")}>
+        <Button
+          variant="quiet"
+          {...(playRef === undefined ? {} : { ref: playRef })}
+          aria-disabled={!loaded}
+          {...(nothing === null ? {} : { "aria-describedby": why })}
+          onPress={playPause}
+        >
+          {t.format(status === "playing" ? "ui-pause" : "ui-play")}
+        </Button>
+        <Button
+          variant="quiet"
+          // Enabled even when stopped (it then returns to the start): disabling the focused
+          // button after a press would drop the keyboard focus.
+          isDisabled={!loaded}
+          onPress={() => {
+            intend({ kind: "stop" });
+          }}
+        >
+          {t.format("ui-stop")}
+        </Button>
+        <ToggleButton
+          isSelected={looping}
+          isDisabled={!loaded}
+          onChange={(on) => {
+            intend(loopIntent(state, on));
+          }}
+        >
+          {t.format("ui-loop")}
+        </ToggleButton>
+        <Button
+          variant="quiet"
+          isDisabled={!loaded}
+          onPress={() => {
+            step(-1);
+          }}
+        >
+          {t.format("ui-seek-back")}
+        </Button>
+        <Button
+          variant="quiet"
+          isDisabled={!loaded}
+          onPress={() => {
+            step(1);
+          }}
+        >
+          {t.format("ui-seek-forward")}
+        </Button>
+        <Button
+          variant="quiet"
+          isDisabled={!loaded}
+          onPress={() => {
+            setTimeOpen(true);
+          }}
+        >
+          {t.format("ui-go-to-time")}
+        </Button>
+        <SpeedMenu
+          transport={transport}
+          whyId={whySpeed}
+          {...(announcer === undefined ? {} : { announcer })}
+        />
+        <TimeDialog
+          range={state === null ? { min: 0, max: 0 } : seekRange(state)}
+          isOpen={timeOpen}
+          onOpenChange={setTimeOpen}
+          onGo={seek}
+        />
+      </Toolbar>
+      {nothing !== null && (
+        <p id={why} className={styles.why}>
+          {nothing}
+        </p>
+      )}
+      {state?.live === true && (
+        <p id={whySpeed} className={styles.why}>
+          {t.format("ui-speed-live")}
+        </p>
+      )}
+    </div>
   );
 }

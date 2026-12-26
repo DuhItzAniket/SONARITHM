@@ -41,7 +41,9 @@
   outline-offset: var(--focus-ring-offset);
 }
 
-.control[data-disabled] {
+/* `aria-disabled` alone keeps a button in the Tab order, to say why it is unavailable. */
+.control[data-disabled],
+.control[aria-disabled="true"] {
   border-color: var(--border);
   color: var(--text-3);
 }
@@ -84,7 +86,8 @@
     color: HighlightText;
   }
 
-  .control[data-disabled] {
+  .control[data-disabled],
+  .control[aria-disabled="true"] {
     border-color: GrayText;
     color: GrayText;
   }

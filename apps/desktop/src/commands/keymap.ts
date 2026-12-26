@@ -91,6 +91,14 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     keys: [],
   },
   {
+    // From the File menu, the empty Spec tab, the Inspector and the palette; a default key
+    // waits for the keymap review.
+    id: "data.quickSpec",
+    name: "command-data-quick-spec",
+    scope: "global",
+    keys: [],
+  },
+  {
     // B05-T09: from the Project region and the palette (ADR-0017).
     id: "data.relink",
     name: "command-data-relink",
@@ -233,6 +241,25 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
   {
     id: "transport.goToTime",
     name: "command-transport-go-to-time",
+    scope: "global",
+    keys: [],
+  },
+  {
+    // Keyboard §5.3 (FR-050): the playback speed, one step at a time.
+    id: "transport.faster",
+    name: "command-transport-faster",
+    scope: "explorer",
+    keys: ["Shift+ArrowUp"],
+  },
+  {
+    id: "transport.slower",
+    name: "command-transport-slower",
+    scope: "explorer",
+    keys: ["Shift+ArrowDown"],
+  },
+  {
+    id: "transport.normalSpeed",
+    name: "command-transport-normal-speed",
     scope: "global",
     keys: [],
   },

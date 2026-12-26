@@ -316,6 +316,9 @@ impl<D: CompilerData> Run<'_, D> {
         // before the context providers so ECHOMETRIC's cue track can read them; no shaper
         // moves time, so they are the times "after the shapers" the RFC names.
         score.markers = crate::markers::insight_markers(spec, &data, &score, &annotations);
+        // The context providers see how long the data plays: SONOTRACE's monitoring bed is
+        // that long (F-262). Their own events may then lengthen the Score.
+        score.header.duration = duration(&score);
         self.add_context(spec, &data, &annotations, &mut score)?;
         score.header.duration = duration(&score);
         self.cx

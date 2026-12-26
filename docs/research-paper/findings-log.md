@@ -1046,6 +1046,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-265 · A configured alarm on a glide or an audification makes no sound and no text
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** accessibility (monitoring) · **Status:** resolved on 2026-12-26 on `c05-glide-alarms`, confirmed by a run first: the alarm of a glide was only a landmark. An alarm whose detector was not in `analysis.detect` was silent too, and now warns (`SNR-SPEC-048`). Still silent: an alarm on an audification whose filter leaves gaps (C05-T13)
+- **Statement:** SONOTRACE gives an event an earcon only when a note plays the event's first row. A person who sets an alarm on a series played as a glide or an audification gets no `E-ALARM`, and nothing says so.
+- **Consequence:** the alarm cannot be trusted. The spoken alarms (keyboard §9.1) come from the same events, so it is not said either. With `analysis.detect`, the insight's calm `E-LANDMARK` still plays (RFC-0009 §3).
+- **Why the tests pass:** the soundscape's tests and golden case use notes.
+- **Evidence:** `crates/engines/sonarithm-sonotrace/src/monitor.rs` (`events`)
+- **Evidence level / confidence:** EV-C / Moderate (read, not run)
+- **Affects:** B06-T04, SDR-35, A11Y-08
+- **Papers:** none
+
 ### F-264 · One outlier gives two change points
 
 - **Date:** 2026-12-26 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new
@@ -1060,7 +1071,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-263 · Every live window takes the whole mix 20 dB down for half a second, and restarts every sounding voice
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (render, live playback) · **Status:** triaged; confirmed by a run on 2026-12-26 at `dc94dfbc`, the commit before the fix: the mix fell by 17.2 dB between 40 and 100 ms after a swap, and the restarted bed differed from the unswapped one by 0.139 against a peak of 0.157. The level is fixed in this batch; the voices still restart
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (render, live playback) · **Status:** resolved; confirmed by a run on 2026-12-26 at `dc94dfbc`, the commit before the fix: the mix fell by 17.2 dB between 40 and 100 ms after a swap, and the restarted bed differed from the unswapped one by 0.139 against a peak of 0.157. Resolved on 2026-12-26: the level in the C05 batch, the voices by the handover on `c05-f262-live-bed`; the bed then differs from the unswapped one by less than 1 % of its peak through four windows
 - **Statement:** live playback swaps in a new graph about once a second, and the new graph does not continue the old one's sound.
   - **The level:** `Player::swap` builds the graph with the start-up ramp on, and `Graph::adopt` does not carry the old graph's ramp over. So the master starts again at −20 dB and rises for 500 ms at each window, data included.
   - **The voices:** the old graph fades out over 20 ms while each event sounding at the playhead starts again in the new one, with a 5 ms fade-in and from phase 0. A glide restarts, a mallet note is struck again, and an earcon plays again from its beginning.
@@ -1076,7 +1087,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-262 · The monitoring soundscape is silent in a real compile, because it is built before the Score has a duration
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** engineering (compiler) · **Status:** triaged; confirmed by a run on 2026-12-26 at `dc94dfbc`: a compiled Monitoring stream has a bed track with no glide. The fix waits for F-263's voice handover
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** engineering (compiler) · **Status:** resolved; confirmed by a run on 2026-12-26 at `dc94dfbc`: a compiled Monitoring stream has a bed track with no glide. Resolved on 2026-12-26 on `c05-f262-live-bed`, together with F-263's voice handover; not yet heard by a person (HP-21)
 - **Statement:** the compiler runs the context providers before it sets `header.duration`, which is still 0. SONOTRACE's provider uses that duration as the session's length, so its bed gets no glide and every event earcon falls outside the session.
 - **Why the tests pass:** the unit tests and the `monitoring-soundscape` golden give the soundscape a duration themselves. No test compiles a Monitoring stream through the pipeline and looks for its tracks' events.
 - **Consequence for C05-T04:** the insight cues must not assume from the mode that a soundscape sounds. RFC-0009's §3 amendment reads the Score's own earcons instead.
@@ -1640,6 +1651,28 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** HP-07; the known issues of v0.4.0
 - **Papers:** none yet
 
+### F-238 · Speech off did not reach a status text that a screen reader reads by itself, because it was a description and not an announcement
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 (B05-T03 and B03-T09 code) · **Type:** accessibility · **Status:** resolved
+- **Statement:** in a second run by an agent with NVDA 2026.3.3 (Windows build of 93411dec), the fixes of F-236 were heard to work, and speech off silenced the announcements. NVDA still read "Checking the spec." and "28 notes." after each edit in the spec editor. No announcement carries that text: it is the editor's `aria-describedby`, and NVDA reads the focused control's description again when it changes. Whatever a control is described by is therefore speech that no announcer setting controls.
+- **Fix:** with speech off the line is no longer the editor's description, and an error that F8 or the Diagnostics tab goes to is said, which speech off had silenced too. Whether to say "1 error" while typing was decided against, INFER (OD-30; keyboard §5.9). The expression field of New function had the same fault, found by reading the code: its check now stays beside the field with speech off, until Open refuses the expression. The other controls were read through, and 08 §4 lists what changes on them and why it stays.
+- **Evidence:** `apps/desktop/e2e/announcer.spec.ts` (`b03_t09_speech_off_silences_the_uis_own_texts_on_the_*_route`) and `function.spec.ts` (`b03_t09_with_speech_off_typing_an_expression_changes_nothing_a_screen_reader_reads`), which failed before the fixes; NVDA source at tag release-2026.3.3, `NVDAObjects/__init__.py`
+- **Evidence level / confidence:** EV-B / Strong for what the page gives a screen reader; the fixes have not been heard with NVDA yet
+- **Affects:** 08 §4; keyboard §5.5 and §5.9; OD-30; A11Y-17
+- **Papers:** none yet
+
+### F-239 · What the app core offered and no control reached: every layer passed its own tests, and the mock host hid the gap between them
+
+- **Date:** 2026-12-26 · **Phase:** B05 (B01, B03, B06 and C03 code) · **Type:** engineering (test coverage) · **Status:** recorded; the gaps have owners in the test's lists
+- **Statement:** of the protocol's 86 commands, 18 have no sender in the desktop UI, and of its 14 events and the meter frames, 6 have no reader. 11 of the commands and 3 of the others leave a user without something that is built and tested in the app core: a quick spec for a data file or function, profiles and presets (SDR-15 and SDR-38, both MUST), live sound, the playback speed (FR-050), notices about the settings, notices about live windows, and the level meter. The rest are left out on purpose.
+- **Why no test noticed:** the app core's tests send the command themselves. The UI's tests used hooks of the mock host that do what no user can: load a Score, start live monitoring. The mock also played and explored without a spec, which the app core refuses. One command had looked reachable in a text search, because the transport machine has a case for it that no control uses.
+- **Also found, outside what the test covers:** no view lists the datasets a session holds or closes one, and a save includes them all; the `theme` setting is read by nothing; the playhead's clock is in a module that nothing imports, so the plot shows no playhead; `settings_notice` is sent at the start before the page listens, so a reader alone will not show it.
+- **Fix:** `apps/desktop/test/reachability.test.ts` fails for a command without a sender or an event without a reader, and for a listed exception that is no longer needed. It reads the modules the app loads, not the mock host or the smoke run. It cannot see a control that covers only part of what a command is for, a setting without a control, or a sender in a function that nothing calls.
+- **Evidence:** that test, run with an entry taken out and with an entry too many (both fail); the other gaps were read in the code and not reproduced in the app
+- **Evidence level / confidence:** EV-B / Strong for the lists; EV-C / Moderate for the other gaps
+- **Affects:** FR-032, FR-044, FR-050; SDR-15, SDR-38; A11Y-12; testing-strategy §12; the notes of v0.4.0
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)
@@ -1762,6 +1795,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Follow-up (2026-12-26, branch `c02-cursor-after-edit`):** the app core also kept the cursor's row number through a correction, so the readout and the explorer could stand on a neighbouring point. It now follows the point by its ID, or goes to the neighbour the Points tab chooses. Two more places counted rows from before the correction: the compiled Score, whose rows a correction does not renumber until the next compile (so a row was looked up as its neighbour, with the neighbour's cue), and the table and the plot, which did not read a corrected chart again. Tests named `f246` in `crates/sonarithm-app/tests/cursor.rs`, `app/points.rs` and `points.spec.ts`. The Rust was written without compiling it; its first build and test run are the batch's.
 - **Then the compile (2026-12-26, same branch):** a correction did not compile, so Play gave the old value and nothing said so. The UI now compiles the applied spec again after a chart's corrections change (ADR-0017 "Chart points and edits"). Waiting for a burst of corrections to end brought a fault of its own: Play pressed within the wait would have started the old Score, and the compile would then have paused it. So Play runs the waiting compile first.
 - **Then what a compile interrupts (2026-12-26, same branch):** a compile pauses playback and ends live monitoring, and nothing said why. A pause is now said, once per burst. During monitoring the compile waits until it stops, which is said once. A compile that waits can outlive its project: the app core reports the end of the monitoring before the UI hears that another project was opened, so nothing compiles between asking for a project and having it. A test with a slow reply fails without that guard.
+- **Then what a dropped compile leaves behind (2026-12-26, branch `recompile-and-jump-keys`; found by the CURVASONA session in review):** opening another project drops the result of a compile that is running, but its report was still kept as the one to compare with. The first correction in the new project then repeated warnings the project had opened with. In the same way, a second project monitored live was never told that its corrections wait. Dropping a compile now drops all that was remembered of it. Unit tests named `f246` in `apps/desktop/test/recompile.test.ts` failed before.
 - **Still open:** no control of the desktop UI starts live monitoring yet, so that rule is tested with the mock host only.
 - **Evidence level / confidence:** EV-C / Strong: every cause is reproduced and fixed under a test. That the late focus caused the flaky failures is inferred from the match (always the first point) and from their absence after the fix.
 - **Affects:** C02-T11, B04-T06, T-17; keyboard §5.6 and §5.12
@@ -1775,6 +1809,8 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **A second fault, in every browser:** Primary+Home pressed while the last window was still loading was not taken as a jump, because the window shown was still the first. The last window then arrived and took the focus: the person asked for the first row last and got the last one. The other order had the same fault.
 - **The fix:** the table scrolls the cell into view itself, at once; it scrolls again on each frame until the row is drawn; and a jump pressed during another starts from where that one is going. A window that was given up is neither shown nor said.
 - **Evidence:** `apps/desktop/e2e/table.spec.ts`, two tests named `f247`: one takes the first scroll back as WebKit did, one holds the page back. Both fail every time on the old code, in Chromium and WebKit. The flaky test in WebKit, one worker: 3 of 40 failed before. After: 0 of 40, and 0 of 20 in Chromium.
+- **Then the other keys (2026-12-26, branch `recompile-and-jump-keys`):** an arrow key pressed while a jump loaded still moved in the window shown, which was read, and then the jump landed and was read too. Now the arrows, Page Up, Page Down, Home and End start from the cell the jump goes to, as if it had landed at once. The focus lands once, on the last cell asked for, and one range is said. A third `f247` test counts every cell that takes the focus and every range said; it fails on the code before.
+- **Then leaving (2026-12-26, branch `next-frontend`):** after Tab or F6 during a jump, the landing pulled the focus back into the table. With the command palette open the focus stayed, but the range was said, about a place the person was no longer in. The window still changes now, but a person who has left keeps the focus and hears nothing; one who is back before it lands gets the jump. The range is said when the cell has the focus, not before. A page that cannot be read leaves the person where they were, with the keys working; that was right already and now has a test. Nothing said that the page failed; since branch `table-read-failure` it is said once per press, with the row the person is still on. That work found three more silences: a sort that failed left its column marked as sorted, a dataset whose first page failed left the last dataset's rows under the new name, and its Try again would have asked for the last one's sort column.
 - **Lesson:** a flaky focus test was a real fault again (F-246). In a list that reuses its elements, never leave the scroll of a focus to the browser.
 - **Evidence level / confidence:** EV-C / Strong for the fault and the fix; Moderate for WebKit's part.
 - **Affects:** B04-T05; keyboard §5.6
@@ -1806,12 +1842,35 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-290 · A function opened in the desktop app had no critical-point insights, because Quick spec never asked for them
 
-- **Date:** 2026-12-06 · **Phase:** C03 (C03-T08c) · **Type:** engineering (integration gap) · **Status:** resolved
+- **Date:** 2026-12-06 · **Phase:** C03 (C03-T08c) · **Type:** engineering (integration gap) · **Status:** resolved in the app core; people could not reach it until F-291
 - **Statement:** CURVASONA finds a function's zeros, extrema and asymptotes only when the spec asks for them (`analysis.detect: ["critical-points"]`). The facade's own function spec asks for them. But in the desktop app, `function_open` sets no spec, and Quick spec built its spec from the facade's generic `quick()`, which adds no analysis. So a function opened in the app had no insights: N and Shift+N in the chart explorer found nothing, and the function's cues had no earcons. The critical-point list still showed the points, from `function_open`'s reply, which hid the gap. Every unit and E2E test passed, because each covered one side.
 - **The fix:** `sonarithm::function_analysis()` is the one analysis block. `function_spec` and the app core's `spec_quick` (for a function dataset only) both use it, so they cannot drift. Quick spec over other data is unchanged, shown by a snapshot taken with the old code.
 - **Evidence:** a read of `origin/main` (`app/functions.rs`, `app/profiles.rs::spec_quick`, `compiler/pipeline.rs::detector_id`, `sonarithm/src/function.rs::function_spec`); `crates/sonarithm-app/tests/functions.rs::a11y_28_quick_spec_on_a_function_has_its_critical_points`; `tests/profiles.rs::c03_t08c_quick_spec_on_data_is_unchanged`.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
+
+### F-292 · The global play key did nothing while a button had the focus
+
+- **Date:** 2026-12-26 · **Phase:** B05 (B02-T07's dispatcher) · **Type:** engineering (keyboard) · **Status:** resolved in the UI; not yet checked in the built app
+- **Statement:** Ctrl+Shift+Space (Cmd+Shift+Space) plays or pauses from anywhere (keyboard §5.1), but not from a focused button. React Aria's buttons take Space and Enter for a press whatever modifier is held, and stop the event there; the app's one key listener waits at the window, where it never came. So "Choose what to hear" from the File menu gave the focus back to File, and the play key then did nothing.
+- **How it was found:** a dry run of the driver for the real-app check, which presses the keys a person would press, one after the other. Every test of the play key had first focused the chart explorer, which is no button.
+- **The fix:** Space and Enter with Ctrl, Cmd or Alt are read on the way down (capture), before a button sees them. Without a modifier they stay the button's.
+- **Evidence:** `apps/desktop/e2e/transport.spec.ts::a11y_05_the_play_key_plays_while_any_button_has_the_focus`; `src/commands/context.tsx::useKeymap`
+- **Evidence level / confidence:** EV-C / Strong (seen in Chromium with the mock host, and gone after the fix)
+- **Affects:** KB-01, A11Y-05, B02-T07, any chord of Space or Enter a user binds
+
+### F-291 · The desktop app could open data but not make a sound from it, and the mock host hid this
+
+- **Date:** 2026-12-26 · **Phase:** B05, C03 · **Type:** engineering (integration gap, test method) · **Status:** resolved, and checked in the built app; what that check found is listed below
+- **Statement:** The app core makes a first spec with `spec_quick`, but no UI code ever sent it. After opening a CSV or a function, a person could not play or explore it unless they wrote a JSON spec by hand. Play was disabled with no reason that a screen reader could reach, the explorer's keys did nothing silently, and three texts named a "Quick spec" command that did not exist. Chart files were not affected: they bring their own spec.
+- **Why the tests passed:** the mock host was more generous than the app core. It played and explored any dataset, and reached a function's critical points, without a compiled spec. T-18's test passed in this way, and F-290's "resolved" and its changelog entry relied on it. The author of that entry (this lane) made the mistake.
+- **The fix:** "Choose what to hear" (keyboard §5.15). The mock host now refuses what the app core refuses, with its codes: play, seek and loop (`SNR-APP-004`), explore (`SNR-APP-090`), export and compile without a spec. 20 of the 248 Chromium tests that were run then failed: T-18 now goes through the dialog, and the others (braille, explorer, export, cursor, points) declare a session that starts with a chosen sound.
+- **Found on the way, open:** (1) `spec_quick` needs two number or date fields, so a table of text months and one number column has no first sound. (2) Undo, Redo, the Inspector's edits and the calculator's Apply do not compile, so Play keeps the old sound; nothing says so. The audification calculator even says "Track a now plays at speed-up k …" after such an edit.
+- **Lesson:** a mock that succeeds where the real host refuses hides exactly the missing step. A mock host needs the refusals before the successes.
+- **Checked in the built app (2026-12-26, a Windows debug build of 18d88003):** by keyboard, over WebView2's debugging port. A CSV with dates, one with text and gaps, one without numbers, a function, replace and Undo, save, close, reopen and play all work: the app core's playhead moves on a real device, and the explorer's values are the file's. The mock host had hidden three more faults: (3) a column name that is no valid track ID, such as "Temp (°C)", made no sound (`SNR-SPEC-012`), and the dialog closed on it with an error code; it now stays open, undoes the edit and says why, and the mock has such names; (4) a function's sound is 335 seconds long, its 1,000 samples at 3 a second; (5) the explorer says "-0" at a zero. (3)'s cause, (4) and (5) are the app core's.
+- **Evidence:** `apps/desktop/e2e/quick.spec.ts`; `apps/desktop/test/quick.test.ts`; the refusals in `crates/sonarithm-app/src/transport.rs::require_score` and `src/app/nav.rs`
+- **Evidence level / confidence:** EV-C / Strong for the gap (read from the code; no UI call existed); the fix is tested against the mock host only
+- **Affects:** B05, C03-T08c, T-18, v0.4.0, NFR-12
 
 ### F-280 · A shaper cannot see the spec, so AXONOTE is built for each spec and joins only compiles that use `music.quantize`
 

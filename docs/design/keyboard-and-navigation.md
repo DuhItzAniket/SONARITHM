@@ -51,7 +51,7 @@ While a dialog or menu is open, only overlay commands and `transport.stopAll` ru
 | 4 | Inspector (right) | Last focused control; first time, the first section header |
 | 5 | Status (bottom) | Latest announcement in the log |
 
-F6 moves forward, Shift+F6 backward, wrapping. The order is the same at every breakpoint; in the Narrow layout, F6 also brings the target region into view ([design language §4.3](design-language.md)). The File menu (B05-T09) is before the transport in the top bar's Tab order, but the first F6 still lands on Play; with nothing to play it lands on the File menu. Collapsed regions stay in the cycle as an "Expand" control. Each region is also a landmark, so screen-reader landmark navigation works in browse mode.
+F6 moves forward, Shift+F6 backward, wrapping. The order is the same at every breakpoint; in the Narrow layout, F6 also brings the target region into view ([design language §4.3](design-language.md)). The File menu (B05-T09) is before the transport in the top bar's Tab order, but the first F6 still lands on Play; with nothing to play Play is still there, unavailable, and its description says why (§5.15). Collapsed regions stay in the cycle as an "Expand" control. Each region is also a landmark, so screen-reader landmark navigation works in browse mode.
 
 ## 4. The NavTree and movement verbs
 
@@ -164,7 +164,8 @@ Splitters follow the APG window-splitter pattern: arrows resize in 8 px steps, E
 | `transport.playPause` | Play or pause from the cursor (plays the selection if one exists) | Chart explorer, Table | Space |
 | `transport.playScope` | Play the current series (or selection) from its start: the overview (A11Y-09) | Chart explorer | Shift+Space |
 | `transport.stop` | Stop | Chart explorer | Escape (see precedence below) |
-| `transport.faster` / `slower` | Rate up / down one step | Chart explorer | Shift+Up / Shift+Down |
+| `transport.faster` / `slower` | Playback speed up / down one step (as built below) | Chart explorer, toolbar menu, palette | Shift+Up / Shift+Down |
+| `transport.normalSpeed` | Playback speed back to normal | Toolbar menu, palette | (unbound) |
 | `transport.legend` | Play the auditory legend: axes, ranges, units, polarity (SDR-18) | Chart explorer | L |
 | `transport.loop` | Loop on or off | Toolbar, menu, palette | (unbound) |
 | `stream.connect` | Connect to a live stream: the source, then the consent prompt, before anything opens (ADR-0012; B06-T06) | Palette | (unbound) |
@@ -174,7 +175,9 @@ Splitters follow the APG window-splitter pattern: arrows resize in 8 px steps, E
 
 Escape precedence in the explorer: close an open overlay → stop playback → clear the selection → nothing. Because some screen-reader configurations may consume Escape to leave focus mode [CHECK in A02], stopping never depends on Escape alone: Ctrl+Period (Cmd+Period) and the toolbar Stop button always work.
 
-Rate steps (proposal): 1, 1.5, 2, 3, 4, 6, 8, 12, 16 points/s. The default is 3 points/s, inside the 2–4 points/s overview guidance (SDR-19). Moving above 8 points/s announces the rate with the guidance ("12 points per second, above the 8 points per second guidance").
+**Playback speed, as built (FR-050).** The transport toolbar's Speed menu offers 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3 and 4 times normal, within the 0.25 to 4 that the app core accepts; the steps are a proposal, and 1 is the default. Faster and Slower move one step, count from a step that is not answered yet, and say so at the ends. A change is said once, politely, from the app core's reply ("Playback speed 1.5 times normal"). The speed lasts for the session, also when another Score is loaded, and is not saved. **Pitch:** a speed changes when tones, glides and earcons sound, never their pitch; audified data is read faster or slower as a recording is, so its pitch changes with the speed ([06 §5](../architecture/06-audio-engine.md)). The menu says both. While a live stream is heard the speed cannot be changed: the button stays in the Tab order, its description says why, and a press or a command says it too.
+
+The steps below are for the rate in points per second, which belongs to the spec's pace and has no command yet. Rate steps (proposal): 1, 1.5, 2, 3, 4, 6, 8, 12, 16 points/s. The default is 3 points/s, inside the 2–4 points/s overview guidance (SDR-19). Moving above 8 points/s announces the rate with the guidance ("12 points per second, above the 8 points per second guidance").
 
 ### 5.4 Chart explorer
 
@@ -210,7 +213,7 @@ Each output modality toggles independently and shares the one cursor (A11Y-10). 
 
 Turning speech off does not silence the screen reader; it stops SONARITHM sending announcements. Every toggle is announced with the mode-change earcon and written to the log: "Speech off" before speech goes quiet, "Speech on" after it returns.
 
-A toggle is an explicit choice, so it sits above the profile and the project and is saved with the user's settings (ADR-0017 "Modality toggles"); `mod.reset` returns to the profile's values. Speech, sonification and braille cannot all be off at once: the toggle that would do it is refused and the refusal is spoken (`SNR-APP-094`; INFER, OD-30). With speech off, errors and alarms are still spoken (INFER, OD-30). The same holds for the announcements the UI makes itself, such as "Spec applied": they go to the log only, except those that say that something was refused, failed or is missing.
+A toggle is an explicit choice, so it sits above the profile and the project and is saved with the user's settings (ADR-0017 "Modality toggles"); `mod.reset` returns to the profile's values. Speech, sonification and braille cannot all be off at once: the toggle that would do it is refused and the refusal is spoken (`SNR-APP-094`; INFER, OD-30). With speech off, errors and alarms are still spoken (INFER, OD-30). The same holds for the announcements the UI makes itself, such as "Spec applied": they go to the log only, except those that say that something was refused, failed or is missing. The spec editor's status line follows speech too (§5.9).
 
 ### 5.6 Table view
 
@@ -220,14 +223,16 @@ The Table tab is a React Aria `Table` following the APG grid pattern (A11Y-03).
 |---|---|
 | Arrows | Move between cells; row and column headers are announced |
 | Home / End | First / last cell in the row |
-| Primary+Home / Primary+End | First / last cell of the whole table, loading that window. The last one pressed wins, also while a window is still loading |
+| Primary+Home / Primary+End | First / last cell of the whole table, loading that window. The last one pressed wins, also while a window is still loading. The arrows, Page Up, Page Down, Home and End pressed while it loads start from the cell it goes to, and only the cell they end on is read. Leaving the table meanwhile keeps the focus where you went, and nothing is said |
 | PageUp / PageDown | Previous / next page of rows; on the first or last loaded row, the previous or next window of rows (B04-T05) |
 | Space | Play or pause from the focused row |
 | Enter (on a column header) | Sort |
 | Primary+F | Search the table |
 | Go to row… (command palette) | Load the window that holds a row number and focus that row, in the same column |
 
-The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). The focused row is the shared cursor (A11Y-11): moving it moves the plot highlight and the explorer cursor, and plays the point cue if sonification is on. The move is not announced, because the screen reader reads the focused row (ADR-0017 "Cursor", INFER, OD-30). The cursor's row is shown selected, and the Status region's readout and breadcrumb follow it. A cursor moved elsewhere never moves the focus (B04-T06). Moving within the focused row, or back to it, then makes that row the cursor again; a dialog giving the focus back to it does not, so "Next at this level" run twice from the palette goes two rows on (F-246).
+The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). When rows cannot be read, the table, its order and the focus stay where they are: "Rows 1,001 to 2,000 could not be read. You are still on row 1,000.", with a plain reason where one is known. It is an error, so it is spoken with speech off too, once per press; pressing the key again tries again. A person on no row (a column header, another region) hears the first sentence only. When no rows can be shown at all, the tab says "The table could not be read." and has a Try again button, which keeps the focus until the rows are there; then the first cell has it. The app core's own message is never shown.
+
+The focused row is the shared cursor (A11Y-11): moving it moves the plot highlight and the explorer cursor, and plays the point cue if sonification is on. The move is not announced, because the screen reader reads the focused row (ADR-0017 "Cursor", INFER, OD-30). The cursor's row is shown selected, and the Status region's readout and breadcrumb follow it. A cursor moved elsewhere never moves the focus (B04-T06). Moving within the focused row, or back to it, then makes that row the cursor again; a dialog giving the focus back to it does not, so "Next at this level" run twice from the palette goes two rows on (F-246).
 
 ### 5.7 Project tree
 
@@ -276,6 +281,8 @@ The Spec tab uses CodeMirror 6 with its standard editing keys.
 | Tab | — | Moves focus out of the editor. Tab is not indentation (no opt-in yet) |
 
 **As built (B05-T03).** The bindings above are registry commands in the `editor` scope, so the palette lists them and they can be remapped; CodeMirror keeps its editing and selection keys, and a key it handled never also runs a global command. Completion opens only on request: a list that opens while typing interrupts speech, so opening while typing is off by default (INFER; checked in the OD-30 walkthrough); Preferences › Spec editor turns it on (`editor.autoComplete`). "Edit the spec" (`spec.edit`, unbound) selects the Spec tab and focuses the editor from anywhere. [CHECK] in B07: Primary+I and Shift+Alt+F against NVDA, JAWS and Narrator in focus mode, and Cmd+I and Shift+Option+F with VoiceOver; no default conflict is known.
+
+**Problems while typing, and speech off (INFER, OD-30; F-238).** The status line above the editor ("1 error, 0 warnings, 0 notes.") is the editor's description. NVDA reads it on entering the editor and again each time it changes, which is after each pause in typing. With speech off it is no longer the description, so it stays on the page and is not read by itself. That includes "1 error": a spec being typed has errors most of the time, so saying them would bring back what speech off is for, and nothing has been refused yet. Errors stay within reach: Apply says that the spec does not compile, F8 and Enter in the Diagnostics tab go to an error and say it with speech off too (a warning or a note goes to the log only), and the line can be read in browse mode.
 
 ### 5.10 Status region
 
@@ -364,7 +371,7 @@ What follows an open:
 
 - **A project** replaces the session, so unsaved changes are asked about first (§5.14), over this dialog. Cancel there leaves the dialog open with its path.
 - **A chart:** its extraction summary ("36 points: 0 exact, 36 calibrated, 0 estimated, median confidence 0.99") is said once by the app core and kept in the announcement history (A11Y-24). The chart's chart-type spec is applied as one undoable step, so the explorer (§5.4) opens on the chart, and the Plot tab is selected. The focus stays where it was; "Go to the chart explorer" reaches it.
-- **A data file:** "temps.csv opened: 3 rows." The spec is not changed.
+- **A data file:** "temps.csv opened: 3 rows. To hear it, use "Choose what to hear" in the File menu." The spec is not changed. Data with nothing to hear says so instead (§5.15). A function made with "New function…" says the same after its summary.
 - **A chart image read after Cancel** (§5.11): the app core may already have said its summary; the dataset is closed again and "Read cancelled: rain.png was not opened." is said last.
 
 The table (§5.6) shows each value's provenance in its own column.
@@ -387,6 +394,23 @@ The **Project region** holds the project's name (a heading), then "Unsaved chang
 - **Notes:** what the app core reported about the project.
 
 When a button that was used goes away, as after Recover or Relink, the focus moves to the project's name (KB-05). Each outcome is said once, with file names only: "Rainfall opened.", "rain.sonarithm saved."
+
+### 5.15 Choosing what to hear
+
+An opened data file or function makes no sound until a spec says which value to play. `data.quickSpec` (no key; "Choose what to hear…" in the File menu and the palette, and as a button in the empty Spec tab, the Inspector without a spec, and beside the chart explorer) opens a modal dialog (APG Dialog):
+
+1. **Value:** the fields with numbers. **X axis:** the field to play it along, a number or a date, never the value itself. Both start with what a time series means: the y field over the x field, else over the first date, else over the first number.
+2. **Make the sound** has the focus, and its description says what it will do: "Plays temperature along time, from temps.csv." So Enter alone is enough. When the project has a spec already, the description goes on: "This replaces the project's spec; Undo brings the old spec back."
+3. The app core makes the spec (`spec_quick`, which picks every sound default) as one undoable edit, and it is compiled. "Ready to play: temperature, 12.5 seconds." is said once, politely. When no sound can be made, the edit is undone and the dialog stays open, with the focus where it was and an alert that says why in words, read with speech off too: "The sound could not be made, and nothing was changed. …" If the button that opened the dialog has gone, the focus moves to Play (KB-05).
+
+**When nothing can be heard,** the dialog says why, as the description of its one button, Close: no open data, no field with numbers, or only one field with numbers and nothing to play it along.
+
+**Before there is a compiled sound,** nothing is silent about it:
+
+- **Play** is unavailable (`aria-disabled`) but stays in the Tab order. Its description, also shown beside it, says what is missing: "Nothing to play yet. Use "Choose what to hear" in the File menu.", or to open a file, or to apply the spec. Pressing it, or its key, says the same.
+- **The chart explorer's** description says "Nothing to explore yet. Choose what to hear first." instead of the hint, and any of its movement keys, W and the query menu answer with it. When a second file is opened, the keys still explore the data that plays, and the description says so.
+
+Such an answer is said with speech off too (§5.5), and the next press replaces it (§9.1).
 
 ## 6. Where am I
 
@@ -481,6 +505,14 @@ The estimate wording is always the Provenance part, never a prefix on the value,
 | Status | Mode and modality changes, export finished, errors | Normal | Queued after the current announcement; not superseded by navigation. Errors are never dropped. |
 | Stream | Thresholds, anomalies, connect and disconnect | Low | Rate-limited and coalesced: proposal at most one per stream every 5 s, with a summary ("3 threshold events in 10 seconds"); dropped if older than 10 s. Pause, stop and hide are always available (A11Y-16). |
 | Earcon text | Boundary, invalid action | Follows its earcon | Spoken in verbose; in terse the earcon alone is played and the text goes to the log (per-earcon override in Preferences). |
+
+**Alarms (E-ALARM; 2026-12-26, INFER, approved by the coordinator).** A configured alarm of a live stream is said as "Alarm: outlier. humidity. 95 percent. estimated": what happened, the series, and the value with its unit and, for an estimate, its qualifier. Its text is assertive and is spoken during playback.
+
+1. **Once.** An alarm is spoken after its `E-ALARM` has sounded (600 ms; cue, then speech), or at once if it was first found when the playhead had passed it. The same alarm in a later window of the stream is not said again. One whose row has already left a short window is still said. Alarms from before playback started are not said.
+2. **A condition can stay on.** A condition is one detector on one series. Its first alarm is spoken. While it stays on, each alarm within 10 s of the one before, the next ones are written to the log with their full text and are not spoken; `E-ALARM` still sounds for each. After 10 s without one, the next is spoken again. An alarm that could not be spoken, because self-voicing failed, does not count: the next one is spoken.
+3. **Always.** Speech off, a hidden or paused stream and an excluded series change none of this. Several conditions that start together are each spoken; no other text replaces one.
+
+Both times are the stream values above, not validated. R repeats the last announcement, so after a position text it repeats the position, not the alarm.
 
 Every announcement, whatever its class, is written to the announcement history with a timestamp and a link to its data node. The log is the text equivalent for Deaf and hard-of-hearing users and the review tool for everyone (A11Y-24).
 
@@ -604,6 +636,7 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 - **A02 spike (5):** NVDA, VoiceOver and Orca walkthrough of React Aria Tree, Slider and Toolbar in a Tauri window ([roadmap](../planning/roadmap.md)); add the explorer role and Escape behaviour as [CHECK] items.
 - **B03:** automated tests for scoping, the group switch, remapping, supersession and sequencing; scripted tasks (find max, compare series, read value at x) with NVDA, JAWS, VoiceOver and Orca (B03 exit criteria).
 - **B07:** co-design round 1 tests the keymap with 10–15 BLV participants on their own AT (A11Y-34). Measures: task completion, errors, keys pressed that did nothing, requests for remapping, conflicts reported per AT. Each accepted change is a finding (`F-###`) and a change-log row here.
+- **Open question for users (B07, with HP-11):** whether an alarm condition that stays on for minutes needs a spoken reminder. Today it is spoken once, and only `E-ALARM` and the log say that it is still on (§9.1).
 - **B07 [CHECK] items for the explorer:** whether Escape in the explorer makes NVDA leave focus mode (§12); and that Option+arrows (Jump on macOS, KB-07) reach the explorer with VoiceOver on. VoiceOver's own keys are Ctrl+Option combinations (§12), so no collision is expected, but it has not been tried.
 
 ## Change log
@@ -615,3 +648,5 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-11-01 | §5.5: the toggles' choices are saved over the profile, `mod.reset` added (palette only), the order of "Speech off" and "Speech on" fixed, the no-lockout rule added, and errors and alarms kept audible with speech off (both INFER, OD-30). Approved by the coordinator (B03-T09). | Lane U |
 | 2026-11-01 | KB-04's "no Alt+arrows" scoped to Windows and Linux: Alt+arrows are webview history in WebView2 and WebKitGTK only (WKWebView uses Cmd), and on macOS Option+arrows are Jump (KB-07). The keymap lint follows. Option+arrows with VoiceOver added to the B07 [CHECK] items. No default binding changed. Approved by the coordinator (B03-T09). | Lane U |
 | 2026-12-26 | §5.5: speech off also covers the announcements the UI makes itself, as the text already said; which of them count as errors is stated (INFER, OD-30). B05-T09, asked for by the coordinator. | B05 UI session |
+| 2026-12-26 | §9.1: when a live stream's alarms are spoken, and what happens while a condition stays on (INFER). §15: the open question about a spoken reminder. Approved by the coordinator. | ECHOMETRIC lane |
+| 2026-12-26 | §5.15 added: choosing what to hear, and what Play and the explorer say before there is a sound; §3 and §5.13 follow. Asked for by the coordinator (F-291). | Lane U session |

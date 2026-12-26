@@ -1283,8 +1283,9 @@ pub struct AnnouncementInfo {
     pub self_voiced: bool,
     /// The navigation node it describes, if any.
     pub node: Option<u32>,
-    /// Speech is off (B03-T09): show and log it, but do not speak it. Errors and alarms are
-    /// never muted (INFER, OD-30).
+    /// Show and log it, but do not speak it: speech is off (B03-T09), it repeats an alarm
+    /// that is still on, or its stream's notices are hidden (keyboard §9.1). Errors and an
+    /// alarm's first announcement are never muted (INFER, OD-30).
     pub muted: bool,
 }
 

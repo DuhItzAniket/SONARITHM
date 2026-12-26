@@ -112,7 +112,11 @@ The contract has two halves (F-036):
 - **Alignment.** Both graphs are planned at the stream's rate, so both limiters delay by the same 101 frames at 48 kHz, and an event that starts during the crossfade lines up in both. A new graph is silent for those 101 frames, so the crossfade starts after them and a swap takes 22 ms in all.
 - **One at a time.** A swap that arrives during a crossfade waits for its end.
 - **Silent transport.** A graph that makes no sound at the swap is not faded over, so playback that starts right after it keeps its full onset.
-- **Not yet:** a sounding voice still restarts at phase 0 in the new graph, so a held sound can dip or thin during the crossfade.
+- **Voice handover.** An event that both plans hold and that is sounding goes on in the new graph from the same phase, filter state and envelope, with the new plan's pitch, length and breakpoints. The old voice plays on under the crossfade in step with it, so the sound holds its level. Without this, a glide would restart, a mallet note would be struck again and an earcon would play again.
+  - **Which event is the same:** on the track with the same ID, a note with the same instrument or an earcon of the same kind that starts at the same score frame (give or take one frame of rounding), and the glide or audification that is sounding, whose start moves with a live window.
+  - **Not handed over:** voices already fading out, an event that was ending and no longer is, and external (SoundFont) notes. The first two start part-way through under the crossfade; external notes stop, as after a seek.
+  - **Live cues and earcons** go on as they are.
+  - **Real time:** voices are `Copy` and pools are preallocated, so nothing allocates. The search is bounded by the plans' tracks and voice pools.
 
 ## 5. Scheduler and transport
 

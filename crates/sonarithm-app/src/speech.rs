@@ -82,9 +82,9 @@ pub enum Output {
     Duck(bool),
     /// Speak this announcement now, through the route.
     Deliver(Delivery),
-    /// Show and log this announcement without speaking it: it was queued while speech was
-    /// off (B03-T09). It went through the same queue, so the log holds exactly what would
-    /// have been spoken.
+    /// Show and log this announcement without speaking it. It was queued while speech was
+    /// off (B03-T09), and went through the same queue, so the log holds exactly what would
+    /// have been spoken; or it is for the log only ([`Sequencer::log`]).
     Log(Delivery),
 }
 
@@ -143,12 +143,27 @@ impl Sequencer {
     /// Queues `announcement`, composed at `now_ms`. While speech is off it is muted: it
     /// takes the same path through the queue and comes out as [`Output::Log`]. Errors and
     /// alarms are never muted (INFER, OD-30).
-    pub fn push(&mut self, announcement: Announcement, now_ms: u64) {
+    ///
+    /// Returns its order, which its [`Delivery`] carries.
+    pub fn push(&mut self, announcement: Announcement, now_ms: u64) -> u64 {
         let muted = self.speech_off && !urgent(&announcement);
         let seq = self.queue.push(announcement, now_ms);
         if muted {
             self.muted.insert(seq);
         }
+        seq
+    }
+
+    /// Records `announcement`, composed at `now_ms`, for the log only: a repeat of an alarm
+    /// that is still on, or a hidden stream's notice (keyboard §9.1). It is not spoken, and
+    /// "repeat" does not repeat it.
+    pub fn log(&mut self, mut announcement: Announcement, now_ms: u64) -> Output {
+        announcement.speak = false;
+        Output::Log(Delivery {
+            seq: self.queue.push(announcement.clone(), now_ms),
+            announcement,
+            interrupt: false,
+        })
     }
 
     /// Turns speech off or on for what is queued from now on (B03-T09). What is already

@@ -16,10 +16,13 @@ import { FunctionDialog } from "./FunctionDialog.tsx";
 export function FunctionCommands({
   client,
   announcer,
+  speech,
   onOpened,
 }: {
   readonly client: Client | null;
   readonly announcer: Announcer;
+  /** Whether speech is on (T, keyboard §5.5). */
+  readonly speech: boolean;
   readonly onOpened: (opened: OpenedFunction) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -30,6 +33,7 @@ export function FunctionCommands({
     <FunctionDialog
       client={client}
       announcer={announcer}
+      speech={speech}
       isOpen={open}
       onClose={() => {
         setOpen(false);

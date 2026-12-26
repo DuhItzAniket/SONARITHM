@@ -11,6 +11,7 @@ import type {
   PatchOp,
   SpecEffective,
   SpecPatchResult,
+  SpecState,
 } from "@sonarithm/ipc";
 import { IpcFailure } from "@sonarithm/ipc";
 
@@ -73,6 +74,17 @@ export type ApplyOutcome =
   /** The spec was set (and is undoable), but the compile could not run. */
   | { readonly kind: "appliedNotCompiled"; readonly error: IpcError }
   | { readonly kind: "notApplied"; readonly error: IpcError };
+
+/** What "Choose what to hear" did. */
+export type QuickOutcome =
+  | { readonly kind: "made"; readonly report: CompileReport }
+  | {
+      readonly kind: "failed";
+      /** Why, in the app core's words. */
+      readonly cause: string;
+      /** Whether the session has the spec it had before. */
+      readonly restored: boolean;
+    };
 
 /** What compiling the applied spec again did (F-246). */
 export type Recompiled =
@@ -166,6 +178,8 @@ export class SpecStore {
     const { text } = await this.client.call({ command: "spec_get" });
     this.validation += 1;
     this.made = null;
+    // A compile still running is the last project's: its report is not this one's.
+    this.compileTicket += 1;
     this.setText(text, {
       session: this.state.session + 1,
       applied: null,
@@ -235,6 +249,41 @@ export class SpecStore {
     return this.setAndCompile(text, onSet);
   }
 
+  /**
+   * The app core's spec for one value of an open dataset along another field (`spec_quick`,
+   * one undoable edit), then compiled. When no sound can be made of it, the edit is undone:
+   * a person who chose fields and got no sound still has the spec they had.
+   */
+  async quick(choice: {
+    readonly dataset: string;
+    readonly x: string;
+    readonly y: string;
+  }): Promise<QuickOutcome> {
+    let reply: SpecState;
+    try {
+      reply = await this.client.call({
+        command: "spec_quick",
+        args: { ...choice },
+      });
+    } catch (error) {
+      return { kind: "failed", cause: ipcError(error).message, restored: true };
+    }
+    this.setText(reply.text);
+    const outcome = await this.compileSet(reply.text ?? "");
+    if (outcome.kind === "applied" && outcome.report.ok) {
+      return { kind: "made", report: outcome.report };
+    }
+    const cause =
+      outcome.kind === "applied"
+        ? (outcome.report.diagnostics.find((d) => d.severity === "error")
+            ?.message ?? "")
+        : outcome.error.message;
+    // The same spec as before was no edit, so there is none to undo.
+    const restored =
+      reply.undoToken === null || (await this.undo()).kind === "stepped";
+    return { kind: "failed", cause, restored };
+  }
+
   private async setAndCompile(
     text: string,
     /** The spec editor's, for its own Apply; `null` for a change made elsewhere. */
@@ -251,6 +300,11 @@ export class SpecStore {
     } catch (error) {
       return { kind: "notApplied", error: ipcError(error) };
     }
+    return this.compileSet(text);
+  }
+
+  /** Compiles the spec just set, which is `text`. */
+  private async compileSet(text: string): Promise<ApplyOutcome> {
     try {
       return { kind: "applied", report: await this.compile(text) };
     } catch (error) {

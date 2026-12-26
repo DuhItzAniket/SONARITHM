@@ -1,0 +1,7 @@
+---
+source: crates/engines/sonarithm-audaxis/tests/announce.rs
+expression: "texts.join(\"\\n\")"
+---
+Alarm: minimum. Temperature. 19 degrees C | Alarm: minimum. Temperature. 19 °C
+Alarm: minimum. Temperature. 19 degrees C. estimated | Alarm: minimum. Temperature. 19 °C. estimated
+Alarm: minimum. Temperature. 19 degrees Celsius. estimated from a chart image, confidence 0.90 | Alarm: minimum. Temperature. 19 °C. estimated from a chart image, confidence 0.90

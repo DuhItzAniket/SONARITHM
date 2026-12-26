@@ -35,6 +35,8 @@ fn sample_args(style: UnitStyle) -> Args {
         .number("shown", 4.0)
         .number("applies", 3.0)
         .number("rows", 12.0)
+        .number("row", 3.0)
+        .number("speed", 1.5)
         .number("conflicts", 1.0)
         .number("duplicates", 0.0)
         .text("point", "29")
@@ -146,6 +148,9 @@ fn sample_args(style: UnitStyle) -> Args {
         // A network file's host is data; a failed control names its action (B06-T06 review).
         .text("host", "30")
         .text("action", "pause")
+        // Choose what to hear: whether it replaces a spec.
+        .text("replaces", "yes")
+        .text("restored", "yes")
 }
 
 #[test]

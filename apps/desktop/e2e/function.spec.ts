@@ -101,6 +101,47 @@ test("c03_t08b_the_expression_is_checked_after_a_pause_and_marks_where_it_stops"
   );
 });
 
+test("b03_t09_with_speech_off_typing_an_expression_changes_nothing_a_screen_reader_reads", async ({
+  page,
+}) => {
+  await page.getByRole("application", { name: /^Chart explorer/ }).focus();
+  await page.keyboard.press("t");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText("Speech off");
+  await newFunction(page);
+  // What a screen reader reads again by itself when it changes on the focused field (F-238).
+  const read = () =>
+    expression(page).evaluate((field) => ({
+      invalid: field.getAttribute("aria-invalid"),
+      description: (field.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent ?? "")
+        .join(" ")
+        .trim(),
+    }));
+  const before = await read();
+  expect(before.description).not.toBe("");
+  await page.keyboard.type("x^2 +");
+  // The check is on the page, beside the field, as before.
+  await expect(dialog(page)).toContainText(
+    "The expression does not read here (at character 6).",
+  );
+  expect(await read()).toEqual(before);
+  // Open refuses it: that is said, and only now is the field marked, with the reason.
+  await page.keyboard.press("Enter");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText(/The expression does not read here \(at character 6\)\.$/);
+  await expect(expression(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(expression(page)).toHaveAccessibleDescription(
+    /The expression does not read here \(at character 6\)\./,
+  );
+  await page.keyboard.type(" 1");
+  await expect(dialog(page)).toContainText("Reads as: x^2 + 1");
+  expect(await read()).toEqual(before);
+});
+
 test("c03_t08b_an_error_with_no_place_names_no_character", async ({ page }) => {
   await newFunction(page);
   // The mock host answers `@` with a refusal that has no span (a variable count).
@@ -225,9 +266,25 @@ test("t_18_find_a_functions_zeros_and_extrema_with_n_and_shift_n", async ({
   page,
   browserName,
 }) => {
-  // T-18 by keyboard alone: open a function, go to the explorer, and N walks its critical
-  // points in x order, each said; the list marks the one under the cursor (A11Y-10).
+  // T-18 by keyboard alone: open a function, choose what to hear, go to the explorer, and N
+  // walks its critical points in x order, each said; the list marks the one under the cursor
+  // (A11Y-10).
   await openCubic(page);
+  await page.keyboard.press(`${await primary(page)}+Shift+P`);
+  await expect(
+    page.getByRole("dialog", { name: "Command palette" }),
+  ).toBeVisible();
+  await page.keyboard.type("Choose what to hear");
+  await page.keyboard.press("Enter");
+  const choose = page.getByRole("dialog", { name: "Choose what to hear" });
+  await expect(
+    choose.getByRole("button", { name: "Make the sound" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(choose).toHaveCount(0);
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText("Ready to play: y, 12.5 seconds.");
   const explorer = page.getByRole("application", {
     name: "Chart explorer, f(x) = x^3 - 3*x",
   });
@@ -235,8 +292,7 @@ test("t_18_find_a_functions_zeros_and_extrema_with_n_and_shift_n", async ({
   const polite = page.locator('[data-announcer] [aria-live="polite"]');
   const rows = points(page).getByRole("row");
   await page.keyboard.press("n");
-  // The function's summary may still wait; the move comes first then.
-  await expect(polite).toHaveText(/^zero at x = -1/);
+  await expect(polite).toHaveText("zero at x = -1");
   await expect(rows.nth(0)).toHaveAttribute("aria-current", "true");
   await page.keyboard.press("n");
   await expect(polite).toHaveText("local maximum at x = 0, y = 1");

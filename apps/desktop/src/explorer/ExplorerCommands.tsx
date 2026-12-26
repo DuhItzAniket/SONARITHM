@@ -65,6 +65,9 @@ const TOGGLES: readonly (readonly [string, ToggleTarget])[] = [
  * Q (`query.menu`, keyboard §7) asks the app to open the explorer's query menu, which
  * lives with the explorer in the Plot tab (`onQueryMenu`).
  *
+ * A key that the app core refuses because nothing is compiled is answered (`onRefused`),
+ * never met with silence.
+ *
  * Shift+B (`mod.brailleMode`, keyboard §5.5, B03-T10) switches the braille line between
  * the review line and the sparkline. That is a device setting, not a modality, so it is
  * saved in the settings (`settings.braille.mode`, ADR-0017 "Braille"), never a profile or
@@ -75,18 +78,19 @@ export function ExplorerCommands({
   announcer,
   onEffective,
   onQueryMenu,
+  onRefused,
 }: {
   readonly client: Client | null;
   readonly announcer: Announcer;
   readonly onEffective: (settings: readonly EffectiveSetting[]) => void;
   readonly onQueryMenu: () => void;
+  /** The app core refused to move or to say where the cursor is. */
+  readonly onRefused: (error: unknown) => void;
 }) {
   const t = useLocalizer();
   const [dialog, setDialog] = useState<ValueKind | null>(null);
   const move = (verb: NavVerb) => {
-    void client
-      ?.call({ command: "nav_move", args: { verb } })
-      .catch(() => undefined);
+    void client?.call({ command: "nav_move", args: { verb } }).catch(onRefused);
   };
   useCommandTable(
     MOVES.map(([id, verb]) => [
@@ -104,7 +108,7 @@ export function ExplorerCommands({
   });
   useCommand("query.menu", onQueryMenu);
   useCommand("nav.whereAmI", () => {
-    void client?.call({ command: "nav_where" }).catch(() => undefined);
+    void client?.call({ command: "nav_where" }).catch(onRefused);
   });
   useCommand("nav.repeat", () => {
     void client?.call({ command: "announce_repeat" }).catch(() => undefined);

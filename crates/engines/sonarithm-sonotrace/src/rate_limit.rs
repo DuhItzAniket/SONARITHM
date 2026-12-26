@@ -11,6 +11,11 @@
 //! which are stale by the time they could be spoken. Errors and user-configured alarms are
 //! never rate-limited, coalesced or dropped, whatever the stream's state.
 //!
+//! An alarm of a *condition*, such as the outliers of one series, can stay on.
+//! [`RateLimiter::alarm`] then speaks its first alarm and leaves the ones that follow
+//! within [`MAX_AGE`] to the log, so an alarm that stays on does not talk over the data;
+//! its earcon still sounds each time. This rule is INFER, experimental like the values.
+//!
 //! Each stream can be paused (its notices wait), hidden (its notices go to the log only,
 //! not to speech) or stopped (its pending notices are dropped). Every notice, spoken or
 //! not, is returned for the announcement log, the text equivalent (A11Y-24).
@@ -131,6 +136,8 @@ struct Stream {
 #[derive(Debug, Default)]
 pub struct RateLimiter {
     streams: BTreeMap<String, Stream>,
+    /// When each stream's conditions last alarmed.
+    alarms: BTreeMap<(String, String), Seconds>,
     urgent: Vec<Notice>,
     dropped: u64,
 }
@@ -159,6 +166,24 @@ impl RateLimiter {
         } else {
             stream.pending.push(event);
         }
+    }
+
+    /// Whether an alarm of `condition` on `stream`, which sounded at `at`, is spoken
+    /// (`true`) or only logged (`false`), whatever the stream's state. The first one is
+    /// spoken; while the condition stays on, each alarm within [`MAX_AGE`] of the one
+    /// before, the others are logged.
+    pub fn alarm(&mut self, stream: &str, condition: &str, at: Seconds) -> bool {
+        let key = (stream.to_owned(), condition.to_owned());
+        self.alarms
+            .insert(key, at)
+            .is_none_or(|last| at.0 - last.0 > MAX_AGE.0)
+    }
+
+    /// Takes back that an alarm of `condition` was spoken, because it could not be: its
+    /// next alarm is then spoken, whenever it comes.
+    pub fn unspoken(&mut self, stream: &str, condition: &str) {
+        self.alarms
+            .remove(&(stream.to_owned(), condition.to_owned()));
     }
 
     /// The notices due at `now`: urgent ones first, then at most one per stream whose
@@ -206,6 +231,7 @@ impl RateLimiter {
 
     /// Forgets a stream and drops its pending events; urgent notices already queued stay.
     pub fn stop(&mut self, stream: &str) {
+        self.alarms.retain(|(id, _), _| id != stream);
         if let Some(removed) = self.streams.remove(stream) {
             self.dropped += removed.pending.len() as u64;
         }
@@ -309,6 +335,30 @@ mod tests {
         assert!(limiter.poll(Seconds(2.0))[0].urgent);
         limiter.stop("net");
         assert_eq!(limiter.state("net"), StreamState::Active);
+    }
+
+    /// A11Y-16, SDR-35 (keyboard §9.1): the first alarm of a condition is spoken, whatever
+    /// the stream's state. While it stays on the next ones are logged, however long that is;
+    /// after ten seconds without one, the next is spoken again. Conditions and streams do
+    /// not affect each other.
+    #[test]
+    fn a11y_16_an_alarm_that_stays_on_is_spoken_once() {
+        let mut limiter = RateLimiter::new();
+        limiter.hide("cpu");
+        assert!(limiter.alarm("cpu", "outliers load", Seconds(0.0)));
+        for at in [1.0, 5.0, 15.0, 25.0, 34.9] {
+            assert!(!limiter.alarm("cpu", "outliers load", Seconds(at)), "{at}");
+        }
+        assert!(limiter.alarm("cpu", "outliers heat", Seconds(30.0)));
+        assert!(limiter.alarm("net", "outliers load", Seconds(30.0)));
+        assert!(limiter.alarm("cpu", "outliers load", Seconds(45.0)));
+        // One that could not be spoken does not count: the next one is.
+        limiter.unspoken("net", "outliers load");
+        assert!(limiter.alarm("net", "outliers load", Seconds(31.0)));
+        // A stopped stream is forgotten.
+        limiter.stop("cpu");
+        assert!(limiter.alarm("cpu", "outliers load", Seconds(46.0)));
+        assert!(!limiter.alarm("net", "outliers load", Seconds(39.0)));
     }
 
     /// One step of a scripted session.

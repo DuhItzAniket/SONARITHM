@@ -10,7 +10,7 @@ expression: "quick[\"text\"].as_str().unwrap()"
     }
   },
   "description": "A line chart overview: time along x, pitch for y.",
-  "name": "quick",
+  "name": "temps.csv",
   "specVersion": "0.1",
   "substrate": {
     "time": {

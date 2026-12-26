@@ -29,6 +29,7 @@ use sonarithm_i18n::{Args, Localizer};
 use sonarithm_sonotrace::rate_limit::{EventKind, Notice, RateLimiter, StreamEvent, StreamState};
 use sonarithm_stream::{Connection, ConnectionState, Consent, Endpoint, Options, StreamError};
 
+use crate::alarms::LiveAlarm;
 use crate::codes;
 use crate::ipc::{IpcError, StreamConnection, StreamInfo, StreamNotices};
 
@@ -352,6 +353,19 @@ impl LiveStreams {
                 }
             })
             .collect()
+    }
+
+    /// Whether `alarm`, whose earcon has sounded at `now`, is spoken, or only logged while
+    /// its condition stays on. This is the only way an alarm is announced, so none is said
+    /// twice: the streams themselves make no alarm events.
+    pub(crate) fn alarm(&mut self, alarm: &LiveAlarm, now: Seconds) -> bool {
+        self.limiter.alarm(&alarm.stream, &alarm.condition, now)
+    }
+
+    /// `alarm` was to be spoken and could not be: it does not count, so the next alarm of
+    /// its condition is spoken.
+    pub(crate) fn alarm_unspoken(&mut self, alarm: &LiveAlarm) {
+        self.limiter.unspoken(&alarm.stream, &alarm.condition);
     }
 
     /// One tick at `now`: connection changes become events, and the notices due become

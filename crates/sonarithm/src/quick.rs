@@ -205,7 +205,8 @@ impl Quick {
         value["name"] = json!(name);
         // The track is named after what it plays, so descriptions read "In anomaly, …".
         if let Some(y) = bindings.get("y") {
-            value["tracks"][0]["id"] = json!(y);
+            // A column's name can hold what an ID cannot, such as a space or a unit.
+            value["tracks"][0]["id"] = json!(sonarithm_spec::track_id(y));
         }
         if let Some(mark) = self.mark {
             value["tracks"][0]["mark"] = serde_json::to_value(mark).unwrap_or(Value::Null);

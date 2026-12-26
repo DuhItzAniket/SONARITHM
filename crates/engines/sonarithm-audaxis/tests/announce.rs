@@ -872,3 +872,53 @@ fn keyboard_7_statistics_are_worded_with_their_reasons() {
     none.missing = 20;
     assert_eq!(say(none), "Count of Temperature: no values (20 missing)");
 }
+
+/// Keyboard §11, 08 §4, AGENTS rule 7: an alarm's text names what happened, the series and
+/// the value with its unit, and qualifies an estimate. It is assertive, never dropped, and
+/// has the units in words to hear and as symbols to read.
+#[test]
+fn a11y_08_an_alarm_names_its_condition_series_and_value() {
+    let localizer = english();
+    let alarm = |tree: &NavTree, verbosity| {
+        let (insight, row) = tree
+            .iter()
+            .find_map(|(_, node)| match &node.kind {
+                NavKind::Insight(insight) => {
+                    let target = insight.target?;
+                    match tree.node(target).map(|n| &n.kind) {
+                        Some(NavKind::Point(point)) => Some((insight.clone(), point.row)),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            })
+            .unwrap();
+        let settings = Settings {
+            verbosity,
+            ..Settings::default()
+        };
+        let composer = Composer::new(&localizer, settings);
+        let first = tree.series().next().unwrap();
+        let Some(NavKind::Series(series)) = tree.node(first).map(|n| &n.kind) else {
+            panic!("a series")
+        };
+        let other = sonarithm_core::TrackId::new("elsewhere");
+        let of = |track| composer.alarm(tree, &insight.analyzer, track, row).unwrap();
+        assert_eq!(of(Some(&other)), None, "no insight of another series");
+        of(Some(&series.track)).unwrap()
+    };
+    let exact = alarm(&weather(), Verbosity::Terse);
+    let (tree, _) = estimated_series(usize::MAX);
+    let terse = alarm(&tree, Verbosity::Terse);
+    let verbose = alarm(&tree, Verbosity::Verbose);
+    let texts = [&exact, &terse, &verbose].map(|a| format!("{} | {}", a.speech, a.display));
+    insta::assert_snapshot!(texts.join("\n"));
+    for announcement in [exact, terse, verbose] {
+        assert!(announcement.error && announcement.speak);
+        assert_eq!(
+            announcement.politeness,
+            sonarithm_audaxis::announce::Politeness::Assertive
+        );
+        assert_eq!(announcement.node, None);
+    }
+}

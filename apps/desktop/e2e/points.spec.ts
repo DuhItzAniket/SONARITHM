@@ -397,10 +397,25 @@ test("c02_t11_f246_points_that_load_late_never_take_the_focus_from_another_contr
   await expect(points(page).locator(":focus")).toHaveCount(0);
 });
 
+/**
+ * Starts again with the chart's sound made, as it is after opening a chart file, and opens
+ * its points: the explorer's commands need a compiled spec.
+ */
+async function openCompiled(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILED__", true);
+  });
+  await page.reload();
+  await expect(
+    page.getByRole("application", { name: /^Chart explorer/ }),
+  ).toBeVisible();
+  await openPoints(page);
+}
+
 test("c02_t11_f246_a_row_returned_to_after_the_cursor_moved_elsewhere_is_the_point_again", async ({
   page,
 }) => {
-  await openPoints(page);
+  await openCompiled(page);
   await header(page, "Series 1#2").focus();
   await expectChosen(page, "Series 1#2");
   // The explorer's "Next", from the palette: the cursor goes on, the focus stays.
@@ -435,7 +450,7 @@ test("c02_t11_f246_a_row_returned_to_after_the_cursor_moved_elsewhere_is_the_poi
 test("c02_t11_f246_a_palette_closed_without_a_command_leaves_the_row_it_returns_to", async ({
   page,
 }) => {
-  await openPoints(page);
+  await openCompiled(page);
   await header(page, "Series 1#2").focus();
   await run(page, "Next at this level");
   await expectChosen(page, "Series 1#3");
@@ -638,7 +653,13 @@ const status = (page: Page) =>
 /** Longer than corrections must rest before the compile. */
 const QUIET = 1_000;
 
-async function correct(page: Page, id: string, value: string) {
+async function correct(
+  page: Page,
+  id: string,
+  value: string,
+  /** Where the correction is said: only in the log with speech off. */
+  where = polite(page),
+) {
   // Rows off the screen are not rendered, and the form may have scrolled the table away.
   await points(page).evaluate((grid) => {
     grid.scrollIntoView();
@@ -647,7 +668,7 @@ async function correct(page: Page, id: string, value: string) {
   await expectChosen(page, id);
   await setField(page, "New value", value);
   await press(page, "Correct value");
-  await expect(polite(page)).toContainText(`${id}: ${value}, edited`);
+  await expect(where).toContainText(`${id}: ${value}, edited`);
 }
 
 test("c02_t11_f246_play_right_after_a_correction_has_the_new_value_and_keeps_playing", async ({
@@ -907,4 +928,109 @@ test("c02_t11_f246_closing_the_window_while_corrections_wait_compiles_nothing", 
   await monitor(page, false);
   await page.waitForTimeout(QUIET);
   expect(await compiles(page)).toBe(0);
+});
+
+test("c02_t11_f246_with_speech_off_waits_and_pauses_are_only_logged_and_a_failure_is_spoken", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  const said = await listen(page);
+  const log = page.locator('[role="log"][aria-label="Announcements"]');
+  const logged = (text: string) =>
+    log.getByRole("listitem").filter({ hasText: text });
+  await run(page, "speech on or off");
+  await expect.poll(() => said("Speech off")).toHaveLength(1);
+
+  await monitor(page, true);
+  await correct(page, "Series 1#2", "51", log);
+  await expect(logged(HELD)).toHaveCount(1);
+  await monitor(page, false);
+  await expect.poll(() => compiles(page)).toBe(1);
+
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect.poll(() => status(page)).toBe("playing");
+  await undoElsewhere(page);
+  await expect(logged(PAUSED)).toHaveCount(1);
+
+  await page.evaluate(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILE_ERROR__", 1);
+  });
+  await correct(page, "Series 1#3", "50", log);
+  const FAILED =
+    "SNR-SPEC-032: The log scale has a value that is not above zero.";
+  await expect.poll(() => said(FAILED)).toHaveLength(1);
+  expect((await said(FAILED))[0]).toMatch(
+    /^assertive: The corrections are kept/,
+  );
+  await expect(logged(FAILED)).toHaveCount(1);
+  // Neither polite text was spoken, not even late.
+  expect(await said(HELD)).toEqual([]);
+  expect(await said(PAUSED)).toEqual([]);
+});
+
+const HELD_CHANGE =
+  "The change is kept and will be heard after live monitoring stops.";
+
+/** Nothing compiled while the stream was heard, and once after it, said once. */
+async function expectWaitsForLive(
+  page: Page,
+  said: (text: string) => Promise<string[]>,
+  before: number,
+) {
+  await expect.poll(() => said(HELD_CHANGE)).toHaveLength(1);
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(before);
+  expect(await live(page)).toBe(true);
+  expect(await status(page)).toBe("playing");
+  await monitor(page, false);
+  await expect.poll(() => compiles(page)).toBe(before + 1);
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(before + 1);
+  expect(await said(HELD_CHANGE)).toHaveLength(1);
+}
+
+test("b06_saving_a_project_with_a_soundfont_never_ends_live_sound", async ({
+  page,
+}) => {
+  const spec = JSON.parse(CHART_SPEC) as Record<string, unknown>;
+  await openWithSpec(
+    page,
+    JSON.stringify({
+      ...spec,
+      instruments: { lead: { kind: "soundfont", path: "lead.sf2" } },
+    }),
+  );
+  const said = await listen(page);
+  await monitor(page, true);
+  const before = await compiles(page);
+  await page.keyboard.press(`${await primary(page)}+S`);
+  const dialog = page.getByRole("dialog", { name: "Save the project as" });
+  await dialog.getByRole("textbox", { name: "File" }).fill("C:/work/first");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expectWaitsForLive(page, said, before);
+});
+
+test("b06_relinking_a_file_never_ends_live_sound", async ({ page }) => {
+  await page.evaluate(() => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        drop(paths: string[]): void;
+      }
+    ).drop(["C:/work/unavailable.sonarithm"]);
+  });
+  const relink = page.getByRole("button", {
+    name: "Check and relink this file",
+  });
+  await expect(relink).toBeVisible();
+  const said = await listen(page);
+  await monitor(page, true);
+  const before = await compiles(page);
+  await relink.press("Enter");
+  await page
+    .getByRole("alertdialog")
+    .or(page.getByRole("dialog"))
+    .getByRole("button", { name: "Relink", exact: true })
+    .press("Enter");
+  await expectWaitsForLive(page, said, before);
 });

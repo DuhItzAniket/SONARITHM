@@ -70,6 +70,8 @@ const keys = (jump: string): readonly (readonly [string, object])[] => [
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: 50 });
+    // What to hear has been chosen: without a compiled spec there is nothing to explore.
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILED__", true);
   });
   await page.goto("/e2e.html");
   await page.getByRole("tab", { name: "Plot" }).click();

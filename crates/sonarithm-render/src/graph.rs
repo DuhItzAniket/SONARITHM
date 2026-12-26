@@ -34,7 +34,10 @@
 //! ([`InstrumentVoices::note_off`]), so their tails ring out as the instrument's envelopes
 //! shape them and nothing clicks (SDR-22); the graph never calls
 //! [`InstrumentVoices::reset`]. Notes that began before a new position are not resumed,
-//! unlike built-in voices. A plan swap starts with fresh voices.
+//! unlike built-in voices. A plan swap starts with fresh external voices.
+//!
+//! **Plan swaps (06 §4, F-263).** The graph that replaces another goes on with the sounds
+//! both plans hold ([`Graph::adopt`]), so a live window does not restart them.
 
 use sonarithm_core::engine::InstrumentVoices;
 use sonarithm_core::{Db, Frames, Hz, Pan, SampleRate, Seconds};
@@ -634,9 +637,14 @@ impl Graph {
 
     /// Takes over the transport and mixer state of `previous`, the graph this one replaces
     /// in a plan swap: position, speed, loop, play state, levels and what is left of the
-    /// start-up ramp, which belongs to an opening stream (NFR-10, F-263). If `previous` was
-    /// playing, the events sounding at the position restart with a fade-in. RT-safe.
-    pub fn adopt(&mut self, previous: &Self) {
+    /// start-up ramp, which belongs to an opening stream (NFR-10, F-263). Live cues and
+    /// earcons go on. If `previous` was playing, so do the events sounding at the position
+    /// that it was playing too, from the same phase and envelope; the others start
+    /// part-way through with a fade-in. `previous` itself plays on unchanged, to be faded
+    /// out by the caller.
+    ///
+    /// RT-safe: no allocation, and bounded by both plans' tracks and voice pools.
+    pub fn adopt(&mut self, previous: &mut Self) {
         let position = previous.position().min(self.length());
         self.speed = previous.speed;
         self.looping = previous.looping;
@@ -645,10 +653,12 @@ impl Graph {
         self.duck_gain = previous.duck_gain;
         self.startup = previous.startup;
         self.age = previous.age;
+        self.cues.copy_from(&previous.cues);
+        self.earcons.copy_from(&previous.earcons);
         self.reanchor(position);
         self.playing = previous.playing;
         if self.playing {
-            self.resume();
+            self.resume(Some(previous));
         }
     }
 
@@ -658,7 +668,7 @@ impl Graph {
             Command::Play => {
                 if !self.playing {
                     self.playing = true;
-                    self.resume();
+                    self.resume(None);
                 }
             }
             Command::Pause => self.halt(),
@@ -736,13 +746,14 @@ impl Graph {
         #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
         self.reanchor(frame as f64);
         if self.playing {
-            self.resume();
+            self.resume(None);
         }
     }
 
     /// Positions every track's cursor at the playhead and restarts the events still
-    /// sounding there, part-way through, with a short fade-in.
-    fn resume(&mut self) {
+    /// sounding there, part-way through, with a short fade-in. In a plan swap, those that
+    /// `previous` is playing go on from its voices instead.
+    fn resume(&mut self, mut previous: Option<&mut Self>) {
         let position = self.position();
         #[expect(
             clippy::cast_possible_truncation,
@@ -755,6 +766,10 @@ impl Graph {
             state.next = track.events.partition_point(|event| event.start < target);
             let earliest = target.saturating_sub(track.longest);
             let candidates = track.events.get(..state.next).unwrap_or_default();
+            let mut before = previous.as_deref_mut().and_then(|graph| {
+                let index = graph.plan.tracks.iter().position(|t| t.id == track.id)?;
+                graph.tracks.get_mut(index).map(|state| &mut state.pool)
+            });
             for (index, event) in candidates.iter().enumerate().rev().take(MAX_RESUME_SCAN) {
                 if event.start < earliest {
                     break;
@@ -785,6 +800,9 @@ impl Graph {
                             noise_seed: track.noise_seed ^ splitmix(index as u64),
                         },
                     );
+                    if let Some(before) = &mut before {
+                        before.hand_over(voice);
+                    }
                     self.age += 1;
                     self.stats.dispatched += 1;
                     self.stats.stolen += u64::from(stolen);

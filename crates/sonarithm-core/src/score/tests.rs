@@ -160,6 +160,26 @@ fn rfc_0008_the_fingerprint_scheme_is_named_and_raises_the_ir_version() {
     assert_eq!(read.header.data_fingerprint_scheme, 1);
 }
 
+/// RFC-0009 §3 (C05-T14): a marker that names its track writes the field and needs IR
+/// version 4; a marker without one writes nothing new, so earlier Scores keep their form.
+#[test]
+fn rfc_0009_a_marker_track_is_named_and_raises_the_ir_version() {
+    let mut score = fixture();
+    let before = score.required_ir_version();
+    let text = String::from_utf8(score.canonical_json().unwrap()).unwrap();
+    let read: Score = serde_json::from_str(&text).unwrap();
+    assert_eq!(read.markers[0].track, None, "an earlier Score still reads");
+    assert!(!text.contains(r#""track""#));
+
+    score.markers[0].track = Some(TrackId::new("temps"));
+    assert!(before < 4);
+    assert_eq!(score.required_ir_version(), 4);
+    assert_eq!(IR_VERSION, 4);
+    let text = String::from_utf8(score.canonical_json().unwrap()).unwrap();
+    let read: Score = serde_json::from_str(&text).unwrap();
+    assert_eq!(read, score);
+}
+
 #[test]
 fn a_score_that_breaks_an_invariant_has_no_canonical_form() {
     let mut score = fixture();

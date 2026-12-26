@@ -13,7 +13,7 @@ import type { Actor, SnapshotFrom } from "xstate";
 import { createActor } from "xstate";
 
 import type { ShownStatus, TransportIntent } from "./machine.ts";
-import { requestFor, transportMachine } from "./machine.ts";
+import { askedSpeed, requestFor, transportMachine } from "./machine.ts";
 
 /** The app-core commands whose reply is the transport state. */
 type TransportCommand =
@@ -36,6 +36,10 @@ export interface TransportView {
   readonly intend: (intent: TransportIntent) => void;
   /** Where the last seek went, from its reply; `seq` counts seeks. */
   readonly seeked: { readonly seq: number; readonly positionS: number } | null;
+  /** The speed the last change gave; `null` in `speed` when it was refused. */
+  readonly sped: { readonly seq: number; readonly speed: number | null } | null;
+  /** The speed asked for and not yet answered. */
+  readonly askedSpeed: number | null;
 }
 
 /**
@@ -104,5 +108,7 @@ export function useTransport(
     state: snapshot?.context.authority ?? null,
     intend,
     seeked: snapshot?.context.seeked ?? null,
+    sped: snapshot?.context.sped ?? null,
+    askedSpeed: snapshot === null ? null : askedSpeed(snapshot.context),
   };
 }

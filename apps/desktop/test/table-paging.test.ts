@@ -9,7 +9,7 @@ import { test } from "node:test";
 
 import { SOURCE_LOCALE, createLocalizer } from "@sonarithm/i18n";
 import type { DatasetSummary } from "@sonarithm/ipc";
-import { encodeView, readView } from "@sonarithm/ipc";
+import { IpcFailure, encodeView, readView } from "@sonarithm/ipc";
 
 import {
   PROVENANCE_ID,
@@ -19,9 +19,11 @@ import {
   lastWindowStart,
   provenanceText,
   rangeText,
+  steppedBy,
   windowOf,
   windowStart,
 } from "../src/table/paging.ts";
+import { rowsUnread, tableUnread } from "../src/table/unread.ts";
 
 const locales = new URL(
   "../../../crates/sonarithm-i18n/locales/en-US/",
@@ -136,4 +138,60 @@ void test("a11y_24 provenance uses speech's words for every class", () => {
     "estimated by a machine-learning model",
   );
   assert.equal(provenanceText(t, 6, null), "derived from other values");
+});
+
+test("b04_t05_f247 a key steps from the cell a jump goes to, and stays in the table", () => {
+  const size = { rows: 2_500, columns: 4, page: 20 };
+  const from = { row: 999, column: 2 };
+  const to = (key: string, at = from) => {
+    const cell = steppedBy(key, at, size);
+    return cell === null ? null : [cell.row, cell.column];
+  };
+  assert.deepEqual(to("ArrowDown"), [1_000, 2]);
+  assert.deepEqual(to("ArrowUp"), [998, 2]);
+  assert.deepEqual(to("PageDown"), [1_019, 2]);
+  assert.deepEqual(to("PageUp"), [979, 2]);
+  assert.deepEqual(to("ArrowLeft"), [999, 1]);
+  assert.deepEqual(to("ArrowRight"), [999, 3]);
+  assert.deepEqual(to("Home"), [999, 1]);
+  assert.deepEqual(to("End"), [999, 4]);
+  const first = { row: 0, column: 1 };
+  const last = { row: 2_499, column: 4 };
+  for (const key of ["ArrowUp", "PageUp", "ArrowLeft", "Home"]) {
+    assert.deepEqual(to(key, first), [0, 1]);
+  }
+  for (const key of ["ArrowDown", "PageDown", "ArrowRight", "End"]) {
+    assert.deepEqual(to(key, last), [2_499, 4]);
+  }
+  for (const key of ["Enter", "Tab", " ", "a"]) assert.equal(to(key), null);
+});
+
+test("b04_t05 rows that cannot be read are said in plain words, never the app core's", () => {
+  const failure = (code: string) =>
+    new IpcFailure({
+      code,
+      message: "`C:/private/a.csv` cannot be read. See 03 §4 and `derive`.",
+      hint: "C:/private",
+      pointer: null,
+    });
+  assert.equal(
+    rowsUnread(t, 1_001, 2_000, 1_000, failure("SNR-DATA-001")),
+    "Rows 1,001 to 2,000 could not be read. You are still on row 1,000.",
+  );
+  assert.equal(
+    rowsUnread(t, 1, 1_000, null, failure("SNR-DATA-050")),
+    "Rows 1 to 1,000 could not be read. The column the rows are sorted by cannot be used.",
+  );
+  assert.equal(
+    tableUnread(t, failure("SNR-APP-002")),
+    "The table could not be read. The dataset is no longer open.",
+  );
+  assert.equal(
+    tableUnread(t, failure("SNR-DATA-041")),
+    "The table could not be read. The columns that say where the values came from are not valid.",
+  );
+  assert.equal(
+    tableUnread(t, new Error("C:/private")),
+    "The table could not be read.",
+  );
 });

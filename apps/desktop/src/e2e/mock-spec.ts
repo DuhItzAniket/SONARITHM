@@ -4,6 +4,7 @@
 import type {
   CorrectionsState,
   CompileReport,
+  DatasetSummary,
   DiagnosticInfo,
   MockHandlers,
   SpecPatchResult,
@@ -46,6 +47,70 @@ export interface MockCorrection {
   readonly state: () => CorrectionsState;
 }
 
+/** What the mock spec session needs of the rest of the mock host. */
+export interface MockSession {
+  /** Hears what the app core announces: a mode change from any edit (ADR-0017). */
+  readonly say: (text: string) => void;
+  /** Called with the spec when a compile has made a Score, which replaces the last one. */
+  readonly compiled: (text: string) => void;
+  /** An open dataset, and whether it is a function, for `spec_quick` and field checks. */
+  readonly dataset: (id: string) => {
+    readonly summary: DatasetSummary;
+    readonly isFunction: boolean;
+  } | null;
+}
+
+/**
+ * The spec `spec_quick` makes: NUMISONA's `line-overview` template over an open dataset
+ * (crates/sonarithm/src/quick.rs), with the critical-point analysis for a function.
+ */
+export function quickText(
+  dataset: string,
+  x: string,
+  y: string,
+  isFunction = false,
+): string {
+  return JSON.stringify(
+    {
+      specVersion: "0.1",
+      name: "quick",
+      description: "A line chart overview: time along x, pitch for y.",
+      data: { source: { kind: "dataset", id: dataset } },
+      substrate: { time: { field: x, pace: { pointsPerSecond: 3 } } },
+      // A track ID has rules that a column's name need not follow, such as "Temp (°C)".
+      tracks: [
+        {
+          id: TRACK_ID.test(y) ? y : "value",
+          mark: "tone",
+          channels: { pitch: { field: y } },
+        },
+      ],
+      ...(isFunction
+        ? { analysis: { detect: ["critical-points"], cue: "earcon" } }
+        : {}),
+    },
+    null,
+    2,
+  );
+}
+
+/** What a track ID may be (`SNR-SPEC-012`). */
+const TRACK_ID = /^[A-Za-z][\w-]{0,63}$/;
+
+/** The ID of the open dataset a spec reads, or `null`. */
+export function datasetOf(text: string): string | null {
+  try {
+    const spec: unknown = JSON.parse(text);
+    const data = isObject(spec) && isObject(spec.data) ? spec.data : {};
+    const source = isObject(data.source) ? data.source : {};
+    return source.kind === "dataset" && typeof source.id === "string"
+      ? source.id
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The fields the mock dataset has (mock-host.ts), besides those a spec declares. */
 const DATA_FIELDS = ["time", "temperature"];
 
@@ -80,8 +145,14 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** The mock validator: syntax first, then fields named by channels. */
-export function validate(text: string): DiagnosticInfo[] {
+/**
+ * The mock validator: syntax first, then fields named by channels. `fields` are those of
+ * the dataset the spec reads, when it reads an open one.
+ */
+export function validate(
+  text: string,
+  fields: readonly string[] = DATA_FIELDS,
+): DiagnosticInfo[] {
   const syntax = syntaxError(text);
   if (syntax !== null) {
     return [syntax];
@@ -93,7 +164,7 @@ export function validate(text: string): DiagnosticInfo[] {
   const out: DiagnosticInfo[] = [];
   const data = isObject(spec.data) ? spec.data : {};
   const declared = isObject(data.fields) ? Object.keys(data.fields) : [];
-  const known = new Set([...DATA_FIELDS, ...declared]);
+  const known = new Set([...fields, ...declared]);
   const tracks = Array.isArray(spec.tracks) ? spec.tracks : [];
   if (!Array.isArray(spec.tracks)) {
     out.push(
@@ -101,6 +172,16 @@ export function validate(text: string): DiagnosticInfo[] {
     );
   }
   tracks.forEach((track: unknown, index) => {
+    const id = isObject(track) ? track.id : undefined;
+    if (typeof id === "string" && !TRACK_ID.test(id)) {
+      out.push(
+        diagnostic(
+          "SNR-SPEC-012",
+          `Track ID "${id}" is invalid. Start with a letter and use only letters, digits, \`_\` and \`-\`, up to 64 characters.`,
+          `/tracks/${String(index)}/id`,
+        ),
+      );
+    }
     const channels =
       isObject(track) && isObject(track.channels) ? track.channels : {};
     for (const [channel, value] of Object.entries(channels)) {
@@ -269,6 +350,9 @@ interface Edit {
   readonly correction?: MockCorrection;
 }
 
+/** How long every Score the mock compiles is, in seconds. */
+export const COMPILED_S = 12.5;
+
 /** What the app core says (terse) when an edit changes the spec's mode (B05-T06). */
 const MODE_SPEECH: Readonly<Record<string, string>> = {
   analysis: "Analysis mode.",
@@ -288,15 +372,17 @@ function modeName(text: string | null): string | null {
   }
 }
 
-/**
- * The mock spec session. `say`, when given, hears what the app core announces: a mode
- * change from any edit (ADR-0017 "Mode changes").
- */
-export function mockSpec(
-  say?: (text: string) => void,
-  /** Called when a compile has made a Score, which replaces the one played. */
-  compiled?: () => void,
-): MockSpec {
+/** The mock spec session. */
+export function mockSpec({ say, compiled, dataset }: MockSession): MockSpec {
+  /** `validate` against the fields of the data the spec reads. */
+  const check = (checked: string): DiagnosticInfo[] => {
+    const id = datasetOf(checked);
+    const open = id === null ? null : dataset(id);
+    return validate(
+      checked,
+      open?.summary.fields.map((f) => f.name),
+    );
+  };
   /** The instrument warning last said. */
   let instrumentNotice = "";
   const start: unknown = Reflect.get(window, "__SONARITHM_MOCK_SPEC__");
@@ -307,7 +393,7 @@ export function mockSpec(
     text = next;
     const after = modeName(text);
     if (before !== null && after !== null && before !== after) {
-      say?.(MODE_SPEECH[after] ?? after);
+      say(MODE_SPEECH[after] ?? after);
     }
   };
   const done: Edit[] = [];
@@ -344,6 +430,46 @@ export function mockSpec(
       const undoToken = record("Set spec", request.args.text);
       return { reply: "spec" as const, text, undoToken };
     },
+    // As the app core and its template (`line-overview`): two different fields the data
+    // has, with numbers or dates. The refusals are the app core's own words.
+    spec_quick: (request) => {
+      const { dataset: id, x, y } = request.args;
+      const refuse = (code: string, message: string): never => {
+        throw new IpcFailure({ code, message, hint: null, pointer: null });
+      };
+      const open =
+        dataset(id) ??
+        refuse("SNR-APP-002", `No open dataset has the ID ${id}.`);
+      const numeric = (name: string) =>
+        ["quantitative", "temporal"].includes(
+          open.summary.fields.find((f) => f.name === name)?.fieldType ?? "",
+        );
+      const along =
+        x ??
+        open.summary.fields.find((f) => f.name !== y && numeric(f.name))
+          ?.name ??
+        refuse(
+          "SNR-APP-008",
+          "template `line-overview` needs a numeric field for slot `y`, and none is left",
+        );
+      for (const [slot, name] of [
+        ["x", along],
+        ["y", y],
+      ] as const) {
+        if (!numeric(name) || along === y) {
+          refuse(
+            "SNR-APP-008",
+            `slot \`${slot}\` of template \`line-overview\` cannot take field \`${name}\`: the field is of the wrong kind`,
+          );
+        }
+      }
+      const next = quickText(id, along, y, open.isFunction);
+      if (next === text) {
+        return { reply: "spec" as const, text, undoToken: null };
+      }
+      const undoToken = record("Set spec", next);
+      return { reply: "spec" as const, text, undoToken };
+    },
     spec_validate: (request) => {
       const failures = knob("__SONARITHM_MOCK_VALIDATE_FAILURES__");
       if (failures > 0) {
@@ -354,7 +480,7 @@ export function mockSpec(
         );
         throw new Error("The mock transport is down.");
       }
-      const diagnostics = validate(request.args.text);
+      const diagnostics = check(request.args.text);
       return {
         reply: "validation" as const,
         diagnostics,
@@ -372,7 +498,7 @@ export function mockSpec(
       );
       const next = JSON.stringify(applyPatch(document, ops), null, 2);
       const undoToken = record(request.args.label ?? "Edit spec", next);
-      const diagnostics = validate(next);
+      const diagnostics = check(next);
       return {
         reply: "spec_patch" as const,
         undoToken,
@@ -390,7 +516,15 @@ export function mockSpec(
       if (delay > 0) {
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
-      const diagnostics = text === null ? [] : validate(text);
+      if (text === null) {
+        throw new IpcFailure({
+          code: "SNR-APP-003",
+          message: "The session has no spec to compile.",
+          hint: null,
+          pointer: null,
+        });
+      }
+      const diagnostics = check(text);
       if (knob("__SONARITHM_MOCK_COMPILE_ERROR__") > 0) {
         diagnostics.push(
           diagnostic(
@@ -419,11 +553,10 @@ export function mockSpec(
         diagnostics.find((d) => d.code === "SNR-APP-099")?.message ?? "";
       if (notice !== instrumentNotice) {
         instrumentNotice = notice;
-        if (notice !== "") say?.(notice);
+        if (notice !== "") say(notice);
       }
-      const ok =
-        text !== null && !diagnostics.some((d) => d.severity === "error");
-      if (ok) compiled?.();
+      const ok = !diagnostics.some((d) => d.severity === "error");
+      if (ok) compiled(text);
       return {
         reply: "compile" as const,
         ok,
@@ -431,7 +564,7 @@ export function mockSpec(
         counts: counts(diagnostics),
         score: ok
           ? {
-              durationS: 12.5,
+              durationS: COMPILED_S,
               mode: "analysis",
               specHash: "mock",
               scoreHash: "mock",

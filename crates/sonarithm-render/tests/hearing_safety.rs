@@ -227,8 +227,9 @@ fn through_swaps(score: &Score, swaps: &[usize]) -> Vec<f32> {
 /// through a second one that arrives half-way through the first.
 #[test]
 fn hs_02_a_plan_swap_stays_at_or_below_minus_1_dbtp() {
-    // A 400 Hz sine starts a new cycle with every 10 ms block, so the swapped-in graph's
-    // voice, which starts at phase 0, is in phase with the old one's.
+    // The swapped-in graph goes on with the old one's sine in the same phase. If it started
+    // the voice again, a 400 Hz sine would still be in phase: a cycle starts with every
+    // 10 ms block.
     let mut in_phase = drone(24.0);
     for event in &mut in_phase.tracks[0].events {
         if let ScoreEvent::Note(note) = event {

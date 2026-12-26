@@ -15,7 +15,8 @@ use sonarithm::{
     Datasets, Error, Format, Mark, ReadOptions, SchemaKind, Severity, Sonarithm, Spec,
 };
 use sonarithm_core::engine::CancelToken;
-use sonarithm_core::{EarconKind, ScoreEvent};
+use sonarithm_core::{EarconKind, Frames, SampleRate, ScoreEvent, Seconds};
+use sonarithm_render::{Command, Graph, GraphConfig, PlanConfig, RenderPlan, realtime};
 
 const TEMPS: &str = r#"{
     "specVersion": "0.1",
@@ -495,7 +496,6 @@ fn a_stream_spec_compiles_against_the_window_it_is_given() {
 /// as its data and one earcon for its outlier, SONOTRACE's (RFC-0009 §3 amendment
 /// 2026-12-26). The soundscape's own tests hand it a duration, so they cannot see this.
 #[test]
-#[ignore = "F-262: the soundscape is built before the Score has a duration; the fix waits for F-263"]
 fn sdr_35_a_monitoring_stream_sounds_its_bed_and_its_events() {
     // 40 rows, level but for a spike at row 20.
     let rows: Vec<String> = (0..40)
@@ -567,6 +567,96 @@ fn sdr_35_a_monitoring_stream_sounds_its_bed_and_its_events() {
     assert_eq!(earcons, [(EarconKind::Stream, Some(20))]);
 }
 
+/// The bed of a Monitoring stream with the rows before `end`, of which it holds the newest
+/// 30 (ten seconds), placed on the stream's timeline as live playback does (B06-T07).
+fn live_bed(end: usize) -> sonarithm_core::Score {
+    let rows: Vec<String> = (0..end).map(|t| format!("{t},{}", t % 3)).collect();
+    let csv = format!("t,v\n{}\n", rows.join("\n"));
+    let options = ReadOptions::default();
+    let loaded = sonarithm::read_bytes(csv.as_bytes(), Format::Csv, "live.csv", &options).unwrap();
+    let table = loaded.bundle.primary().unwrap();
+    let mut stream = sonarithm::StreamTable::new(
+        sonarithm_core::TableId(1),
+        "live",
+        table.schema().clone(),
+        sonarithm::Capacity::rows(30),
+    )
+    .unwrap();
+    for batch in table.batches() {
+        for row in 0..batch.num_rows() {
+            stream.append(batch.slice(row, 1)).unwrap();
+        }
+    }
+    let monitoring = LIVE.replacen(
+        r#""specVersion": "0.1","#,
+        r#""specVersion": "0.1", "mode": "monitoring","#,
+        1,
+    );
+    let window = stream.snapshot();
+    let mut score = Sonarithm::new()
+        .compile_stream(
+            &Spec::from_json_str(monitoring).unwrap(),
+            &Datasets::new(),
+            &window,
+        )
+        .unwrap()
+        .into_score();
+    score.tracks.retain(|t| t.id.as_str() == "monitor-bed");
+    // The default pace, 3 points per second (SDR-19).
+    let first = u32::try_from(window.first_seq()).unwrap();
+    score.offset(Seconds(f64::from(first) / 3.0));
+    score
+}
+
+/// F-262, F-263: the bed of real live windows, a new one each second, is one unbroken sound:
+/// the same as that of the first window for as long as it lasts, and as loud after it.
+#[test]
+fn sdr_35_the_bed_plays_on_through_real_live_windows() {
+    let graph = |end| {
+        let config = PlanConfig::new(SampleRate::HZ_48000);
+        let plan = RenderPlan::build(&live_bed(end), &config).unwrap().plan;
+        Graph::new(plan, GraphConfig::new(480))
+    };
+    // From 4 s; the first window ends at 10 s, and window `k` starts at `k` seconds.
+    let heard = |windows: usize| {
+        let (mut control, mut audio) = realtime(graph(30));
+        control.send(Command::Seek(Frames(4 * 48_000)));
+        control.send(Command::Play);
+        let mut out = vec![0.0; 2 * 480];
+        let mut heard = Vec::new();
+        for second in 0..8 {
+            if (1..=windows).contains(&second) {
+                control
+                    .swap(graph(30 + 3 * second))
+                    .map_err(|_| "ring full")
+                    .unwrap();
+            }
+            for _ in 0..100 {
+                audio.process(&mut out, None);
+                heard.extend(out.iter().step_by(2));
+            }
+        }
+        heard
+    };
+    let (alone, live) = (heard(0), heard(3));
+    let peak = |samples: &[f32]| samples.iter().fold(0.0_f32, |most, s| most.max(s.abs()));
+    let loud = peak(&alone);
+    assert!(loud > 1e-3, "the bed is audible: {loud}");
+    // Up to the release of the first window's bed.
+    let apart = alone
+        .iter()
+        .zip(&live)
+        .take(5 * 48_000)
+        .fold(0.0_f32, |most, (a, b)| most.max((a - b).abs()));
+    assert!(
+        apart < 0.01 * loud,
+        "the windows changed the bed by {apart}, against a peak of {loud}"
+    );
+    // The last window's bed goes on when the first one's has ended, at 6 s.
+    let after = peak(&live[6 * 48_000 + 4_800..7 * 48_000]);
+    assert!((0.9..1.1).contains(&(after / loud)), "{after} after {loud}");
+}
+
 /// SDR-10 through the facade: AXONOTE joins a Presentation compile with `music.quantize`
 /// and reports the resolution lost (C04-T02); the same spec without `music` has no AXONOTE.
 #[test]
@@ -612,4 +702,45 @@ fn quantization_and_the_lint_pass_both_report_and_lint_comes_last() {
     assert!(quantized < linted, "{codes:?}");
     let engines = compiled.summary().engines;
     assert!(engines.contains_key("axonote") && !engines.contains_key("echometric"));
+}
+
+/// A quick start on a CSV whose columns are named as people name them: the track's ID is made
+/// valid, and what is said and shown keeps the column's own name.
+#[test]
+fn quick_plays_a_column_of_any_name() {
+    for (y, id) in [
+        ("Temp (°C)", "Temp-C"),
+        ("co2 ppm", "co2-ppm"),
+        ("2nd", "track-2nd"),
+        ("123", "track-123"),
+        ("温度", "track-3732e264"),
+    ] {
+        let csv = format!("Day no.,{y}\n1,2\n2,3\n3,5\n");
+        let options = ReadOptions::default();
+        let loaded = sonarithm::read_bytes(csv.as_bytes(), Format::Csv, "t.csv", &options).unwrap();
+        let compiled = Sonarithm::builder()
+            .with_default_engines()
+            .with_navigation()
+            .build()
+            .unwrap()
+            .quick()
+            .data(loaded.bundle)
+            .x("Day no.")
+            .y(y)
+            .compile()
+            .unwrap_or_else(|err| panic!("{y}: {err}"));
+        assert_eq!(compiled.score().tracks[0].id.as_str(), id);
+        let tree = compiled.nav().unwrap();
+        let series = tree.series().next().unwrap();
+        assert_eq!(tree.node(series).unwrap().label.as_deref(), Some(y));
+        // What is read out has the column's name, never the ID made from it.
+        assert_eq!(compiled.track_name(id), y);
+        let text = compiled.describe().to_string();
+        assert!(text.contains(&format!("Track {y}: 3 tones")), "{text}");
+        assert!(
+            text.contains(&format!("In {y}, the highest pitch")),
+            "{text}"
+        );
+        assert!(!text.contains(id) || y.contains(id), "{text}");
+    }
 }

@@ -423,17 +423,13 @@ impl App {
         }
     }
 
-    /// The Score the transport plays: the compiled Score with the excluded series' tracks
-    /// removed, and nothing else changed (the header, the markers and every other track are
-    /// the compiled Score's own), so it is still the compiler's Score IR (ADR-0005).
+    /// The Score the transport plays: the compiled Score without the excluded series' tracks,
+    /// markers and insight cues ([`sonarithm::Compiled::playback_score`]); the header and
+    /// every other track are the compiled Score's own, so it is still the compiler's Score
+    /// IR (ADR-0005).
     pub(super) fn playback_score(&self) -> Option<Arc<Score>> {
         let compiled = self.compiled.as_ref()?;
-        let mut score = compiled.score().clone();
-        let dropped = self.excluded_tracks();
-        if !dropped.is_empty() {
-            score.tracks.retain(|track| !dropped.contains(&track.id));
-        }
-        Some(Arc::new(score))
+        Some(Arc::new(compiled.playback_score(&self.excluded_tracks())))
     }
 
     /// The track of the explorer's series, read before a compile replaces the tree.
@@ -599,10 +595,14 @@ fn interval_unit(unit: Option<&str>, ucum: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
     use std::sync::Arc;
+    use std::time::{Duration, Instant};
 
-    use serde_json::json;
+    use serde_json::{Value, json};
+    use sonarithm_core::{Score, ScoreEvent, TrackId, TrackRole};
 
+    use crate::ipc::Event;
     use crate::testing::TempDir;
     use crate::{App, AppConfig, AudioOutput, CollectingSink};
 
@@ -678,7 +678,10 @@ mod tests {
             assert_eq!(bytes(playing), bytes(compiled), "track {}", compiled.id);
         }
         assert_eq!(bytes(&playing.header), bytes(&canonical.header));
-        assert_eq!(bytes(&playing.markers), bytes(&canonical.markers));
+        assert_eq!(
+            playing.markers, canonical.markers,
+            "no insights in this spec"
+        );
         // The compiled Score, which exports render, keeps every track.
         assert_eq!(
             app.compiled
@@ -694,6 +697,336 @@ mod tests {
             .dispatch_json(&json!({ "command": "transport_state" }).to_string())
             .unwrap();
         assert_eq!(transport["excludedTracks"], json!([gone[0]]));
+    }
+
+    /// 40 rows of the levels `temp`, with an outlier at row 10, and `rain`, at row 20.
+    fn rows() -> impl Iterator<Item = (u32, u32, u32)> {
+        let level = |day: u32, spike: u32| if day == spike { 1_000 } else { day % 3 };
+        (0..40).map(move |day| (day, level(day, 10), level(day, 20)))
+    }
+
+    /// A spec of both series and their outliers, from `source`.
+    fn outliers_spec(source: &Value) -> Value {
+        json!({ "command": "spec_set", "args": { "text": json!({
+            "specVersion": "0.1",
+            "data": { "source": source },
+            "substrate": { "time": { "field": "day", "pace": { "pointsPerSecond": 20 } } },
+            "tracks": [
+                { "id": "temp", "mark": "tone", "channels": { "pitch": { "field": "temp" } } },
+                { "id": "rain", "mark": "tone", "channels": { "pitch": { "field": "rain" } } }
+            ],
+            "analysis": { "detect": ["outliers"] }
+        }).to_string() } })
+    }
+
+    fn send(app: &mut App, request: &Value) -> Value {
+        app.dispatch_json(&request.to_string()).unwrap()
+    }
+
+    /// Enter on the explorer's filter: whether its series is now included.
+    fn toggle(app: &mut App) -> bool {
+        let request = json!({ "command": "nav_move", "args": { "verb": { "verb": "activate" } } });
+        send(app, &request)["included"].as_bool().unwrap()
+    }
+
+    /// An app with both series compiled and the explorer on the first filter, of `temp`.
+    fn on_the_first_filter(dir: &TempDir) -> (App, CollectingSink) {
+        let config = AppConfig::new(dir.path().join("config")).with_audio(AudioOutput::null());
+        let sink = CollectingSink::new();
+        let mut app = App::new(config, Arc::new(sink.clone())).unwrap();
+        let lines: Vec<String> = rows()
+            .map(|(day, temp, rain)| format!("{day},{temp},{rain}"))
+            .collect();
+        let csv = dir.path().join("w.csv");
+        std::fs::write(&csv, format!("day,temp,rain\n{}\n", lines.join("\n"))).unwrap();
+        for request in [
+            json!({ "command": "dataset_open", "args": { "path": csv } }),
+            outliers_spec(&json!({ "kind": "dataset", "id": "d1" })),
+            json!({ "command": "compile" }),
+            json!({ "command": "nav_move", "args": { "verb": { "verb": "landmark", "landmark": "filters" } } }),
+            json!({ "command": "nav_move", "args": { "verb": { "verb": "into" } } }),
+        ] {
+            send(&mut app, &request);
+        }
+        (app, sink)
+    }
+
+    /// The rows of the insight cues of `score`, and the tracks its markers name.
+    fn insights(score: &Score) -> (Vec<u64>, Vec<&str>) {
+        let rows = score
+            .tracks
+            .iter()
+            .filter(|track| track.id.as_str() == "echometric.insights")
+            .flat_map(|track| &track.events)
+            .filter_map(|event| match event {
+                ScoreEvent::Earcon(earcon) => earcon.src.map(|src| src.row),
+                _ => None,
+            })
+            .collect();
+        let tracks = score
+            .markers
+            .iter()
+            .filter_map(|marker| marker.track.as_ref().map(TrackId::as_str))
+            .collect();
+        (rows, tracks)
+    }
+
+    /// A11Y-24, RFC-0009 §3 (C05-T14): a filter takes the series' insight cues and markers
+    /// out of playback, and the same filter again gives back the compiled Score, byte for
+    /// byte.
+    #[test]
+    fn a11y_24_toggling_a_filter_twice_gives_back_the_compiled_score() {
+        let dir = TempDir::new("nav-insight-cues");
+        let (mut app, _) = on_the_first_filter(&dir);
+        let canonical = app.compiled.as_ref().unwrap().score().clone();
+        assert_eq!(insights(&canonical), (vec![10, 20], vec!["temp", "rain"]));
+
+        assert!(!toggle(&mut app));
+        let playing = app.transport.loaded().unwrap();
+        assert_eq!(insights(&playing), (vec![20], vec!["rain"]));
+
+        assert!(toggle(&mut app));
+        assert_eq!(
+            bytes(app.transport.loaded().unwrap().as_ref()),
+            bytes(&canonical)
+        );
+    }
+
+    /// B03-T09, C05-T14: a series taken out before monitoring started is out of every live
+    /// window: its track, its markers and its insight cues.
+    #[test]
+    fn a11y_24_a_live_window_leaves_out_the_excluded_series_insights() {
+        let dir = TempDir::new("nav-live-insights");
+        let (mut app, _) = on_the_first_filter(&dir);
+        assert!(!toggle(&mut app));
+
+        let file = dir.path().join("live.ndjson");
+        std::fs::write(&file, "").unwrap();
+        let offer =
+            json!({ "command": "stream_offer", "args": { "transport": "tail", "path": file } });
+        let token = send(&mut app, &offer)["token"].clone();
+        for request in [
+            json!({ "command": "stream_connect", "args": { "token": token } }),
+            outliers_spec(&json!({ "kind": "stream", "transport": "tail", "path": file })),
+            json!({ "command": "live_start", "args": { "stream": "s1" } }),
+        ] {
+            send(&mut app, &request);
+        }
+        // Rows keep coming, the same 40 values with later days, until a window has them.
+        let compiled = app.compiled.as_ref().unwrap().score().header.spec_hash;
+        let mut out = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
+        let start = Instant::now();
+        let window = (0_u32..)
+            .find_map(|round| {
+                assert!(start.elapsed() < Duration::from_secs(10), "no live window");
+                for (day, temp, rain) in rows() {
+                    let row = json!({ "day": round * 40 + day, "temp": temp, "rain": rain });
+                    writeln!(out, "{row}").unwrap();
+                }
+                std::thread::sleep(Duration::from_millis(50));
+                let score = app.transport.loaded().unwrap();
+                (score.header.spec_hash != compiled && !score.markers.is_empty()).then_some(score)
+            })
+            .unwrap();
+        let (cues, tracks) = insights(&window);
+        // One cue in each round of 40 rows. The follower starts at the end the file has when
+        // it opens it, so the first round may be cut and row 0 need not be day 0.
+        assert!(
+            !cues.is_empty() && cues.iter().all(|row| row % 40 == cues[0] % 40),
+            "{cues:?}"
+        );
+        assert!(tracks.iter().all(|track| *track == "rain"), "{tracks:?}");
+        assert!(
+            window
+                .tracks
+                .iter()
+                .all(|track| track.id.as_str() != "temp")
+        );
+        send(&mut app, &json!({ "command": "live_stop" }));
+    }
+
+    /// Keyboard §9.1 and §11, 08 §4, SDR-35: the configured alarms of a live stream are
+    /// spoken while it plays, with speech off, and for a series a filter took out too. Each
+    /// is said once although the windows overlap, and names its series and its value with
+    /// the unit. While a series' alarm stays on, the next one is logged and not spoken.
+    #[test]
+    fn sdr_35_live_alarms_are_spoken_once_with_speech_off_and_a_series_out() {
+        live_alarms("nav-live-alarms", "tone", None);
+    }
+
+    /// The same with a window of 25 rows (1.25 s) that slides: an alarm's row has another
+    /// number in each window, and has left the window when the playhead, 2 s behind, comes
+    /// to it. It is still said, and once: a true alarm is never dropped (08 §4).
+    #[test]
+    fn sdr_35_an_alarm_is_said_after_its_row_has_left_the_window() {
+        live_alarms("nav-live-alarms-sliding", "tone", Some(25));
+    }
+
+    /// F-265: the same alarms on series that play as glides, which no note plays.
+    #[test]
+    fn sdr_35_alarms_on_glides_are_spoken_too() {
+        live_alarms("nav-live-alarms-glide", "glide", None);
+    }
+
+    /// Plays a live stream with alarms as `mark`, with the newest `window` rows or all of
+    /// them, and checks what is said.
+    fn live_alarms(label: &str, mark: &str, window: Option<u32>) {
+        let dir = TempDir::new(label);
+        let (mut app, sink) = on_the_first_filter(&dir);
+        assert!(!toggle(&mut app), "temp is out");
+        let file = dir.path().join("live.ndjson");
+        std::fs::write(&file, "").unwrap();
+        let offer =
+            json!({ "command": "stream_offer", "args": { "transport": "tail", "path": file } });
+        let token = send(&mut app, &offer)["token"].clone();
+        let mut spec =
+            outliers_spec(&json!({ "kind": "stream", "transport": "tail", "path": file }));
+        let text = spec["args"]["text"].as_str().unwrap();
+        let mut monitoring: Value = serde_json::from_str(text).unwrap();
+        monitoring["mode"] = json!("monitoring");
+        for track in monitoring["tracks"].as_array_mut().unwrap() {
+            track["mark"] = json!(mark);
+        }
+        if let Some(rows) = window {
+            // The time field counts rows.
+            monitoring["data"]["source"]["window"] = json!({ "s": rows });
+        }
+        monitoring["data"]["fields"] =
+            json!({ "temp": { "unit": "°C" }, "rain": { "unit": "mm" } });
+        monitoring["playback"] =
+            json!({ "monitor": { "alarms": [{ "detector": "outliers", "salience": "high" }] } });
+        spec["args"]["text"] = json!(monitoring.to_string());
+        for request in [
+            json!({ "command": "modality_toggle", "args": { "modality": "speech" } }),
+            json!({ "command": "stream_connect", "args": { "token": token } }),
+            spec,
+            json!({ "command": "live_start", "args": { "stream": "s1" } }),
+        ] {
+            send(&mut app, &request);
+        }
+        // 20 rows a second, as the pace plays them, after three seconds at once. `temp` has
+        // outliers at rows 5, before playback starts, 130 and 170, `rain` at row 130 too: two
+        // conditions start in the same window, at the same moment.
+        let mut out = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
+        let alarms = || -> Vec<_> {
+            sink.events()
+                .into_iter()
+                .filter_map(|event| match event {
+                    Event::Announcement(info) if info.speech.starts_with("Alarm") => Some(info),
+                    _ => None,
+                })
+                .collect()
+        };
+        let start = Instant::now();
+        let mut written = 0_u32;
+        let mut playing = false;
+        // Two more windows after the last alarm, in which nothing may be said again.
+        let mut all_said = None;
+        while all_said.is_none_or(|at: Instant| at.elapsed() < Duration::from_millis(2_200)) {
+            assert!(start.elapsed() < Duration::from_secs(25), "{:?}", alarms());
+            let due = 60 + u32::try_from(start.elapsed().as_millis() / 50).unwrap();
+            for day in written..due {
+                let spike = |at: &[u32]| if at.contains(&day) { 1_000 } else { day % 3 };
+                let (temp, rain) = (spike(&[5, 130, 170]), spike(&[130]));
+                writeln!(out, "{}", json!({ "day": day, "temp": temp, "rain": rain })).unwrap();
+            }
+            written = due;
+            std::thread::sleep(Duration::from_millis(20));
+            let state = send(&mut app, &json!({ "command": "transport_state" }));
+            if !playing && state["positionS"].as_f64().unwrap() > 0.5 {
+                send(&mut app, &json!({ "command": "transport_play" }));
+                playing = true;
+            }
+            if all_said.is_none() && alarms().len() >= 3 {
+                all_said = Some(Instant::now());
+            }
+        }
+        send(&mut app, &json!({ "command": "live_stop" }));
+        let alarms = alarms();
+        let said: Vec<(&str, bool)> = alarms
+            .iter()
+            .map(|info| (info.speech.as_str(), info.muted))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("Alarm: outlier. temp. 1,000 degrees C", false),
+                ("Alarm: outlier. rain. 1,000 millimeters", false),
+                // The alarm of `temp` is still on: logged, not spoken.
+                ("Alarm: outlier. temp. 1,000 degrees C", true),
+            ]
+        );
+        assert!(alarms.iter().all(|info| info.assertive), "{alarms:?}");
+    }
+
+    /// 04 §6.3's example and C03-T07's decision (one glide of `FUNCTION_DURATION_S` along x,
+    /// with the critical points as earcons): "Choose what to hear" on a function plays the
+    /// same sounds at the same times as `Function::spec`, which the command line and Python
+    /// use. Before, it played each of 1,000 samples as a tone, for over five minutes.
+    #[test]
+    fn a_functions_quick_spec_plays_as_the_facades_function_spec() {
+        let sounds = |score: &Score| -> Vec<(String, Vec<Value>)> {
+            score
+                .tracks
+                .iter()
+                // The legend says the title, which the app takes from the dataset.
+                .filter(|track| track.role != TrackRole::Speech)
+                .map(|track| {
+                    let events = track.events.iter().map(|event| match event {
+                        ScoreEvent::Glide(glide) => json!(
+                            glide
+                                .curve
+                                .iter()
+                                .map(|p| (p.t.0, p.pitch.0))
+                                .collect::<Vec<_>>()
+                        ),
+                        ScoreEvent::Earcon(earcon) => json!([earcon.t.0, earcon.kind]),
+                        other => json!(other),
+                    });
+                    (format!("{:?}", track.role), events.collect())
+                })
+                .collect()
+        };
+        for (expr, domain) in [("x^3 - 3*x", [-3.0, 3.0]), ("1/x", [-2.0, 5.0])] {
+            let dir = TempDir::new("nav-function");
+            let config = AppConfig::new(dir.path().join("config")).with_audio(AudioOutput::null());
+            let mut app = App::new(config, Arc::new(CollectingSink::new())).unwrap();
+            for request in [
+                json!({ "command": "function_open", "args": { "expr": expr, "domain": domain } }),
+                json!({ "command": "spec_quick", "args": { "dataset": "d1", "x": "x", "y": "y" } }),
+                json!({ "command": "compile" }),
+            ] {
+                send(&mut app, &request);
+            }
+            let played = app.compiled.as_ref().unwrap().score();
+            let source = sonarithm::FunctionSpec::new(expr, domain);
+            let spec = sonarithm::read_function(&source).unwrap().spec();
+            // With the app's engines: the command line and Python have no reference tone.
+            let facade = sonarithm::Sonarithm::builder()
+                .with_default_engines()
+                .with_navigation()
+                .build()
+                .unwrap()
+                .compile(&spec)
+                .unwrap();
+            let differ = sounds(played)
+                .into_iter()
+                .zip(sounds(facade.score()))
+                .position(|(played, facade)| played != facade);
+            assert_eq!(differ, None, "{expr}: the track that differs");
+            assert_eq!(played.tracks.len(), facade.score().tracks.len());
+            let duration = played.header.duration.0;
+            assert!(
+                (duration - sonarithm::FUNCTION_DURATION_S).abs() < 0.5,
+                "{expr}: {duration} s"
+            );
+        }
     }
 
     /// Serialized bytes, for a bit-for-bit comparison (`serde_json` writes every `f64` so that

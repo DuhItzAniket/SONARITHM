@@ -38,6 +38,60 @@ const focusedCell = (page: Page) =>
     };
   });
 
+/** Holds back the table's pages, or answers those held and later ones at once. */
+const pages = (page: Page, method: "hold" | "release") =>
+  page.evaluate((name) => {
+    const mock = Reflect.get(window, "__SONARITHM_MOCK__") as Record<
+      "hold" | "release",
+      (command: string) => void
+    >;
+    mock[name]("table_page");
+  }, method);
+
+/** Makes the next `times` pages fail. */
+const failPages = (page: Page, times = 1, code?: string) =>
+  page.evaluate(
+    ([count, name]) => {
+      (
+        Reflect.get(window, "__SONARITHM_MOCK__") as {
+          fail(command: string, times: number, code?: string): void;
+        }
+      ).fail("table_page", count, name);
+    },
+    [times, code] as const,
+  );
+
+/** Every text the live regions hold from now on. */
+async function spoken(page: Page): Promise<() => Promise<string[]>> {
+  await page.evaluate(() => {
+    const said: string[] = [];
+    Reflect.set(window, "__SAID__", said);
+    for (const region of document.querySelectorAll(
+      "[data-announcer] [aria-live]",
+    )) {
+      new MutationObserver(() => {
+        if (region.textContent !== "") said.push(region.textContent);
+      }).observe(region, { childList: true, subtree: true });
+    }
+  });
+  return () =>
+    page.evaluate(() => [...(Reflect.get(window, "__SAID__") as string[])]);
+}
+
+const logLines = (page: Page, text: string) =>
+  page
+    .locator('[role="log"][aria-label="Announcements"]')
+    .getByRole("listitem")
+    .filter({ hasText: text });
+
+/** The log's lines that say which rows the table shows. */
+const rangesSaid = (page: Page) =>
+  page
+    .locator('[role="log"]')
+    .getByRole("listitem")
+    .filter({ hasText: /^Rows / })
+    .allTextContents();
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript((rows) => {
     Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows });
@@ -188,14 +242,7 @@ test("b04_t05_f247_home_reaches_row_1_though_the_browser_scrolls_back_to_the_old
 test("b04_t05_f247_home_pressed_before_end_has_loaded_wins", async ({
   page,
 }) => {
-  const table = (method: "hold" | "release") =>
-    page.evaluate((name) => {
-      const mock = Reflect.get(window, "__SONARITHM_MOCK__") as Record<
-        "hold" | "release",
-        (command: string) => void
-      >;
-      mock[name]("table_page");
-    }, method);
+  const table = (method: "hold" | "release") => pages(page, method);
   const key = await primary(page);
   await grid(page).getByRole("rowheader").first().focus();
   await page.keyboard.press("ArrowRight");
@@ -234,6 +281,383 @@ test("b04_t05_f247_home_pressed_before_end_has_loaded_wins", async ({
   await expect
     .poll(() => focusedCell(page))
     .toEqual({ row: "1,000,000", column: "4" });
+});
+
+test("b04_t05_f247_keys_pressed_while_a_jump_loads_start_from_where_it_goes", async ({
+  page,
+}) => {
+  const key = await primary(page);
+  await grid(page).getByRole("rowheader").first().focus();
+  // Every cell that takes the focus, as a screen reader would read it, and every range said.
+  await page.evaluate(() => {
+    const read: string[] = [];
+    Reflect.set(window, "__READ__", read);
+    document.addEventListener("focusin", (event) => {
+      const cell = event.target as HTMLElement;
+      const row = cell.closest('[role="row"]');
+      read.push(
+        `${row?.querySelector('[role="rowheader"]')?.textContent ?? "-"}:${cell.closest("[aria-colindex]")?.getAttribute("aria-colindex") ?? "-"}`,
+      );
+    });
+    const region = document.querySelector(
+      '[data-announcer] [aria-live="polite"]',
+    );
+    if (region !== null) {
+      new MutationObserver(() => {
+        if (region.textContent !== "") read.push(region.textContent);
+      }).observe(region, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
+  });
+  const read = async () => {
+    // Long enough for a second one to be read, were there any.
+    await page.waitForTimeout(500);
+    return page.evaluate(() => {
+      const all = Reflect.get(window, "__READ__") as string[];
+      return all.splice(0).sort();
+    });
+  };
+  /** What was read once a cell has the focus and the range has been said. */
+  const landed = async () => {
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const all = Reflect.get(window, "__READ__") as string[];
+          return [
+            all.some((text) => /^[\d,]+:\d+$/.test(text)),
+            all.some((text) => text.startsWith("Rows ")),
+          ];
+        }),
+      )
+      .toEqual([true, true]);
+    return read();
+  };
+  /** Presses `keys` while the page the first one asks for is on its way. */
+  const press = async (...keys: string[]) => {
+    await pages(page, "hold");
+    for (const name of keys) await page.keyboard.press(name);
+    expect(await read()).toEqual([]);
+    await pages(page, "release");
+  };
+
+  await press(`${key}+End`, "ArrowUp", "ArrowUp", "ArrowLeft");
+  await expect
+    .poll(() => focusedCell(page))
+    .toEqual({ row: "999,998", column: "3" });
+  expect(await landed()).toEqual([
+    "999,998:3",
+    "Rows 999,001 to 1,000,000 of 1,000,000",
+  ]);
+
+  // To the first window, and back over its edge before it has come: one window, once.
+  await press(`${key}+Home`, "ArrowRight", `${key}+End`, `${key}+Home`, "End");
+  await expect.poll(() => focusedCell(page)).toEqual({ row: "1", column: "4" });
+  expect(await landed()).toEqual(["1:4", "Rows 1 to 1,000 of 1,000,000"]);
+
+  // The arrows work as ever once it has landed.
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => focusedCell(page)).toEqual({ row: "2", column: "4" });
+
+  expect(await read()).toEqual(["2:4"]);
+
+  // A page down from where the jump goes, not from the row still shown.
+  await press(`${key}+End`, `${key}+Home`, "PageDown");
+  const [cell, range, ...more] = await landed();
+  expect(Number(cell?.split(":")[0])).toBeGreaterThan(5);
+  expect(range).toBe("Rows 1 to 1,000 of 1,000,000");
+  expect(more).toEqual([]);
+
+  // Over the edge of a window and back, twice, before either has come.
+  await page.keyboard.press(`${key}+Shift+P`);
+  await page.keyboard.type("Go to row");
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("dialog", { name: "Go to row" })
+    .getByRole("textbox", { name: "Row number" })
+    .fill("1000");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await focusedCell(page)).row).toBe("1,000");
+  await landed();
+  await press("ArrowDown", "ArrowUp", "ArrowDown", "ArrowDown");
+  await expect.poll(async () => (await focusedCell(page)).row).toBe("1,002");
+  expect(await landed()).toEqual([
+    expect.stringMatching(/^1,002:/),
+    "Rows 1,001 to 2,000 of 1,000,000",
+  ]);
+});
+
+for (const [name, leave] of [
+  ["tab", (page: Page) => page.keyboard.press("Tab")],
+  ["f6", (page: Page) => page.keyboard.press("F6")],
+  [
+    "the_palette",
+    async (page: Page) => page.keyboard.press(`${await primary(page)}+Shift+P`),
+  ],
+] as const) {
+  test(`b04_t05_f247_a_jump_never_takes_the_focus_back_after_${name}`, async ({
+    page,
+  }) => {
+    const key = await primary(page);
+    await grid(page).getByRole("rowheader").first().focus();
+    await pages(page, "hold");
+    await page.keyboard.press(`${key}+End`);
+    await leave(page);
+    // The person is elsewhere now; every later move of the focus counts.
+    await expect.poll(async () => (await focusedCell(page)).row).toBeNull();
+    await page.evaluate(() => {
+      Reflect.set(window, "__HERE__", document.activeElement);
+    });
+    await pages(page, "release");
+    await expect(
+      page.getByText("Rows 999,001 to 1,000,000 of 1,000,000").first(),
+    ).toBeAttached();
+    // Long enough for the frames in which a jump gives the focus.
+    await page.waitForTimeout(700);
+    expect(
+      await page.evaluate(
+        () => document.activeElement === Reflect.get(window, "__HERE__"),
+      ),
+    ).toBe(true);
+    expect(await rangesSaid(page)).toEqual([]);
+    await expect(polite(page)).not.toContainText("Rows ");
+  });
+}
+
+test("b04_t05_f247_a_jump_lands_when_the_person_is_back_before_it", async ({
+  page,
+}) => {
+  const key = await primary(page);
+  await grid(page).getByRole("rowheader").first().focus();
+  await pages(page, "hold");
+  await page.keyboard.press(`${key}+End`);
+  await page.keyboard.press("Tab");
+  await expect.poll(async () => (await focusedCell(page)).row).toBeNull();
+  await page.keyboard.press("Shift+Tab");
+  await expect.poll(async () => (await focusedCell(page)).row).toBe("1");
+  await pages(page, "release");
+  await expect
+    .poll(() => focusedCell(page))
+    .toEqual({ row: "1,000,000", column: "4" });
+  await expect(polite(page)).toHaveText(
+    "Rows 999,001 to 1,000,000 of 1,000,000",
+  );
+});
+
+test("b04_t05_f247_go_to_row_reaches_the_row_from_outside_the_table", async ({
+  page,
+}) => {
+  await page.getByRole("tab", { name: "Table" }).focus();
+  await page.keyboard.press(`${await primary(page)}+Shift+P`);
+  await page.keyboard.type("Go to row");
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Go to row" });
+  await dialog.getByRole("textbox", { name: "Row number" }).fill("5000");
+  await pages(page, "hold");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  // The dialog gives the focus back to the tab before the rows are here.
+  await expect(page.getByRole("tab", { name: "Table" })).toBeFocused();
+  await pages(page, "release");
+  await expect.poll(async () => (await focusedCell(page)).row).toBe("5,000");
+  await expect(polite(page)).toHaveText("Rows 4,001 to 5,000 of 1,000,000");
+});
+
+test("b04_t05_f247_a_jump_whose_page_fails_leaves_the_person_where_they_were", async ({
+  page,
+}) => {
+  const key = await primary(page);
+  await grid(page).getByRole("rowheader").first().focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  const at = { row: "2", column: "2" };
+  await expect.poll(() => focusedCell(page)).toEqual(at);
+  await pages(page, "hold");
+  await failPages(page);
+  await page.keyboard.press(`${key}+End`);
+  await page.keyboard.press("ArrowUp");
+  await pages(page, "release");
+  await page.waitForTimeout(500);
+  expect(await focusedCell(page)).toEqual(at);
+  await expect(
+    panel(page).getByText("Rows 1 to 1,000 of 1,000,000", { exact: true }),
+  ).toBeVisible();
+  expect(await rangesSaid(page)).toEqual([
+    "Rows 999,001 to 1,000,000 could not be read. You are still on row 2.",
+  ]);
+
+  // The keys are the grid's again, from where the person is.
+  await page.keyboard.press("ArrowDown");
+  await expect.poll(() => focusedCell(page)).toEqual({ row: "3", column: "2" });
+  // And the jump works when the rows can be read.
+  await page.keyboard.press(`${key}+End`);
+  await expect
+    .poll(() => focusedCell(page))
+    .toEqual({ row: "1,000,000", column: "4" });
+});
+
+const LAST_UNREAD =
+  "Rows 999,001 to 1,000,000 could not be read. You are still on row 1.";
+
+test("b04_t05_rows_that_cannot_be_read_are_said_once_per_press_with_speech_off_too", async ({
+  page,
+}) => {
+  const key = await primary(page);
+  const said = await spoken(page);
+  await page.keyboard.press(`${key}+Shift+P`);
+  await page.keyboard.type("speech on or off");
+  await page.keyboard.press("Enter");
+  await expect.poll(said).toContain("Speech off");
+  await grid(page).getByRole("rowheader").first().focus();
+
+  await failPages(page, 2);
+  for (const times of [1, 2]) {
+    await page.keyboard.press(`${key}+End`);
+    await expect(logLines(page, LAST_UNREAD)).toHaveCount(times);
+    await expect
+      .poll(async () => (await said()).filter((text) => text === LAST_UNREAD))
+      .toHaveLength(times);
+    expect(await focusedCell(page)).toEqual({ row: "1", column: "1" });
+  }
+  // On the page too, without the row, which the person may leave.
+  const shown = panel(page).getByText(
+    "Rows 999,001 to 1,000,000 could not be read.",
+    { exact: true },
+  );
+  await expect(shown).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+
+  // Pressing the key again retries.
+  await page.keyboard.press(`${key}+End`);
+  await expect
+    .poll(() => focusedCell(page))
+    .toEqual({ row: "1,000,000", column: "4" });
+  await expect(shown).toHaveCount(0);
+  // Never the app core's text, which can hold a path.
+  await expect(page.getByText("C:/private")).toHaveCount(0);
+  expect((await said()).join(" ")).not.toContain("C:/private");
+});
+
+test("b04_t05_a_held_key_says_once_that_rows_cannot_be_read", async ({
+  page,
+}) => {
+  await grid(page).getByRole("rowheader").first().focus();
+  await page.keyboard.press(`${await primary(page)}+Shift+P`);
+  await page.keyboard.type("Go to row");
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("dialog", { name: "Go to row" })
+    .getByRole("textbox", { name: "Row number" })
+    .fill("1000");
+  await page.keyboard.press("Enter");
+  const at = { row: "1,000", column: "1" };
+  await expect.poll(() => focusedCell(page)).toEqual(at);
+  await failPages(page, 100);
+  const text =
+    "Rows 1,001 to 2,000 could not be read. You are still on row 1,000.";
+  await page.keyboard.down("ArrowDown");
+  await expect(logLines(page, text)).toHaveCount(1);
+  for (let i = 0; i < 5; i += 1) await page.keyboard.down("ArrowDown");
+  await page.keyboard.up("ArrowDown");
+  await page.waitForTimeout(300);
+  await expect(logLines(page, text)).toHaveCount(1);
+  expect(await focusedCell(page)).toEqual(at);
+  // A new press is a new attempt.
+  await page.keyboard.press("ArrowDown");
+  await expect(logLines(page, text)).toHaveCount(2);
+});
+
+test("b04_t05_a_sort_that_cannot_be_read_keeps_the_order_and_says_why", async ({
+  page,
+}) => {
+  const said = await spoken(page);
+  const header = grid(page).getByRole("columnheader", { name: "time (s)" });
+  await header.focus();
+  await page.keyboard.press("Enter");
+  await expect(header).toHaveAttribute("aria-sort", "ascending");
+  await failPages(page, 2, "SNR-DATA-051");
+  // No row is named: the person is on a header.
+  const text =
+    "Rows 1 to 1,000 could not be read. The column the rows are sorted by cannot be used.";
+  for (const times of [1, 2]) {
+    await page.keyboard.press("Enter");
+    await expect(logLines(page, text)).toHaveCount(times);
+    await expect(header).toHaveAttribute("aria-sort", "ascending");
+    await expect(header).toBeFocused();
+  }
+  expect((await said()).join(" ")).not.toContain("descending");
+  await page.keyboard.press("Enter");
+  await expect(header).toHaveAttribute("aria-sort", "descending");
+});
+
+test("b04_t05_a_table_that_cannot_be_read_says_so_and_can_be_tried_again", async ({
+  page,
+}) => {
+  const said = await spoken(page);
+  await page.getByRole("tab", { name: "Plot" }).click();
+  await expect(grid(page)).toHaveCount(0);
+  await failPages(page, 100);
+  const tab = page.getByRole("tab", { name: "Table" });
+  await tab.click();
+  const text = "The table could not be read.";
+  const count = async () => (await said()).filter((s) => s === text).length;
+  await expect(panel(page).getByText(text, { exact: true })).toBeVisible();
+  await expect.poll(count).toBe(1);
+  // The focus was not taken.
+  await expect(tab).toBeFocused();
+  expect(await seriousViolations(page)).toEqual([]);
+
+  // It fails once more: the button keeps the focus, also while the rows are on their way.
+  const again = panel(page).getByRole("button", { name: "Try again" });
+  await again.focus();
+  await pages(page, "hold");
+  await page.keyboard.press("Enter");
+  await expect(again).toBeFocused();
+  await pages(page, "release");
+  await expect.poll(count).toBe(2);
+  await expect(logLines(page, text)).toHaveCount(2);
+  await expect(again).toBeFocused();
+
+  // Then it works, and the first cell has the focus the button had.
+  await failPages(page, 0);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => focusedCell(page)).toEqual({ row: "1", column: "1" });
+  await expect(again).toHaveCount(0);
+  await expect(polite(page)).toHaveText("Rows 1 to 1,000 of 1,000,000");
+  await expect(page.getByText("C:/private")).toHaveCount(0);
+  expect((await said()).join(" ")).not.toContain("C:/private");
+});
+
+test("b04_t05_another_dataset_that_cannot_be_read_never_shows_the_last_ones_rows_or_order", async ({
+  page,
+}) => {
+  const header = grid(page).getByRole("columnheader", { name: "time (s)" });
+  await header.focus();
+  await page.keyboard.press("Enter");
+  await expect(header).toHaveAttribute("aria-sort", "ascending");
+  await failPages(page, 100);
+  await page.evaluate(() => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        drop(paths: string[]): void;
+      }
+    ).drop(["C:/work/temps.csv"]);
+  });
+  await page.getByRole("tab", { name: "Table" }).click();
+  await expect(
+    panel(page).getByText("The table could not be read.", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("grid")).toHaveCount(0);
+
+  await failPages(page, 0);
+  await panel(page).getByRole("button", { name: "Try again" }).press("Enter");
+  await expect.poll(() => focusedCell(page)).toEqual({ row: "1", column: "1" });
+  // The other dataset's rows, in their own order.
+  const next = page.getByRole("grid", { name: "Rows of temps.csv" });
+  await expect(next).toBeVisible();
+  await expect(next.locator('[aria-sort="ascending"]')).toHaveCount(0);
 });
 
 test("b04_t05_enter_on_a_header_sorts_and_says_so", async ({ page }) => {
