@@ -66,26 +66,44 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: lychee
-        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+      # Installs lychee and lists the links. --dump makes no request.
+      - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           args: >-
+            --dump
             --scheme https
             --scheme http
             --exclude-all-private
-            --max-retries 3
-            --no-progress
             --config lychee.toml
             --exclude-path node_modules
             --exclude-path target
             './**/*.md'
-          # Advisory on pull requests and pushes: third-party hosts fail transiently
-          # (rate limits, connection resets), which must not block or re-trigger PR work.
-          # The weekly scheduled run is authoritative and fails on any error.
-          fail: ${{ github.event_name == 'schedule' }}
-      - name: Flag broken external links (advisory)
-        if: github.event_name != 'schedule' && steps.lychee.outputs.exit_code != '0'
-        run: echo "::warning title=External links::lychee reported errors; see the job summary. Advisory on pull requests; the weekly scheduled run fails on them."
+          output: lychee/links.txt
+          format: json # Markdown would add a link to the list.
+          checkbox: false
+          jobSummary: false
+          fail: true
+      # Checks each link once and stops lychee after 8 minutes (external_links.py says why).
+      - id: links
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          code=0
+          python3 .github/scripts/external_links.py lychee/links.txt --deadline 480 --summary "$GITHUB_STEP_SUMMARY" || code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+      # Advisory on pull requests and pushes: third-party hosts fail transiently (rate
+      # limits, connection resets), which must not block or re-trigger PR work. The weekly
+      # scheduled run is authoritative and fails on any error.
+      - name: Flag broken external links
+        if: steps.links.outputs.exit_code != '0'
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = schedule ]; then
+            echo "::error title=External links::Some links failed or had no answer; see the job summary and the log."
+            exit 1
+          fi
+          echo "::warning title=External links::Some links failed or had no answer; see the job summary and the log. Advisory on pull requests; the weekly scheduled run fails on them."
 
   # Every file carries licensing information (REUSE.toml and SPDX headers; ADR-0010).
   reuse:
