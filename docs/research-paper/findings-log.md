@@ -1046,6 +1046,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-315 · A fuzz target failed for eight weeks on the sanitizer's memory, not the parser's
+
+- **Date:** 2026-12-27 · **Phase:** C03 (affects testing-strategy §7) · **Type:** engineering (testing) · **Status:** resolved on `fuzz-expr-parse`
+- **Statement:** the nightly fuzzing of `expr_parse` failed on every scheduled run from 2026-10-31 to 2026-12-26. Of the 51 runs whose log could be read, 38 ended at the 2 GB memory limit, 12 with one panic (a written-out form longer than 1,024 characters, fixed in #528) and 1 with a stack overflow (F-192). The memory was not the parser's: at the limit 34 MB were in use. AddressSanitizer keeps the call stack of every distinct allocation, and a recursive parser makes new ones for ever; it also holds up to 256 MB of freed blocks.
+- **Fix:** 8 frames for each allocation and 16 MB of freed blocks, for this target. The limit stays at 2 GB, and the target now fails when one input takes more than 32 MB.
+- **Evidence:** on HW-01 with 60,000 inputs from the same start: 949 MB and rising with the defaults, 568 MB and rising with 16 MB of freed blocks alone, 111 MB and level with both. 41 inputs from the nights, 20,000 made ones and the widest and deepest the limits allow took at most 11.3 MB and 8 ms each (release build) and kept nothing. Test: `f_315_an_expression_takes_little_memory_and_keeps_none`.
+- **Limits:** measured on Windows; the nightly run is on Linux and has not run with the options yet.
+- **Evidence level / confidence:** EV-C / Strong for the parser, Moderate for a whole night on Linux
+- **Affects:** testing-strategy §7, ADR-0028
+- **Papers:** none
+
 ### F-314 · After an output was opened again, the reported position could stand still for many seconds and then jump
 
 - **Date:** 2026-12-27 · **Phase:** C05 (affects A07, B06) · **Type:** engineering (transport) · **Status:** resolved on `live-out-of-range`

@@ -90,8 +90,15 @@ jobs:
           workspaces: crates/${{ matrix.crate }}/fuzz -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo install --locked cargo-fuzz@0.13.2
+      # AddressSanitizer keeps the call stack of every distinct allocation until the process
+      # ends, and 256 MB of freed blocks. `expr_parse` recurses, so its stacks never repeat:
+      # the process reached the memory limit every night, with 34 MB in use (F-315). Eight
+      # frames and 16 MB are enough for a report, and memory stays level. The limit is not
+      # raised, and the target checks the memory of each input itself.
       - name: Fuzz ${{ matrix.target }}
         working-directory: crates/${{ matrix.crate }}
+        env:
+          ASAN_OPTIONS: ${{ matrix.target == 'expr_parse' && 'malloc_context_size=8:quarantine_size_mb=16' || '' }}
         run: >-
           cargo +nightly fuzz run ${{ matrix.target }} --
           -max_total_time="$FUZZ_SECONDS"

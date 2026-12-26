@@ -58,3 +58,62 @@ fn f_192_expression_regression_seeds_run_on_a_small_stack() {
         assert!(worker.join().is_ok(), "{name}");
     }
 }
+
+/// F-315: an expression takes little memory and gives all of it back, however wide or deep the
+/// limits let it be. The nightly fuzzing of `expr_parse` ran into its memory limit for eight
+/// weeks; that was the sanitizer's, and this shows that it is not the parser's.
+#[test]
+fn f_315_an_expression_takes_little_memory_and_keeps_none() {
+    let mut texts = Vec::new();
+    // As wide as the length and the number of nodes allow, and as deep.
+    for unit in [
+        "*x",
+        "/x",
+        "^x",
+        "*sin(x)",
+        "*tan(x)",
+        "/cot(x)",
+        "*x^x",
+        "*atan2(x,x)",
+        "*(x+1)",
+        "+1/x",
+    ] {
+        texts.push(format!(
+            "x{}",
+            unit.repeat(255 / unit.matches(char::is_alphanumeric).count())
+        ));
+        texts.push(format!("x{}", unit.repeat(1_000 / unit.len())));
+    }
+    for (open, close) in [
+        ("sec(", ")"),
+        ("tan(", ")"),
+        ("sqrt(", ")"),
+        ("x*(", ")"),
+        ("x^(", ")"),
+        ("atan2(x,", ")"),
+        ("-", ""),
+    ] {
+        for depth in [4, 8, 16, 24, 31] {
+            texts.push(format!("{}x{}", open.repeat(depth), close.repeat(depth)));
+        }
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fuzz/corpus/expr_parse");
+    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+        let bytes = std::fs::read(entry.path()).unwrap();
+        texts.push(String::from_utf8_lossy(&bytes).into_owned());
+    }
+    // exmex and its regular expressions set themselves up once.
+    replay("sin(x)/x");
+    let mut most = 0;
+    for text in &texts {
+        let used = allocation_counter::measure(|| replay(text));
+        assert_eq!(used.bytes_current, 0, "kept after {text}");
+        most = most.max(used.bytes_max);
+    }
+    // As in the fuzz target. The most is 11.3 MB, for `sec` 16 deep.
+    assert!(most <= 32 << 20, "{most} bytes at once");
+    assert!(
+        most > 4 << 20,
+        "{most} bytes: the hard cases are not hard any more"
+    );
+}
