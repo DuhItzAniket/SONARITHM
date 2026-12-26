@@ -2886,7 +2886,18 @@ domain: [number, number],
 /**
  * Whether unusual values also chime (the `outliers` detector).
  */
-events: boolean, };
+events: boolean, 
+/**
+ * How the value is heard: single notes or one continuous sound (SDR-38). Omitted, the
+ * app core chooses it. A suggestion always has it. Added in protocol 1 (additive,
+ * approved by the coordinator on 2026-12-27).
+ */
+mark: LiveMark | null, };
+
+/**
+ * How a value of a stream is heard (`LiveSound`).
+ */
+export type LiveMark = "tone" | "glide";
 
 /**
  * What happens to a stream's notices (A11Y-16).

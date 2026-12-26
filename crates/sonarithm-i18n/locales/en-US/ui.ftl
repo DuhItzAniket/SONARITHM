@@ -1055,6 +1055,12 @@ ui-listen-value = Value to hear
 ui-listen-time = Time
 ui-listen-time-hint = A field that counts seconds, or the moment each value arrives.
 ui-listen-as-it-arrives = As it arrives
+# How the value is heard (SDR-38).
+ui-listen-mark = Heard as
+ui-listen-mark-tone = Single notes
+ui-listen-mark-tone-note = One note for each value.
+ui-listen-mark-glide = One continuous sound
+ui-listen-mark-glide-note = The pitch slides from value to value.
 ui-listen-low = Lowest value
 ui-listen-high = Highest value
 ui-listen-range-hint = Values outside this range sound at its nearest end.

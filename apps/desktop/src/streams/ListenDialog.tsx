@@ -280,6 +280,26 @@ function ListenForm({
               noField: t.format("ui-listen-as-it-arrives"),
             }}
           />
+          <RadioGroup
+            label={t.format("ui-listen-mark")}
+            value={sound.mark}
+            onChange={(value) => {
+              change({ mark: value === "glide" ? "glide" : "tone" });
+            }}
+          >
+            <Radio
+              value="tone"
+              description={t.format("ui-listen-mark-tone-note")}
+            >
+              {t.format("ui-listen-mark-tone")}
+            </Radio>
+            <Radio
+              value="glide"
+              description={t.format("ui-listen-mark-glide-note")}
+            >
+              {t.format("ui-listen-mark-glide")}
+            </Radio>
+          </RadioGroup>
           <NumberField
             label={t.format("ui-listen-low")}
             description={t.format("ui-listen-range-hint")}

@@ -4,11 +4,9 @@
 //! The setup of listening to a live stream in the session ("Listen live"; ADR-0017):
 //! `stream_fields`, `spec_live`, and which open streams the session's spec plays.
 
-use sonarithm::Mark;
-
 use super::App;
 use crate::codes;
-use crate::ipc::{IpcError, LiveSound, Reply, StreamFieldsInfo, StreamInfo};
+use crate::ipc::{IpcError, LiveMark, LiveSound, Reply, StreamFieldsInfo, StreamInfo};
 use crate::listen::{self, Named};
 use crate::profile::MarkPreference;
 
@@ -22,7 +20,20 @@ impl App {
         let (reader, arrivals) = self.transport.stream_rows(id.clone())?;
         // A snapshot shares the rows, so the connection goes on while they are read.
         let rows = reader.read(sonarithm_data::StreamTable::snapshot);
-        Ok(listen::describe(id, rows.as_ref(), &arrivals))
+        Ok(listen::describe(
+            id,
+            rows.as_ref(),
+            &arrivals,
+            self.preferred_mark(),
+        ))
+    }
+
+    /// The profile's choice between single notes and a continuous sound (SDR-38).
+    fn preferred_mark(&self) -> Option<LiveMark> {
+        self.preferred_marks().map(|preferred| match preferred {
+            MarkPreference::Discrete => LiveMark::Tone,
+            MarkPreference::Continuous => LiveMark::Glide,
+        })
     }
 
     /// The spec that plays an open stream, set as one undoable edit. The mode it changes is
@@ -49,13 +60,8 @@ impl App {
             topic: open.topic,
         };
         let text = if let Some(sound) = sound {
-            let preferred = match self.preferred_marks() {
-                Some(MarkPreference::Discrete) => Some(Mark::Tone),
-                Some(MarkPreference::Continuous) => Some(Mark::Glide),
-                None => None,
-            };
             let fields = self.fields_of(stream.to_owned())?;
-            listen::spec_text(&named, sound, &fields, preferred)?
+            listen::spec_text(&named, sound, &fields, self.preferred_mark())?
         } else {
             let old = self.spec.as_deref().ok_or_else(|| {
                 IpcError::new(&codes::NO_SPEC, "The session has no spec to keep.")

@@ -148,7 +148,9 @@ function suggest(
   const y = heard.find((f) => !f.time) ?? heard[0];
   if (y?.domain == null) return null;
   const time = fields.find((f) => f.time && f.name !== y.name)?.name ?? null;
-  return { y: y.name, time, domain: y.domain, events: false };
+  // The app core: single notes up to 8 rows a second.
+  const mark = feed.rows.length / feed.overS > 8 ? "glide" : "tone";
+  return { y: y.name, time, domain: y.domain, events: false, mark };
 }
 
 /**
@@ -412,7 +414,7 @@ export function mockLive(session: LiveSession): MockLive {
           tracks: [
             {
               id: sound.y,
-              mark: "tone",
+              mark: sound.mark ?? "tone",
               channels: {
                 pitch: { field: sound.y, scale: { domain: sound.domain } },
               },

@@ -158,6 +158,28 @@ fn t_14_a_stream_is_set_up_with_the_suggested_sound_and_plays() {
     assert!(!failed, "every window compiled");
 }
 
+/// SDR-38: a choice of single notes or a continuous sound reaches the spec; a request without
+/// one is still taken; and "keep this project's sound" keeps the mark the spec has.
+#[test]
+fn sdr_38_a_live_sound_is_single_notes_or_continuous() {
+    let mut h = Harness::new("listen-live-mark");
+    h.follow("sensor.ndjson");
+    let mark = |h: &mut Harness| h.spec()["tracks"][0]["mark"].clone();
+    let mut sound = json!({ "y": "v", "time": null, "domain": [0, 40], "events": false });
+    h.spec_live("s1", &sound).unwrap();
+    assert_eq!(mark(&mut h), "tone", "without a choice, as before");
+    for chosen in ["glide", "tone", "glide"] {
+        sound["mark"] = json!(chosen);
+        h.spec_live("s1", &sound).unwrap();
+        assert_eq!(mark(&mut h), chosen);
+    }
+    h.spec_live("s1", &Value::Null).unwrap();
+    assert_eq!(mark(&mut h), "glide", "the kept sound");
+    sound["mark"] = json!("grain");
+    assert!(h.spec_live("s1", &sound).is_err());
+    assert_eq!(mark(&mut h), "glide");
+}
+
 /// Finding 2: the setup's domain is in the spec, whatever the caller leaves out.
 #[test]
 fn listen_live_2_a_live_spec_has_a_fixed_domain() {

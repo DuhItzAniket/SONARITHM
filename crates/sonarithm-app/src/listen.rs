@@ -20,7 +20,9 @@ use sonarithm_spec::{Mark, Source};
 use sonarithm_stream::ConnectionState;
 
 use crate::codes;
-use crate::ipc::{IpcError, LiveSound, StreamFieldInfo, StreamFieldKind, StreamFieldsInfo};
+use crate::ipc::{
+    IpcError, LiveMark, LiveSound, StreamFieldInfo, StreamFieldKind, StreamFieldsInfo,
+};
 
 /// How far back the arrival rate looks, in seconds.
 const RATE_SPAN_S: f64 = 30.0;
@@ -287,9 +289,11 @@ pub(crate) fn describe(
     id: String,
     rows: Option<&Snapshot>,
     arrivals: &Arrivals,
+    preferred: Option<LiveMark>,
 ) -> StreamFieldsInfo {
     let fields = rows.map_or_else(Vec::new, |rows| read(rows, arrivals));
-    let suggested = suggest(&fields).filter(|_| arrivals.settled());
+    let mark = mark(None, preferred, arrivals.rate());
+    let suggested = suggest(&fields, mark).filter(|_| arrivals.settled());
     StreamFieldsInfo {
         id,
         rows: rows.map_or(0, Snapshot::num_rows),
@@ -299,10 +303,20 @@ pub(crate) fn describe(
     }
 }
 
+/// How a value is heard: as the listener chose in the setup, else as the profile prefers
+/// (SDR-38), else single notes up to [`TONES_UP_TO`] rows a second and one continuous sound
+/// above (SDR-19).
+fn mark(chosen: Option<LiveMark>, preferred: Option<LiveMark>, rate: Option<f64>) -> LiveMark {
+    chosen.or(preferred).unwrap_or(match rate {
+        Some(rate) if rate > TONES_UP_TO => LiveMark::Glide,
+        _ => LiveMark::Tone,
+    })
+}
+
 /// The first field with numbers that moves both ways, along the time if there is one. A
 /// field that only rises is a time or a counter, so it is heard only when nothing else is
 /// there.
-fn suggest(fields: &[Read]) -> Option<LiveSound> {
+fn suggest(fields: &[Read], mark: LiveMark) -> Option<LiveSound> {
     let heard = |read: &&Read| read.info.domain.is_some();
     let value = fields
         .iter()
@@ -318,6 +332,7 @@ fn suggest(fields: &[Read]) -> Option<LiveSound> {
         time: time.map(|read| read.info.name.clone()),
         domain: value.info.domain?,
         events: false,
+        mark: Some(mark),
     })
 }
 
@@ -516,20 +531,20 @@ fn check(sound: &LiveSound, fields: &[StreamFieldInfo]) -> Result<(), IpcError> 
 ///   rows (finding 4), so playback neither runs dry nor falls behind.
 /// - **Mode:** monitoring (SDR-35, SDR-36), which uses no ticks, reference tone or legend
 ///   (sound-design §2).
-/// - **Mark:** the profile's preference (SDR-38), else tones up to 8 rows a second and a
-///   glide above (SDR-19).
+/// - **Mark:** the one chosen, else the profile's preference (SDR-38), else tones up to 8 rows
+///   a second and a glide above (SDR-19).
 pub(crate) fn spec_text(
     stream: &Named,
     sound: &LiveSound,
     fields: &StreamFieldsInfo,
-    preferred: Option<Mark>,
+    preferred: Option<LiveMark>,
 ) -> Result<String, IpcError> {
     check(sound, &fields.fields)?;
     let rate = fields.rows_per_s.filter(|rate| *rate > 0.0);
-    let mark = preferred.unwrap_or(match rate {
-        Some(rate) if rate > TONES_UP_TO => Mark::Glide,
-        _ => Mark::Tone,
-    });
+    let mark = match mark(sound.mark, preferred, rate) {
+        LiveMark::Tone => Mark::Tone,
+        LiveMark::Glide => Mark::Glide,
+    };
     let time = if let Some(field) = &sound.time {
         json!({ "field": field, "pace": { "secondsPerUnit": 1 } })
     } else {
@@ -640,6 +655,7 @@ mod tests {
             time: time.map(str::to_owned),
             domain: [0.0, 10.0],
             events: false,
+            mark: None,
         }
     }
 
@@ -750,7 +766,12 @@ mod tests {
             .zip([15.2, 21.7, 18.0].into_iter().cycle())
             .map(|(i, v)| json!({ "n": i, "t": f64::from(i) + 100.0, "v": v }))
             .collect();
-        let info = describe("s1".to_owned(), Some(&rows(&messages)), &arrived(12, 1.0));
+        let info = describe(
+            "s1".to_owned(),
+            Some(&rows(&messages)),
+            &arrived(12, 1.0),
+            None,
+        );
         assert_eq!(info.rows, 12);
         assert!((info.rows_per_s.unwrap() - 1.0).abs() < 1e-9);
         assert_eq!(field(&info, "v").range, Some([15.2, 21.7]));
@@ -773,7 +794,12 @@ mod tests {
                     "v": f64::from(i % 4) })
             })
             .collect();
-        let info = describe("s1".to_owned(), Some(&rows(&messages)), &arrived(10, 1.0));
+        let info = describe(
+            "s1".to_owned(),
+            Some(&rows(&messages)),
+            &arrived(10, 1.0),
+            None,
+        );
         assert_eq!(field(&info, "at").kind, StreamFieldKind::Text);
         assert_eq!(field(&info, "ok").kind, StreamFieldKind::Boolean);
         assert_eq!(field(&info, "at").range, None);
@@ -785,21 +811,21 @@ mod tests {
     #[test]
     fn listen_live_setup_suggests_nothing_without_numbers_or_before_it_can_tell() {
         let text = rows(&[json!({ "state": "open" }), json!({ "state": "shut" })]);
-        let info = describe("s1".to_owned(), Some(&text), &arrived(20, 1.0));
+        let info = describe("s1".to_owned(), Some(&text), &arrived(20, 1.0), None);
         assert_eq!(info.suggested, None);
-        let none = describe("s1".to_owned(), None, &Arrivals::default());
+        let none = describe("s1".to_owned(), None, &Arrivals::default(), None);
         assert_eq!((none.rows, none.fields.len()), (0, 0));
         assert_eq!((none.rows_per_s, none.suggested), (None, None));
         // The first row alone does not tell the time from the value…
         let one = rows(&[json!({ "v": 3.0 })]);
         let mut first = arrived(1, 1.0);
         assert_eq!(
-            describe("s1".to_owned(), Some(&one), &first).suggested,
+            describe("s1".to_owned(), Some(&one), &first, None).suggested,
             None
         );
         // …but nobody waits more than ten seconds.
         first.observe(11.0, 1, ConnectionState::Connected);
-        let suggested = describe("s1".to_owned(), Some(&one), &first).suggested;
+        let suggested = describe("s1".to_owned(), Some(&one), &first, None).suggested;
         assert_eq!(suggested.unwrap().domain, [2.0, 4.0]);
     }
 
@@ -888,7 +914,7 @@ mod tests {
     #[test]
     fn listen_live_2_the_spec_always_writes_the_domain() {
         for time in [None, Some("t")] {
-            let fields = describe("s1".to_owned(), None, &Arrivals::default());
+            let fields = describe("s1".to_owned(), None, &Arrivals::default(), None);
             let text = spec_text(&file(), &sound(time), &fields, None).unwrap();
             assert!(crate::live::plan(&text).is_ok(), "{text}");
             let spec = spec(&text);
@@ -904,7 +930,7 @@ mod tests {
     #[test]
     fn listen_live_4_the_pace_and_the_mark_follow_the_stream() {
         let written = |time: Option<&str>, every: f64, preferred| {
-            let fields = describe("s1".to_owned(), None, &arrived(40, every));
+            let fields = describe("s1".to_owned(), None, &arrived(40, every), None);
             let spec = spec(&spec_text(&file(), &sound(time), &fields, preferred).unwrap());
             (
                 spec["substrate"]["time"]["pace"].clone(),
@@ -922,12 +948,51 @@ mod tests {
             (json!({ "secondsPerUnit": 1 }), json!("glide"))
         );
         // SDR-38: the profile's preference wins.
-        assert_eq!(written(None, 0.1, Some(Mark::Tone)).1, "tone");
+        assert_eq!(written(None, 0.1, Some(LiveMark::Tone)).1, "tone");
+    }
+
+    /// SDR-38: the listener chooses between single notes and one continuous sound. The setup
+    /// starts with what the app core chose before there was a choice, so nothing changes for
+    /// a request without one, nor for a suggestion that is sent back as it came.
+    #[test]
+    fn sdr_38_the_choice_of_the_mark_wins_and_starts_with_the_default() {
+        let messages: Vec<Value> = (0_u32..40)
+            .map(|n| json!({ "v": f64::from(n % 7) }))
+            .collect();
+        let rows = rows(&messages);
+        let (tone, glide) = (LiveMark::Tone, LiveMark::Glide);
+        for (every, preferred, default) in [
+            (0.5, None, tone),
+            // SDR-19: above 8 rows a second single tones blur.
+            (0.1, None, glide),
+            (0.1, Some(tone), tone),
+            (0.5, Some(glide), glide),
+        ] {
+            let fields = describe("s1".to_owned(), Some(&rows), &arrived(40, every), preferred);
+            let mark = |mark: Option<LiveMark>| {
+                let sound = LiveSound {
+                    mark,
+                    ..fields.suggested.clone().unwrap()
+                };
+                let text = spec_text(&file(), &sound, &fields, preferred).unwrap();
+                spec(&text)["tracks"][0]["mark"].clone()
+            };
+            let case = format!("a row every {every} s, preferred {preferred:?}");
+            assert_eq!(
+                fields.suggested.as_ref().unwrap().mark,
+                Some(default),
+                "{case}"
+            );
+            assert_eq!(mark(None), json!(default), "{case}");
+            for chosen in [tone, glide] {
+                assert_eq!(mark(Some(chosen)), json!(chosen), "{case}");
+            }
+        }
     }
 
     #[test]
     fn listen_live_chimes_are_the_outliers_detector() {
-        let fields = describe("s1".to_owned(), None, &Arrivals::default());
+        let fields = describe("s1".to_owned(), None, &Arrivals::default(), None);
         let text = |events| {
             let sound = LiveSound {
                 events,
@@ -942,7 +1007,7 @@ mod tests {
     #[test]
     fn a_sound_the_stream_cannot_play_is_refused_by_name() {
         let rows = rows(&[json!({ "v": 1.0, "name": "a" })]);
-        let fields = describe("s1".to_owned(), Some(&rows), &arrived(1, 1.0));
+        let fields = describe("s1".to_owned(), Some(&rows), &arrived(1, 1.0), None);
         let refusal = |sound: LiveSound| {
             let err = spec_text(&file(), &sound, &fields, None).unwrap_err();
             assert_eq!(err.code, "SNR-APP-073");
@@ -953,6 +1018,7 @@ mod tests {
             time: time.map(str::to_owned),
             domain,
             events: false,
+            mark: None,
         };
         assert!(refusal(with("w", None, [0.0, 1.0])).contains("no field `w`"));
         assert!(refusal(with("name", None, [0.0, 1.0])).contains("`name` does not hold numbers"));

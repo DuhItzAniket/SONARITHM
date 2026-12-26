@@ -92,7 +92,10 @@ const spec = async (page: Page) =>
   JSON.parse((await mock(page, "specText")) ?? "null") as {
     data: { source: Record<string, unknown> };
     substrate: { time: Record<string, unknown> };
-    tracks: { channels: { pitch: { field: string; scale: unknown } } }[];
+    tracks: {
+      mark: string;
+      channels: { pitch: { field: string; scale: unknown } };
+    }[];
     analysis?: unknown;
   } | null;
 
@@ -879,4 +882,54 @@ test("listen_live_values_outside_the_range_are_said_by_the_app_core_and_shown", 
   await page.getByRole("tab", { name: "Announcements" }).press("Enter");
   const log = page.locator('[role="log"][aria-label="Announcements"]');
   await expect(log.getByText("Many values of load")).toHaveCount(1);
+});
+
+test("listen_live_single_notes_or_one_continuous_sound_is_chosen_by_keyboard", async ({
+  page,
+  browserName,
+}) => {
+  await connect(page, URL);
+  await expect(listenLive(page)).toBeFocused();
+  await mock(page, "arrive", "s1", rows(), 9);
+  await page.keyboard.press("Enter");
+  const group = setup(page).getByRole("radiogroup", { name: "Heard as" });
+  const notes = group.getByRole("radio", { name: "Single notes" });
+  const continuous = group.getByRole("radio", { name: "One continuous sound" });
+  // It starts with what the app core would choose.
+  await expect(notes).toBeChecked();
+  await expect(notes).toHaveAccessibleDescription("One note for each value.");
+  await expect(continuous).toHaveAccessibleDescription(
+    "The pitch slides from value to value.",
+  );
+  await expectNoSeriousViolations(page, browserName);
+  // One Tab stop, after the time; the arrow keys choose.
+  await setup(page).getByRole("button", { name: /Time/ }).focus();
+  await page.keyboard.press("Tab");
+  await expect(notes).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(continuous).toBeFocused();
+  await expect(continuous).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(
+    setup(page).getByRole("textbox", { name: "Lowest value" }),
+  ).toBeFocused();
+  await setup(page).getByRole("button", { name: "Listen live" }).press("Enter");
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
+  expect((await spec(page))?.tracks[0]?.mark).toBe("glide");
+});
+
+test("listen_live_a_fast_stream_starts_with_one_continuous_sound", async ({
+  page,
+}) => {
+  await connect(page, URL);
+  await expect(listenLive(page)).toBeFocused();
+  await mock(page, "arrive", "s1", rows(40), 4);
+  await page.keyboard.press("Enter");
+  await expect(
+    setup(page).getByRole("radio", { name: "One continuous sound" }),
+  ).toBeChecked();
+  // Left as it is, it reaches the spec.
+  await setup(page).getByRole("button", { name: "Listen live" }).press("Enter");
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
+  expect((await spec(page))?.tracks[0]?.mark).toBe("glide");
 });

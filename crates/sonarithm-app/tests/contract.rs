@@ -130,7 +130,7 @@ fn requests(dir: &TempDir) -> Vec<Value> {
         json!({ "command": "stream_fields", "args": { "id": "s1" } }),
         // No row has come (a followed file is read from its end), so no field is checked.
         json!({ "command": "spec_live", "args": { "stream": "s1", "sound": {
-            "y": "temp", "time": "day", "domain": [5, 15], "events": false } } }),
+            "y": "temp", "time": "day", "domain": [5, 15], "events": false, "mark": "glide" } } }),
         json!({ "command": "spec_set", "args": { "text": live } }),
         json!({ "command": "live_start", "args": { "stream": "s1" } }),
         json!({ "command": "live_stop" }),

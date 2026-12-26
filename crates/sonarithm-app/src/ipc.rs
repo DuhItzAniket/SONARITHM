@@ -1936,6 +1936,21 @@ pub struct LiveSound {
     pub domain: [f64; 2],
     /// Whether unusual values also chime (the `outliers` detector).
     pub events: bool,
+    /// How the value is heard: single notes or one continuous sound (SDR-38). Omitted, the
+    /// app core chooses it. A suggestion always has it. Added in protocol 1 (additive,
+    /// approved by the coordinator on 2026-12-27).
+    #[serde(default)]
+    pub mark: Option<LiveMark>,
+}
+
+/// How a value of a stream is heard (`LiveSound`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum LiveMark {
+    /// A single note for each row (the `tone` mark).
+    Tone,
+    /// One continuous sound, whose pitch slides from row to row (the `glide` mark).
+    Glide,
 }
 
 /// Where a stream's connection is.
