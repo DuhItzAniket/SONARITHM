@@ -1046,6 +1046,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-310 · A newly opened output was louder than the volume for up to 10 ms
+
+- **Date:** 2026-12-26 · **Phase:** B05 (affects A05, B01-T08) · **Type:** engineering (audio engine, hearing safety) · **Status:** resolved on `loud-start`
+- **Statement:** a new render graph started its master at 0 dB, and the volume was sent only after the device had opened. So the level glided down from 0 dB over the 10 ms of smoothing. In the real app at −60 dB, the first part of a live sound peaked at 0.011 and later parts at 0.0002, about 34 dB less; a file's first meter frame was about 7 dB above later ones. The start-up ramp of −20 dB kept it from being louder still. A stream rebuilt after a device loss, and sonification turned off, had the same gap by reading of the code.
+- **Fix:** the volume, the ducker and the bus levels are in the graph before the stream opens or is rebuilt. A change while it plays still glides.
+- **Evidence:** measured by B05 on Windows, debug build of next-batch 83940ca2, from the app's meter, one run each; nobody listened. Tests: `a11y_15_a_new_stream_starts_at_its_levels`, `a11y_15_a_rebuilt_stream_starts_at_its_levels`, `a11y_15_an_opened_output_starts_at_the_volume`, `a11y_15_a_new_graph_starts_at_its_volume_and_glides_after`.
+- **Evidence level / confidence:** EV-C / Moderate: one machine, meter readings
+- **Affects:** A11Y-15, A11Y-20, 06 §10
+- **Papers:** none
+
 ### F-269 · A live stream that ran dry was never heard again, and a slow sensor was silent after its first row
 
 - **Date:** 2026-12-26 · **Phase:** C05 (affects A05, B06-T07) · **Type:** engineering (audio engine, live playback) · **Status:** resolved on `c05-live-core`

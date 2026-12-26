@@ -989,7 +989,6 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         Ok(())
     }
 
-    /// Opens the device and replays the transport onto the fresh graph.
     /// How the output plans the Score: at 48 kHz (re-planned at the device's rate), with
     /// the Score's prepared instruments, so a `SoundFont` track plays its `SoundFont` and not
     /// the mallet (`SNR-RENDER-001`; C04-T04). Live swaps reuse it through the player.
@@ -997,6 +996,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         PlanConfig::new(SampleRate::HZ_48000).with_instruments(self.instruments.clone())
     }
 
+    /// Opens the device at the current levels and replays the transport onto the fresh graph.
     fn open(&mut self) -> Result<(), IpcError> {
         let Some(score) = self.score.clone() else {
             return self.require_score();
@@ -1008,12 +1008,24 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         if let Some(frames) = self.config.buffer_frames {
             stream = stream.with_buffer(frames);
         }
-        let player = Player::open(
+        // In the graph before the device opens, so nothing is heard louder than the volume, and
+        // nothing at all while sonification is off (A11Y-15, F-310).
+        let duck = if self.sequencer.ducked() {
+            DUCK_LEVEL
+        } else {
+            Db(0.0)
+        };
+        let levels = [
+            (GainTarget::Master, Db(self.config.master_db())),
+            (GainTarget::Duck, duck),
+        ];
+        let player = Player::open_with_levels(
             (self.make)(),
             Score::clone(&score),
             self.plan_config(),
             stream,
             BLOCK,
+            &levels,
         )
         .map_err(|err| {
             IpcError::new(
@@ -1038,12 +1050,6 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         if let Some(range) = self.model.loop_range {
             let range = self.loop_frames(range);
             self.send(Command::SetLoop(range));
-        }
-        if self.config.master_db() < 0.0 {
-            self.send(Command::SetGain(
-                GainTarget::Master,
-                Db(self.config.master_db()),
-            ));
         }
         Ok(())
     }
@@ -1578,11 +1584,17 @@ mod tests {
 
     /// A control thread's state on the null backend, without its thread.
     fn null_control() -> Control<NullBackend, impl Fn() -> NullBackend> {
-        let null = NullConfig::new(48_000, BLOCK);
+        control_with(NullConfig::new(48_000, BLOCK), OutputConfig::default())
+    }
+
+    fn control_with(
+        null: NullConfig,
+        config: OutputConfig,
+    ) -> Control<NullBackend, impl Fn() -> NullBackend> {
         let mut control = Control::new(
             move || NullBackend::new(null),
             unplug_null,
-            OutputConfig::default(),
+            config,
             Arc::new(crate::events::NullSink),
             None,
         );
@@ -1590,6 +1602,65 @@ mod tests {
             2.0, 1,
         ))));
         control
+    }
+
+    /// The loudest sample of the first tenth of a second of sound after Play opened the output
+    /// with `config`, while speech holds the sound down if `ducked`.
+    fn loudest_at_start(config: OutputConfig, ducked: bool) -> f32 {
+        let mut null = NullConfig::new(48_000, BLOCK);
+        null.capture = 2 * 48_000;
+        let mut control = control_with(null, config);
+        if ducked {
+            let now = control.now_ms();
+            let text = "A long text, so that it is still being spoken when the sound starts.";
+            control.sequencer.push(Announcement::error(text, text), now);
+            control.sequencer.poll(now, true, None);
+            assert!(control.sequencer.ducked());
+        }
+        control.play().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut heard = Vec::new();
+        while heard.len() < 2 * 4_800 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            let captured = control
+                .player
+                .as_mut()
+                .unwrap()
+                .backend_mut()
+                .take_captured();
+            let silent = |sample: &f32| *sample == 0.0;
+            if heard.is_empty() {
+                heard.extend(captured.into_iter().skip_while(silent));
+            } else {
+                heard.extend(captured);
+            }
+        }
+        assert!(heard.len() >= 2 * 4_800, "the Score sounds");
+        heard
+            .iter()
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
+    }
+
+    /// A11Y-15, F-310: an output that Play opens is never louder than the volume that is set,
+    /// from its first sample, and is as good as silent while sonification is off. The 20 dB of
+    /// the start-up ramp leave room for a Score with several voices.
+    #[test]
+    fn a11y_15_an_opened_output_starts_at_the_volume() {
+        let quiet = OutputConfig {
+            volume_db: -60.0,
+            ..OutputConfig::default()
+        };
+        let peak = loudest_at_start(quiet.clone(), false);
+        assert!(peak <= 1e-3, "at -60 dB: {peak}");
+        let off = OutputConfig {
+            sonification_muted: true,
+            ..OutputConfig::default()
+        };
+        let peak = loudest_at_start(off, false);
+        assert!(peak <= 1e-6, "with sonification off: {peak}");
+        // A11Y-20: speech that started before the output opened holds it down as well.
+        let peak = loudest_at_start(quiet, true);
+        assert!(peak <= 1e-4, "at -60 dB under speech: {peak}");
     }
 
     fn point_cue() -> Cue {
