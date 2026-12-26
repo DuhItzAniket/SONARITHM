@@ -79,6 +79,9 @@ function sampleArgs(style: string): MessageArgs {
     names: "29",
     current: "yes",
     saved: "yes",
+    // Listening live: why a window cannot be played, and whether sound from before goes on.
+    problem: "17",
+    before: "yes",
     state: "on",
     side: "above",
     stream: "13",
