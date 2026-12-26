@@ -118,6 +118,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-26 | No protocol change: filters will also take out the excluded series' markers and insight cues ("Filters and playback"; [RFC-0009](../rfcs/0009-echometric-insights-in-the-score.md) §3, task C05-T14, implemented 2026-12-26). Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | No new field, command or event: an announcement is also `muted` when it repeats an alarm that is still on, or is a hidden stream's notice ("Modality toggles"; keyboard §9.1). Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | No protocol change: after `project_save_as`, `ProjectSummary.name` follows the new file when it was "Untitled" or the old file's name (RFC-0002 §15). Approved by the coordinator under the owner's delegation |
+| 2026-12-26 | "Listen live": `stream_fields` and `spec_live` added; `live_start` gains `play` (default `false`); `TransportState` gains `liveStream` and `liveWaiting`; `StreamInfo` gains `topic`, `playable` and `quiet`, and its `target` drops the URL's query. Changed behaviour, no new shape: `live_start` unloads the old Score, `live_stop` and `transport_stop` end listening and unload the last window, and `compile` checks a stream spec against the rows received, `ok` with no `score` before any come. Approved by the coordinator under the owner's delegation, 2026-12-26; additive |
 
 #### Cursor
 
@@ -446,6 +447,17 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 **The window's title** is the page's `document.title`, which the host copies to the window. No command and no permission.
 
 **New, Open and Recover stop live playback**, as `live_stop` does. The transport had left the live session already, so no old Score could play, but its worker went on compiling the replaced project's data about once a second.
+
+#### Listen live
+
+What a person needs to hear a stream: the app core reads its rows, suggests a first sound, writes the spec and starts it. Approved by the coordinator on 2026-12-26 with the "Listen live" design and B05's review; every number here is a proposal until the listening check (HP-21).
+
+* `stream_fields { id }` replies `stream_fields { id, rows, rowsPerS, fields, suggested }`. Each field has its `kind`, the `range` of its numbers so far, that range rounded outwards as `domain`, and `time`: whether it can be the time, which is a number in seconds that only rises, by 0.5 to 2 for each second in which rows come. `suggested` is the first numeric field that moves both ways, along the first time field. It is `null` until rows have come for 2 seconds, or for 10 seconds after the first row of a slow stream, because the first row cannot tell a time from a value. The rate is measured over the last 30 seconds, only while the stream is connected.
+* `spec_live { stream, sound }` replies `spec`: one undoable edit, neither compiled nor played, and its mode change is not announced, because listening says what starts. `sound` is `{ y, time, domain, events }`. `sound: null` keeps the sound of the session's spec, which must play a stream (`SNR-APP-073`), and changes only its source.
+  * The spec has a fixed domain, so a value keeps its pitch while the window moves; the pace of the time field, else of the measured rate; mode `monitoring` with no ticks, reference tone or legend; a window of 30 seconds.
+  * **Privacy (rule 9):** its source is what the stream list shows: a file's name alone, a URL without user name, password, query or fragment. `live_start` takes the stream by its ID, so the full address is never needed. The consent prompt still shows the query.
+* `StreamInfo.playable` says whether the session's spec plays that stream: the same transport, target and topic, as the list shows them, and a pace that has a fixed place for new rows. It follows the spec, so it changes without a stream event; the UI reads the list again. `quiet` says that no row has come for 10 seconds while the stream is connected.
+* `live_start { stream, play }`. With `play` the sound starts with the first window: until then the transport is `playing` with `liveWaiting`, so Pause, Stop and Stop all audio cancel it (A11Y-15).
 
 #### Meter frames
 

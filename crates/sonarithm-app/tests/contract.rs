@@ -127,6 +127,10 @@ fn requests(dir: &TempDir) -> Vec<Value> {
         // The first offer's token.
         json!({ "command": "stream_connect", "args": { "token": 1 } }),
         json!({ "command": "stream_list" }),
+        json!({ "command": "stream_fields", "args": { "id": "s1" } }),
+        // No row has come (a followed file is read from its end), so no field is checked.
+        json!({ "command": "spec_live", "args": { "stream": "s1", "sound": {
+            "y": "temp", "time": "day", "domain": [5, 15], "events": false } } }),
         json!({ "command": "spec_set", "args": { "text": live } }),
         json!({ "command": "live_start", "args": { "stream": "s1" } }),
         json!({ "command": "live_stop" }),
