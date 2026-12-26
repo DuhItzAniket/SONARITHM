@@ -588,6 +588,29 @@ impl Graph {
         }
     }
 
+    /// Sets a level at once, without the glide of [`Command::SetGain`]: the level a new graph
+    /// starts at, so its first frame already has the volume that is set (A11Y-15, F-310).
+    ///
+    /// Only before the graph makes sound. While it plays, the jump would click (HS-01): send
+    /// [`Command::SetGain`] then. A level that is not finite is ignored, as there.
+    pub fn set_initial_level(&mut self, target: GainTarget, level: Db) {
+        let gain = to_f32(level.to_gain());
+        let rate = self.rate;
+        if gain.is_finite()
+            && let Some(smoother) = self.gain_mut(target)
+        {
+            *smoother = LinearSmoother::new(gain, SMOOTHING_TIME, rate);
+        }
+    }
+
+    fn gain_mut(&mut self, target: GainTarget) -> Option<&mut LinearSmoother> {
+        match target {
+            GainTarget::Bus(bus) => self.bus_gains.get_mut(bus.index()),
+            GainTarget::Master => Some(&mut self.master_gain),
+            GainTarget::Duck => Some(&mut self.duck_gain),
+        }
+    }
+
     /// The plan being played.
     #[must_use]
     pub fn plan(&self) -> &RenderPlan {
@@ -717,15 +740,8 @@ impl Graph {
                 self.looping = range.filter(|r| r.start < r.end);
             }
             Command::SetGain(target, level) => {
-                let gain = to_f32(level.to_gain());
-                match target {
-                    GainTarget::Bus(bus) => {
-                        if let Some(smoother) = self.bus_gains.get_mut(bus.index()) {
-                            smoother.set_target(gain);
-                        }
-                    }
-                    GainTarget::Master => self.master_gain.set_target(gain),
-                    GainTarget::Duck => self.duck_gain.set_target(gain),
+                if let Some(smoother) = self.gain_mut(target) {
+                    smoother.set_target(to_f32(level.to_gain()));
                 }
             }
             Command::Cue(cue) => self.cue(&cue),

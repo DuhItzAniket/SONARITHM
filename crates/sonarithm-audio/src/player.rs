@@ -9,7 +9,8 @@
 //! faulted, it rebuilds the stream on the default device. The rebuilt stream keeps the
 //! transport position (converted if the new device runs at another sample rate), the speed,
 //! the loop and the levels, and it stays **paused** until the user resumes (sound-design §12
-//! HS-05), so a changed device never starts sounding unexpectedly.
+//! HS-05), so a changed device never starts sounding unexpectedly. The levels are in the graph
+//! before a stream opens, so its first frame is never louder than the volume (A11Y-15, F-310).
 
 use std::collections::BTreeMap;
 
@@ -71,6 +72,29 @@ enum GainKey {
     Duck,
 }
 
+impl From<GainTarget> for GainKey {
+    fn from(target: GainTarget) -> Self {
+        match target {
+            GainTarget::Bus(bus) => Self::Bus(bus.index()),
+            GainTarget::Master => Self::Master,
+            GainTarget::Duck => Self::Duck,
+        }
+    }
+}
+
+impl GainKey {
+    fn target(self) -> Option<GainTarget> {
+        match self {
+            Self::Bus(index) => sonarithm_render::Bus::ALL
+                .get(index)
+                .copied()
+                .map(GainTarget::Bus),
+            Self::Master => Some(GainTarget::Master),
+            Self::Duck => Some(GainTarget::Duck),
+        }
+    }
+}
+
 /// Plays a Score on a device and recovers from device loss.
 pub struct Player<B: AudioBackend> {
     backend: B,
@@ -85,24 +109,52 @@ pub struct Player<B: AudioBackend> {
 }
 
 impl<B: AudioBackend> Player<B> {
-    /// Plans `score` at the device's rate and opens a stream. The transport starts stopped.
+    /// Plans `score` at the device's rate and opens a stream. The transport starts stopped,
+    /// with the master at 0 dB: use [`Player::open_with_levels`] when a volume is set.
     ///
     /// # Errors
     ///
     /// [`PlayerError`] if the Score cannot be planned or the device cannot be opened.
     pub fn open(
-        mut backend: B,
+        backend: B,
         score: Score,
         plan_config: PlanConfig,
         stream_config: StreamConfig,
         block: usize,
     ) -> Result<Self, PlayerError> {
+        Self::open_with_levels(backend, score, plan_config, stream_config, block, &[])
+    }
+
+    /// As [`Player::open`], with the levels the stream starts at. The first frame already has
+    /// them. A [`Command::SetGain`] sent after opening glides there from the default level
+    /// instead, so the start would be too loud (A11Y-15, F-310). A stream rebuilt after a
+    /// device loss starts at the latest levels in the same way.
+    ///
+    /// # Errors
+    ///
+    /// As [`Player::open`].
+    pub fn open_with_levels(
+        mut backend: B,
+        score: Score,
+        plan_config: PlanConfig,
+        stream_config: StreamConfig,
+        block: usize,
+        levels: &[(GainTarget, Db)],
+    ) -> Result<Self, PlayerError> {
+        let replay = Replay {
+            gains: levels
+                .iter()
+                .map(|(target, level)| (GainKey::from(*target), *level))
+                .collect(),
+            ..Replay::default()
+        };
         let (controller, stream) = start(
             &mut backend,
             &score,
             plan_config.clone(),
             &stream_config,
             block,
+            &replay.gains,
             None,
         )?;
         Ok(Self {
@@ -113,7 +165,7 @@ impl<B: AudioBackend> Player<B> {
             block,
             controller,
             stream: Some(stream),
-            replay: Replay::default(),
+            replay,
             last: EngineState::default(),
         })
     }
@@ -154,12 +206,7 @@ impl<B: AudioBackend> Player<B> {
             Command::SetSpeed(speed) => self.replay.speed = Some(speed),
             Command::SetLoop(range) => self.replay.looping = Some(LoopCommand(range)),
             Command::SetGain(target, level) => {
-                let key = match target {
-                    GainTarget::Bus(bus) => GainKey::Bus(bus.index()),
-                    GainTarget::Master => GainKey::Master,
-                    GainTarget::Duck => GainKey::Duck,
-                };
-                self.replay.gains.insert(key, level);
+                self.replay.gains.insert(GainKey::from(target), level);
             }
             _ => {}
         }
@@ -240,6 +287,7 @@ impl<B: AudioBackend> Player<B> {
             self.plan_config.clone(),
             &config,
             self.block,
+            &self.replay.gains,
             resume_at,
         )?;
         self.controller = controller;
@@ -249,17 +297,6 @@ impl<B: AudioBackend> Player<B> {
         if let Some(LoopCommand(range)) = self.replay.looping {
             self.controller.send(Command::SetLoop(range));
         }
-        for (key, level) in &self.replay.gains {
-            let target = match key {
-                GainKey::Bus(index) => match sonarithm_render::Bus::ALL.get(*index) {
-                    Some(bus) => GainTarget::Bus(*bus),
-                    None => continue,
-                },
-                GainKey::Master => GainTarget::Master,
-                GainKey::Duck => GainTarget::Duck,
-            };
-            self.controller.send(Command::SetGain(target, *level));
-        }
         let device = stream.device().to_owned();
         self.stream = Some(stream);
         self.stream_config = config;
@@ -267,24 +304,195 @@ impl<B: AudioBackend> Player<B> {
     }
 }
 
-/// Plans the Score at the device's rate, builds the graph (seeking to `resume_at`, paused)
-/// and opens the stream.
+/// Plans the Score at the device's rate, builds the graph (at `levels`, seeking to
+/// `resume_at`, paused) and opens the stream.
 fn start<B: AudioBackend>(
     backend: &mut B,
     score: &Score,
     plan_config: PlanConfig,
     stream_config: &StreamConfig,
     block: usize,
+    levels: &BTreeMap<GainKey, Db>,
     resume_at: Option<sonarithm_core::Seconds>,
 ) -> Result<(Controller, Stream), PlayerError> {
     let rate = backend.sample_rate(stream_config.device.as_deref())?;
     let rate = SampleRate::new(rate).ok_or(PlayerError::NoSampleRate)?;
     let plan = RenderPlan::build(score, &plan_config.at_rate(rate))?.plan;
     let mut graph = Graph::new(plan, GraphConfig::new(block));
+    // Before the stream opens: the device may ask for its first block at once.
+    for (key, level) in levels {
+        if let Some(target) = key.target() {
+            graph.set_initial_level(target, *level);
+        }
+    }
     if let Some(frame) = resume_at.and_then(|t| t.to_frames(rate)) {
         graph.apply(Command::Seek(frame));
     }
     let (controller, processor) = realtime(graph);
     let stream = backend.open(stream_config, processor)?;
     Ok((controller, stream))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    use sonarithm_core::{
+        Cents, EngineId, InstrumentRef, Mode, Note, ScoreEvent, ScoreHeader, ScoreTrack, Seconds,
+        SpecVersion, TrackId, TrackRole,
+    };
+    use sonarithm_render::{Bus, Processor};
+
+    use super::*;
+    use crate::backend::{DeviceInfo, StreamStatus};
+
+    const BLOCK: usize = 256;
+
+    /// A device whose blocks the test asks for itself, so a command is always sent before the
+    /// block it should act on.
+    #[derive(Clone, Default)]
+    struct ByHand {
+        processor: Rc<RefCell<Option<Processor>>>,
+        opened: Rc<RefCell<usize>>,
+    }
+
+    impl AudioBackend for ByHand {
+        fn name(&self) -> &'static str {
+            "by-hand"
+        }
+
+        fn devices(&self) -> Result<Vec<DeviceInfo>, AudioError> {
+            Ok(Vec::new())
+        }
+
+        fn sample_rate(&self, _device: Option<&str>) -> Result<u32, AudioError> {
+            Ok(48_000)
+        }
+
+        fn open(&mut self, _: &StreamConfig, processor: Processor) -> Result<Stream, AudioError> {
+            *self.processor.borrow_mut() = Some(processor);
+            *self.opened.borrow_mut() += 1;
+            Ok(Stream {
+                status: Arc::new(StreamStatus::default()),
+                buffer_frames: None,
+                device: "by-hand".to_owned(),
+                sample_rate: 48_000,
+                channels: 2,
+                _keep: Box::new(()),
+            })
+        }
+    }
+
+    impl ByHand {
+        /// The next `blocks` blocks, interleaved.
+        fn play(&self, blocks: usize) -> Vec<f32> {
+            let mut out = vec![0.0; 2 * BLOCK * blocks];
+            let mut processor = self.processor.borrow_mut();
+            let processor = processor.as_mut().unwrap();
+            for block in out.chunks_mut(2 * BLOCK) {
+                processor.process(block, None);
+            }
+            out
+        }
+    }
+
+    /// One long tone, quiet enough that the limiter never acts.
+    fn drone() -> Score {
+        let mut header = ScoreHeader::new(SpecVersion::V0_1, Mode::Analysis, 1);
+        header.duration = Seconds(10.0);
+        let mut score = Score::new(header);
+        let mut track = ScoreTrack::new(
+            TrackId::new("drone"),
+            TrackRole::Data,
+            EngineId::from_static("numisona"),
+            InstrumentRef("sine".to_owned()),
+        );
+        track.gain = Db(-12.0);
+        track.events = vec![ScoreEvent::Note(Note::new(
+            Seconds(0.0),
+            Seconds(10.0),
+            Cents(0.0),
+        ))];
+        score.tracks = vec![track];
+        score
+    }
+
+    fn open(levels: &[(GainTarget, Db)]) -> (Player<ByHand>, ByHand) {
+        let device = ByHand::default();
+        let player = Player::open_with_levels(
+            device.clone(),
+            drone(),
+            PlanConfig::new(SampleRate::HZ_48000),
+            StreamConfig::default(),
+            BLOCK,
+            levels,
+        )
+        .unwrap();
+        (player, device)
+    }
+
+    /// Every sample of `quiet` is `level` below the same sample of `reference`.
+    fn assert_below(quiet: &[f32], reference: &[f32], level: Db) {
+        let gain = level.to_gain();
+        assert!(
+            reference[..2 * BLOCK].iter().any(|s| s.abs() > 1e-5),
+            "the first block sounds"
+        );
+        for (i, (q, r)) in quiet.iter().zip(reference).enumerate() {
+            let expected = f64::from(*r) * gain;
+            assert!(
+                (f64::from(*q) - expected).abs() <= 1e-3 * gain,
+                "sample {i}: {q}, not {expected}"
+            );
+        }
+    }
+
+    /// The levels used below: 95 dB down in all, each target with its part.
+    const LEVELS: [(GainTarget, Db); 3] = [
+        (GainTarget::Master, Db(-60.0)),
+        (GainTarget::Duck, Db(-20.0)),
+        (GainTarget::Bus(Bus::Data), Db(-15.0)),
+    ];
+
+    /// A11Y-15, F-310: a stream starts at the volume that is set, from its first frame.
+    #[test]
+    fn a11y_15_a_new_stream_starts_at_its_levels() {
+        let (mut reference, loud) = open(&[]);
+        reference.send(Command::Play);
+        let loud = loud.play(20);
+        let single = LEVELS.map(|(target, level)| (vec![(target, level)], level));
+        let all = (LEVELS.to_vec(), Db(-95.0));
+        for (levels, total) in single.into_iter().chain([all]) {
+            let (mut player, device) = open(&levels);
+            player.send(Command::Play);
+            assert_below(&device.play(20), &loud, total);
+        }
+    }
+
+    /// A11Y-15, HS-05, F-310: a stream rebuilt after a device loss starts at the latest levels,
+    /// those it was opened with and those set since.
+    #[test]
+    fn a11y_15_a_rebuilt_stream_starts_at_its_levels() {
+        let rebuilt = |opened: &[(GainTarget, Db)], set: &[(GainTarget, Db)]| {
+            let (mut player, device) = open(opened);
+            for (target, level) in set {
+                player.send(Command::SetGain(*target, *level));
+            }
+            player.send(Command::Play);
+            device.play(20);
+            player.tick().unwrap();
+            player.stream().unwrap().status().lose_device();
+            assert!(player.tick().unwrap().is_some(), "moved to a new device");
+            assert_eq!(*device.opened.borrow(), 2);
+            player.send(Command::Play);
+            device.play(20)
+        };
+        let loud = rebuilt(&[], &[]);
+        assert_below(&rebuilt(&LEVELS, &[]), &loud, Db(-95.0));
+        assert_below(&rebuilt(&[], &LEVELS), &loud, Db(-95.0));
+        let changed = rebuilt(&LEVELS, &[(GainTarget::Master, Db(-40.0))]);
+        assert_below(&changed, &loud, Db(-75.0));
+    }
 }

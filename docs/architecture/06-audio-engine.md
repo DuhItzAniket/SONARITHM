@@ -220,6 +220,7 @@ The **Score IR is the strict artifact** (byte-identical). Audio is compared with
 ## 10. Hearing safety and levels
 
 - **Start-up.** Master gain starts at −20 dB and ramps over 500 ms. There are no full-scale onsets.
+- **Levels at the start.** The volume, the ducker and the bus levels are in the graph before a stream opens (`Graph::set_initial_level`, `Player::open_with_levels`), also when it is rebuilt after a device loss. The first frame has them, without a glide, and with sonification off nothing sounds. The start-up ramp comes on top. A change while a graph plays still glides over 10 ms (HS-01, F-310).
 - **Limiter.** A look-ahead true-peak limiter at −1 dBTP on the master. Limiter activity is metered and warned about in lint when it is sustained.
 - **Independent sonification volume** (A11Y-15), separate from the system volume. A **Stop all audio** command is always available (global shortcut).
 - **Session comfort.** An optional reminder after long sessions (SDR-39, experimental).
