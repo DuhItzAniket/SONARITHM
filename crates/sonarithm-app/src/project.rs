@@ -1175,12 +1175,19 @@ impl Refusal {
         }
     }
 
-    /// The file gives another table than the project recorded, because this version keeps
-    /// the columns `fields` as text (F-254). `same_file`: its recorded size and hash match.
-    fn kept_as_text(fields: &[String], same_file: bool) -> Self {
-        let columns = match fields {
+    /// The file gives another table than the project recorded. `same_file`: its recorded
+    /// size and hash match, so this version reads it differently. `kept_as_text`: the
+    /// columns whose numbers it keeps as text (F-254).
+    fn other_table(kept_as_text: &[String], same_file: bool) -> Self {
+        let columns = match kept_as_text {
             [one] => format!("`{one}`"),
             [first, rest @ ..] => format!("`{first}` and {} more column(s)", rest.len()),
+            [] if same_file => {
+                return Self {
+                    why: "has not changed, but no longer matches the project, because this version of SONARITHM reads it differently".to_owned(),
+                    relink: true,
+                };
+            }
             [] => return Self::changed(),
         };
         let unchanged = if same_file {
@@ -1222,8 +1229,9 @@ impl Refusal {
 ///   is not enough (a same-length file with other values would compile silently), so the
 ///   dataset stays unavailable until the user checks and relinks it.
 /// - **Scheme 2:** the file's size and SHA-256 must match the recorded ones, then its
-///   fingerprint must too. It does not when this version keeps a column as text that the
-///   project had as numbers (F-254): the warning then says so, not that the file changed.
+///   fingerprint must too. It does not when this version reads the file differently, such
+///   as a column of numbers as text (F-254): the warning then says so, not that the file
+///   changed.
 ///   A fingerprint from another scheme, with the file's hash matching, is only a scheme
 ///   change: it opens with `SNR-APP-093`.
 fn linked_dataset(
@@ -1314,7 +1322,7 @@ fn linked(
     // cannot, and only the file's recorded hash can vouch for it.
     let same_scheme = entry.fingerprint_scheme == FINGERPRINT_SCHEME;
     if found.fingerprint != entry.fingerprint && (same_scheme || recorded.is_none()) {
-        return Err(Refusal::kept_as_text(
+        return Err(Refusal::other_table(
             &found.loaded.unsettled_numbers,
             recorded.is_some(),
         ));

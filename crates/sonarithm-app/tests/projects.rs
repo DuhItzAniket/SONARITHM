@@ -1082,6 +1082,32 @@ fn f_254_a_linked_column_that_is_text_now_is_reported_with_the_reason() {
     }
 }
 
+/// A linked file that has not changed, but that this version reads differently for another
+/// reason (such as F-256), is not reported as changed either.
+#[test]
+fn a_linked_file_that_is_read_differently_is_not_reported_as_changed() {
+    let dir = TempDir::new("linked-reader");
+    let mut app = session(dir.path());
+    let path = dir.path().join("p.sonarithm");
+    ok(
+        &mut app,
+        &json!({ "command": "project_save_as", "args": { "path": path, "embedData": false } }),
+    );
+    change_manifest(&path, |manifest| {
+        manifest["datasets"][0]["fingerprint"] = json!("0".repeat(64));
+    });
+    let mut app = self::app(dir.path());
+    let opened = ok(
+        &mut app,
+        &json!({ "command": "project_open", "args": { "path": path } }),
+    );
+    assert_eq!(listed(&opened, "d1")["available"], false, "{opened}");
+    assert_eq!(
+        opened["diagnostics"][0]["message"],
+        "The linked data `temps.csv` has not changed, but no longer matches the project, because this version of SONARITHM reads it differently, so it is unavailable. Choose Check and relink this file to read it again."
+    );
+}
+
 /// F-254: embedded data keeps the columns it was saved with. It is never read from a CSV
 /// file again, whatever this version makes of that file.
 #[test]
