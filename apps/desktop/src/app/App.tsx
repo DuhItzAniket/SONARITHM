@@ -67,6 +67,10 @@ import {
   specRecompiler,
 } from "../spec/recompile.ts";
 import { SpecStore } from "../spec/store.ts";
+import {
+  SettingsNoticeList,
+  useSettingsNotices,
+} from "../settings/SettingsNoticeList.tsx";
 import { showTheme } from "./theme.ts";
 import { DiscardDialog } from "../project/DiscardDialog.tsx";
 import { FileMenu } from "../project/FileMenu.tsx";
@@ -138,6 +142,8 @@ export function App({
   const client = start.state === "ready" ? start.client : null;
   // Every UI-side announcement goes through `announcer`, which also logs it (A11Y-24).
   const { log, announcer } = useAnnouncementFeed(client, route);
+  // What happened to the settings, said and kept in view (ADR-0017 "Settings notices").
+  const settingsNotices = useSettingsNotices(client, announcer);
   const [gpuFallback] = useState(() => startFacts().gpuFallback);
   // Said once the app is ready, and shown in the Status region: the GPU setting applies
   // after a full restart (B04-T02).
@@ -861,6 +867,10 @@ export function App({
           <>
             <CursorReadout cursor={cursor} />
             <ModeStatus className={styles.status ?? ""} />
+            <SettingsNoticeList
+              notices={settingsNotices.shown}
+              onDismiss={settingsNotices.dismiss}
+            />
             {gpuFallback && (
               <p className={styles.status}>{t.format("ui-gpu-fallback")}</p>
             )}

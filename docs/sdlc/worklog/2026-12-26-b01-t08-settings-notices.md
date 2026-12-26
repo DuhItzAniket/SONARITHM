@@ -38,4 +38,5 @@
 
 ## Next steps
 
-- [ ] The page's reader and the mock host (PLOTSONA), then the two entries in `reachability.test.ts` go.
+- [x] The page's reader and the mock host (PLOTSONA, branch `settings-notices-reader`): `src/settings/`, unit tests for the order of reply and events and for a repeated mount, and `settings-notices.spec.ts` in Chromium and WebKit. The two entries in `reachability.test.ts` are gone.
+- [ ] Hear the notices with a screen reader, at the start and after a failed save.

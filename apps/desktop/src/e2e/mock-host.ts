@@ -14,6 +14,8 @@ import type {
   NavOutcome,
   Request,
   Settings,
+  SettingsNotice,
+  SettingsNoticeInfo,
   StreamInfo,
   StreamOfferInfo,
   ToggleTarget,
@@ -67,6 +69,26 @@ function reply(next: TransportState) {
   sendClock();
   return { reply: "transport" as const, ...next };
 }
+
+/**
+ * The notices about the settings, held until the page asks once (ADR-0017 "Settings
+ * notices"); `null` after that, when each is an event. A test sets those of the start in
+ * `window.__SONARITHM_MOCK_SETTINGS_NOTICES__`.
+ */
+const noticeInfo = (notice: SettingsNotice): SettingsNoticeInfo => ({
+  // The message for a log, which the page never shows.
+  error: {
+    code: "SNR-APP-011",
+    message: "SNR message for a log",
+    hint: null,
+    pointer: null,
+  },
+  notice,
+});
+let heldNotices: SettingsNoticeInfo[] | null = (
+  (Reflect.get(window, "__SONARITHM_MOCK_SETTINGS_NOTICES__") as
+    SettingsNotice[] | undefined) ?? []
+).map(noticeInfo);
 
 /** The mock settings (B01-T08): the app core's defaults. */
 let settings: Settings = {
@@ -1594,6 +1616,11 @@ const handlers: MockHandlers = {
         : transport,
     ),
   settings_get: () => ({ reply: "settings" as const, ...settings }),
+  settings_notices: () => {
+    const notices = heldNotices ?? [];
+    heldNotices = null;
+    return { reply: "settings_notices" as const, notices };
+  },
   settings_set: (request) => {
     settings = request.args.settings;
     // The cursor's braille line follows the modality and mode, as the app core's does.
@@ -1861,6 +1888,12 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   /** Which x value plays when, from the next `playhead_map` on; `null` for an even one. */
   setPath(next: { t: number[]; x: number[] } | null) {
     path = next;
+  },
+  /** Something happened to the settings: an event, or held while the page has not asked. */
+  settingsNotice(notice: SettingsNotice) {
+    const info = noticeInfo(notice);
+    if (heldNotices === null) emit({ event: "settings_notice", ...info });
+    else heldNotices.push(info);
   },
   /** Starts (`true`) or stops live monitoring, as `live_start` and `live_stop` do. */
   monitor(on: boolean) {

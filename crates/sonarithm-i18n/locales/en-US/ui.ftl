@@ -361,6 +361,9 @@ ui-gpu-fallback = The high-performance GPU setting will apply after SONARITHM is
 ## $name is the kept copy's file name, never a path. That changes last only until the app
 ## closes is said here, once, and not at each change.
 
+# The heading over the notices in the Status region, and the button that removes one.
+ui-settings-notices = Notices about your settings
+ui-dismiss = Dismiss
 ui-settings-restored =
     { $kept ->
         [yes] Your settings file was damaged. Your last good copy is in use, so your latest changes may be missing. The damaged file was kept as { $name }.
