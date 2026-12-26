@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { storyLocalizer } from "../../.storybook/localizer.ts";
 import {
@@ -154,5 +154,67 @@ export const Sections: StoryObj<typeof meta> = {
     ).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
+  },
+};
+
+/** A menu that sets one value: the chosen item has a check mark and says it is checked. */
+export const Choice: StoryObj<typeof meta> = {
+  render: () => (
+    <MenuButton
+      label={t.format("ui-speed", { speed: { number: 1.5 } })}
+      selectionMode="single"
+      disallowEmptySelection
+      defaultSelectedKeys={["1.5"]}
+    >
+      <MenuSection title={t.format("ui-speed-pitch")}>
+        {[1, 1.5, 2].map((speed) => (
+          <MenuItem key={speed} id={String(speed)}>
+            {t.format("ui-speed-option", { speed: { number: speed } })}
+          </MenuItem>
+        ))}
+      </MenuSection>
+    </MenuButton>
+  ),
+  play: async () => {
+    await userEvent.tab();
+    await userEvent.keyboard("{Enter}");
+    const page = within(document.body);
+    const chosen = await page.findByRole("menuitemradio", {
+      name: t.format("ui-speed-option", { speed: { number: 1.5 } }),
+    });
+    await expect(chosen).toHaveAttribute("aria-checked", "true");
+    // The menu opens on the value that is set.
+    await waitFor(() => expect(chosen).toHaveFocus());
+  },
+};
+
+const onUnavailable = fn();
+
+/** A menu that cannot be opened now stays reachable, and says why. */
+export const Unavailable: StoryObj<typeof meta> = {
+  render: () => (
+    <>
+      <MenuButton
+        label={t.format("ui-speed", { speed: { number: 1 } })}
+        unavailable={{ describedBy: "why", onPress: onUnavailable }}
+      >
+        <MenuItem id="1">
+          {t.format("ui-speed-option", { speed: { number: 1 } })}
+        </MenuItem>
+      </MenuButton>
+      <p id="why">{t.format("ui-speed-live")}</p>
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    onUnavailable.mockClear();
+    const button = within(canvasElement).getByRole("button");
+    await userEvent.tab();
+    await expect(button).toHaveFocus();
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    await expect(button).toHaveAccessibleDescription(t.format("ui-speed-live"));
+    await userEvent.keyboard("{Enter}");
+    await expect(onUnavailable).toHaveBeenCalledOnce();
+    await expect(within(document.body).queryByRole("menu")).toBeNull();
+    await expect(button).toHaveFocus();
   },
 };

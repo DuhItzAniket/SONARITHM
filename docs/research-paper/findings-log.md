@@ -1048,7 +1048,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-265 · A configured alarm on a glide or an audification makes no sound and no text
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** accessibility (monitoring) · **Status:** triaged: to be fixed on its own branch before the app gets a control for live monitoring
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** accessibility (monitoring) · **Status:** resolved on 2026-12-26 on `c05-glide-alarms`, confirmed by a run first: the alarm of a glide was only a landmark. An alarm whose detector was not in `analysis.detect` was silent too, and now warns (`SNR-SPEC-048`). Still silent: an alarm on an audification whose filter leaves gaps (C05-T13)
 - **Statement:** SONOTRACE gives an event an earcon only when a note plays the event's first row. A person who sets an alarm on a series played as a glide or an audification gets no `E-ALARM`, and nothing says so.
 - **Consequence:** the alarm cannot be trusted. The spoken alarms (keyboard §9.1) come from the same events, so it is not said either. With `analysis.detect`, the insight's calm `E-LANDMARK` still plays (RFC-0009 §3).
 - **Why the tests pass:** the soundscape's tests and golden case use notes.
@@ -1848,6 +1848,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** a read of `origin/main` (`app/functions.rs`, `app/profiles.rs::spec_quick`, `compiler/pipeline.rs::detector_id`, `sonarithm/src/function.rs::function_spec`); `crates/sonarithm-app/tests/functions.rs::a11y_28_quick_spec_on_a_function_has_its_critical_points`; `tests/profiles.rs::c03_t08c_quick_spec_on_data_is_unchanged`.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
+
+### F-292 · The global play key did nothing while a button had the focus
+
+- **Date:** 2026-12-26 · **Phase:** B05 (B02-T07's dispatcher) · **Type:** engineering (keyboard) · **Status:** resolved in the UI; not yet checked in the built app
+- **Statement:** Ctrl+Shift+Space (Cmd+Shift+Space) plays or pauses from anywhere (keyboard §5.1), but not from a focused button. React Aria's buttons take Space and Enter for a press whatever modifier is held, and stop the event there; the app's one key listener waits at the window, where it never came. So "Choose what to hear" from the File menu gave the focus back to File, and the play key then did nothing.
+- **How it was found:** a dry run of the driver for the real-app check, which presses the keys a person would press, one after the other. Every test of the play key had first focused the chart explorer, which is no button.
+- **The fix:** Space and Enter with Ctrl, Cmd or Alt are read on the way down (capture), before a button sees them. Without a modifier they stay the button's.
+- **Evidence:** `apps/desktop/e2e/transport.spec.ts::a11y_05_the_play_key_plays_while_any_button_has_the_focus`; `src/commands/context.tsx::useKeymap`
+- **Evidence level / confidence:** EV-C / Strong (seen in Chromium with the mock host, and gone after the fix)
+- **Affects:** KB-01, A11Y-05, B02-T07, any chord of Space or Enter a user binds
 
 ### F-291 · The desktop app could open data but not make a sound from it, and the mock host hid this
 

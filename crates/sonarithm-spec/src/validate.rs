@@ -121,6 +121,7 @@ pub fn validate(spec: &Spec, fields: Option<&FieldCatalog>) -> Diagnostics {
     sections::context(spec, &ids, &mut out);
     v02::check(spec, &ids, &mut out);
     sections::analysis(spec, &mut out);
+    sections::alarms(spec, &mut out);
     if spec.music.is_some() && spec.mode.unwrap_or(Mode::Analysis) != Mode::Presentation {
         out.push(
             Diagnostic::new(

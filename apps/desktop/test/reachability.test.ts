@@ -73,10 +73,6 @@ const NO_SENDER: Readonly<Record<string, Unreached>> = {
   ),
   live_start: gap("B06-T06", "A live stream cannot be heard."),
   live_stop: gap("B06-T06", "Follows live_start."),
-  transport_set_speed: gap(
-    "B01-T05",
-    "FR-050: playback cannot be made slower or faster.",
-  ),
   job_list: deliberate(
     "B01-T01",
     "The export dialog follows its job by job_progress and job_done.",

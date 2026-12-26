@@ -967,3 +967,70 @@ test("c02_t11_f246_with_speech_off_waits_and_pauses_are_only_logged_and_a_failur
   expect(await said(HELD)).toEqual([]);
   expect(await said(PAUSED)).toEqual([]);
 });
+
+const HELD_CHANGE =
+  "The change is kept and will be heard after live monitoring stops.";
+
+/** Nothing compiled while the stream was heard, and once after it, said once. */
+async function expectWaitsForLive(
+  page: Page,
+  said: (text: string) => Promise<string[]>,
+  before: number,
+) {
+  await expect.poll(() => said(HELD_CHANGE)).toHaveLength(1);
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(before);
+  expect(await live(page)).toBe(true);
+  expect(await status(page)).toBe("playing");
+  await monitor(page, false);
+  await expect.poll(() => compiles(page)).toBe(before + 1);
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(before + 1);
+  expect(await said(HELD_CHANGE)).toHaveLength(1);
+}
+
+test("b06_saving_a_project_with_a_soundfont_never_ends_live_sound", async ({
+  page,
+}) => {
+  const spec = JSON.parse(CHART_SPEC) as Record<string, unknown>;
+  await openWithSpec(
+    page,
+    JSON.stringify({
+      ...spec,
+      instruments: { lead: { kind: "soundfont", path: "lead.sf2" } },
+    }),
+  );
+  const said = await listen(page);
+  await monitor(page, true);
+  const before = await compiles(page);
+  await page.keyboard.press(`${await primary(page)}+S`);
+  const dialog = page.getByRole("dialog", { name: "Save the project as" });
+  await dialog.getByRole("textbox", { name: "File" }).fill("C:/work/first");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expectWaitsForLive(page, said, before);
+});
+
+test("b06_relinking_a_file_never_ends_live_sound", async ({ page }) => {
+  await page.evaluate(() => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        drop(paths: string[]): void;
+      }
+    ).drop(["C:/work/unavailable.sonarithm"]);
+  });
+  const relink = page.getByRole("button", {
+    name: "Check and relink this file",
+  });
+  await expect(relink).toBeVisible();
+  const said = await listen(page);
+  await monitor(page, true);
+  const before = await compiles(page);
+  await relink.press("Enter");
+  await page
+    .getByRole("alertdialog")
+    .or(page.getByRole("dialog"))
+    .getByRole("button", { name: "Relink", exact: true })
+    .press("Enter");
+  await expectWaitsForLive(page, said, before);
+});

@@ -46,5 +46,5 @@ Built on Windows (HW-01), offline, on `c05-t14-excluded-cues` (`2e91c813`), then
 
 ## Next steps
 
-- [ ] F-265, on its own branch, before the app gets a control for live monitoring (ECHOMETRIC lane).
+- [x] F-265: [done on `c05-glide-alarms`](2026-12-26-c05-glide-alarms.md).
 - [ ] Ask users whether a condition that stays on for minutes needs a spoken reminder (B07 with HP-11).

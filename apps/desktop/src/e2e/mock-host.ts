@@ -75,7 +75,10 @@ let settings: Settings = {
     volumeDb: 0,
     calibratedLatencyS: {},
   },
-  theme: "system",
+  // A test sets `window.__SONARITHM_MOCK_THEME__` for a theme saved before the start.
+  theme:
+    (Reflect.get(window, "__SONARITHM_MOCK_THEME__") as
+      Settings["theme"] | undefined) ?? "system",
   verbosity: "terse",
   modalities: {
     sonification: true,
@@ -1558,6 +1561,18 @@ const handlers: MockHandlers = {
     ),
   transport_stop: () =>
     reply({ ...transport, status: "stopped", positionS: 0 }),
+  transport_set_speed: ({ args }) => {
+    // As the app core will while a stream is heard, should the UI ask all the same.
+    if (transport.live || args.speed < 0.25 || args.speed > 4) {
+      throw new IpcFailure({
+        code: "SNR-APP-012",
+        message: "The speed cannot be set.",
+        hint: null,
+        pointer: null,
+      });
+    }
+    return reply({ ...transport, speed: args.speed });
+  },
   transport_set_loop: (request) => {
     if (request.args.range !== null) requireScore();
     return reply({ ...transport, loopRange: request.args.range });
