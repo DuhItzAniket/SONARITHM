@@ -34,10 +34,19 @@ const RATE_MIN_S: f64 = 1.0;
 const SETTLED_S: f64 = 2.0;
 /// …but nobody waits longer than this after the first row, as with one row a minute.
 const SETTLED_LIMIT_S: f64 = 10.0;
-/// No row for this long, and the stream is quiet.
-pub(crate) const QUIET_S: f64 = 10.0;
-/// The window a live spec compiles, in seconds.
-const WINDOW_S: u32 = 30;
+/// No row for this long, and the stream is quiet: at least, and as long as fewer than
+/// [`GAPS_MIN`] gaps between its rows are known.
+const QUIET_S: f64 = 10.0;
+/// A stream whose rows are usually further apart is quiet after this many of its gaps…
+const QUIET_GAPS: f64 = 3.0;
+/// …but at the latest after this long.
+const QUIET_LIMIT_S: f64 = 300.0;
+/// The usual gap is the median of this many of the newest.
+const GAPS: usize = 5;
+/// See [`QUIET_S`].
+const GAPS_MIN: usize = 2;
+/// The window a live spec compiles, in seconds: the default of a spec without one.
+const WINDOW_S: u32 = sonarithm_spec::defaults::DEFAULT_LIVE_WINDOW_S;
 /// Up to this many rows a second each is a tone of its own; above it, a glide (SDR-19:
 /// single tones blur above about 8 points per second).
 const TONES_UP_TO: f64 = 8.0;
@@ -57,6 +66,11 @@ pub(crate) struct Arrivals {
     first: Option<f64>,
     /// When the last row came, or the stream connected; `None` while it is not connected.
     since: Option<f64>,
+    /// When the last row came, since the stream last connected.
+    row: Option<f64>,
+    /// The seconds between the newest rows, oldest first. The time around a pause or a lost
+    /// connection is not one of them.
+    gaps: VecDeque<f64>,
     /// The last look.
     now: f64,
 }
@@ -68,6 +82,7 @@ impl Arrivals {
         if state != ConnectionState::Connected {
             self.changes.clear();
             self.since = None;
+            self.row = None;
             self.rows = rows;
             return;
         }
@@ -78,6 +93,12 @@ impl Arrivals {
         self.rows = rows;
         self.since = Some(now);
         self.first.get_or_insert(now);
+        if let Some(before) = self.row.replace(now) {
+            if self.gaps.len() == GAPS {
+                self.gaps.pop_front();
+            }
+            self.gaps.push_back(now - before);
+        }
         // The last change moves on while it is close to the one before it.
         let before = self.changes.iter().nth_back(1).map(|(at, _)| *at);
         if before.is_some_and(|at| now - at < SAMPLE_S) {
@@ -106,12 +127,26 @@ impl Arrivals {
         Some(count(more.saturating_sub(rows)) / (to - from))
     }
 
-    /// Whether no row has come for [`QUIET_S`] while connected.
-    pub(crate) fn quiet(&self) -> bool {
-        self.since.is_some_and(|since| self.now - since >= QUIET_S)
+    /// How long no row may come before the stream is quiet, in seconds: three times the usual
+    /// gap between its rows, from 10 seconds to 5 minutes (INFER).
+    fn patience(&self) -> f64 {
+        if self.gaps.len() < GAPS_MIN {
+            return QUIET_S;
+        }
+        let mut gaps: Vec<f64> = self.gaps.iter().copied().collect();
+        gaps.sort_by(f64::total_cmp);
+        // Of an even number, the longer of the two in the middle.
+        let usual = gaps.get(gaps.len() / 2).copied().unwrap_or_default();
+        (QUIET_GAPS * usual).clamp(QUIET_S, QUIET_LIMIT_S)
     }
 
-    /// Whether rows have come and then stopped for [`QUIET_S`], while connected.
+    /// Whether no row has come for a while, for this stream, while connected.
+    pub(crate) fn quiet(&self) -> bool {
+        self.since
+            .is_some_and(|since| self.now - since >= self.patience())
+    }
+
+    /// Whether rows have come and then stopped for a while, while connected.
     pub(crate) fn ran_dry(&self) -> bool {
         self.rows > 0 && self.quiet()
     }
@@ -583,6 +618,52 @@ mod tests {
         }
         arrivals.observe(201.0, 1, on);
         assert!(!arrivals.quiet(), "the ten seconds start again");
+    }
+
+    /// A slow stream is not called quiet between two of its rows: the limit is three times
+    /// its usual gap, from 10 seconds to 5 minutes.
+    #[test]
+    fn how_long_is_quiet_follows_the_usual_gap() {
+        let on = ConnectionState::Connected;
+        // Rows at each of these times; how long after the last one the stream is quiet.
+        let patience = |times: &[f64]| {
+            let mut arrivals = Arrivals::default();
+            for (rows, at) in (1..).zip(times) {
+                arrivals.observe(*at, rows, on);
+            }
+            let (last, rows) = (*times.last().unwrap(), arrivals.rows);
+            let quiet = (1..=400_u32).find(|wait| {
+                arrivals.observe(last + f64::from(*wait), rows, on);
+                arrivals.quiet()
+            });
+            quiet.unwrap()
+        };
+        assert_eq!(patience(&[0.0, 0.1, 0.2, 0.3]), 10, "a fast one");
+        assert_eq!(patience(&[0.0, 60.0]), 10, "one gap says little");
+        assert_eq!(patience(&[0.0, 60.0, 120.0]), 180, "one row a minute");
+        assert_eq!(patience(&[0.0, 3_600.0, 7_200.0]), 300, "one an hour");
+        // One long gap is not the usual one, and only the newest five count.
+        assert_eq!(patience(&[0.0, 20.0, 40.0, 340.0, 360.0]), 60);
+        let slower = [0.0, 1.0, 2.0, 3.0, 4.0, 34.0, 64.0, 94.0];
+        assert_eq!(patience(&slower), 90);
+
+        // A pause is no gap, and the usual gap is still known after it.
+        let mut arrivals = Arrivals::default();
+        for (at, rows, state) in [
+            (0.0, 1, on),
+            (20.0, 2, on),
+            (40.0, 3, on),
+            (41.0, 3, ConnectionState::Paused),
+            (900.0, 3, on),
+            (901.0, 4, on),
+        ] {
+            arrivals.observe(at, rows, state);
+        }
+        assert_eq!(arrivals.gaps, [20.0, 20.0]);
+        arrivals.observe(960.0, 4, on);
+        assert!(!arrivals.quiet());
+        arrivals.observe(961.0, 4, on);
+        assert!(arrivals.quiet());
     }
 
     #[test]

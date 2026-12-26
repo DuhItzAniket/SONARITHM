@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use sonarithm_core::score::TrackRole;
 use sonarithm_core::{Score, ScoreEvent};
 
 use crate::ipc::{Event, IpcError};
@@ -296,6 +297,35 @@ fn listen_live_3_a_window_without_a_time_field_is_bounded() {
     assert_eq!(notes(&score).len(), 100, "5 s at 20 rows a second");
 }
 
+/// Finding 4: without a time field the setup's pace is the rate at which rows come, so
+/// playback neither runs dry nor falls behind; with one, a second is a second.
+#[test]
+fn listen_live_4_the_pace_follows_the_data() {
+    let mut live = Live::new("live-4");
+    let begin = Instant::now();
+    let mut sent = 0;
+    let sound = live.wait("no sound is suggested", |live| {
+        // 40 rows a second.
+        let due = u32::try_from(begin.elapsed().as_millis() / 25).unwrap();
+        live.rows(sent, due, |day| f64::from(day % 7));
+        sent = due;
+        let info = live.ok(&json!({ "command": "stream_fields", "args": { "id": "s1" } }));
+        (!info["suggested"].is_null()).then(|| info["suggested"].clone())
+    });
+    let mut pace = |time: Value| -> Value {
+        let mut sound = sound.clone();
+        sound["y"] = json!("temp");
+        sound["time"] = time;
+        live.ok(&json!({ "command": "spec_live", "args": { "stream": "s1", "sound": sound } }));
+        let spec = live.command("spec_get");
+        let text: Value = serde_json::from_str(spec["text"].as_str().unwrap()).unwrap();
+        text["substrate"]["time"]["pace"].clone()
+    };
+    let rate = pace(Value::Null)["pointsPerSecond"].as_f64().unwrap();
+    assert!((25.0..=55.0).contains(&rate), "{rate} for 40 rows a second");
+    assert_eq!(pace(json!("day")), json!({ "secondsPerUnit": 1 }));
+}
+
 /// Finding 5: while listening, Pause says "Paused." and no value of other data.
 #[test]
 fn listen_live_5_pause_says_no_value_of_other_data() {
@@ -395,6 +425,37 @@ fn listen_live_8_a_failed_compile_leaves_live_mode() {
         (&json!(false), &json!(null), &json!(false)),
         "{state}"
     );
+    live.wait("the end is not said", |live| {
+        live.said()
+            .iter()
+            .any(|(text, spoken)| *spoken && text == "Stopped listening to live.ndjson.")
+            .then_some(())
+    });
+}
+
+/// The design's §6: another project ends listening, and says so.
+#[test]
+fn listen_live_a_new_project_ends_listening() {
+    let mut live = Live::new("live-new-project");
+    live.stream_spec();
+    live.start(true);
+    live.rows(0, 60, f64::from);
+    live.window();
+    live.command("project_new");
+    let state = live.state();
+    assert_eq!(
+        (&state["live"], &state["loaded"], &state["liveWaiting"]),
+        (&json!(false), &json!(false), &json!(false)),
+        "{state}"
+    );
+    live.wait("the end is not said", |live| {
+        live.said()
+            .iter()
+            .any(|(text, _)| text == "Stopped listening to live.ndjson.")
+            .then_some(())
+    });
+    let streams = live.command("stream_list");
+    assert_eq!(streams["streams"][0]["connection"], "connected");
 }
 
 /// Finding 9: a window that cannot be compiled is said, as an error, once.
@@ -458,9 +519,10 @@ fn listen_live_x_a_time_that_starts_again_plays_on() {
         end < before + 4.0,
         "{end} s after {before} s: no gap for the lost clock"
     );
-    // Only the new rows are in it, from 0 to 29.
+    // Until it has been heard, the last window from before is there too: the rows of 30 units
+    // of time, from 129 to 159.
     let score = live.loaded().unwrap();
-    assert_eq!(notes(&score).len(), 30);
+    assert_eq!(notes(&score).len(), 31 + 30);
 }
 
 /// PLOTSONA's review: a filter set on an earlier Score does not leave a stream's track of
@@ -478,10 +540,20 @@ fn listen_live_an_old_filter_does_not_silence_a_stream() {
     }
     assert_eq!(live.state()["excludedTracks"], json!(["temp"]));
     live.stream_spec();
-    let state = live.start(false);
+    let state = live.start(true);
     assert_eq!(state["excludedTracks"], json!([]), "{state}");
     live.rows(0, 60, f64::from);
     live.window();
+    // And the listener learns that the filter is off.
+    live.wait("nothing says that the filter is off", |live| {
+        live.said()
+            .contains(&(
+                "Listening live to live.ndjson, about 2 seconds behind. Filters are off."
+                    .to_owned(),
+                true,
+            ))
+            .then_some(())
+    });
 }
 
 /// PLOTSONA's and B05's reviews: while listening, the old Score gives no tone, the explorer
@@ -605,10 +677,12 @@ fn listen_live_says_what_happens() {
     });
     live.rows(0, 60, f64::from);
     live.wait("the start is not said", |live| {
-        (said(
-            live,
-            "Listening live to live.ndjson, about 2 seconds behind",
-        ) == 1)
+        // No filter was on, so nothing is said about filters.
+        live.said()
+            .contains(&(
+                "Listening live to live.ndjson, about 2 seconds behind.".to_owned(),
+                true,
+            ))
             .then_some(())
     });
     let state = live.state();
@@ -675,4 +749,402 @@ fn listen_live_with_speech_off_only_a_failure_is_spoken() {
         .iter()
         .find(|(text, _)| text.starts_with("Waiting for data"));
     assert_eq!(waiting.map(|(_, spoken)| *spoken), Some(false), "{said:?}");
+}
+
+/// A sensor that writes five rows a second for `seconds` and restarts its clock halfway:
+/// each row's `temp` is its number, so each row has a pitch of its own.
+fn sensor(file: PathBuf, seconds: u32) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut out = std::fs::OpenOptions::new().append(true).open(file).unwrap();
+        let (begin, rows) = (Instant::now(), seconds * 5);
+        for row in 0..rows {
+            let due = begin + Duration::from_millis(200) * row;
+            std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            let t = f64::from(row % (rows / 2)) / 5.0;
+            writeln!(out, "{}", json!({ "t": t, "temp": row })).unwrap();
+        }
+    })
+}
+
+/// T-14 and F-266 along the app's own path, from the consent to the stop: a growing file is
+/// followed, set up with the suggested sound and listened to while its sensor restarts.
+/// Every row from the first one heard on is heard, once and in order; then the stream is
+/// paused and hidden, and says and plays nothing more.
+fn follow_a_sensor(label: &str, seconds: u32) {
+    let mut live = Live::new(label);
+    // The pitch of each row, from a table of all of them.
+    let rows = seconds * 5;
+    let table: Vec<String> = (0..rows).map(|row| row.to_string()).collect();
+    let csv = live.dir.path().join("all.csv");
+    std::fs::write(&csv, format!("temp\n{}\n", table.join("\n"))).unwrap();
+    live.ok(&json!({ "command": "dataset_open", "args": { "path": csv } }));
+    let feed = sensor(live.file.clone(), seconds);
+    let mut sound = live.wait("no sound is suggested", |live| {
+        let info = live.ok(&json!({ "command": "stream_fields", "args": { "id": "s1" } }));
+        (!info["suggested"].is_null()).then(|| info["suggested"].clone())
+    });
+    assert_eq!((&sound["y"], &sound["time"]), (&json!("temp"), &json!("t")));
+    // The listener knows the sensor's range.
+    sound["domain"] = json!([0, rows]);
+    let written = json!({ "command": "spec_live", "args": { "stream": "s1", "sound": sound } });
+    live.ok(&written);
+    let mut all: Value =
+        serde_json::from_str(live.command("spec_get")["text"].as_str().unwrap()).unwrap();
+    all["data"]["source"] = json!({ "kind": "dataset", "id": "d1" });
+    all["substrate"] = json!({ "time": { "pace": { "pointsPerSecond": 5 } } });
+    live.ok(&json!({ "command": "spec_set", "args": { "text": all.to_string() } }));
+    assert_eq!(live.command("compile")["ok"], true);
+    let pitches: Vec<f64> = notes(&live.loaded().unwrap())
+        .iter()
+        .map(|note| note.1)
+        .collect();
+    assert_eq!(pitches.len(), rows as usize);
+    let row_of = |hz: f64| -> usize {
+        let row = pitches.partition_point(|pitch| *pitch < hz - 1e-6);
+        assert!(
+            (pitches[row] - hz).abs() < 1e-6,
+            "{hz} Hz is no row's pitch"
+        );
+        row
+    };
+    live.ok(&written);
+    live.start(true);
+
+    // The rows the playhead has passed, in the order in which each was first heard.
+    let mut heard: Vec<usize> = Vec::new();
+    let mut before: Option<(Instant, f64)> = None;
+    let begin = Instant::now();
+    while !feed.is_finished() || begin.elapsed() < Duration::from_secs(4) {
+        let (state, now) = (live.state(), Instant::now());
+        assert_eq!(
+            (&state["live"], &state["status"]),
+            (&json!(true), &json!("playing"))
+        );
+        if let (Some(score), false) = (live.loaded(), state["liveWaiting"] == true) {
+            let at = state["positionS"].as_f64().unwrap();
+            if let Some((then, was)) = before {
+                let off = (at - was - (now - then).as_secs_f64()).abs();
+                assert!(off < 0.25, "the playhead went from {was} to {at}");
+            }
+            before = Some((now, at));
+            for event in score.tracks.iter().flat_map(|track| &track.events) {
+                let ScoreEvent::Note(note) = event else {
+                    continue;
+                };
+                if note.t.0 <= at && at < note.t.0 + note.dur.0 {
+                    let row = row_of(note.pitch.0);
+                    if !heard.contains(&row) {
+                        heard.push(row);
+                    }
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    feed.join().unwrap();
+    let expected: Vec<usize> = (heard[0]..=*heard.last().unwrap()).collect();
+    let missed: Vec<&usize> = expected.iter().filter(|row| !heard.contains(row)).collect();
+    assert!(missed.is_empty(), "never heard: {missed:?} of {expected:?}");
+    assert_eq!(heard, expected, "in order");
+    // The restart is in it, and at most about four seconds of rows are still to come.
+    assert!(heard[0] < pitches.len() / 2, "{heard:?}");
+    assert!(heard.last().unwrap() + 25 > pitches.len(), "{heard:?}");
+    let events = live.sink.events();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::LiveNotice { .. }))
+    );
+
+    // The rest of T-14: paused and hidden, more rows change nothing and nothing is spoken.
+    live.ok(&json!({ "command": "stream_set",
+        "args": { "id": "s1", "paused": true, "hidden": true } }));
+    std::thread::sleep(Duration::from_millis(1_500));
+    let (end, spoken) = (live.state()["durationS"].clone(), live.said());
+    live.rows(0, 20, f64::from);
+    std::thread::sleep(Duration::from_secs(11));
+    assert_eq!(
+        live.state()["durationS"],
+        end,
+        "no row is taken while paused"
+    );
+    let new: Vec<_> = live
+        .said()
+        .into_iter()
+        .skip(spoken.len())
+        .filter(|(_, spoken)| *spoken)
+        .collect();
+    assert!(new.is_empty(), "{new:?}");
+    assert_eq!(live.command("live_stop")["live"], false);
+}
+
+#[test]
+fn t_14_a_sensor_that_restarts_is_heard_row_by_row() {
+    follow_a_sensor("live-sensor", 20);
+}
+
+/// The same for a minute, with the restart after 30 seconds.
+#[test]
+#[ignore = "takes over a minute; run it with --run-ignored all"]
+fn t_14_a_sensor_is_followed_for_a_minute() {
+    follow_a_sensor("live-sensor-minute", 60);
+}
+
+/// The live notices so far.
+fn notices(live: &Live) -> Vec<IpcError> {
+    live.sink
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::LiveNotice { error } => Some(error),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Adds rows of the time `t` and `temp`.
+fn timed(live: &Live, rows: impl Iterator<Item = (f64, f64)>) {
+    let mut out = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&live.file)
+        .unwrap();
+    let text: Vec<String> = rows
+        .map(|(t, temp)| format!("{}\n", json!({ "t": t, "temp": temp })))
+        .collect();
+    out.write_all(text.concat().as_bytes()).unwrap();
+}
+
+/// F-268: without a window the newest 30 seconds of sound are used, also when the time field
+/// counts milliseconds or the pace does not follow it; and that is said once for a listen and
+/// once for a compile, not for each window.
+#[test]
+fn listen_live_without_a_window_has_thirty_seconds_and_a_warning() {
+    // 100 rows, 50 ms apart, are all in it. In the field's units it would be the last one.
+    let milliseconds = json!({ "field": "t", "pace": { "secondsPerUnit": 0.001 } });
+    // 700 rows in 0.7 s of the field: 600 of them sound for 30 s.
+    let by_rows = json!({ "field": "t", "pace": { "pointsPerSecond": 20 } });
+    for (label, time, rows, step, expected) in [
+        ("live-default-ms", milliseconds, 100_u32, 50.0, 100),
+        ("live-default-rows", by_rows, 700, 0.001, 600),
+    ] {
+        let mut live = Live::new(label);
+        let source = json!({ "kind": "stream", "transport": "tail", "path": "live.ndjson" });
+        live.spec(&source, &time, "temp");
+        live.start(true);
+        timed(
+            &live,
+            (0..rows).map(|n| (f64::from(n) * step, f64::from(n % 7))),
+        );
+        live.wait("not the rows of 30 seconds", |live| {
+            (notes(&*live.loaded()?).len() == expected).then_some(())
+        });
+        // More windows, and no more warnings.
+        timed(&live, (rows..rows + 5).map(|n| (f64::from(n) * step, 1.0)));
+        std::thread::sleep(Duration::from_millis(2_500));
+        let codes: Vec<String> = notices(&live).into_iter().map(|error| error.code).collect();
+        assert_eq!(codes, ["SNR-SPEC-049"], "{label}");
+        let report = live.command("compile");
+        let warnings = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|diagnostic| diagnostic["code"] == "SNR-SPEC-049")
+            .count();
+        assert_eq!((&report["ok"], warnings), (&json!(true), 1), "{report}");
+    }
+}
+
+/// F-268: a slow sensor whose rows span seven hours still plays, since a window holds 30
+/// seconds of them; a window that no Score can hold is refused before anything is unloaded.
+#[test]
+fn listen_live_goes_on_after_six_hours_of_data() {
+    let mut live = Live::new("live-hours");
+    let time = json!({ "field": "t", "pace": { "secondsPerUnit": 1 } });
+    let mut source = json!({ "kind": "stream", "transport": "tail", "path": "live.ndjson" });
+    // One row a minute.
+    timed(
+        &live,
+        (0..420).map(|n| (f64::from(n) * 60.0, f64::from(n % 7))),
+    );
+    source["window"] = json!({ "s": 21_600 });
+    live.spec(&source, &time, "temp");
+    let refused = live
+        .send(&json!({ "command": "live_start", "args": { "stream": "s1", "play": true } }))
+        .unwrap_err();
+    assert_eq!(refused.code, "SNR-APP-073");
+    assert_eq!(live.state()["live"], false);
+    // The longest one that is allowed compiles, and so does none.
+    for window in [json!({ "s": 21_540 }), Value::Null] {
+        source["window"] = window;
+        live.spec(&source, &time, "temp");
+        live.start(true);
+        live.window();
+        live.command("live_stop");
+    }
+    let failed = notices(&live)
+        .into_iter()
+        .any(|error| error.code == "SNR-APP-074");
+    assert!(!failed, "{:?}", notices(&live));
+}
+
+/// A slow sensor, one row a minute: a window of 30 seconds holds one row. `spec` sets what is
+/// heard. Each row is passed once, by every track. The rows come faster here than their times
+/// say, so that nobody waits for minutes.
+fn slow_sensor(label: &str, spec: impl Fn(&mut Live)) {
+    let mut live = Live::new(label);
+    timed(&live, std::iter::once((0.0, 0.0)));
+    live.wait("no row", |live| {
+        (live.command("stream_list")["streams"][0]["received"] == 1).then_some(())
+    });
+    spec(&mut live);
+    live.start(true);
+    // For each track and row, how often the playhead came into its sound.
+    let mut passes = std::collections::BTreeMap::<(String, u32), u32>::new();
+    let mut inside = std::collections::BTreeSet::new();
+    let (begin, mut row) = (Instant::now(), 0_u32);
+    while begin.elapsed() < Duration::from_secs(24) {
+        if row < 4 && begin.elapsed() > Duration::from_secs(5) * (row + 1) {
+            row += 1;
+            timed(
+                &live,
+                std::iter::once((f64::from(row) * 60.0, f64::from(row))),
+            );
+        }
+        let state = live.state();
+        let at = state["positionS"].as_f64().unwrap();
+        let mut now = std::collections::BTreeSet::new();
+        if let (Some(score), false) = (live.loaded(), state["liveWaiting"] == true) {
+            for track in score
+                .tracks
+                .iter()
+                .filter(|track| track.role == TrackRole::Data)
+            {
+                for event in &track.events {
+                    let (start, end) = match event {
+                        ScoreEvent::Note(note) => (note.t.0, note.t.0 + note.dur.0),
+                        ScoreEvent::Glide(glide) => (glide.t0.0, glide.t1.0),
+                        _ => continue,
+                    };
+                    if start <= at && at < end {
+                        #[expect(
+                            clippy::cast_possible_truncation,
+                            clippy::cast_sign_loss,
+                            reason = "a few minutes of a test"
+                        )]
+                        now.insert((track.id.to_string(), (start / 60.0).round() as u32));
+                    }
+                }
+            }
+        }
+        for sound in now.difference(&inside) {
+            *passes.entry(sound.clone()).or_default() += 1;
+        }
+        inside = now;
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let score = live.loaded().unwrap();
+    let expected: std::collections::BTreeMap<_, _> = score
+        .tracks
+        .iter()
+        .filter(|track| !track.events.is_empty() && track.role == TrackRole::Data)
+        .flat_map(|track| (0..=4).map(|row| ((track.id.to_string(), row), 1)))
+        .collect();
+    assert_eq!(passes, expected, "{:?}", live.said());
+}
+
+/// The spec the setup writes, with its window of 30 seconds.
+#[test]
+fn listen_live_a_slow_sensor_is_heard_as_the_setup_writes_it() {
+    slow_sensor("live-slow-setup", |live| {
+        let sound = json!({ "y": "temp", "time": "t", "domain": [0, 5], "events": false });
+        live.ok(&json!({ "command": "spec_live", "args": { "stream": "s1", "sound": sound } }));
+    });
+}
+
+/// The default window, for a tone and for a glide, which has a single point here.
+#[test]
+fn listen_live_a_slow_sensor_is_heard_with_the_default_window() {
+    slow_sensor("live-slow-default", |live| {
+        let track = |id: &str, mark: &str| {
+            json!({ "id": id, "mark": mark, "channels": { "pitch": {
+                "field": "temp", "scale": { "domain": [0, 5] } } } })
+        };
+        let spec = json!({
+            "specVersion": "0.1",
+            "data": { "source": { "kind": "stream", "transport": "tail", "path": "live.ndjson" } },
+            "substrate": { "time": { "field": "t", "pace": { "secondsPerUnit": 1 } } },
+            "tracks": [track("tone", "tone"), track("glide", "glide")]
+        });
+        live.ok(&json!({ "command": "spec_set", "args": { "text": spec.to_string() } }));
+    });
+}
+
+/// A glide with one point, which is what a slow sensor's window has, is not silent.
+#[test]
+fn listen_live_a_glide_of_one_row_sounds() {
+    let snr = sonarithm::Sonarithm::builder()
+        .with_default_engines()
+        .build()
+        .unwrap();
+    let peak = |values: Value| -> i32 {
+        let spec = json!({
+            "specVersion": "0.1", "mode": "monitoring",
+            "data": { "source": { "kind": "inline", "values": values } },
+            "substrate": { "time": { "field": "t", "pace": { "secondsPerUnit": 1 } } },
+            "tracks": [{ "id": "g", "mark": "glide", "channels": { "pitch": {
+                "field": "temp", "scale": { "domain": [0, 5] } } } }]
+        });
+        let compiled = snr
+            .compile_with(
+                &sonarithm::Spec::from_json_str(spec.to_string()).unwrap(),
+                &sonarithm::Datasets::new(),
+            )
+            .unwrap();
+        let (wav, _) = snr
+            .render_wav(&compiled, &sonarithm::RenderOptions::default())
+            .unwrap();
+        // 24-bit samples; the header has none as large as these.
+        wav[100..]
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8).abs())
+            .max()
+            .unwrap()
+    };
+    let one = peak(json!([{ "t": 0, "temp": 3 }]));
+    let two = peak(json!([{ "t": 0, "temp": 3 }, { "t": 1, "temp": 3 }]));
+    assert!(
+        one > two / 2 && one > 100_000,
+        "one point {one}, two points {two}"
+    );
+}
+
+/// F-269: a stream that stops for a while, as when a network drops out, is heard again when
+/// it goes on. The sound had run dry, and nobody has to press Play.
+#[test]
+fn listen_live_is_heard_again_after_a_gap() {
+    let mut live = Live::new("live-gap");
+    live.stream_spec();
+    live.start(true);
+    live.rows(0, 60, f64::from);
+    let moving = |live: &mut Live| {
+        let before = live.state()["positionS"].as_f64().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let state = live.state();
+        (state["positionS"].as_f64().unwrap() > before + 0.1).then_some(())
+    };
+    live.wait("the first rows are not heard", moving);
+    live.wait("it does not run dry", |live| {
+        let state = live.state();
+        (state["positionS"].as_f64() >= state["durationS"].as_f64()).then_some(())
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(live.state()["status"], "playing");
+    // First a little, which leaves the playhead where it is, and later much.
+    for (from, to) in [(60, 80), (80, 400)] {
+        live.rows(from, to, f64::from);
+        live.wait("the new rows are not heard", moving);
+        std::thread::sleep(Duration::from_secs(3));
+    }
 }

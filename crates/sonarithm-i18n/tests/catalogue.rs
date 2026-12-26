@@ -121,6 +121,7 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("event", "14")
         .text("problem", "17")
         .text("before", "yes")
+        .text("lifted", "yes")
         .text("condition", "15")
         .text("device", "16")
         .text("paused", "yes")

@@ -32,7 +32,7 @@ type Row = Readonly<Record<string, unknown>>;
 export interface LiveWorld {
   /** Rows come in, the last one `overS` seconds after the first the stream ever had. */
   readonly arrive: (id: string, rows: readonly Row[], overS: number) => void;
-  /** No row has come for 10 seconds, or rows come again. */
+  /** No row has come for three times the usual gap, or rows come again. */
   readonly silence: (id: string, on: boolean) => void;
   /** The connection is lost and tried again, or is back. */
   readonly lose: (id: string, on: boolean) => void;
@@ -195,6 +195,8 @@ export function mockLive(session: LiveSession): MockLive {
   };
   /** Whether "Listening live…" has been said for the stream that is heard. */
   let begun = false;
+  /** Whether filters were on, which listening has turned off. */
+  let lifted = false;
   /** Why windows could not be played, as said since listening began. */
   const problems = new Set<string>();
   /** The sound starts with the first window, once its words have been said. */
@@ -202,7 +204,9 @@ export function mockLive(session: LiveSession): MockLive {
     const stream = heard();
     if (stream === undefined || begun || !session.transport().loaded) return;
     begun = true;
-    session.say(`Listening live to ${stream.target}, about 2 seconds behind.`);
+    session.say(
+      `Listening live to ${stream.target}, about 2 seconds behind.${lifted ? " Filters are off." : ""}`,
+    );
     setTimeout(() => {
       if (
         heard()?.id === stream.id &&
@@ -286,6 +290,7 @@ export function mockLive(session: LiveSession): MockLive {
         notices: "active",
         received: 0,
         invalid: 0,
+        repaired: 0,
         topic: offer.topic,
         playable: false,
         quiet: false,
@@ -433,6 +438,7 @@ export function mockLive(session: LiveSession): MockLive {
       }
       session.unload();
       begun = false;
+      lifted = session.transport().excludedTracks.length > 0;
       problems.clear();
       session.change({
         ...ended,
@@ -441,6 +447,7 @@ export function mockLive(session: LiveSession): MockLive {
         liveWaiting: args.play,
         speed: 1,
         loopRange: null,
+        excludedTracks: [],
         status: args.play ? "playing" : "stopped",
       });
       // Sent before the reply, once for a listening, and not said by the app core.

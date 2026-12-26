@@ -543,7 +543,8 @@ impl App {
             IpcError::new(&codes::NO_SPEC, "The session has no spec to play live.")
         })?;
         let (effective, _) = self.effective_spec(text)?;
-        let timing = crate::live::plan(&effective)?;
+        let mut live = crate::live::plan(&effective)?;
+        let warning = live.warning.take();
         let reader = self.transport.stream_reader(stream.clone())?;
         self.live = None;
         let session = self.next_live;
@@ -560,7 +561,7 @@ impl App {
         self.cursor.nav = None;
         let worker = crate::live::LiveWorker::spawn(
             self.snr.clone(),
-            timing,
+            live,
             crate::live::Said {
                 stream,
                 settings: self.composer_settings(),
@@ -576,6 +577,15 @@ impl App {
                 let _ = self.transport.live(None);
                 return Err(err);
             }
+        }
+        // Once, however many windows the worker compiles.
+        if let Some(warning) = warning {
+            self.sink.emit(Event::LiveNotice {
+                error: IpcError {
+                    hint: Some(sonarithm_spec::codes::DEFAULT_LIVE_WINDOW.help.to_owned()),
+                    ..IpcError::from_diagnostic(&warning)
+                },
+            });
         }
         self.act(Action::State)
     }
@@ -1049,7 +1059,7 @@ impl App {
     ) -> Result<Reply, IpcError> {
         let plan = crate::live::plan(effective)?;
         let window = self.played_rows()?.map(|rows| plan.window(&rows));
-        let report = match window.map(|rows| self.snr.compile_stream(spec, datasets, &rows)) {
+        let mut report = match window.map(|rows| self.snr.compile_stream(spec, datasets, &rows)) {
             None => {
                 let diagnostics = spec.validate();
                 let ok = !diagnostics.iter().any(sonarithm::Diagnostic::is_error);
@@ -1067,6 +1077,10 @@ impl App {
                 report(false, diagnostics.iter(), None)
             }
         };
+        if let Some(warning) = &plan.warning {
+            report.diagnostics.push(DiagnosticInfo::from(warning));
+            report.counts = count(&report.diagnostics);
+        }
         if self.live.is_none() {
             // Play must not play an older Score as if it were this spec's.
             self.forget_score();

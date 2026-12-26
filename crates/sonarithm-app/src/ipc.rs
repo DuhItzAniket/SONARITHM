@@ -1224,7 +1224,8 @@ pub enum Event {
     /// Text for the announcer (08 §4), in the order it may be spoken.
     Announcement(AnnouncementInfo),
     /// A live window did not compile (`SNR-APP-074`); playback goes on with the last one
-    /// that did. Sent once per distinct problem.
+    /// that did. Sent once per distinct problem. Also a warning about the spec when listening
+    /// starts, sent once: that it has no window (`SNR-SPEC-049`).
     LiveNotice {
         /// What happened.
         error: IpcError,
@@ -1727,14 +1728,20 @@ pub struct StreamInfo {
     pub notices: StreamNotices,
     /// Messages received.
     pub received: u64,
-    /// Messages dropped because they did not fit the schema.
+    /// Messages dropped because they did not fit the schema, and lines that could not be
+    /// read.
     pub invalid: u64,
+    /// Rows kept although something in them did not fit a followed file's columns: a value
+    /// is missing, a short row was filled up or extra fields were left out. Added in
+    /// protocol 1 (additive, approved by the coordinator on 2026-12-26).
+    pub repaired: u64,
     /// Whether the session's spec plays this stream, so `live_start` can start with no
     /// setup: its source is a stream with this transport, target and topic, and its pace
     /// has a fixed place for new rows.
     pub playable: bool,
-    /// Whether it is connected but no row has come for 10 seconds (a proposal), or none has
-    /// come within 10 seconds of connecting. Never while it is paused or its connection is
+    /// Whether it is connected but no row has come for a while: three times the usual gap
+    /// between its rows, from 10 seconds to 5 minutes (a proposal), or 10 seconds while that
+    /// gap is not known. Never while it is paused or its connection is
     /// lost: `connection` says that.
     pub quiet: bool,
 }

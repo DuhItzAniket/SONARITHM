@@ -381,6 +381,8 @@ impl LiveStreams {
                     },
                     received: status.received,
                     invalid: status.invalid,
+                    // `status.repaired` once `stream-csv-columns` is joined.
+                    repaired: 0,
                 }
             })
             .collect()

@@ -1046,6 +1046,36 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-269 · A live stream that ran dry was never heard again, and a slow sensor was silent after its first row
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects A05, B06-T07) · **Type:** engineering (audio engine, live playback) · **Status:** resolved on `c05-live-core`
+- **Statement:** two faults in how the audio engine takes a new plan. (1) At the end of a plan it stops, and the next window was taken over stopped. So a stream that paused for longer than the 2 s the sound is behind stayed silent for good, while the transport said `playing`. (2) A seek past the end of the current plan was cut off at that end before the longer plan came in, so a sensor with one row a minute was always one row behind. Of five rows only the first was heard, with the spec the setup writes too.
+- **Fix:** a plan that ran out goes on in the next one unless it was paused or stopped, and a seek past the end is kept for the next plan.
+- **Correction of F-268:** its 113 stops at 12 tracks and 174 at 16 came mostly from (1). On the fixed engine the same runs, with a window of 10,000 s, gave none at 1, 8 and 12 tracks and 4 at 16, the longest 2.1 s. Median compiles were 115, 850, 1,287 and 1,736 ms.
+- **Evidence:** `a_plan_that_ran_out_goes_on_in_the_next_one`, `a_seek_past_the_end_goes_there_in_the_next_plan`, `listen_live_is_heard_again_after_a_gap` and the two `listen_live_a_slow_sensor_…` tests, all of which failed first; the stream soak with `--window 10000 --filled --mark tone --tracks N --detect`, one run of 60 s each on HW-01 with the null device.
+- **Evidence level / confidence:** EV-C / Moderate: constructed streams, silent device
+- **Affects:** FR-005, PB-11, 06 §4
+- **Papers:** none
+
+### F-268 · A live spec without a window keeps up with 8 tracks and breaks up with 12, and stops compiling after six hours of data
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved on `c05-live-core`: a default window of 30 s of sound, and a refusal of windows that no Score can hold. The counts of stops for 12 and 16 tracks are corrected in F-269
+- **Statement:** without `data.source.window` each live window holds every row kept, up to 100,000. With tones and the outlier detector the median compile took 106 ms for 1 track, 460 ms for 4, 866 ms for 8, 1,356 ms for 12 and 2,067 ms for 16. The playhead never stopped or jumped up to 8 tracks; in 60 s it did so 113 times at 12 tracks and 174 times at 16. With a window of 30 s, 16 tracks took 5.1 ms and it never did. Separately, a window of more than 6 hours of sound does not compile (`SNR-COMP-021`), so a sensor that sends one row a second would stop being heard after 6 hours.
+- **Evidence:** `cargo run -p sonarithm-app --example stream_soak --release -- --seconds 60 --rate 10 --window none --filled --mark tone --tracks N --detect` on HW-01, null device, no other compiler running. The 6-hour limit was seen in the compile of 100,000 rows at one a second, not by playing for 6 hours.
+- **Evidence level / confidence:** EV-C / Moderate: one machine, one run for each case
+- **Affects:** B06-T07, FR-005, PB-11
+- **Papers:** none
+
+### F-267 · The first fix of F-266 lost the last second or two before a sensor's restart
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved on `c05-live-core`
+- **Statement:** with F-266's fix, a window after the restart held only the new rows. Playback runs about 2 s behind the newest data, so what was still to be heard of the old rows was gone: 7 rows of a sensor with 5 rows a second. Old rows that came in the same second as the restart could be in no window at all.
+- **Fix:** when the clock starts again, the old rows are compiled once more, and that window stays before the new ones until the playhead has passed it.
+- **Evidence:** the tests `t_14_a_sensor_that_restarts_is_heard_row_by_row` (20 s) and `t_14_a_sensor_is_followed_for_a_minute`, which compare the rows the playhead passes with the rows written. The test of F-266 looked only at what was compiled, so it passed.
+- **Evidence level / confidence:** EV-C / Moderate: constructed streams, no real sensor
+- **Affects:** B06-T07, FR-005
+- **Papers:** none
+
 ### F-266 · After a sensor restarts, a live stream's new data would have been silent until its clock caught up
 
 - **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved on `c05-live-core`

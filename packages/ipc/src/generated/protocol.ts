@@ -2691,9 +2691,16 @@ notices: StreamNotices,
  */
 received: number, 
 /**
- * Messages dropped because they did not fit the schema.
+ * Messages dropped because they did not fit the schema, and lines that could not be
+ * read.
  */
 invalid: number, 
+/**
+ * Rows kept although something in them did not fit a followed file's columns: a value
+ * is missing, a short row was filled up or extra fields were left out. Added in
+ * protocol 1 (additive, approved by the coordinator on 2026-12-26).
+ */
+repaired: number, 
 /**
  * Whether the session's spec plays this stream, so `live_start` can start with no
  * setup: its source is a stream with this transport, target and topic, and its pace
@@ -2701,8 +2708,9 @@ invalid: number,
  */
 playable: boolean, 
 /**
- * Whether it is connected but no row has come for 10 seconds (a proposal), or none has
- * come within 10 seconds of connecting. Never while it is paused or its connection is
+ * Whether it is connected but no row has come for a while: three times the usual gap
+ * between its rows, from 10 seconds to 5 minutes (a proposal), or 10 seconds while that
+ * gap is not known. Never while it is paused or its connection is
  * lost: `connection` says that.
  */
 quiet: boolean, };

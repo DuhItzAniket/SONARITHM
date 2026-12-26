@@ -26,6 +26,7 @@ const stream = (id: string): StreamInfo => ({
   notices: "active",
   received: 0,
   invalid: 0,
+  repaired: 0,
   playable: false,
   quiet: false,
 });

@@ -960,7 +960,7 @@ ui-stream-listening =
         [paused] Listening live, paused.
        *[playing] Listening live.
     }
-# No row has come for 10 seconds while connected.
+# No row has come for a while, although it is connected (`StreamInfo.quiet`).
 ui-stream-quiet = No new data.
 ui-stream-status =
     { $connection ->
