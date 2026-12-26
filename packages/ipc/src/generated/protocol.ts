@@ -2708,8 +2708,9 @@ repaired: number,
  */
 playable: boolean, 
 /**
- * Whether it is connected but no row has come for 10 seconds (a proposal), or none has
- * come within 10 seconds of connecting. Never while it is paused or its connection is
+ * Whether it is connected but no row has come for a while: three times the usual gap
+ * between its rows, from 10 seconds to 5 minutes (a proposal), or 10 seconds while that
+ * gap is not known. Never while it is paused or its connection is
  * lost: `connection` says that.
  */
 quiet: boolean, };

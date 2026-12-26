@@ -802,9 +802,8 @@ mod tests {
     }
 
     /// Keyboard §9.1 and §11, 08 §4, SDR-35: the configured alarms of a live stream are
-    /// spoken while it plays, with speech off. Each
-    /// is said once although the windows overlap, and names its series and its value with
-    /// the unit. While a series' alarm stays on, the next one is logged and not spoken.
+    /// spoken while it plays, with speech off. Each is said once although the windows overlap,
+    /// and names its series and its value with the unit. While a series' alarm stays on, the next one is logged and not spoken.
     #[test]
     fn sdr_35_live_alarms_are_spoken_once_with_speech_off() {
         live_alarms("nav-live-alarms", "tone", None);
@@ -858,6 +857,13 @@ mod tests {
             json!({ "command": "live_start", "args": { "stream": "s1" } }),
         ] {
             send(&mut app, &request);
+        }
+        // A followed file is read from its end, so rows count once it is open.
+        let list = json!({ "command": "stream_list" });
+        let begin = Instant::now();
+        while send(&mut app, &list)["streams"][0]["connection"] != "connected" {
+            assert!(begin.elapsed() < Duration::from_secs(10), "no connection");
+            std::thread::sleep(Duration::from_millis(10));
         }
         // 20 rows a second, as the pace plays them, after three seconds at once. `temp` has
         // outliers at rows 5, before playback starts, 130 and 170, `rain` at row 130 too: two

@@ -653,6 +653,10 @@ impl Graph {
     /// `previous` itself plays on unchanged, to be faded
     /// out by the caller.
     ///
+    /// Only for the next window of a live stream, which is one sound that goes on: a plan that
+    /// ran out would start again by itself after an ordinary edit (A11Y-15). For those, load
+    /// the new Score instead.
+    ///
     /// RT-safe: no allocation, and bounded by both plans' tracks and voice pools.
     pub fn adopt(&mut self, previous: &mut Self) {
         #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]

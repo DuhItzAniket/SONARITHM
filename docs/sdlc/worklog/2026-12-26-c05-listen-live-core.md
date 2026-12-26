@@ -16,6 +16,7 @@
 - **Wide windows measured** with new options of the stream soak ([F-268](../../research-paper/findings-log.md)).
 - **A window for every live spec** ([ADR-0021](../../decisions/0021-spec-v0.2.md), amendment): 30 seconds of sound when the spec has none, with one warning, and a refusal of windows over 6 hours.
 - **A slow sensor and a gap** ([F-269](../../research-paper/findings-log.md)). The coordinator asked for a sensor with one row a minute. Only its first row was heard. The cause was in the audio engine, and any stream that paused for more than two seconds stayed silent for good.
+- **"No new data" waits for the stream's usual gap**, three times over, from 10 seconds to 5 minutes, so a sensor with one row a minute does not get it every minute ([ADR-0017](../../decisions/0017-ipc-protocol-v1.md)).
 - **One session.** Listening has one state in the transport: waiting, being announced, sounding, run dry. Every way out goes through one function, which unloads and says so.
 - **C05-T14's rule for live windows is gone.** Filters are cleared when listening starts, as PLOTSONA's review asked: a filter on a file's "temp" silenced a stream's "temp", with no way to lift it.
 
@@ -34,4 +35,3 @@
 ## Next steps
 
 - [ ] A person listens to a live stream (HP-11, HP-21).
-- [ ] "No new data" is said after 10 seconds without a row, so a sensor with one row a minute gets it every minute. A longer limit for slow streams needs a decision.
