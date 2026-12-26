@@ -169,6 +169,8 @@ Splitters follow the APG window-splitter pattern: arrows resize in 8 px steps, E
 | `transport.legend` | Play the auditory legend: axes, ranges, units, polarity (SDR-18) | Chart explorer | L |
 | `transport.loop` | Loop on or off | Toolbar, menu, palette | (unbound) |
 | `stream.connect` | Connect to a live stream: the source, then the consent prompt, before anything opens (ADR-0012; B06-T06) | Palette | (unbound) |
+| `stream.listen` | Listen live: start or end listening to a stream (§5.16) | Streams tab, palette | (unbound) |
+| `stream.setUp` | Set up live listening: choose again what to hear of a stream (§5.16) | Palette | (unbound) |
 | `transport.back` / `transport.forward` | Seek 5 seconds back or forward: scrubbing without a drag (A11Y-26; B06-T06) | Toolbar, palette | (unbound) |
 | `transport.goToTime` | Go to a typed time, in seconds or minutes and seconds (B06-T06) | Toolbar, palette | (unbound) |
 | `audio.levelUp` / `levelDown` | Sonification level ±1 step | Toolbar slider, menu, palette | (unbound; open question for B07) |
@@ -236,7 +238,14 @@ The focused row is the shared cursor (A11Y-11): moving it moves the plot highlig
 
 ### 5.7 Project tree
 
-APG tree pattern via React Aria `Tree`.
+**As built (B05-T09, F-300):** a list of the open data, not yet a tree. The Project region's **Open data** section has each file's name, its rows, and two buttons, named with the file:
+
+- **Show** shows it in the workspace. It is a toggle button, pressed for the dataset that is shown, so the state says which one it is; the words "Shown now." say it too. The focus stays on it.
+- **Close** closes it. It asks first only when something would be lost, and says what: the spec plays it, its corrections or its calibration go, or there is no file to open it from again. **Cancel** has the focus. Undo does not bring it back (OD-32), and the question says so. Afterwards "b.csv closed." is said, with the name of the dataset shown instead if it was the shown one. The focus moves to Show of the next item, so that a second Enter closes nothing, or to the project's name when none is left.
+
+Two files of one name are "temps.csv (1 of 2)" and "temps.csv (2 of 2)", in the order they were opened; no folder is shown (rule 9).
+
+The plan for the tree: APG tree pattern via React Aria `Tree`.
 
 | Key | Action |
 |---|---|
@@ -293,7 +302,7 @@ The Spec tab uses CodeMirror 6 with its standard editing keys.
 | Enter on a diagnostic | Go to its source (spec range in the editor, or the data node) |
 | Primary+C | Copy the entry text |
 
-**Streams tab (B06-T06).** Each open live stream is a named group with its status in words and three controls: Pause and Hide notices (toggle buttons with a pressed state) and Stop. Tab and Shift+Tab move between them; Space or Enter presses one (A11Y-16, T-14). Turning Pause or Hide notices off leaves the other as it is. After Stop the focus moves to the next stream's Pause, else the previous one's, else the "No live stream is open" text, so it is never lost. A control that fails says why, assertively.
+**Streams tab (B06-T06).** Each open live stream is a group named by its address, with its status in words and four controls: Listen live (§5.16), Pause and Hide notices (toggle buttons with a pressed state) and Stop. After a connection the tab is shown and the focus is on the new stream's Listen live. Tab and Shift+Tab move between them; Space or Enter presses one (A11Y-16, T-14). Turning Pause or Hide notices off leaves the other as it is. After Stop the focus moves to the next stream's Listen live, else the previous one's, else the "No live stream is open" text, so it is never lost. A control that fails says why, assertively.
 
 **Scrubbing (B06-T06; A11Y-26).** Scrubbing means moving the playhead to another point in time. Its non-drag alternatives are the transport toolbar's Back 5 seconds and Forward 5 seconds (`transport.back`, `transport.forward`) and Go to time… (`transport.goToTime`), which takes seconds (75) or minutes and seconds (1:15), with a point or the locale's decimal separator. Back and Forward move 5 seconds from where the playhead really is, not from the last position the UI was told about, and quick repeated presses add up. Every seek stays inside the Score; while playback is live, it stays inside the band the app core keeps behind the newest data, from 4 s to 0.5 s before it, which the app core reports as `TransportState.liveBand` (ADR-0017). Go to time shows that range rounded inwards to a tenth of a second; a time outside it is refused in the field and nothing moves. Each seek says, once and politely, the position the app core reports after it ("At 42 seconds"). Seeks have the live kind `transport-position`, so repeated ones keep one history entry (§9.1). None has a default key (§13 rule 10).
 
@@ -383,13 +392,14 @@ The project's commands are in the File menu and the palette: `file.new`, `file.o
 Every question is a modal dialog. **Escape is always Cancel, and Cancel changes nothing.**
 
 1. **Unsaved changes.** New, Open, Open recent, Recover and closing the window ask "Save the changes to Rainfall?" with **Save**, **Don't save** and **Cancel**, which has the focus. A file that was only opened is no change, so nothing is asked. Edits in the Spec tab that are not applied are asked about first: **Discard** or **Cancel**.
-2. **Save as** asks for a full path, or **Choose…** opens the system's own save dialog. When the project has data that came from a file, a radio group offers "Include the data" and "Link to the data files", each described by what it means for whoever gets the file. An existing file is replaced only after "rain.sonarithm already exists. Replace it?", with **Cancel** focused.
-3. **Save** writes to the project's file. It asks once, with the same radio group, when the project has data that was never saved with it.
+2. **Save as** asks for a full path, or **Choose…** opens the system's own save dialog. When the project has data that came from a file, a radio group offers "Include the data" and "Link to the data files", each described by the files it means, by name, and by what it means for whoever gets the file: "Includes the data of: a.csv, b.csv. Anyone you give the file to can read it." The focus starts there, so the names are heard first. Data the spec does not use is named too, with a **Close** button for each, which leaves it out (F-300). An existing file is replaced only after "rain.sonarithm already exists. Replace it?", with **Cancel** focused.
+3. **Save** writes to the project's file. It asks, with the same radio group, when the project has data that was never saved with it and no choice was made yet, and whenever a newly opened file would be copied into a project that includes its data; the question names only the new files (F-301). New links and functions are not asked about, but are named in the result: "shared.sonarithm saved. It now links to: more.csv."
 4. **Closing the window** while a question is open says "The window stays open until you answer this dialog."
 
 The **Project region** holds the project's name (a heading), then "Unsaved changes", "Saved" or "No changes yet" in words; the window's title has both too. Below them, when there is something to show:
 
 - **Recovered work,** after a session that did not close properly. It is announced once, politely, about a second after the start, and appears at that moment, so the focus stays where it started. Each session has a button, "Recover the work from Dec 26, 2026, 9:41 AM"; **Discard** deletes them all, after a question with **Cancel** focused.
+- **Open data:** see §5.7.
 - **Unavailable data:** each file's name, and a **Check and relink this file** button described by it. The app reads the file again and asks with what it found: whether the file has changed, or that the project has no record to compare it with, and both row counts, saying so when they differ. **Cancel** has the focus.
 - **Notes:** what the app core reported about the project.
 
@@ -400,7 +410,7 @@ When a button that was used goes away, as after Recover or Relink, the focus mov
 An opened data file or function makes no sound until a spec says which value to play. `data.quickSpec` (no key; "Choose what to hear…" in the File menu and the palette, and as a button in the empty Spec tab, the Inspector without a spec, and beside the chart explorer) opens a modal dialog (APG Dialog):
 
 1. **Value:** the fields with numbers. **X axis:** the field to play it along, a number or a date, never the value itself. Both start with what a time series means: the y field over the x field, else over the first date, else over the first number.
-2. **Make the sound** has the focus, and its description says what it will do: "Plays temperature along time, from temps.csv." So Enter alone is enough. When the project has a spec already, the description goes on: "This replaces the project's spec; Undo brings the old spec back."
+2. **Make the sound** has the focus, and its description says what it will do: "Plays temperature along time, from temps.csv." So Enter alone is enough. When the project has a spec already, the description goes on: "This replaces the project's spec; Undo brings the old spec back." When that spec is in Presentation or Monitoring mode, it adds: "This also changes the mode from Presentation to Analysis." The app core says the new mode when it changes (SDR-36).
 3. The app core makes the spec (`spec_quick`, which picks every sound default) as one undoable edit, and it is compiled. "Ready to play: temperature, 12.5 seconds." is said once, politely. When no sound can be made, the edit is undone and the dialog stays open, with the focus where it was and an alert that says why in words, read with speech off too: "The sound could not be made, and nothing was changed. …" If the button that opened the dialog has gone, the focus moves to Play (KB-05).
 
 **When nothing can be heard,** the dialog says why, as the description of its one button, Close: no open data, no field with numbers, or only one field with numbers and nothing to play it along.
@@ -412,6 +422,32 @@ An opened data file or function makes no sound until a spec says which value to 
 
 Such an answer is said with speech off too (§5.5), and the next press replaces it (§9.1).
 
+### 5.16 Listening to a live stream
+
+**Listen live** is the first control of each stream in the Streams tab, and `stream.listen` in the palette. It is a toggle button, pressed while the app core says that this stream is the one heard. One stream is heard at a time.
+
+1. **The first press opens a setup** when the project's spec does not play that stream; the button's description says so: "Asks what to hear first." The dialog, "Listen to ws://localhost:8080", has **Value to hear** (fields with numbers), **Time** (a field that counts seconds, or "As it arrives"), **Lowest value** and **Highest value**, and **Chime for unusual values**. The app core suggests all of them from the rows received (ADR-0017 "Listen live").
+2. **The focus starts on Listen live**, described by what it will do: "Plays load along t. This replaces the project's spec; Undo brings the old spec back. The project saves the stream's name and address, without any password. The data that comes is not saved." So Enter alone is enough. The range is checked only on this press.
+3. **Before there is enough data** the focus is on **Cancel**, described by "Waiting for data from …". "The first data has come. You can choose what to hear now." is said once, and the focus stays. The fields are filled once; later rows change nothing in them.
+4. **A project that plays a stream, opened with another address,** offers "Keep this project's sound settings", which is chosen, or "Choose again".
+5. The dialog closes once listening has started, so the button it returns to is already pressed. When it cannot start, the setup is undone and the dialog stays open, with an alert: "The sound could not be made, and nothing was changed. …" **Cancel** while it starts undoes the setup too, and a sound that was made before plays again. A person who keeps the project's sound is not told of the first data.
+
+While listening: **Play** and **Pause** act on the live sound, before its first data too, and **Stop**, like the pressed button, ends it. The connection stays open. The Stop button is unavailable then, so the focus moves to that stream's Listen live (KB-05). Loop, the speed and the export are unavailable and say so, and the chart explorer answers each key with "The explorer is not available while you listen live. Stop listening first." The plot, the table and the points say above their data "This is rain.png, not the live stream."
+
+**The old sound comes back.** When listening ends and the spec is no longer a stream's, or when Undo then takes the stream's spec away, the spec is compiled once, so Play works. Undo while the stream is still heard adds "The live sound goes on until you stop listening."
+
+**Changes to the spec** are not heard while listening. The first one in the Inspector or of the mode says so, once for each time of listening: "You will hear changes to the sound when you stop listening and start again." Apply in the Spec tab says the same of itself.
+
+**Silence and a lost connection** do not end the listening. The stream's status says "No new data." or "Lost, trying again", and the app core announces both.
+
+**Notices about the live sound** (`live_notice`) are shown below the status of the stream that is heard, as text with their code: "Notice: SNR-SPEC-049: This live spec has no window, …". The last one stays until the next one or the end of the listening. A window that cannot be played (`SNR-APP-074`) is said by the app core, as an error; any other notice is said by the page, politely and once. No button is described by the notice, so a screen reader does not read it again each time.
+
+**Opening a project that plays a stream** never connects (ADR-0012). It says what to do, in one message with "live opened.": "It plays the live stream ws://localhost:8080. To hear it, use "Connect to a live stream…" in the command palette." A file is saved by its name alone, so its message asks for the full path again. A stream that is still connected is named with "Listen live" instead. Play's description says that the project plays a live stream. Save as and the unsaved-changes question say: "Data from the live stream … is not saved, only where it comes from."
+
+**Choosing another sound ends the listening,** whether that sound can be made or not: the app core stops listening for the compile of any spec that is not a stream's. So while a stream is heard, the description of "Make the sound" (§5.15) goes on: "You will stop hearing the live stream." When no sound can be made, the alert says what has changed: "The sound could not be made, and you no longer hear the live stream. The spec was not changed. …"
+
+**With several streams,** `stream.listen` ends the one that is heard, else it goes to the Streams tab; `stream.setUp` asks which. With none, both open the connect dialog.
+
 ## 6. Where am I
 
 W speaks a full orientation report regardless of the verbosity setting (A11Y-07). It reports position, level and neighbours:
@@ -419,6 +455,8 @@ W speaks a full orientation report regardless of the verbosity setting (A11Y-07)
 > Weather 2026, Temperature, series 1 of 3; July, segment 7 of 12; 14 July, point 195 of 365: 28.7 degrees Celsius. Previous 27.9, next 28.1. No selection. Stopped. Analysis mode; speech and sonification on.
 
 The visual equivalent is the breadcrumb above the plot and the persistent cursor readout. On a braille display the review line shows the same path in compact form.
+
+**Dates are dates wherever the place is shown or said:** in the breadcrumb, the explorer's surface, the braille line, the answers of §7, and the plot's axis and shown range, which is also said after a zoom. The number behind a date (days, or seconds, since 1970) is never shown. A year is written without a thousands separator. On an x axis of dates, "Go to x" (G) and "Value at x" take a date such as 2026-01-31, or 2026-01-31 14:30 where x has a time; anything else is refused in the field and nothing moves.
 
 ## 7. Query commands
 
@@ -437,6 +475,8 @@ Q opens a query menu (a React Aria `Menu`; type-ahead works). Answers are announ
 | Value at x | Opens the go-to field; answers "On 3 Mar: 9.4 °C" and offers to move there |
 
 **As built (B03-T09, C05-T06).** The menu has Summary first, then two named groups, which screen readers announce as groups: "Values" (Minimum, Maximum, Range, Value at x…), answered on the plot as the explorer keys move, and "Statistics" (Mean, Median, Mode, Standard deviation, Sum, Count), computed from the table. Each statistic sends `nav_query` with its tag (`mean` … `standardDeviation` … `count`). Mode stays enabled for continuous data, and its answer says why it has no value. Type-ahead takes several letters: "med" reaches Median.
+
+**No question ends in silence.** Each item is answered at every level of the chart, the dataset, axes and filters included: with the cursor outside a series, about the series it was last in, else the first one the filters keep. A question that has no answer says a short reason ("No values", "Not found", "Every series is filtered out"), as a response that is spoken in terse mode too. A move that goes nowhere stays as in §9.1: in terse mode its earcon says enough.
 
 *As built (C05-T06), the app core's answers:*
 - **Scope:** every row the series plays (after its track's filter). With no series of the explorer's own, or one the filters took out, it is the first series the filters keep.
@@ -524,7 +564,7 @@ The announcer delivers through the user's screen reader by default (A11Y-19), us
 
 1. **Cue, then speech.** On each step the point cue starts first (key press to cue onset within the 50 ms p95 budget, [architecture §7](../architecture/01-overview.md)), and the announcement follows the cue. They are sequenced, not overlapped (A11Y-20; [architecture §6.2](../architecture/01-overview.md)).
 2. **Key repeat.** While an arrow key auto-repeats, only cues play; the position is announced when the key is released (proposal).
-3. **During playback** the cursor follows the playhead silently. Landmarks crossed during playback play the landmark earcon and are logged, not spoken. On pause, the current value is announced (A11Y-09).
+3. **During playback** the cursor follows the playhead silently. Landmarks crossed during playback play the landmark earcon and are logged, not spoken. On pause, the current value is announced (A11Y-09). Status and stream messages wait for the pause, or until nothing sounds: a live stream that waits for its first data, or has run dry (INFER, 2026-12-26). Errors and alarms never wait.
 4. **Responses during playback.** A user command that speaks (W, R, Q) pauses playback by default; "duck instead of pause" is a preference. When ducking, sonification sits about 20 dB below speech (A11Y-20).
 5. **Self-voicing.** With optional self-voicing, SONARITHM controls both streams and enforces the same order directly.
 
@@ -650,3 +690,7 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-26 | §5.5: speech off also covers the announcements the UI makes itself, as the text already said; which of them count as errors is stated (INFER, OD-30). B05-T09, asked for by the coordinator. | B05 UI session |
 | 2026-12-26 | §9.1: when a live stream's alarms are spoken, and what happens while a condition stays on (INFER). §15: the open question about a spoken reminder. Approved by the coordinator. | ECHOMETRIC lane |
 | 2026-12-26 | §5.15 added: choosing what to hear, and what Play and the explorer say before there is a sound; §3 and §5.13 follow. Asked for by the coordinator (F-291). | Lane U session |
+| 2026-12-26 | §5.7 as built: the list of open data with Show and Close. §5.14: saves name the files they include or link to, and a plain Save asks before it copies a new one (F-300, F-301). Asked for by the coordinator. | B05 UI session |
+| 2026-12-26 | §6: dates are shown and typed as dates everywhere. §7: every question is answered at every level, and a refusal is spoken in terse mode (F-293). Asked for by the coordinator. | Lane U session |
+| 2026-12-26 | §5.16 added: listening to a live stream; §5.3 and §5.10 follow. Designed by the Lane U session, approved by the coordinator. | B05 UI session |
+| 2026-12-26 | §9.2 item 3: status and stream messages may be spoken whenever nothing sounds, also while a live stream waits or has run dry (INFER). Approved by the coordinator. | ECHOMETRIC lane |

@@ -51,7 +51,7 @@ Every transport command replies with the authoritative `TransportState`. The UI 
 
 > Amended 2026-11-28, B06-T06: `TransportState.liveBand` added, approved by the coordinator under the owner's delegation, additive.
 
-While playback is live, `liveBand` (a `LiveBand`, `{ startS, endS }` in Score seconds) is the band behind the newest data that the app core keeps the playhead in; it is `null` otherwise. The UI limits its seeks to it and never repeats the app core's lag constants. `PROTOCOL_VERSION` stays 1 (§5).
+While playback is live, `liveBand` (a `LiveBand`, `{ startS, endS }` in Score seconds) is the band behind the newest data that the app core keeps the playhead in; it is `null` otherwise. While the playhead catches up from further behind, the band starts at the playhead (2026-12-26, F-313). The UI limits its seeks to it and never repeats the app core's lag constants. `PROTOCOL_VERSION` stays 1 (§5).
 
 > Amended 2026-12-06, B06-T06 review: `transport_seek_by` added, approved by the coordinator under the owner's delegation, additive.
 
@@ -117,7 +117,10 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-26 | Project state, saving and closing (B05-T09): `project_get`, `project_data_choice` and the events `project_changed` and `close_requested` added; `ProjectSummary` gains `unsavedWork`, `embedsData` and `needsDataChoice`, `ProjectDatasetInfo` gains `canLink`, `project_save_as` gains `overwrite`; `SNR-APP-101`; the host command `close_window`; `project_save` keeps each dataset's storage. Approved by the coordinator under the owner's delegation, 2026-12-26; additive |
 | 2026-12-26 | No protocol change: filters will also take out the excluded series' markers and insight cues ("Filters and playback"; [RFC-0009](../rfcs/0009-echometric-insights-in-the-score.md) §3, task C05-T14, implemented 2026-12-26). Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | No new field, command or event: an announcement is also `muted` when it repeats an alarm that is still on, or is a hidden stream's notice ("Modality toggles"; keyboard §9.1). Approved by the coordinator under the owner's delegation |
+| 2026-12-26 | `RelinkReason` gains `readDifferently` ("Relinking linked data"; RFC-0008 §13, F-254): the linked file matches its recorded size and SHA-256, but this version reads another table from it. It also gains `unchanged` (RFC-0008 §14): the file matches and gives the same table, so it was only unavailable before. Approved by the coordinator under the owner's delegation; additive |
 | 2026-12-26 | No protocol change: after `project_save_as`, `ProjectSummary.name` follows the new file when it was "Untitled" or the old file's name (RFC-0002 §15). Approved by the coordinator under the owner's delegation |
+| 2026-12-26 | `settings_notices` added, with the `settings_notices` reply, and `notice` in the `settings_notice` event ("Settings notices"; F-239, F-286, task B01-T08). A settings file that cannot be used is kept before it is replaced, and changes that cannot be saved apply for the session instead of failing. Approved by the coordinator under the owner's delegation, 2026-12-26; additive |
+| 2026-12-26 | "Listen live": `stream_fields` and `spec_live` added; `live_start` gains `play` (default `false`); `TransportState` gains `liveStream` and `liveWaiting`; `StreamInfo` gains `topic`, `playable`, `quiet` and `repaired`, and its `target` drops the URL's query. Changed behaviour, no new shape: `live_start` unloads the old Score, `live_stop` and `transport_stop` end listening and unload the last window, and `compile` checks a stream spec against the rows received, `ok` with no `score` before any come. Approved by the coordinator under the owner's delegation, 2026-12-26; additive |
 
 #### Cursor
 
@@ -202,7 +205,7 @@ No event is added. A `cursor` event follows only under the rules above (Cursor).
 * The transport plays a copy of the compiled Score with the excluded series' tracks removed and nothing else changed: the header, the markers and every other track are the compiled Score's own, bit for bit (tested). It is still the compiler's Score IR (ADR-0005); nothing new synthesizes sound, and nothing changes on the audio thread.
   *Amendment (2026-12-26, approved by the coordinator under the owner's delegation; in effect since C05-T14, 2026-12-26).* The first sentence becomes: the transport plays a copy of the compiled Score with the excluded series' tracks, markers and insight cues removed; the header and every other track are the compiled Score's own, bit for bit. The insight cues are rebuilt from the markers that remain, by the function the compile uses ([RFC-0009](../rfcs/0009-echometric-insights-in-the-score.md) §3). `TransportState.excludedTracks` still lists only data tracks, and there is no new field.
 * Loading it pauses playback, which never continues on its own (A11Y-15).
-* The exclusion is recorded where it applies, so what is playing is never taken for the canonical Score: `CursorState.excluded` in the session, and `TransportState.excludedTracks` (the removed track IDs, empty when the compiled Score plays as it is) in the transport. Live windows keep the exclusions made before monitoring started. While a live stream is monitored a filter cannot change, because reloading playback would end monitoring: Enter on a filter is invalid (`reason: "liveMonitoring"`, `E-INVALID`) and announced.
+* The exclusion is recorded where it applies, so what is playing is never taken for the canonical Score: `CursorState.excluded` in the session, and `TransportState.excludedTracks` (the removed track IDs, empty when the compiled Score plays as it is) in the transport. *Amended 2026-12-26 ("Listen live", approved by the coordinator under the owner's delegation):* starting to listen to a live stream clears the exclusions, because a filter belongs to the Score it was set on, and a stream's track can have the same name. While a stream is heard, every explorer move is invalid (`reason: "liveMonitoring"`, `E-INVALID`) and announced, and `nav_where` and `nav_query` announce the same: the tree is that of the Score before.
 * Exports render the whole compiled Score: the filter is session state, not part of the spec or the project. While a series is excluded, starting an export announces "Export includes all series; exclusions apply to playback only" (`announce-export-all-series`), until the export dialog (B05-T05) says it. A spec-level filter can follow with `spec_apply` (B05-T01).
 
 **Point cue (A11Y-10, A11Y-20).** A move onto a point plays the point's cue, then speaks: from the table, the plot or the explorer. The cue is the point's own note in the compiled Score (pitch, level, pan and the track's instrument; sound-design §3.2), played on the render graph's live cue voices. It is not played during playback (keyboard §9.2 item 3) or with sonification off. The output opens on the first cue and stays open until a load or a device change. `NavResult.cue` (added 2026-11-01, additive) says whether the cue played. Speech waits for the cue as heard: the output latency (the device's calibrated one, else the backend's report) plus the cue's length (#513 review; by ear on HW-01 is TODO(verify)). The key-to-onset budget of 50 ms p95 is TODO(verify) on HW-01.
@@ -239,7 +242,7 @@ No event is added. A `cursor` event follows only under the rules above (Cursor).
 > Amended 2026-12-06, B05-T06: mode-change announcements added, approved by the coordinator, additive. No command or type is added; `PROTOCOL_VERSION` stays 1 (§5).
 
 * The mode is the spec's `mode` (absent means `analysis`, SDR-36), so changing it is an ordinary, undoable spec edit: the desktop UI sends `spec_apply` with `[{ op: "add", path: "/mode", value }]` and the label "Set Mode".
-* Whenever an edit changes the session spec's mode (`spec_apply`, `spec_set`, `history_undo`, `history_redo`), the app core sends a status announcement with `E-MODE` on the `announcements` channel, so it is spoken, shown and logged like the modality toggles. Setting the first spec, or an edit that leaves the mode as it was, says nothing.
+* Whenever an edit changes the session spec's mode (`spec_apply`, `spec_set`, `spec_quick` since 2026-12-26, `history_undo`, `history_redo`), the app core sends a status announcement with `E-MODE` on the `announcements` channel, so it is spoken, shown and logged like the modality toggles. Setting the first spec, or an edit that leaves the mode as it was, says nothing.
 * Speech is the terse or the verbose form, by the effective verbosity; the display, which the log keeps, is always the verbose form (`announce-mode-changed`, `announce-mode-changed-verbose`). The verbose presentation form says pitch is quantized only when the spec sets `music.quantize`, the only case in which the compiler quantizes (C04-T02); otherwise it claims nothing about quantization.
 
 #### Export overwrite
@@ -277,7 +280,7 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 * `dataset_relink_check { id }` reads the linked file again under RFC-0002 §4's rules and limits, and replies `relink_check { name, rows, recordedRows, reason }`:
   * `name` is the file name alone, never a path;
   * `rows` is the file's row count now, and `recordedRows` the count the project recorded;
-  * `reason` is `"olderBuild"` when the project was saved before RFC-0008 (scheme 1, nothing to verify against), or `"changed"` when its recorded size and SHA-256 no longer match.
+  * `reason` is `"olderBuild"` when the project was saved before RFC-0008 (scheme 1, nothing to verify against), `"changed"` when its recorded size and SHA-256 no longer match, `"readDifferently"` when they match and this version reads another table from the file, or `"unchanged"` when they match and the table is the same, such as a file that was missing and is back (the last two amended 2026-12-26, RFC-0008 §13 and §14).
   * Nothing else sees the data: it is not shown, analysed, compiled or kept. The session does not change, and no event is sent.
 * `dataset_relink { id }` reads the file once more, so a file changed between the check and the relink is what gets linked, and makes the dataset available. It replies `relinked { dataset, project }`: `dataset` is the `DatasetSummary` `dataset_open` gives (its `rows` is the row count now), and `project` the `ProjectSummary`, with `unsaved: true` and the dataset available. The dataset's entry now holds the file's size, SHA-256 and scheme-2 fingerprint, which the next save records. It announces "`{file}` is relinked. Save the project to keep it, or close without saving to undo." (`announce-dataset-relinked`) on the `announcements` channel.
 * **Errors.** An unknown `id` is `SNR-APP-002`. A dataset that is available, or not linked, is `SNR-APP-095` ("There is nothing to relink"). A file that cannot be read under §4 is `SNR-APP-034`, with the wording of the warning a project open gives for it (for example "The linked data `prices.csv` is missing, so it is unavailable."); the link is followed from the folder it was read in, so an unsaved recovery can be relinked too (amended 2026-12-26, RFC-0002 §15).
@@ -289,11 +292,13 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
   * description: "{lead} It has {rows} rows now; the project recorded {recordedRows}. If you relink it, SONARITHM uses the file as it is now. Relinking changes the project: save it to keep the link, or close it without saving to undo." When `rows` differs from `recordedRows`, it adds: "The number of rows has changed." `{lead}` says why, by `reason` (amended 2026-12-26, RFC-0008 §12):
     * `{lead}` for `olderBuild`: "This data could not be verified against the project: the project has no record of the file's contents to compare it with.";
     * `{lead}` for `changed`: "This file has changed since the project was saved.";
+    * `{lead}` for `readDifferently`: "This file has not changed since the project was saved, but this version of SONARITHM reads it differently." (RFC-0008 §13);
+    * for `unchanged` the whole description is: "This file is back, and it has not changed since the project was saved. It has {rows} rows. If you relink it, SONARITHM uses the file again. Save the project to keep the link, or close it without saving to undo." (RFC-0008 §14);
   * buttons: **Relink** (sends `dataset_relink`) and **Cancel**.
 * **Cancel** and Escape close the dialog, send nothing and announce nothing more. Focus returns to the action.
 * A refused check shows its `IpcError` message in the Status region, like other dataset errors, and opens no dialog.
 
-**Undo.** `dataset_relink` is not on the history, as `dataset_open` and `dataset_close` are not: undo and redo restore the spec and corrections only (OD-32, decided 2026-11-26; RFC-0008 §11). The safety net is that the reply's `project` has `unsaved: true`, so closing the project without saving reverts the relink, and the dialog and the announcement say so. If dataset changes join the history later, relinking joins it too.
+**Undo.** `dataset_relink` is not on the history, as `dataset_open` and `dataset_close` are not: undo and redo restore the spec and corrections only (OD-32, decided 2026-11-26; RFC-0008 §11). The safety net is that the reply's `project` has `unsaved: true`, so closing the project without saving reverts the relink, and the dialog and the announcement say so. If dataset changes join the history later, relinking joins it too. Closing a chart takes its corrections' edits out of the history, since there is nothing left to restore; the other edits keep their order (F-303).
 
 #### Raster calibration
 
@@ -447,6 +452,52 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 
 **New, Open and Recover stop live playback**, as `live_stop` does. The transport had left the live session already, so no old Score could play, but its worker went on compiling the replaced project's data about once a second.
 
+#### Settings notices
+
+> Amended 2026-12-26, B01-T08 (F-239, F-286): approved by the coordinator under the owner's delegation, additive. `PROTOCOL_VERSION` stays 1 (§5).
+
+**Why.** When settings were lost, replaced by the defaults or partly refused, the app core said so in an event that nothing read. The notices of the start were sent before any page listened, so a reader alone would have missed them.
+
+* **`settings_notices`** replies `settings_notices { notices: [{ error, notice }] }`: the notices held so far, oldest first. It takes them, so a second call gets an empty list.
+* **Until the first `settings_notices`, the app core holds every notice and sends no event.** After it, each notice is a `settings_notice { error, notice }` event on the `app` channel. The UI subscribes first and then sends the command. Commands run one at a time, so each notice comes exactly once.
+* The notices are not in the reply to `settings_get`: the host sends that command itself before the page exists, several parts of the UI send it, and the UI sends the reply back in `settings_set`, which refuses unknown fields.
+* `error` has the code and a message in English, for a log. `notice` says what happened, and the UI chooses its sentence in `ui.ftl` by its `kind`:
+
+| `kind` | Fields | What happened | Code |
+|---|---|---|---|
+| `restored` | `kept`, `keptAs` | The settings file was damaged or had values this version cannot use; the last good copy is in use | `SNR-APP-011` |
+| `reset` | `kept`, `keptAs` | The same, with no good copy; the defaults are in use | `SNR-APP-011` |
+| `newer` | none | The file is from a newer version; the defaults are in use and the file is never written to | `SNR-APP-012` |
+| `unreadable` | none | The file could not be read, such as one another program has locked; the defaults are in use for this session and the file is left alone | `SNR-APP-011` |
+| `keys_refused` | `source` (`settings` or `profile`), `commands` | These commands lost their own keys, which are reserved | `SNR-APP-091` |
+| `project_keys` | none | A project's profile sets keys, which are never applied | `SNR-APP-092` |
+| `not_saved` | none | The settings could not be written | `SNR-APP-010` |
+
+**As the UI shows them (2026-12-26).** Every kind but `project_keys` is about the user's own settings: it is an error, spoken with speech off too, and stays in the Status region under "Notices about your settings" until its Dismiss button is pressed. `project_keys` is a status text: said and logged, not shown. The commands in `keys_refused` are named as the app names them. The reader belongs to the connection, not to a component (`src/settings/notices.ts`), so a component that mounts twice loses nothing.
+
+**The kept copy.** A settings file that cannot be used is copied before anything replaces it: to `settings.damaged.json` in the same folder, then `settings.damaged-2.json` up to `-5`. Each copy is written in full and read back before it gets its name. The same bytes are kept once, and with five copies a new one replaces the last, so the first survives. `keptAs` is the copy's file name, never its folder (§7), or `null` when `kept` is `false`; then the file has not been replaced, and each save tries the copy again first. A file that cannot be read is tried again for up to 450 ms.
+
+**Changes that cannot be saved apply for the session.** `settings_set`, `device_select`, `modality_toggle`, `choices_reset`, `profile_activate` and `profile_flip_polarity` used to fail when the settings file could not be written, so with a newer file on disk nobody could turn speech off. They now take effect until the app closes, and refuse only values that cannot be used. That changes will not last is said once: by `restored` or `reset` with `kept: false`, `newer` or `unreadable` at the start, or else by `not_saved` at the first change that could not be saved. It is said again only after a save has worked in between.
+
+#### Listen live
+
+What a person needs to hear a stream: the app core reads its rows, suggests a first sound, writes the spec and starts it. Approved by the coordinator on 2026-12-26 with the "Listen live" design and B05's review; every number here is a proposal until the listening check (HP-21).
+
+* `stream_fields { id }` replies `stream_fields { id, rows, rowsPerS, fields, suggested }`. Each field has its `kind`, the `range` of its numbers so far, that range rounded outwards as `domain`, and `time`: whether it can be the time, which is a number in seconds that only rises, by 0.5 to 2 for each second in which rows come. `suggested` is the first numeric field that moves both ways, along the first time field. It is `null` until rows have come for 2 seconds, or for 10 seconds after the first row of a slow stream, because the first row cannot tell a time from a value. The rate is measured over the last 30 seconds, only while the stream is connected.
+* `spec_live { stream, sound }` replies `spec`: one undoable edit, neither compiled nor played, and its mode change is not announced, because listening says what starts. `sound` is `{ y, time, domain, events }`. `sound: null` keeps the sound of the session's spec, which must play a stream (`SNR-APP-073`), and changes only its source.
+  * The spec has a fixed domain, so a value keeps its pitch while the window moves; the pace of the time field, else of the measured rate; mode `monitoring` with no ticks, reference tone or legend; a window of 30 seconds.
+  * **Privacy (rule 9):** its source is what the stream list shows: a file's name alone, a URL without user name, password, query or fragment. `live_start` takes the stream by its ID, so the full address is never needed. The consent prompt still shows the query.
+* `StreamInfo.playable` says whether the session's spec plays that stream: the same transport, target and topic, as the list shows them, and a pace that has a fixed place for new rows. It follows the spec, so it changes without a stream event; the UI reads the list again. `quiet` says that no row has come for a while, although the stream is connected: for three times the usual gap between its rows, at least 10 seconds and at most 5 minutes. The usual gap is the median of the newest 5; with fewer than 2 it is 10 seconds. The time around a pause or a lost connection is no gap. All of this is INFER (2026-12-26, approved by the coordinator under delegation).
+* `live_start { stream, play }`. With `play` the sound starts with the first window: until then the transport is `playing` with `liveWaiting`, so Pause, Stop and Stop all audio cancel it (A11Y-15).
+  * **What was loaded is unloaded** at once, with its filters, speed and loop. `live` is true from the reply on, also while waiting.
+  * "Listening live to X, about 2 seconds behind." is said just before the first sound, which waits for it, up to 4 seconds (INFER). With speech off it does not wait. If a filter was on, it adds "Filters are off."
+  * The app core also says that it waits for data, that no new data comes (once, when the stream is `quiet`), that listening ended, and why a window cannot be played (an error, once for each problem, besides the `live_notice` event).
+* **No row is left out** (F-313). When the playhead is more than 4 s behind the newest data, as after a burst of rows, a stall of the machine or an output whose clock is slow, it passes over silence and otherwise plays 1.5 times as fast until it is 2 s behind. When it is less than 0.5 s behind as a new window comes, it plays at half speed until it is 2 s behind, so that nothing is played twice. `TransportState.speed` shows it, and a clock anchor is sent with each change. The numbers are INFER. Rows are still lost when they leave the window before their turn, which takes a delay as long as the window, 30 seconds by default, or as long as the time between two rows of a slow sensor, whose window holds one row; nothing says so yet. After a pause the sound goes on at the newest data, as before.
+* **What ends listening:** `live_stop`, `transport_stop`, `stream_stop` of that stream, another project, and a `compile` of a spec that plays something else, also when it fails. The last window is unloaded and the Score compiled before is forgotten; the connection stays open.
+* **`compile` of a stream spec** checks it against the rows received, and never ends listening, which goes on with the spec it started with. Before any row the report is `ok` with no `score`. So a compile the user did not ask for, such as the one after a correction, cannot end it either: while a stream is heard the session's spec is the stream's, unless the user changed it.
+* **While a stream is heard** `transport_set_speed`, `transport_set_loop` with a range and `export_render` are refused (`SNR-APP-102`). `cursor_set` moves the cursor and gives its text, with no point cue. Pause says "Paused" and no value.
+* **The window** (`data.source.window`) counts rows when the spec has no time field: as many as play in it at the spec's pace. A spec without one gets 30 seconds of sound, and one `live_notice` with the warning `SNR-SPEC-049` when listening starts; `live_start` refuses one longer than a Score can last (`SNR-APP-073`; 04 §6.4). When the time field goes back by more than 5 seconds of sound, as after a sensor restarts, the rows since then follow the ones before on the timeline, and the last window from before stays until it has been heard (F-266, F-267).
+
 #### Meter frames
 
 > Amended 2026-10-30, B01-T04, approved by the coordinator under delegation.
@@ -480,13 +531,13 @@ Layout: `crates/sonarithm-app/src/ipc/meters.rs`. TypeScript: the generated `MET
 
 ### 6. Binary views
 
-Bulk responses (`view_get`, `table_page`; B04) are one little-endian buffer: a 32-byte header, a column directory and 8-byte-aligned column data, so the UI makes typed-array views without copying.
+Bulk responses (`view_get`, `table_page`, `playhead_map`; B04) are one little-endian buffer: a 32-byte header, a column directory and 8-byte-aligned column data, so the UI makes typed-array views without copying.
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `SNRV` |
-| 4 | 2 | Header version, `1` |
-| 6 | 2 | Kind: `1` M4 tile, `2` LTTB tile, `3` table page |
+| 4 | 2 | Header version, `2` (`1` before the kind `4`) |
+| 6 | 2 | Kind: `1` M4 tile, `2` LTTB tile, `3` table page, `4` playhead map |
 | 8 | 4 | Column count `c` |
 | 12 | 4 | Reserved, `0` |
 | 16 | 8 | Row count `n` |
@@ -505,6 +556,15 @@ Column names follow the directory, then each column's validity bitmap (if any, `
 | `6` confidence | 4 bytes per row (f32 in `[0, 1]`); null (not applicable) through the validity bitmap |
 
 **Provenance (AGENTS.md rule 7, 03 §4).** A table page of a table that has provenance columns carries them as a `5` column named `__snr_prov` and a `6` column named `__snr_conf`, so the UI can qualify estimates. A table without them is all `exact`, and its pages omit both columns (03 §4 rule 1). Tiles carry no provenance: they are for drawing; the UI reads a point's provenance from its table row.
+
+**The playhead's path (`playhead_map`, B04-T04).** Added 2026-12-26, additive, approved by the coordinator; `PROTOCOL_VERSION` stays 1, and the header version rises to 2 by the rule below.
+
+* **Why.** A clock anchor gives Score time, and a plot's x axis is a field. Rows are placed by their rank, not by their x (07 NUMISONA), so by default the two are not proportional, and only the compile knows which row plays when. A UI that guessed would point at other data than the one heard.
+* `playhead_map { dataset, x, y, range, pxWidth }` replies a view of kind `4` with the columns `t` (f64, Score seconds, ascending) and `x` (f64, in the units `view_get` gives). Between two rows the line moves evenly; before the first it is at the first, and after the last it stays there.
+* **Which series.** The one that plays the field `y`, else the first that is heard. A series that the explorer's filters took out is not heard.
+* **No rows** when there is no true answer: nothing is compiled, the Score plays other data, every series is filtered out, `x` holds categories, or a live stream has been heard since the last compile. The plot then shows no playhead. A dataset that is not open is `SNR-APP-002`.
+* **Thinned.** Of consecutive points in one pixel column of `range` only the first and the last are sent, so the line is at most a pixel off. `range` is the shown x range, as for `view_get`; `null` is all of x.
+* **When to ask.** After each compile, and when the shown fields, range or width change. The playback speed changes nothing: times are Score time.
 
 **Readers are strict.** A reader rejects a buffer with another magic, an unknown header version, an unknown view kind or an unknown data-type code, or one that ends early, with `SNR-APP-050` ("not a binary view this version reads"); it never guesses. Adding a data-type code or a view kind, or changing the layout, increments the header version; host and UI ship together, so a mismatch is a development error, as for `PROTOCOL_VERSION`.
 

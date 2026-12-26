@@ -8,14 +8,17 @@ import type {
   Event,
   MockHandlers,
   ProjectSummary,
+  RelinkReason,
   Request,
 } from "@sonarithm/ipc";
 import { IpcFailure } from "@sonarithm/ipc";
 
-/** The session the mock project keeps: the mock host's one dataset and its spec. */
+/** The session the mock project keeps: the mock host's open datasets and its spec. */
 export interface MockSession {
-  dataset(): DatasetSummary | null;
-  setDataset(next: DatasetSummary | null): void;
+  /** The open datasets, in the order they were opened. */
+  datasets(): readonly DatasetSummary[];
+  /** Replaces the open datasets, as opening a project does. */
+  setDatasets(next: readonly DatasetSummary[]): void;
   spec(): string | null;
   /** Replaces the spec and forgets the history, as opening a project does. */
   loadSpec(text: string | null): void;
@@ -35,14 +38,17 @@ export interface MockProject {
 const CHANGES = new Set<string>([
   "spec_set",
   "spec_apply",
+  "spec_live",
   "history_undo",
   "history_redo",
   "dataset_open",
+  "dataset_close",
+  "chart_calibration_apply",
   "function_open",
 ]);
 
-/** How the mock's data is stored: `null` until the user has chosen. */
-type Stored = "embedded" | "linked" | null;
+/** How the project's file holds a dataset. */
+type Stored = "embedded" | "linked";
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 const stem = (name: string) => name.replace(/\.sonarithm$/i, "");
@@ -74,6 +80,47 @@ const SPEC = JSON.stringify(
   2,
 );
 
+/** Projects that play a live stream, by a word in the file's name. */
+const STREAMS = [
+  ["live-file", { transport: "tail", path: "sensor.csv" }],
+  ["live", { transport: "websocket", url: "ws://localhost:8080" }],
+] as const;
+/** `pace`: without it new rows have no fixed place, so the app core refuses to play it live. */
+const streamSpec = (source: object, pace: boolean, window: boolean) =>
+  JSON.stringify(
+    {
+      specVersion: "0.4",
+      name: "mine",
+      mode: "monitoring",
+      data: {
+        source: {
+          kind: "stream",
+          ...source,
+          ...(window ? { window: { s: 30 } } : {}),
+        },
+      },
+      substrate: {
+        time: { field: "t", ...(pace ? { pace: { secondsPerUnit: 1 } } : {}) },
+      },
+      tracks: [
+        { id: "load", mark: "tone", channels: { pitch: { field: "load" } } },
+      ],
+    },
+    null,
+    2,
+  );
+
+/** The app core's warning for linked data it could not verify, by the reason. */
+const UNAVAILABLE = {
+  olderBuild:
+    "The linked data `sensor.csv` was linked by an older SONARITHM build and cannot be verified against the project, so it is unavailable. Choose Check and relink this file to read it again.",
+  changed:
+    "The linked data `sensor.csv` has changed since the project was saved, so it is unavailable. Choose Check and relink this file to read it again.",
+  readDifferently:
+    "The linked data `sensor.csv` has not changed, but no longer matches the project, because this version of SONARITHM reads it differently, so it is unavailable. Choose Check and relink this file to read it again.",
+  unchanged: "The linked data `sensor.csv` is missing, so it is unavailable.",
+} as const satisfies Record<RelinkReason, string>;
+
 /**
  * The app core's project commands (ADR-0017 "Project state, saving and closing"), with the
  * rules the UI depends on: new data needs a choice before a plain Save, `overwrite: false`
@@ -82,49 +129,71 @@ const SPEC = JSON.stringify(
  * Tests set, before the page loads: `__SONARITHM_MOCK_RECENT__` (file names, newest
  * first), `__SONARITHM_MOCK_RECOVERY__` (autosaves) and `__SONARITHM_MOCK_EXISTING__`
  * (file names that exist). A project whose name has "missing" in it is refused, one with
- * "unavailable" has linked data that changed, and `__SONARITHM_MOCK_SAVE_FAILS__` makes
+ * "unavailable" has linked data that changed, one with "live" plays a stream, and `__SONARITHM_MOCK_SAVE_FAILS__` makes
  * every save fail. `__SONARITHM_MOCK_RECOVERY_DELAY__` delays the replies about recovery,
  * in milliseconds, and `__SONARITHM_MOCK_OPEN_DELAY__` the reply of `project_open`, whose
- * project is already the session's by then.
+ * project is already the session's by then. `__SONARITHM_MOCK_RELINK_REASON__` is
+ * why the "unavailable" data cannot be verified: "changed" (the default),
+ * "readDifferently" or "unchanged" (the file was missing and is back).
  */
 export function mockProject(session: MockSession): MockProject {
+  const relinkReason = (): RelinkReason => {
+    const reason: unknown = Reflect.get(
+      window,
+      "__SONARITHM_MOCK_RELINK_REASON__",
+    );
+    return reason === "readDifferently" || reason === "unchanged"
+      ? reason
+      : "changed";
+  };
+  const relinkRows = () => (relinkReason() === "changed" ? 4 : 3);
   let name = "Untitled";
   let file: string | null = null;
   let unsaved = false;
   let embeds: boolean | null = null;
-  let stored: Stored = null;
+  /** How the file holds each dataset, by its ID; data new to the project has no entry. */
+  const stored = new Map<string, Stored>();
+  /** Data that came with the project's file: no file of its own is known for it. */
+  const own = new Set<string>();
   let unavailable: { id: string; name: string } | null = null;
   let diagnostics: DiagnosticInfo[] = [];
   let recent = list("__SONARITHM_MOCK_RECENT__") as string[];
   let offers = list("__SONARITHM_MOCK_RECOVERY__") as AutosaveInfo[];
 
-  const fromFile = (dataset: DatasetSummary) => /\.\w+$/.test(dataset.name);
+  // As the app core: a function or a chart image has no file to link to, nor has data that
+  // was read from the project's own file.
+  const fromFile = ({ id, name: dataName }: DatasetSummary) =>
+    /\.\w+$/.test(dataName) && !dataName.endsWith(".png") && !own.has(id);
+  const chosen = (dataset: DatasetSummary, embed: boolean): Stored =>
+    embed || !fromFile(dataset) ? "embedded" : "linked";
+  const isFunction = ({ name: dataName }: DatasetSummary) =>
+    dataName.startsWith("f(x)");
+  /** How the next save stores `dataset`; `null` when the user has not chosen. */
+  const storage = (dataset: DatasetSummary): Stored | null =>
+    isFunction(dataset)
+      ? "embedded"
+      : (stored.get(dataset.id) ??
+        (embeds === null ? null : chosen(dataset, embeds)));
 
   const summary = (): ProjectSummary => {
-    const dataset = session.dataset();
-    const storage: Stored =
-      stored ?? (embeds === null ? null : embeds ? "embedded" : "linked");
+    const datasets = session.datasets();
     return {
       name,
       fileName: file,
       unsaved,
       unsavedWork: unsaved && (file !== null || session.spec() !== null),
       embedsData: embeds,
-      needsDataChoice: dataset !== null && storage === null,
+      needsDataChoice: datasets.some((dataset) => storage(dataset) === null),
       specs: ["main"],
       activeSpec: session.spec() === null ? null : "main",
       datasets: [
-        ...(dataset === null
-          ? []
-          : [
-              {
-                id: dataset.id,
-                name: dataset.name,
-                linked: storage === "linked",
-                canLink: fromFile(dataset),
-                available: true,
-              },
-            ]),
+        ...datasets.map((dataset) => ({
+          id: dataset.id,
+          name: dataset.name,
+          linked: storage(dataset) === "linked",
+          canLink: fromFile(dataset),
+          available: true,
+        })),
         ...(unavailable === null
           ? []
           : [
@@ -153,9 +222,14 @@ export function mockProject(session: MockSession): MockProject {
     unsaved = false;
     diagnostics = [];
     unavailable = null;
-    stored = next.data === null ? null : "embedded";
+    stored.clear();
+    own.clear();
+    if (next.data !== null) {
+      own.add(next.data.id);
+      if (next.file !== null) stored.set(next.data.id, "embedded");
+    }
     embeds = next.data === null || next.file === null ? null : true;
-    session.setDataset(next.data);
+    session.setDatasets(next.data === null ? [] : [next.data]);
     session.loadSpec(next.spec);
   };
 
@@ -183,11 +257,19 @@ export function mockProject(session: MockSession): MockProject {
       );
     }
     const lost = opened.includes("unavailable");
+    const plays = STREAMS.find(([word]) => opened.includes(word))?.[1];
     load({
       name: stem(opened),
       file: opened,
-      spec: SPEC,
-      data: lost ? null : data("temps.csv"),
+      spec:
+        plays === undefined
+          ? SPEC
+          : streamSpec(
+              plays,
+              !opened.includes("no-pace"),
+              !opened.includes("no-window"),
+            ),
+      data: lost || plays !== undefined ? null : data("temps.csv"),
     });
     if (lost) {
       unavailable = { id: "d1", name: "sensor.csv" };
@@ -197,8 +279,7 @@ export function mockProject(session: MockSession): MockProject {
           severity: "warning",
           code: "SNR-APP-034",
           rules: [],
-          message:
-            "The linked data `sensor.csv` has changed since the project was saved, so it is unavailable. Choose Check and relink this file to read it again.",
+          message: UNAVAILABLE[relinkReason()],
           pointer: null,
         },
       ];
@@ -206,7 +287,10 @@ export function mockProject(session: MockSession): MockProject {
     remember(opened);
   };
 
-  const save = (target: string) => {
+  const save = (
+    target: string,
+    how: (dataset: DatasetSummary) => Stored | null,
+  ) => {
     if (Reflect.get(window, "__SONARITHM_MOCK_SAVE_FAILS__") === true) {
       refuse(
         "SNR-APP-022",
@@ -219,9 +303,11 @@ export function mockProject(session: MockSession): MockProject {
     file = target;
     unsaved = false;
     diagnostics = [];
-    if (session.dataset() !== null) {
-      stored ??= embeds === false ? "linked" : "embedded";
-    }
+    const next = session
+      .datasets()
+      .map((dataset) => [dataset.id, how(dataset) ?? "embedded"] as const);
+    stored.clear();
+    for (const [id, kind] of next) stored.set(id, kind);
     remember(target);
   };
 
@@ -249,7 +335,6 @@ export function mockProject(session: MockSession): MockProject {
         spec: SPEC,
         data: data("recovered.csv"),
       });
-      stored = null;
       unsaved = true;
       offers = offers.filter(({ id }) => id !== args.id);
       return reply();
@@ -268,7 +353,7 @@ export function mockProject(session: MockSession): MockProject {
           "The project has data that was never saved with it: choose whether to include the data or to link to the files.",
         );
       }
-      save(file);
+      save(file, storage);
       return reply();
     },
     project_save_as: ({ args }) => {
@@ -280,10 +365,12 @@ export function mockProject(session: MockSession): MockProject {
       ) {
         refuse("SNR-APP-023", `${target} already exists.`);
       }
-      save(target);
-      if (session.dataset() !== null || unavailable !== null) {
+      save(target, (dataset) => chosen(dataset, args.embedData));
+      if (
+        session.datasets().some((dataset) => !isFunction(dataset)) ||
+        unavailable !== null
+      ) {
         embeds = args.embedData;
-        stored = args.embedData ? "embedded" : "linked";
       }
       return reply();
     },
@@ -315,20 +402,24 @@ export function mockProject(session: MockSession): MockProject {
       return {
         reply: "relink_check" as const,
         name: unavailable.name,
-        rows: 4,
+        rows: relinkRows(),
         recordedRows: 3,
-        reason: "changed" as const,
+        reason: relinkReason(),
       };
     },
     dataset_relink: ({ args }) => {
       if (unavailable?.id !== args.id) {
         refuse("SNR-APP-095", `\`${args.id}\` is available.`);
       }
-      const dataset = { ...data(unavailable.name), id: args.id, rows: 4 };
+      const dataset = {
+        ...data(unavailable.name),
+        id: args.id,
+        rows: relinkRows(),
+      };
       unavailable = null;
-      stored = "linked";
+      stored.set(dataset.id, "linked");
       unsaved = true;
-      session.setDataset(dataset);
+      session.setDatasets([...session.datasets(), dataset]);
       session.say(
         `${dataset.name} is relinked. Save the project to keep it, or close without saving to undo.`,
       );
@@ -357,10 +448,7 @@ export function mockProject(session: MockSession): MockProject {
         : Promise.resolve();
     },
     after: ({ command }) => {
-      if (CHANGES.has(command)) {
-        unsaved = true;
-        if (command === "dataset_open") stored = null;
-      }
+      if (CHANGES.has(command)) unsaved = true;
       const project = summary();
       const text = JSON.stringify(project);
       if (text === sent) return;

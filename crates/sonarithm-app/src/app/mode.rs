@@ -4,7 +4,7 @@
 //! Mode changes (B05-T06; SDR-36, A11Y-08; sound-design §2; ADR-0017 "Mode changes").
 //!
 //! The mode is a plain spec field, so changing it is an undoable spec edit. Whatever edit
-//! changes it (`spec_apply`, `spec_set`, undo or redo), the app core says the new mode with
+//! changes it (`spec_apply`, `spec_set`, `spec_quick`, undo or redo), the app core says the new mode with
 //! `E-MODE`, as a status announcement that is logged like the modality toggles. Terse: the
 //! mode alone. Verbose: the mode and what it does to the sound, claiming only what the
 //! spec asks for: presentation mode says pitch is quantized only when the spec sets

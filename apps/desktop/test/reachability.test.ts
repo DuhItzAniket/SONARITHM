@@ -47,32 +47,30 @@ const deliberate = (owner: string, reason: string): Unreached => ({
 /** Commands that no code of the UI sends. */
 const NO_SENDER: Readonly<Record<string, Unreached>> = {
   profile_flip_polarity: gap(
-    "B03-T08",
+    "B05-T10",
     "SDR-15: a polarity flip is not remembered for the next spec or project.",
   ),
   profile_list: gap(
-    "B03-T08",
+    "B05-T10",
     "SDR-38: the presets and the user's profiles are nowhere to be seen.",
   ),
   profile_activate: gap(
-    "B03-T08",
+    "B05-T10",
     "SDR-38: no profile or preset can be chosen.",
   ),
   profile_save: gap(
-    "B03-T08",
+    "B05-T10",
     "SDR-38, A11Y-12: preferred timbre, range, rate, marks and the order of the parts of an announcement cannot be set.",
   ),
-  profile_get: gap("B03-T08", "A profile's contents cannot be read."),
+  profile_get: gap("B05-T10", "A profile's contents cannot be read."),
   profile_import: gap(
-    "B03-T08",
+    "B05-T10",
     "A profile from another computer or a teacher cannot be used.",
   ),
   profile_export: gap(
-    "B03-T08",
+    "B05-T10",
     "A profile cannot be taken to another computer.",
   ),
-  live_start: gap("B06-T06", "A live stream cannot be heard."),
-  live_stop: gap("B06-T06", "Follows live_start."),
   job_list: deliberate(
     "B01-T01",
     "The export dialog follows its job by job_progress and job_done.",
@@ -87,10 +85,6 @@ const NO_SENDER: Readonly<Record<string, Unreached>> = {
   ),
   stream_resume: deliberate("B06-T06", "As stream_pause."),
   stream_hide: deliberate("B06-T06", "As stream_pause."),
-  corrections_get: deliberate(
-    "C02-T11",
-    "The Points tab reads chart_points, which has each point's corrections.",
-  ),
   corrections_apply: deliberate(
     "C02-T11",
     "The Points tab edits with chart_point_edit, which writes the correction itself.",
@@ -99,14 +93,6 @@ const NO_SENDER: Readonly<Record<string, Unreached>> = {
 
 /** Events, and the meter frames, that no code of the UI reads. */
 const NO_READER: Readonly<Record<string, Unreached>> = {
-  settings_notice: gap(
-    "B01-T08",
-    "Settings that were lost or replaced by the defaults, and keys that were refused, are never reported. Those of the start are sent before the page listens, so a reader alone does not show them.",
-  ),
-  live_notice: gap(
-    "B06-T06",
-    "A live window that cannot be played is never reported.",
-  ),
   meters: gap(
     "B01-T04",
     "The output level and limiting are not shown, so nobody can see that sound is going out.",

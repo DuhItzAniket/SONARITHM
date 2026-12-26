@@ -302,6 +302,28 @@ class Workflows(unittest.TestCase):
         self.assertEqual(sorted(listed), sorted(set(ci) - {"all-checks-pass"}))
         self.assertIn("ci_scope.py gate", gate_block)
 
+    def test_the_browser_shards_run_every_test_once(self):
+        # Playwright splits the tests exactly only if the shards are 1..n and n is their number.
+        block = jobs("ci.yml")["frontend-browser"]
+        shards = re.search(r"(?m)^        shard: \[(.*)\]$", block).group(1).split(", ")
+        self.assertEqual(shards, [str(n + 1) for n in range(len(shards))])
+        self.assertNotRegex(block, r"(?m)^\s+(include|exclude|continue-on-error):")
+        self.assertIn("      fail-fast: false\n", block)
+        steps = re.split(r"(?m)^      - ", block)[1:]
+        e2e = [s for s in steps if "test:e2e" in s]
+        self.assertEqual(len(e2e), 1)
+        self.assertIn(
+            "test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}\n", e2e[0]
+        )
+        self.assertNotIn("if:", e2e[0])
+        # The packages/ui tests run once, in shard 1.
+        for script in ("test:stories", "test:seeded", "test:visual", "test:perf"):
+            found = [s for s in steps if f"packages/ui {script}" in s]
+            self.assertEqual(len(found), 1, script)
+            self.assertRegex(found[0], r"(?m)^\s*if: matrix\.shard == 1$", script)
+        # Artifact names must differ between the shards of a run.
+        self.assertIn("name: e2e-test-results-${{ matrix.shard }}\n", block)
+
     def test_schema_diff_and_fuzz_read_their_scope_outputs(self):
         self.assertIn("steps.scope.outputs.codegen == 'true'", jobs("docs.yml")["schema-diff"])
         smoke = jobs("ci.yml")["fuzz"]

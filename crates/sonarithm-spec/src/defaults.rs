@@ -30,6 +30,10 @@ use crate::values::{AutoKeyword, ChannelRange, Toggle, UnitRange};
 pub const DEFAULT_POINTS_PER_SECOND: f64 = 3.0;
 /// Default pitch range: 400–1400 Hz (SDR-08).
 pub const DEFAULT_PITCH_RANGE_HZ: [f64; 2] = [400.0, 1400.0];
+/// The window of a live stream spec that writes none, in seconds of sound (ADR-0021's
+/// amendment of 2026-12-26). INFER: an engineering value, longer than live playback's
+/// distance behind the newest data.
+pub const DEFAULT_LIVE_WINDOW_S: u32 = 30;
 /// Default output sample rate in Hz.
 pub const DEFAULT_SAMPLE_RATE: u32 = 48_000;
 /// Default output block size in frames.

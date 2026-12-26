@@ -38,6 +38,7 @@ export const REPLY_KINDS = {
   history_redo: "history",
   settings_get: "settings",
   settings_set: "settings",
+  settings_notices: "settings_notices",
   devices_list: "devices",
   device_select: "transport",
   project_get: "project",
@@ -60,6 +61,7 @@ export const REPLY_KINDS = {
   stream_set: "streams",
   stream_stop: "streams",
   stream_list: "streams",
+  stream_fields: "stream_fields",
   live_start: "transport",
   live_stop: "transport",
   profile_list: "profiles",
@@ -71,6 +73,7 @@ export const REPLY_KINDS = {
   profile_flip_polarity: "compile",
   settings_effective: "effective",
   spec_quick: "spec",
+  spec_live: "spec",
   corrections_get: "corrections",
   corrections_apply: "corrections",
   corrections_export: "corrections",
@@ -114,7 +117,7 @@ export const EVENT_CHANNELS = {
 } as const;
 
 /** The commands whose reply is a binary view (ADR-0017 §6). */
-export const BINARY_COMMANDS = ["view_get", "table_page"] as const;
+export const BINARY_COMMANDS = ["view_get", "table_page", "playhead_map"] as const;
 
 /** The reply each JSON command gives, as a type. */
 export type ReplyKinds = typeof REPLY_KINDS;
@@ -137,7 +140,7 @@ export type ReplyFor<C extends JsonCommand> = Extract<Reply, { reply: ReplyKinds
 /** The binary view layout (ADR-0017 §6); see crates/sonarithm-app/src/ipc/binary.rs. */
 export const BINARY = {
   magic: "SNRV",
-  headerVersion: 1,
+  headerVersion: 2,
   headerBytes: 32,
   columnEntryBytes: 16,
   align: 8,
@@ -160,6 +163,7 @@ export const BINARY = {
     m4Tile: 1,
     lttbTile: 2,
     tablePage: 3,
+    playheadMap: 4,
   },
   dataType: {
     f64: 1,
@@ -266,7 +270,7 @@ id: number, } } | { "command": "job_list" } | { "command": "history_undo" } | { 
 /**
  * The new settings.
  */
-settings: Settings, } } | { "command": "devices_list" } | { "command": "device_select", "args": { 
+settings: Settings, } } | { "command": "settings_notices" } | { "command": "devices_list" } | { "command": "device_select", "args": { 
 /**
  * The device's ID from `devices_list`, or `null`.
  */
@@ -352,11 +356,23 @@ hidden: boolean, } } | { "command": "stream_stop", "args": {
 /**
  * The stream's ID.
  */
-id: string, } } | { "command": "stream_list" } | { "command": "live_start", "args": { 
+id: string, } } | { "command": "stream_list" } | { "command": "stream_fields", "args": { 
 /**
  * The stream's ID.
  */
-stream: string, } } | { "command": "live_stop" } | { "command": "profile_list" } | { "command": "profile_get", "args": { 
+id: string, } } | { "command": "live_start", "args": { 
+/**
+ * The stream's ID.
+ */
+stream: string, 
+/**
+ * Whether to play as soon as the first window comes: the user pressed "Listen
+ * live", which is the command that starts the sound (A11Y-15). Until then the
+ * transport is `playing` with `liveWaiting`, so Pause, Stop and Stop all audio
+ * cancel it. Without it nothing sounds until `transport_play`. Added in protocol 1
+ * ("Listen live"; additive, approved by the coordinator on 2026-12-26).
+ */
+play: boolean, } } | { "command": "live_stop" } | { "command": "profile_list" } | { "command": "profile_get", "args": { 
 /**
  * Its ID from `profile_list`.
  */
@@ -400,7 +416,17 @@ x: string | null,
 /**
  * The y field.
  */
-y: string, } } | { "command": "corrections_get", "args": { 
+y: string, } } | { "command": "spec_live", "args": { 
+/**
+ * The stream's ID.
+ */
+stream: string, 
+/**
+ * What to hear. `null` keeps the sound of the session's spec, which must play a
+ * stream already, and changes only which stream it reads: a reopened project whose
+ * stream now has another address (`SNR-APP-073` otherwise).
+ */
+sound: LiveSound | null, } } | { "command": "corrections_get", "args": { 
 /**
  * The dataset's ID.
  */
@@ -633,7 +659,28 @@ limit: number,
 /**
  * The order; by default the table's.
  */
-sort: TableSort | null, } };
+sort: TableSort | null, } } | { "command": "playhead_map", "args": { 
+/**
+ * The dataset's ID.
+ */
+dataset: string, 
+/**
+ * The plot's x field.
+ */
+x: string, 
+/**
+ * The plot's y field: the series that plays it, else the first that is heard.
+ */
+y: string, 
+/**
+ * The x range drawn; by default all of x.
+ */
+range: ViewRange | null, 
+/**
+ * The plot's width in device pixels: at most two points are kept per visit to a pixel
+ * column.
+ */
+pxWidth: number, } };
 
 /**
  * A successful reply.
@@ -778,7 +825,11 @@ id: number, } | { "reply": "chart_points" } & ChartPointsPage | { "reply": "nav"
 /**
  * The jobs, oldest first.
  */
-jobs: Array<JobInfo>, } | { "reply": "history" } & HistoryState | { "reply": "settings" } & Settings | { "reply": "devices", 
+jobs: Array<JobInfo>, } | { "reply": "history" } & HistoryState | { "reply": "settings" } & Settings | { "reply": "settings_notices", 
+/**
+ * Oldest first; empty when there are none, or when they were taken already.
+ */
+notices: Array<SettingsNoticeInfo>, } | { "reply": "devices", 
 /**
  * The devices, the system default marked.
  */
@@ -822,7 +873,7 @@ queued: boolean, } | { "reply": "stream_offer" } & StreamOfferInfo | { "reply": 
 /**
  * In the order they were opened.
  */
-streams: Array<StreamInfo>, } | { "reply": "profiles", 
+streams: Array<StreamInfo>, } | { "reply": "stream_fields" } & StreamFieldsInfo | { "reply": "profiles", 
 /**
  * Presets first, then the user's by ID, then the project's.
  */
@@ -891,9 +942,13 @@ device: string, } | { "event": "audio_failed",
  */
 error: IpcError, } | { "event": "settings_notice", 
 /**
- * The notice.
+ * The code and the message in English, for a log.
  */
-error: IpcError, } | { "event": "announcement" } & AnnouncementInfo | { "event": "live_notice", 
+error: IpcError, 
+/**
+ * What happened, for the UI's own sentence.
+ */
+notice: SettingsNotice, } | { "event": "announcement" } & AnnouncementInfo | { "event": "live_notice", 
 /**
  * What happened.
  */
@@ -910,6 +965,54 @@ paths: Array<string>, } | { "event": "project_changed",
  * The project now.
  */
 project: ProjectSummary, } | { "event": "close_requested" };
+
+/**
+ * One notice about the settings, as in the `settings_notice` event.
+ */
+export type SettingsNoticeInfo = { 
+/**
+ * The code and the message in English, for a log.
+ */
+error: IpcError, 
+/**
+ * What happened, for the UI's own sentence.
+ */
+notice: SettingsNotice, };
+
+/**
+ * What happened to the settings (ADR-0017 "Settings notices"). The UI has a sentence for
+ * each in `ui.ftl`; the code alone cannot choose it. `keptAs` is a file name, never a path.
+ */
+export type SettingsNotice = { "kind": "restored", 
+/**
+ * Whether a copy of the damaged file was kept. If not, it was not replaced.
+ */
+kept: boolean, 
+/**
+ * The name of that copy, in the settings folder.
+ */
+keptAs: string | null, } | { "kind": "reset", 
+/**
+ * Whether a copy of the old file was kept. If not, it was not replaced.
+ */
+kept: boolean, 
+/**
+ * The name of that copy, in the settings folder.
+ */
+keptAs: string | null, } | { "kind": "newer" } | { "kind": "unreadable" } | { "kind": "keys_refused", 
+/**
+ * Where the keys were set.
+ */
+source: KeySource, 
+/**
+ * The commands' IDs.
+ */
+commands: Array<string>, } | { "kind": "project_keys" } | { "kind": "not_saved" };
+
+/**
+ * Where refused keys were set.
+ */
+export type KeySource = "settings" | "profile";
 
 /**
  * The event channels of ADR-0017 §4.
@@ -1201,7 +1304,8 @@ export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in
  */
 export type CompileReport = { 
 /**
- * Whether a Score was produced. When `false`, the previous Score stays loaded.
+ * Whether the spec compiled. When `false`, the previous Score stays loaded. A spec that
+ * plays a stream is `ok` with no `score` until the stream has rows to compile.
  */
 ok: boolean, 
 /**
@@ -1304,7 +1408,8 @@ endS: number, };
 
 /**
  * Where a seek may go while playback is live (B06-T06): the band behind the newest data
- * that the transport keeps the playhead in. A seek outside it is moved back to it.
+ * that the transport keeps the playhead in. A seek outside it is moved back to it. While the
+ * playhead catches up from further behind, the band starts at the playhead.
  */
 export type LiveBand = { 
 /**
@@ -1334,7 +1439,9 @@ positionS: number,
  */
 durationS: number, 
 /**
- * The speed.
+ * The speed. While live, the app core changes it by itself for a short time to stay near
+ * the newest data without leaving any out: 1.5 while the playhead is more than 4 s
+ * behind, 0.5 while it is nearly at the end (proposals).
  */
 speed: number, 
 /**
@@ -1359,6 +1466,17 @@ live: boolean,
  * (additive, approved by the coordinator on 2026-11-28).
  */
 liveBand: LiveBand | null, 
+/**
+ * The ID of the stream listened to; `None` unless `live`. Added in protocol 1, as
+ * `liveWaiting` ("Listen live"; additive, approved by the coordinator on 2026-12-26).
+ */
+liveStream: string | null, 
+/**
+ * While live, whether no window has come yet, so there is nothing to hear and `loaded`
+ * is `false`. With `status` `playing` the sound starts by itself when the first one
+ * comes; Pause, Stop and Stop all audio cancel that (A11Y-15).
+ */
+liveWaiting: boolean, 
 /**
  * Underruns the output reported since the session started (PB-02, PB-11).
  */
@@ -1493,7 +1611,7 @@ export type CursorPathItem = {
 level: PathLevel, 
 /**
  * A data name, shown as it is: the dataset's file name, a series' track or field, a
- * segment's span or a point's x.
+ * segment's span or a point's x. Dates and instants are worded as in announcements.
  */
 label: string, };
 
@@ -1985,7 +2103,7 @@ available: boolean, };
 /**
  * Why a linked dataset could not be verified against its project (RFC-0008 §6).
  */
-export type RelinkReason = "olderBuild" | "changed";
+export type RelinkReason = "olderBuild" | "changed" | "readDifferently" | "unchanged";
 
 /**
  * A raster calibration as the dialog enters it (C02-T10): the spec's
@@ -2630,9 +2748,18 @@ id: string,
  */
 transport: string, 
 /**
- * What it connects to: a URL, a port, or a file name.
+ * What it connects to: a URL without its user name, password and query, a port, or a
+ * file name. It is shown, spoken and saved with a project, and a query can hold a
+ * token (AGENTS rule 9; since 2026-12-26 for the query). The consent prompt's offer
+ * still shows the query: there the user checks what will be opened.
  */
 target: string, 
+/**
+ * The MQTT topic, if any: two streams of one broker differ only by it. Added in
+ * protocol 1, as `playable` and `quiet` (additive, approved by the coordinator on
+ * 2026-12-26).
+ */
+topic: string | null, 
 /**
  * The connection.
  */
@@ -2646,14 +2773,119 @@ notices: StreamNotices,
  */
 received: number, 
 /**
- * Messages dropped because they did not fit the schema.
+ * Messages dropped because they did not fit the schema, and lines that could not be
+ * read.
  */
-invalid: number, };
+invalid: number, 
+/**
+ * Rows kept although something in them did not fit a followed file's columns: a value
+ * is missing, a short row was filled up or extra fields were left out. Added in
+ * protocol 1 (additive, approved by the coordinator on 2026-12-26).
+ */
+repaired: number, 
+/**
+ * Whether the session's spec plays this stream, so `live_start` can start with no
+ * setup: its source is a stream with this transport, target and topic, and its pace
+ * has a fixed place for new rows.
+ */
+playable: boolean, 
+/**
+ * Whether it is connected but no row has come for a while: three times the usual gap
+ * between its rows, from 10 seconds to 5 minutes (a proposal), or 10 seconds while that
+ * gap is not known. Never while it is paused or its connection is
+ * lost: `connection` says that.
+ */
+quiet: boolean, };
 
 /**
  * Where a stream's connection is.
  */
 export type StreamConnection = "connecting" | "connected" | "paused" | "reconnecting" | "stopped";
+
+/**
+ * What a stream's rows hold (`stream_fields`), from the rows kept now.
+ */
+export type StreamFieldsInfo = { 
+/**
+ * The stream's ID.
+ */
+id: string, 
+/**
+ * The rows kept now; 0 until the first one has come.
+ */
+rows: number, 
+/**
+ * How many rows come each second, over the time they have been coming; `None` until
+ * that can be measured. The spec's pace follows it for a stream without a time field.
+ */
+rowsPerS: number | null, 
+/**
+ * The fields, in the order of the stream's columns; empty until the first row.
+ */
+fields: Array<StreamFieldInfo>, 
+/**
+ * What the setup starts with. `None` when no field has numbers, and until rows have
+ * come long enough to tell how fast and which field is the time: about 2 seconds, at
+ * most 10 after the first row. A setup that fills its fields once waits for it.
+ */
+suggested: LiveSound | null, };
+
+/**
+ * A field of a stream's rows.
+ */
+export type StreamFieldInfo = { 
+/**
+ * Its name.
+ */
+name: string, 
+/**
+ * What it holds. Only numbers can be heard.
+ */
+kind: StreamFieldKind, 
+/**
+ * Its smallest and largest finite value so far; `None` for a field without one.
+ */
+range: [number, number] | null, 
+/**
+ * The lowest and highest value to start with when this field is heard: `range`,
+ * rounded outwards, and never empty. `None` when `range` is.
+ */
+domain: [number, number] | null, 
+/**
+ * Whether it can be the time: numbers in seconds that only rise, about one for each
+ * second in which rows come. Milliseconds and dates as text cannot: the spec's
+ * `window` reads numbers as seconds.
+ */
+time: boolean, };
+
+/**
+ * What a field of a stream holds.
+ */
+export type StreamFieldKind = "number" | "text" | "boolean";
+
+/**
+ * What to hear of a stream (`spec_live`).
+ */
+export type LiveSound = { 
+/**
+ * The field to hear, as pitch.
+ */
+y: string, 
+/**
+ * The field with the time in seconds; `None` plays the rows as they arrive, at the
+ * rate they have been coming.
+ */
+time: string | null, 
+/**
+ * The lowest and highest value, as numbers. It is always written into the spec, so a
+ * value keeps its pitch from one window to the next. Values outside sound at the
+ * nearest end.
+ */
+domain: [number, number], 
+/**
+ * Whether unusual values also chime (the `outliers` detector).
+ */
+events: boolean, };
 
 /**
  * What happens to a stream's notices (A11Y-16).

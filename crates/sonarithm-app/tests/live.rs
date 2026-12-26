@@ -120,11 +120,11 @@ fn fr_005_a_stream_plays_live_past_every_window_end() {
         .filter(|e| matches!(e, Event::PlaybackFinished { .. }))
         .count();
     assert_eq!(finished, 0);
-    // Leaving live mode pauses on the last window.
+    // Leaving live mode unloads the last window ("Listen live", 2026-12-26).
     let stopped = h.ok(&json!({ "command": "live_stop" }));
     assert_eq!(
         (stopped["live"].clone(), stopped["status"].clone()),
-        (json!(false), json!("paused"))
+        (json!(false), json!("stopped"))
     );
     assert!(stopped["xruns"].is_u64(), "{stopped}");
 }

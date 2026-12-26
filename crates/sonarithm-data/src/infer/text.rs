@@ -8,7 +8,8 @@
 //! dates; numbers use the same one). Values that do not fit become missing, and the
 //! [`ColumnReport`] counts them so the source can say so. Parsing is locale-independent:
 //! `.` is the decimal separator unless [`TextOptions::decimal_comma`] is set (10 §2,
-//! opt-in).
+//! opt-in). Where a comma may be either ([`TextOptions::unsettled_commas`]), a column that
+//! does not settle it stays text (F-254).
 
 use std::sync::Arc;
 
@@ -48,6 +49,10 @@ const MICROS_PER_DAY: i64 = 86_400_000_000;
 pub(crate) struct TextOptions {
     /// Read `,` as the decimal separator and `.` or a space as the thousands separator.
     pub(crate) decimal_comma: bool,
+    /// Without `decimal_comma`: a comma may still be a decimal sign, because the source
+    /// does not separate its fields by commas and nothing was declared. `1,234` is then a
+    /// number only in a column that shows what its commas mean.
+    pub(crate) unsettled_commas: bool,
     /// A `strftime`-style format for dates or date-times that are not ISO-8601, such as
     /// `%d.%m.%Y`. It applies to every column.
     pub(crate) date_format: Option<String>,
@@ -82,6 +87,19 @@ pub(crate) enum DateOrder {
     MonthFirst,
 }
 
+/// What the commas in numbers mean, when [`TextOptions::unsettled_commas`] asks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Commas {
+    /// Nothing to tell: no commas, or nobody asked.
+    #[default]
+    None,
+    /// `1,234` may be 1234 or 1.234.
+    Unsettled,
+    /// They separate thousands: `1,234,567`, `1,234.5`, or another number with a decimal
+    /// point.
+    Thousands,
+}
+
 /// One value, classified on its own.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Cell {
@@ -111,6 +129,17 @@ struct Decor {
     currency: Option<char>,
     percent: bool,
     leading_zero: bool,
+    commas: Commas,
+}
+
+impl Cell {
+    /// What the value shows about commas.
+    const fn commas(self) -> Commas {
+        match self {
+            Self::Int(_, decor) | Self::Float(_, decor) => decor.commas,
+            _ => Commas::None,
+        }
+    }
 }
 
 /// What inference found in a column, for diagnostics.
@@ -132,6 +161,9 @@ pub(crate) struct ColumnReport {
     pub(crate) unit: Option<String>,
     /// Numeric dates whose order could not be decided, so the column stayed text.
     pub(crate) ambiguous_dates: bool,
+    /// The first row with a number such as `1,234` in a column that does not show whether
+    /// that is 1234 or 1.234, so the column stayed text (F-254).
+    pub(crate) unsettled_commas: Option<u64>,
     /// The order chosen for numeric dates.
     pub(crate) date_order: Option<DateOrder>,
 }
@@ -145,17 +177,30 @@ where
     I: Iterator<Item = &'a str> + Clone,
 {
     let mut stats = Stats::default();
-    for value in values.clone() {
-        stats.add(classify(value, options));
+    let mut unsettled = None;
+    for (row, value) in (0_u64..).zip(values.clone()) {
+        let cell = classify(value, options);
+        if cell.commas() == Commas::Unsettled {
+            unsettled.get_or_insert(row);
+        }
+        stats.add(cell);
     }
-    let (storage, order) = stats.choose();
+    let (mut storage, order) = stats.choose();
+    let unsettled = unsettled.filter(|_| stats.commas() == Commas::Unsettled);
+    if unsettled.is_some() {
+        storage = Storage::Text;
+    }
     let mut report = ColumnReport {
         values: stats.values,
         nan: stats.nan,
         errors: stats.errors,
-        ambiguous_dates: order.is_none() && stats.numeric_dates > 0 && storage == Storage::Text,
+        ambiguous_dates: order.is_none()
+            && stats.numeric_dates > 0
+            && storage == Storage::Text
+            && unsettled.is_none(),
         date_order: order,
-        unit: stats.unit(),
+        unit: stats.unit().filter(|_| unsettled.is_none()),
+        unsettled_commas: unsettled,
         ..ColumnReport::default()
     };
     if storage == Storage::Text {
@@ -166,7 +211,9 @@ where
     (array, storage, report)
 }
 
-/// The storage type a sample of values suggests, without building an array.
+/// The storage type a sample of values suggests, without building an array. A column whose
+/// commas are unsettled counts as numbers here: its values are not words, whatever they
+/// are worth ([`commas_of`]).
 pub(crate) fn storage_of<'a>(
     values: impl Iterator<Item = &'a str>,
     options: &TextOptions,
@@ -176,6 +223,51 @@ pub(crate) fn storage_of<'a>(
         stats.add(classify(value, options));
     }
     stats.choose().0
+}
+
+/// What a sample of values shows about the commas in their column.
+pub(crate) fn commas_of<'a>(
+    values: impl Iterator<Item = &'a str>,
+    options: &TextOptions,
+) -> Commas {
+    let mut stats = Stats::default();
+    for value in values {
+        stats.add(classify(value, options));
+    }
+    stats.commas()
+}
+
+/// Whether `value` is a number such as `1,234` that may be 1234 or 1.234.
+pub(crate) fn is_unsettled(value: &str, options: &TextOptions) -> bool {
+    options.unsettled_commas
+        && value.contains(',')
+        && classify(value, options).commas() == Commas::Unsettled
+}
+
+/// One value on its own, for a stream, which cannot see the whole column.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Scalar {
+    /// Blank, or written as missing, not a number or a spreadsheet error.
+    Missing,
+    /// A finite number, without its currency symbol or percent sign.
+    Number(f64),
+    /// `true` or `false`.
+    Boolean(bool),
+    /// Anything else: text, a date, an infinite number.
+    Other,
+}
+
+/// Reads one value by the rules of a typed column.
+pub(crate) fn scalar(value: &str, options: &TextOptions) -> Scalar {
+    match classify(value, options) {
+        Cell::Null | Cell::NaN | Cell::Error => Scalar::Missing,
+        Cell::Bool(boolean) => Scalar::Boolean(boolean),
+        // i64 → f64 rounds to nearest above 2^53, as every reader does.
+        #[expect(clippy::cast_precision_loss, reason = "documented rounding")]
+        Cell::Int(int, _) => Scalar::Number(int as f64),
+        Cell::Float(float, _) if float.is_finite() => Scalar::Number(float),
+        _ => Scalar::Other,
+    }
 }
 
 /// Classifies a header candidate: whether the value would parse as `storage`.
@@ -217,6 +309,10 @@ struct Stats {
     currency: Option<char>,
     currency_count: u64,
     mixed_currency: bool,
+    /// Numbers whose comma may be either.
+    unsettled: u64,
+    /// Numbers that show that a comma separates thousands.
+    thousands: u64,
 }
 
 impl Stats {
@@ -253,6 +349,11 @@ impl Stats {
     fn decor(&mut self, decor: Decor) {
         self.leading_zeros += u64::from(decor.leading_zero);
         self.percent += u64::from(decor.percent);
+        match decor.commas {
+            Commas::None => {}
+            Commas::Unsettled => self.unsettled += 1,
+            Commas::Thousands => self.thousands += 1,
+        }
         if let Some(symbol) = decor.currency {
             self.currency_count += 1;
             match self.currency {
@@ -260,6 +361,18 @@ impl Stats {
                 Some(seen) if seen != symbol => self.mixed_currency = true,
                 Some(_) => {}
             }
+        }
+    }
+
+    /// What the column's numbers show about its commas. One number that settles it is
+    /// enough. A column that is not one of numbers has nothing to settle.
+    fn commas(&self) -> Commas {
+        if self.thousands > 0 {
+            Commas::Thousands
+        } else if self.unsettled > 0 && self.share(self.ints + self.floats) {
+            Commas::Unsettled
+        } else {
+            Commas::None
         }
     }
 
@@ -349,7 +462,7 @@ fn classify(raw: &str, options: &TextOptions) -> Cell {
     if value.eq_ignore_ascii_case("false") {
         return Cell::Bool(false);
     }
-    if let Some(cell) = number(value, options.decimal_comma) {
+    if let Some(cell) = number(value, options) {
         return cell;
     }
     if let Some(format) = &options.date_format {
@@ -362,7 +475,7 @@ fn classify(raw: &str, options: &TextOptions) -> Cell {
 
 /// Parses a number with optional sign, accounting parentheses, currency, percent and
 /// thousands separators.
-fn number(value: &str, decimal_comma: bool) -> Option<Cell> {
+fn number(value: &str, options: &TextOptions) -> Option<Cell> {
     let first = value.chars().next()?;
     if !(first.is_ascii_digit()
         || matches!(first, '+' | '-' | '.' | ',' | '(')
@@ -411,7 +524,10 @@ fn number(value: &str, decimal_comma: bool) -> Option<Cell> {
         };
         return Some(Cell::Float(infinity, decor));
     }
-    let (canonical, is_float) = canonical_number(rest, decimal_comma)?;
+    let (canonical, is_float) = canonical_number(rest, options.decimal_comma)?;
+    if options.unsettled_commas {
+        decor.commas = commas(rest);
+    }
     decor.leading_zero = !is_float && canonical.len() > 1 && canonical.starts_with('0');
     if !is_float && let Ok(magnitude) = canonical.parse::<u64>() {
         let int = if negative {
@@ -425,6 +541,19 @@ fn number(value: &str, decimal_comma: bool) -> Option<Cell> {
     }
     let float: f64 = canonical.parse().ok()?;
     Some(Cell::Float(if negative { -float } else { float }, decor))
+}
+
+/// What a well-formed number shows about commas, read with `.` as the decimal point.
+fn commas(number: &str) -> Commas {
+    let mantissa = number.split(['e', 'E']).next().unwrap_or(number);
+    if mantissa.contains('.') {
+        return Commas::Thousands;
+    }
+    match mantissa.bytes().filter(|&byte| byte == b',').count() {
+        0 => Commas::None,
+        1 => Commas::Unsettled,
+        _ => Commas::Thousands,
+    }
 }
 
 /// The digits of a number without grouping separators, with `.` as the decimal point, and
@@ -809,6 +938,47 @@ mod tests {
     }
 
     #[test]
+    fn f_254_commas_that_nothing_settles_keep_the_column_as_text() {
+        let options = TextOptions {
+            unsettled_commas: true,
+            ..TextOptions::default()
+        };
+        let read = |values: &[&str]| infer_column(values.iter().copied(), &options);
+        for values in [
+            &["950", "1,234"][..],
+            &["-1,234", "2,500"],
+            &["1,234 %", "2,500 %"],
+            &["€1,234", "€2,500"],
+            &["1,234e2", "5"],
+            // A thousand separator cannot follow a zero, but no point settles it either.
+            &["0,123", "1,234"],
+        ] {
+            let (array, storage, report) = read(values);
+            assert_eq!(storage, Storage::Text, "{values:?}");
+            assert_eq!(array.as_string::<i32>().value(1), values[1]);
+            let row = u64::from(!values[0].contains(','));
+            assert_eq!(report.unsettled_commas, Some(row), "{values:?}");
+            assert_eq!((report.unparsed, report.unit), (0, None));
+        }
+        // One value that settles it is enough.
+        let (array, storage, report) = read(&["1,234,567", "1,234"]);
+        assert_eq!((storage, report.unsettled_commas), (Storage::Int, None));
+        assert_eq!(array.as_primitive::<Int64Type>().value(1), 1234);
+        for values in [["1,234.5", "1,234"], ["12.5", "1,234"]] {
+            let (array, storage, report) = read(&values);
+            assert_eq!((storage, report.unsettled_commas), (Storage::Float, None));
+            assert_eq!(array.as_primitive::<Float64Type>().values()[1..], [1234.0]);
+        }
+        // Words, and a comma that can only be a decimal one, are text as before.
+        for values in [["a", "1,234"], ["21,5", "1,234"]] {
+            let (_, storage, report) = read(&values);
+            assert_eq!((storage, report.unsettled_commas), (Storage::Text, None));
+        }
+        // Where commas separate the fields, a quoted one separates thousands.
+        assert_eq!(infer(&["950", "1,234"]).1, Storage::Int);
+    }
+
+    #[test]
     fn leading_zeros_keep_identifiers_as_text() {
         let (array, storage, _) = infer(&["007", "012", "100"]);
         assert_eq!(storage, Storage::Text);
@@ -921,7 +1091,14 @@ mod tests {
         #[test]
         fn classification_never_panics(text in "\\PC{0,24}") {
             let _ = classify(&text, &TextOptions::default());
-            let _ = classify(&text, &TextOptions { decimal_comma: true, date_format: Some("%d/%m/%Y".into()) });
+            for (decimal_comma, unsettled_commas) in [(true, false), (false, true)] {
+                let options = TextOptions {
+                    decimal_comma,
+                    unsettled_commas,
+                    date_format: Some("%d/%m/%Y".into()),
+                };
+                let _ = classify(&text, &options);
+            }
         }
     }
 }

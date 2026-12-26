@@ -79,6 +79,8 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("date", "6")
         .text("time", "7")
         .text("field", "8")
+        // Columns whose numbers could be read two ways (F-254).
+        .number("more", 2.0)
         .text("series", "9")
         .text("range", "10")
         .number("low", 400.0)
@@ -88,10 +90,17 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("ticks", "yes")
         .text("reference", "yes")
         .text("name", "11")
+        // The open data (B05-T09): a list of file names.
+        .text("names", "29")
+        .text("current", "yes")
+        .text("saved", "yes")
         .text("state", "on")
         .text("side", "above")
         .text("stream", "13")
         .text("event", "14")
+        .text("problem", "17")
+        .text("before", "yes")
+        .text("lifted", "yes")
         .text("condition", "15")
         .text("device", "16")
         .text("paused", "yes")
@@ -151,6 +160,9 @@ fn sample_args(style: UnitStyle) -> Args {
         // Choose what to hear: whether it replaces a spec.
         .text("replaces", "yes")
         .text("restored", "yes")
+        // Notices about the settings: the command names come from the catalogue.
+        .text("kept", "yes")
+        .text("commands", "32")
 }
 
 #[test]

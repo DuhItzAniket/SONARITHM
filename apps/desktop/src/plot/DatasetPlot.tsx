@@ -4,7 +4,7 @@
 import type { Client, CursorState, DatasetSummary } from "@sonarithm/ipc";
 import { isValid, readView } from "@sonarithm/ipc";
 import { Button, Toolbar } from "@sonarithm/ui";
-import type { PlotCursor } from "@sonarithm/viz";
+import type { PlotCursor, PlotSeries } from "@sonarithm/viz";
 import { Plot } from "@sonarithm/viz";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -12,7 +12,11 @@ import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useCommand } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import { headingOf } from "../table/paging.ts";
+import type { PlayheadSource } from "../transport/playhead.ts";
 import { axesOf, nearest } from "./axes.ts";
+import type { XKind } from "./calendar.ts";
+import { parseX, ticksOf, xKindOf, xText } from "./calendar.ts";
+import { usePlayheadPath } from "./usePlayheadPath.ts";
 import type { Range } from "./zoom.ts";
 import { isFull, pan, zoom } from "./zoom.ts";
 import styles from "./plot.module.css";
@@ -54,6 +58,10 @@ function valueAt(
  * keyboard (Ctrl+Plus, Ctrl+Minus, Ctrl+0) and the palette. Zooming centres on the cursor
  * when it is in view. The shown range is visible text, and announced politely when it
  * changes.
+ *
+ * The playhead (B04-T04) stands at the x value that is heard. The app core says which that
+ * is, and when it cannot, because these data are not what plays, there is none. It is not
+ * announced: Pause and the readout say where playback is.
  */
 export function DatasetPlot({
   client,
@@ -61,6 +69,8 @@ export function DatasetPlot({
   cursor,
   highlight,
   announcer,
+  playhead,
+  heard,
 }: {
   readonly client: Client;
   readonly dataset: DatasetSummary;
@@ -68,9 +78,18 @@ export function DatasetPlot({
   /** Show the cursor's crosshair: the effective visual modality (V, B03-T09). */
   readonly highlight: boolean;
   readonly announcer: RoutedAnnouncer;
+  readonly playhead: PlayheadSource;
+  /** Names what is heard: a new value means that the data play at other times. */
+  readonly heard: string;
 }) {
   const t = useLocalizer();
   const axes = useMemo(() => axesOf(dataset), [dataset]);
+  // Dates, instants and years are worded as such, never as the numbers they are kept as.
+  const xKind = useMemo<XKind>(
+    () => (axes === null ? { kind: "number" } : xKindOf(axes.x)),
+    [axes],
+  );
+  const ticks = useMemo(() => ticksOf(t.locale, xKind), [t, xKind]);
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [tile, setTile] = useState<Tile | null>(null);
@@ -165,10 +184,12 @@ export function DatasetPlot({
         (buffer) => {
           if (!live) return;
           const view = readView(buffer);
-          const x = valueAt(
-            view.columns.find((c) => c.name === axes.x.name),
-            0,
-          );
+          const column = view.columns.find((c) => c.name === axes.x.name);
+          // The table writes a date as text; the plot has it as a number.
+          const x =
+            column?.dataType === "utf8"
+              ? parseX(xKind, column.values[0] ?? "")
+              : valueAt(column, 0);
           const y = valueAt(
             view.columns.find((c) => c.name === axes.y.name),
             0,
@@ -182,7 +203,32 @@ export function DatasetPlot({
     return () => {
       live = false;
     };
-  }, [client, dataset, axes, cursorRow, index, tile, fetched]);
+  }, [client, dataset, axes, xKind, cursorRow, index, tile, fetched]);
+
+  const wanted = useMemo(
+    () =>
+      axes === null || width === 0
+        ? null
+        : {
+            dataset,
+            x: axes.x.name,
+            y: axes.y.name,
+            range: view,
+            pxWidth: width,
+          },
+    [dataset, axes, view, width],
+  );
+  const path = usePlayheadPath(client, wanted, heard);
+  const head = useMemo(
+    () => (path === null ? null : { ...playhead, path }),
+    [playhead, path],
+  );
+  // The same object while the data are the same: a new one draws the whole plot again.
+  const label = axes === null ? "" : headingOf(t, axes.y);
+  const series = useMemo<readonly PlotSeries[]>(
+    () => (tile === null ? [] : [{ label, values: tile.y }]),
+    [tile, label],
+  );
 
   const point: PlotCursor | null =
     cursorRow === null || tile === null
@@ -201,8 +247,8 @@ export function DatasetPlot({
     announcer.announce({
       text: t.format("ui-plot-range", {
         field: headingOf(t, axes.x),
-        from: { number: next.min, maximumFractionDigits: 3 },
-        to: { number: next.max, maximumFractionDigits: 3 },
+        from: xText(t, xKind, next.min),
+        to: xText(t, xKind, next.max),
       }),
       assertive: false,
       // Each zoom or pan step replaces the last in the history (keyboard §9.1).
@@ -235,7 +281,6 @@ export function DatasetPlot({
   if (axes === null) {
     return <p className={styles.status}>{t.format("ui-plot-no-fields")}</p>;
   }
-  const label = headingOf(t, axes.y);
   const whole = view === null;
   return (
     <div ref={box} className={styles.plot}>
@@ -271,8 +316,8 @@ export function DatasetPlot({
           <p className={styles.status} data-plot-range="">
             {t.format("ui-plot-range", {
               field: headingOf(t, axes.x),
-              from: { number: shown.min, maximumFractionDigits: 3 },
-              to: { number: shown.max, maximumFractionDigits: 3 },
+              from: xText(t, xKind, shown.min),
+              to: xText(t, xKind, shown.max),
             })}
           </p>
         )}
@@ -292,9 +337,11 @@ export function DatasetPlot({
             }),
           }}
           x={tile.x}
-          series={[{ label, values: tile.y }]}
+          xTicks={ticks}
+          series={series}
           height={HEIGHT}
           cursor={highlight ? point : null}
+          playhead={highlight ? head : null}
           onZoom={show}
           onPick={(value) => {
             const at = nearest(tile.x, value);

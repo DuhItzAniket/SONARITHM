@@ -13,6 +13,17 @@ stream-disconnected = { $stream } disconnected, reconnecting
 stream-error = { $stream } error: { $detail }
 stream-alarm = Alarm: { $stream }, { $detail }
 stream-event = { $stream }: { $detail }
+# The $detail of stream-error when a followed file now has other columns, said once.
+stream-columns-changed = the file's columns have changed. Connect to it again to use the new ones.
+# The $detail of stream-error when a followed file holds numbers such as 1,234, said once.
+# $field is the first such column and $more how many others there are. 1,234 and 1.234 are
+# examples of what the file holds: they stay as they are in every language.
+stream-unsettled-numbers =
+    { $more ->
+        [0] numbers in { $field }
+        [one] numbers in { $field } and one more column
+       *[other] numbers in { $field } and { $more } more columns
+    } such as 1,234 could mean 1234 or 1.234, so they are not used. Have them written as 1234 or 1.234, then connect again.
 
 ## A summary of several events of one kind within $seconds seconds. $kind selects the
 ## kind: threshold, anomaly, connected, disconnected, error or alarm.
@@ -45,4 +56,34 @@ stream-summary = { $stream }: { $count } { $kind ->
     } in { $seconds ->
         [one] { $seconds } second
        *[other] { $seconds } seconds
+    }
+
+## Listening to a live stream (ADR-0017 "Listen live"). $stream is its name.
+
+# Listening has started and no data has come yet.
+stream-live-waiting = Waiting for data from { $stream }.
+# Said just before the first sound, which waits for it. $seconds is how far the sound is
+# behind the newest data; $lifted is whether filters were on, which listening turns off.
+stream-live-started =
+    { $lifted ->
+        [yes]
+            Listening live to { $stream }, about { $seconds ->
+                [one] { $seconds } second
+               *[other] { $seconds } seconds
+            } behind. Filters are off.
+       *[no]
+            Listening live to { $stream }, about { $seconds ->
+                [one] { $seconds } second
+               *[other] { $seconds } seconds
+            } behind.
+    }
+stream-live-stopped = Stopped listening to { $stream }.
+# Once each time data stops coming while the stream is connected.
+stream-live-quiet = No new data from { $stream }.
+# The newest data cannot be played. $problem says why in a sentence; $before is whether
+# sound from before goes on.
+stream-live-failed =
+    { $before ->
+        [yes] Live sound: { $problem } Playing what came before.
+       *[no] Live sound: { $problem }
     }

@@ -1046,6 +1046,67 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-313 · Live sound skipped about two seconds of data for good after any delay of more than two seconds
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved on `live-tests-macos`
+- **Statement:** when the playhead was more than 4 s behind the newest data it jumped to 2 s behind, and the rows between were never heard, without a word. One stop of 2.3 s of the output or of the app's control thread, or of 3 s of the compiling thread, was enough, and so was an output clock 1.2 times too slow. A sensor that sends its rows in bursts more than about 4 s apart lost some of each burst, on an idle machine too: of 30 rows every 6 s, 21 to 25 were never heard. The first row after a gap was lost too when the last sound rang on past its time. A window that the engine refused because two swaps were waiting was dropped, so a slow sensor's row could be lost. In the other direction, a playhead nearly at the end jumped back and played up to 1.5 s twice.
+- **Fix:** the playhead passes over silence only, and otherwise plays 1.5 times as fast until it has caught up, or at half speed when it is nearly at the end (INFER). A refused window is tried again.
+- **Evidence:** two tests that failed on a macOS runner whose silent output has no real-time priority. On Windows the same two failures came from stalls put in on purpose: a 4 s stop of the control thread, or an output clock 4 times too slow, lost rows in both tests. Tests: `listen_live_a_burst_of_rows_is_heard_row_by_row`, `listen_live_a_stall_of_the_control_thread_loses_nothing`, `listen_live_a_stall_of_the_output_loses_nothing`. They read what the engine passed, not what a test happened to see.
+- **Limits:** the silent device only. A row is still lost when it leaves the window (30 s by default) before its turn: after a delay as long as the window, or, for a sensor with one row a minute, as long as the time between two rows.
+- **Evidence level / confidence:** EV-C / Strong for the cause, Moderate for the speeds, which nobody has heard
+- **Affects:** B06-T07, FR-005, PB-11, SDR-19
+- **Papers:** none
+
+### F-310 · A newly opened output was louder than the volume for up to 10 ms
+
+- **Date:** 2026-12-26 · **Phase:** B05 (affects A05, B01-T08) · **Type:** engineering (audio engine, hearing safety) · **Status:** resolved on `loud-start`
+- **Statement:** a new render graph started its master at 0 dB, and the volume was sent only after the device had opened. So the level glided down from 0 dB over the 10 ms of smoothing. In the real app at −60 dB, the first part of a live sound peaked at 0.011 and later parts at 0.0002, about 34 dB less; a file's first meter frame was about 7 dB above later ones. The start-up ramp of −20 dB kept it from being louder still. A stream rebuilt after a device loss, and sonification turned off, had the same gap by reading of the code.
+- **Fix:** the volume, the ducker and the bus levels are in the graph before the stream opens or is rebuilt. A change while it plays still glides.
+- **Evidence:** measured by B05 on Windows, debug build of next-batch 83940ca2, from the app's meter, one run each; nobody listened. Tests: `a11y_15_a_new_stream_starts_at_its_levels`, `a11y_15_a_rebuilt_stream_starts_at_its_levels`, `a11y_15_an_opened_output_starts_at_the_volume`, `a11y_15_a_new_graph_starts_at_its_volume_and_glides_after`.
+- **Evidence level / confidence:** EV-C / Moderate: one machine, meter readings
+- **Affects:** A11Y-15, A11Y-20, 06 §10
+- **Papers:** none
+
+### F-269 · A live stream that ran dry was never heard again, and a slow sensor was silent after its first row
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects A05, B06-T07) · **Type:** engineering (audio engine, live playback) · **Status:** resolved on `c05-live-core`
+- **Statement:** two faults in how the audio engine takes a new plan. (1) At the end of a plan it stops, and the next window was taken over stopped. So a stream that paused for longer than the 2 s the sound is behind stayed silent for good, while the transport said `playing`. (2) A seek past the end of the current plan was cut off at that end before the longer plan came in, so a sensor with one row a minute was always one row behind. Of five rows only the first was heard, with the spec the setup writes too.
+- **Fix:** a plan that ran out goes on in the next one unless it was paused or stopped, and a seek past the end is kept for the next plan.
+- **Correction of F-268:** its 113 stops at 12 tracks and 174 at 16 came mostly from (1). On the fixed engine the same runs, with a window of 10,000 s, gave none at 1, 8 and 12 tracks and 4 at 16, the longest 2.1 s. Median compiles were 115, 850, 1,287 and 1,736 ms.
+- **Evidence:** `a_plan_that_ran_out_goes_on_in_the_next_one`, `a_seek_past_the_end_goes_there_in_the_next_plan`, `listen_live_is_heard_again_after_a_gap` and the two `listen_live_a_slow_sensor_…` tests, all of which failed first; the stream soak with `--window 10000 --filled --mark tone --tracks N --detect`, one run of 60 s each on HW-01 with the null device.
+- **Evidence level / confidence:** EV-C / Moderate: constructed streams, silent device
+- **Affects:** FR-005, PB-11, 06 §4
+- **Papers:** none
+
+### F-268 · A live spec without a window keeps up with 8 tracks and breaks up with 12, and stops compiling after six hours of data
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved on `c05-live-core`: a default window of 30 s of sound, and a refusal of windows that no Score can hold. The counts of stops for 12 and 16 tracks are corrected in F-269
+- **Statement:** without `data.source.window` each live window holds every row kept, up to 100,000. With tones and the outlier detector the median compile took 106 ms for 1 track, 460 ms for 4, 866 ms for 8, 1,356 ms for 12 and 2,067 ms for 16. The playhead never stopped or jumped up to 8 tracks; in 60 s it did so 113 times at 12 tracks and 174 times at 16. With a window of 30 s, 16 tracks took 5.1 ms and it never did. Separately, a window of more than 6 hours of sound does not compile (`SNR-COMP-021`), so a sensor that sends one row a second would stop being heard after 6 hours.
+- **Evidence:** `cargo run -p sonarithm-app --example stream_soak --release -- --seconds 60 --rate 10 --window none --filled --mark tone --tracks N --detect` on HW-01, null device, no other compiler running. The 6-hour limit was seen in the compile of 100,000 rows at one a second, not by playing for 6 hours.
+- **Evidence level / confidence:** EV-C / Moderate: one machine, one run for each case
+- **Affects:** B06-T07, FR-005, PB-11
+- **Papers:** none
+
+### F-267 · The first fix of F-266 lost the last second or two before a sensor's restart
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved on `c05-live-core`
+- **Statement:** with F-266's fix, a window after the restart held only the new rows. Playback runs about 2 s behind the newest data, so what was still to be heard of the old rows was gone: 7 rows of a sensor with 5 rows a second. Old rows that came in the same second as the restart could be in no window at all.
+- **Fix:** when the clock starts again, the old rows are compiled once more, and that window stays before the new ones until the playhead has passed it.
+- **Evidence:** the tests `t_14_a_sensor_that_restarts_is_heard_row_by_row` (20 s) and `t_14_a_sensor_is_followed_for_a_minute`, which compare the rows the playhead passes with the rows written. The test of F-266 looked only at what was compiled, so it passed.
+- **Evidence level / confidence:** EV-C / Moderate: constructed streams, no real sensor
+- **Affects:** B06-T07, FR-005
+- **Papers:** none
+
+### F-266 · After a sensor restarts, a live stream's new data would have been silent until its clock caught up
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved on `c05-live-core`
+- **Statement:** a live window is sorted by the stream's time field. When a sensor restarts and counts from 0 again, its new rows sorted before the old ones, far behind the playhead, so they were unheard until the new clock had passed the old one's last value.
+- **Fix:** a time more than 5 seconds before the latest one starts a new clock. The rows since then follow the ones before on the timeline. The 5 seconds are a proposal (INFER).
+- **Evidence:** the test `listen_live_x_a_time_that_starts_again_plays_on`. Its first version passed on the old code, because the timeline did grow; it now checks that the newest row is at the end.
+- **Evidence level / confidence:** EV-C / Moderate: one constructed stream, no real sensor
+- **Affects:** B06-T07, FR-005
+- **Papers:** none
+
 ### F-265 · A configured alarm on a glide or an audification makes no sound and no text
 
 - **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** accessibility (monitoring) · **Status:** resolved on 2026-12-26 on `c05-glide-alarms`, confirmed by a run first: the alarm of a glide was only a landmark. An alarm whose detector was not in `analysis.detect` was silent too, and now warns (`SNR-SPEC-048`). Still silent: an alarm on an audification whose filter leaves gaps (C05-T13)
@@ -1581,6 +1642,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Date:** 2026-12-06 · **Phase:** B05-T07 · **Type:** engineering (performance, memory) · **Status:** new
 - **Statement:** The first PB-10 run on HW-01 (release build, WebView2 158.0.4370.61; 1,000,000-row CSV open; a 300 s hold reading a zoomed 2,000-pixel view each second; the smoke checks before it, including PB-08's 1M-point WebGL2 scene) peaked at 86.9 MB resident for the host process, which holds the app core and the dataset, and at 727.0 MB for the host and all its descendant processes. PB-10 counts the whole application (12 §8, decided 2026-12-06), so the run is over the 500 MB budget by that reading.
 - **Caveat:** On Windows each process's working set includes the shared pages it maps, and the total adds them per process, so pages shared between the WebView2 browser, GPU, utility and renderer processes are counted more than once: 727.0 MB is an upper bound on what the app costs the machine. Two-minute single-core fuzz runs ran alongside on the same machine; they are separate processes and not in the total. One run, not repeated.
+- **Caveat added 2026-12-26:** the sampler started PowerShell from the app, so PowerShell was one of the "descendant processes". Three runs of the same query took 69 to 70 MB of private memory and 84 to 92 MB of working set. How much of it is in the 727.0 MB is unknown, because that report lists no processes. Without it the run is still over 500 MB. The sampler now leaves out the process it starts, by its process ID.
 - **Decision (2026-12-06, coordinator under delegation):** PB-10 is judged on the sum of each process's private memory (private bytes on Windows, PSS on Linux), and the working-set total is reported beside it (12 §8). The sampler now reads both, and the private working set on Windows, from one CIM query, and the report lists the processes at the peak. Windows private bytes count committed private memory whether or not it is resident; the private working set is the resident part.
 - **Open:** the private-memory figure for this run (to measure); if it is still over 500 MB, what the web view holds: the PB-08 scene (`--skip-dense` leaves it out for comparison), typed arrays, retained views (the report now carries the web view's JavaScript heap where Chromium gives it); and the same run on WKWebView and WebKitGTK. Until then the measurement is evidence that the web view, not the app core, dominates memory.
 - **Evidence:** [the run's report](benchmarks/b05-pb10/pb10-hw01-2026-12-06.json); `apps/desktop/src-tauri/src/memory.rs` (how it is sampled).
@@ -1840,6 +1902,64 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong for what changed; Moderate for the cause (inferred from the before and after, not from cargo's source)
 - **Affects:** ADR-0034; supply-chain-and-licensing (lockfile policy)
 
+### F-253 · A followed file could give wrong values: a half-written line was read from its middle, and an empty cell moved the values after it
+
+- **Date:** 2026-12-26 · **Phase:** B06 (B06-T02's file tail and serial adapters) · **Type:** engineering (data integrity) · **Status:** fixed and tested
+- **Statement:** two faults in `sonarithm-stream` changed values without any sign. (1) Following starts at the end of the file. If the file ended in half a line, such as `4,4` of `4,40`, the rest of that line was read as a row of its own: `v0 = 0`. (2) Empty cells were dropped before the columns were counted, so `1,,3` gave `v0 = 1`, `v1 = 3`, and the third column's value was heard and shown as the second's. A serial port had the second fault too.
+- **Also found, without wrong values:** a line that is not UTF-8 made the reader reconnect at the same place for ever; a truncated file was not noticed, and its new lines were skipped after a reconnect; a line that could not be read was not counted; the header was never used, so columns were called `v0`, `v1`, …; and `v10` came before `v2`.
+- **How it was found:** by reading the code, by Lane U (the names, the empty cell and the order) and by maintenance (the rest), while preparing "Listen live". The existing tests used whole lines without empty cells.
+- **The fix:** a followed file starts at its last complete line, an empty cell between two delimiters is a missing value in its own column, and followed CSV files are read by the file importer's rules ([07](../architecture/07-engines.md)).
+- **Evidence:** `crates/sonarithm-stream/tests/adapters.rs::f_253_a_line_half_written_at_the_start_is_read_whole`, `…::f_253_an_empty_cell_moves_no_other_value`; `src/decode.rs::f_253_an_empty_cell_keeps_its_place`, written before the fix
+- **Evidence level / confidence:** EV-C / Strong (all three tests failed on the old code and passed with the fix, run by AXONOTE's lane on 2026-12-26)
+- **Affects:** B06-T02, FR-005, AGENTS.md rule 7; any live sound from a followed file or a serial port
+
+### F-254 · `1,234` in a file that is not separated by commas was read as 1234, although it is as likely 1.234
+
+- **Date:** 2026-12-26 · **Phase:** A04 (A04-T02's CSV reader), B06 · **Type:** engineering (data integrity) · **Status:** fixed and tested
+- **Statement:** without a declared decimal comma, a comma before exactly three digits is a thousands separator. In a file with semicolons, tabs or bars between the fields, the comma is often the decimal sign: spreadsheets write semicolons in countries that use a decimal comma. Such a value was then 1,000 times too large, with no diagnostic. A followed file had the same fault.
+- **How it was found:** the coordinator asked, while followed CSV files were being given the importer's rules, whether the importer warns about it. It did not.
+- **The fix:** in such a file, a column whose commas all have that form, with nothing in the column to settle it, stays text, with the warning `SNR-DATA-038`. `1,234,567`, `1,234.5` and `12.5` settle it. A numeric date that could be day-first or month-first already worked this way (`SNR-DATA-036`). Files separated by commas read as before.
+- **Still open:** a file without a header, with two columns and a decimal comma in every row (`10:00;21,5`), splits into two fields at the comma as evenly as at the semicolon. The comma wins the tie, so the second column is read as 5 (`sniff_delimiter`). A header without a comma prevents it. Also, a project that was saved with such a file linked, by a version with this fix, opens without saying `SNR-DATA-038` again, so a person who receives it is not told why the column is text. The coordinator decided to leave that for v0.4.0.
+- **Evidence:** `crates/sonarithm-data/src/source/csv.rs::f_254_a_comma_that_may_be_a_decimal_point_gives_no_number`, and the test of the same name in `src/source/csv/lines.rs`, written before the fix. Both fail on the old code (ab95cbb1) and pass with the fix (from 9e93bdfc on). The fuzz targets `csv_read` and `stream_line` found no crash (9e93bdfc). In the real app and on the command line (Windows, 9573900a, test files): the column stays text and the warning is said once; corrected numbers are read as 1.234; `decimalComma` gives 1.234 for `true` and 1234 for `false`; a project that an older build saved says why its linked file is unavailable
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** A04-T02, B06-T02, FR-001, AGENTS.md rule 7; any saved project that links such a file
+
+### F-255 · The options of a `file` source were read from the spec and then never used
+
+- **Date:** 2026-12-26 · **Phase:** A05 (the compiler's `file` source) · **Type:** engineering (integration gap) · **Status:** fixed and tested for CSV and TSV; open for the other formats and for `sheet`
+- **Statement:** a spec may give `data.source.options` (04 §3), and four messages tell the user to set one there (`decimalComma`, `dateFormat`, `header`, `encoding`). The compiler took `path` and `format` from the source and read every file with the default options, so the advice had no effect and a misspelt option was not reported. The tests of these options call the data layer directly.
+- **How it was found:** by checking that a person can act on the new `SNR-DATA-038`.
+- **The fix:** the compiler gives the options to the CSV reader. An option it does not know is an error (`SNR-DATA-006`) at `/data/source/options`.
+- **Still open:** `sheet`, and the options of JSON and spreadsheet sources, are ignored in the same way. A spec that names a worksheet plays the first one with data; only the information message `SNR-DATA-022` names the sheet that was read.
+- **Evidence:** `crates/sonarithm-compiler/tests/data.rs::f_255_the_options_of_a_csv_source_are_used`, written before the fix, fails on the old code (ab95cbb1) and passes with the fix (from 9e93bdfc on); `crates/sonarithm-compiler/src/data.rs::FileSource`. The command line of 9573900a uses `decimalComma` from a spec (Windows)
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** A05, FR-001; every message that names a source option
+
+### F-256 · A CSV or spreadsheet without a header lost its first row when that row had a decimal above whole numbers
+
+- **Date:** 2026-12-26 · **Phase:** A04 (A04-T02's header detection), B06 · **Type:** engineering (data integrity) · **Status:** fixed and tested
+- **Statement:** a first row counts as a header when one of its values does not fit the type of the column below it. A column of `4` and `5` is one of whole numbers, and `3.5` did not fit those. So `2026-12-26,ok,3.5` above `2026-12-27,ok,4` became the column names "2026-12-26", "ok" and "3.5". The first row was not data any more, and only the information message about the file's format said "first row is the header".
+- **How it was found:** AXONOTE's lane ran the tests of followed CSV files for the first time. A followed file learns its columns from as few as two lines, where this is likely. An opened file needs whole numbers in all of the first 100 rows below.
+- **The fix:** above whole numbers, any number is data. That already held for `1,2,3` above decimals.
+- **The other way round:** a header of decimals above whole numbers, such as `site,0.5,1.5` above `a,1,2`, is now read as data, as `site,1,2` was before. Nothing in the file tells the two apart; the CSV and spreadsheet option `header` does.
+- **Reach:** none of the 81 CSV and TSV files in the repository has such a first row. A saved project that links one opens with that data unavailable, because its table differs.
+- **Evidence:** `crates/sonarithm-data/src/source/csv/lines.rs::numbers_without_a_header_are_data_at_once`, which failed before the fix; `src/source/csv.rs::f_256_a_first_row_with_a_decimal_above_whole_numbers_is_data` for opened files, which passes
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** A04-T02, B06-T02, FR-001, AGENTS.md rule 7
+
+### F-257 · lychee asks a site that is down again for every place that cites it, one after another, so one dead site can hold the link check for longer than its time limit
+
+- **Date:** 2026-12-26 · **Phase:** maintenance (docs CI) · **Type:** engineering (CI) · **Status:** fix written, not yet run in CI
+- **Statement:** In the 25 latest `docs.yml` runs before the change, `docs / external-links` ended by itself 16 times, 15 of them within 5 minutes, and was stopped at its 15-minute limit 8 times, without any output; one was still queued. lychee 0.24.2 remembers a link that answered but not one that timed out, and it lets only one request at a time through for one address. So each place that cites a dead link waits for all of its attempts in turn. On a local server that never answers, 8 files citing one address took 32 requests and 64 s with a 2 s timeout and 3 retries.
+- **What fits it:** The run of 2026-12-11 took 720.6 s, and its only link that timed out in several places was cited 6 times: 6 × 4 attempts × 30 s = 720 s. The documentation cites `sonification.de` in 59 places, one page of it in 50. When that site refuses connections (10 s per attempt), that page alone needs 50 × 4 × 10 s, over half an hour. It did not answer from HW-01 on 2026-12-26.
+- **A second way to stall:** lychee doubles a pause of up to 30 s for a site on every 429 answer, and our policy accepts 429, so nothing shows it. On the local server, 60 links that all answered 429 were not done after 100 s. The documentation has 333 different github.com links, so GitHub's limit could do this too. No 429 from GitHub was seen from HW-01.
+- **Not known:** which site held the stopped runs. lychee prints nothing before its end, so their logs do not say. Other runs passed while two of them hung, so it depends on the runner too.
+- **The fix:** `external_links.py` gives lychee each address once (988 instead of 2,030), with one retry and 15 s per attempt, and stops it after 8 minutes. The report names the sites that had not answered, the sites that answered 429, and each place that cites a failed link.
+- **Measured:** 71 s for all 988 links with lychee alone and 109 s with the script (HW-01, home connection, 2026-12-26), with `sonification.de` not answering in the first run.
+- **Evidence:** the job logs of runs 48700406932 (720.6 s) and 51936182910 (stopped); lychee 0.24.2's `host.rs`, `cache.rs` and `website.rs`; `.github/scripts/external_links.py` and its tests
+- **Evidence level / confidence:** EV-C / Strong for how lychee waits (read in its source and reproduced); Moderate that this is what stopped the CI runs
+- **Affects:** `docs.yml`, `lychee.toml`, ci-cd
+
 ### F-290 · A function opened in the desktop app had no critical-point insights, because Quick spec never asked for them
 
 - **Date:** 2026-12-06 · **Phase:** C03 (C03-T08c) · **Type:** engineering (integration gap) · **Status:** resolved in the app core; people could not reach it until F-291
@@ -1848,6 +1968,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** a read of `origin/main` (`app/functions.rs`, `app/profiles.rs::spec_quick`, `compiler/pipeline.rs::detector_id`, `sonarithm/src/function.rs::function_spec`); `crates/sonarithm-app/tests/functions.rs::a11y_28_quick_spec_on_a_function_has_its_critical_points`; `tests/profiles.rs::c03_t08c_quick_spec_on_data_is_unchanged`.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
+
+### F-293 · The explorer answered a question with silence, and showed dates as day numbers
+
+- **Date:** 2026-12-26 · **Phase:** B03, B04 · **Type:** engineering (accessibility) · **Status:** resolved in the code; not yet checked in the built app
+- **Statement:** Found by driving the built app over a CSV with dates. (1) After a visit to a point, D and then "Maximum" said nothing. The cursor remembers its series on the dataset, but the verb behind the query works only inside one, so it refused. The refusal was worded as an earcon's text, which terse mode does not speak, and the reply still said `queued: true`. (2) The breadcrumb called 1 January 2026 "20454", while the announcement for the same point said "Jan 1". The plot's axis, its shown range and the range said after each zoom did the same, and "Go to x" asked for the day's number.
+- **Why it was missed:** the announcements were right, and they are what the tests check; the test host's x is a plain number of seconds, so no browser test ever showed a date.
+- **The fix:** a query looks at the node the cursor stands on, not at the series it remembers; a refused query is a response, spoken at both verbosities. One wording for dates: the app core's composer for the cursor's place, and `plot/calendar.ts` for the plot and for typing a date. The mock host has a file with dates.
+- **Trap:** the plot's tiles hold instants in the column's own unit (ms, µs or ns), while the navigation tree has seconds.
+- **Evidence:** `crates/engines/sonarithm-audaxis/tests/announce.rs::keyboard_7_every_query_answers_at_every_level`; `crates/sonarithm-app/tests/explorer_answers.rs`; `apps/desktop/test/calendar.test.ts`; `apps/desktop/e2e/plot.spec.ts` ("over dates")
+- **Evidence level / confidence:** EV-C / Strong for the fault (seen in the built app, cause read from the code); the Rust tests were written without being run
+- **Affects:** keyboard §4.2, §6, §7; A11Y-07, A11Y-11, A11Y-22
 
 ### F-292 · The global play key did nothing while a button had the focus
 
@@ -1953,4 +2084,67 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `crates/sonarithm/tests/soundfont.rs`; `bindings/python/tests/test_sonarithm.py`
 - **Evidence level / confidence:** EV-C / Strong (reproduced before the fix, tested after it)
 - **Affects:** C04-T04; ADR-0014 amendment 2026-12-26
+- **Papers:** none
+
+### F-286 · A settings file the app could not use was overwritten without a copy, and one from a newer version left speech impossible to turn off
+
+- **Date:** 2026-12-26 · **Phase:** B01-T08 (B01-T01 code) · **Type:** engineering (data loss, accessibility) · **Status:** fixed in the app core; the page does not show the notices yet
+- **Statement:** found while planning how to show the settings notices of F-239.
+  - **Lost settings.** A damaged `settings.json` was overwritten at the start when the last good copy was readable, and otherwise at the next save. A file with one unknown field or invalid value went to `settings.json.bak` at the next save and was overwritten there by the one after; each toggle in the chart explorer is a save. A file that another program had locked counted as damaged too.
+  - **Speech that could not be turned off.** With a file from a newer version, which is rightly never written to, every command that changes a setting failed, because it saved before it applied. That includes the speech, sonification, braille and visual toggles and the output device.
+  - **The cause.** Saving and applying were one step, and the tests looked at the store alone: they checked that a newer file is not overwritten, not what the user can still do.
+- **The fix:** a file that cannot be used is copied before it is replaced, one that cannot be read is left alone, and changes that cannot be saved apply for the session, which is said once
+- **Evidence:** tests in `crates/sonarithm-app/src/settings.rs` and `crates/sonarithm-app/tests/settings_notices.rs`, run on Windows. With saving put back before applying, `a11y_10_speech_turns_off_with_a_newer_file_on_disk` and two others fail with `SNR-APP-012` and `SNR-APP-010`. The lost settings were read in the code and not reproduced
+- **Evidence level / confidence:** EV-C / Strong for the speech toggle, Moderate for the lost settings
+- **Affects:** NFR-11; A11Y-10; ADR-0017 "Settings notices"
+- **Papers:** none
+
+### F-300 · A project file could carry a private dataset that nothing on screen had mentioned
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** engineering (privacy, accessibility) · **Status:** fixed in the UI; the core parts are F-302 and F-303
+- **Statement:**
+  - **What happened.** The session keeps every opened dataset, and a save with "Include the data" copies all of them into the project file. The workspace shows one dataset at a time. No view listed the others or could close them, and the save dialogs said "the data" without naming it. Someone who opened a private file, then another, and shared the project would have shared both unknowingly.
+  - **Why no test saw it.** `dataset_close` has a sender (the chart image dialog), so the reachability test (F-239) passed. A sender in one place does not mean a user can reach the action where they need it. The gap was found by asking what a user cannot do, not by asking which commands are unused.
+- **The fix:** the Project region lists every open dataset with Show and Close. Save as names each file, and the ones the spec does not use, which can be closed there
+- **Autosaves:** a close also writes a new autosave at once and deletes the session's older ones, so a crash does not bring back a file that was closed on purpose (RFC-0002 §15). Its tests fail without this step, and `f_300_a_closed_dataset_is_in_no_autosave` passed 50 of 50 runs on Windows
+- **Evidence:** `apps/desktop/e2e/open-data.spec.ts`, `apps/desktop/test/open-data.test.ts` (`f_300_*`)
+- **Evidence level / confidence:** EV-C / Strong for the cause (code read); the wording is not yet checked with screen-reader users
+- **Affects:** B05-T09; keyboard §5.7 and §5.14
+- **Papers:** none
+
+### F-301 · A choice made once kept copying new files into a project without a word
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** engineering (privacy, consent) · **Status:** fixed in the UI
+- **Statement:** RFC-0002 §15 asks how to store data only while a project has no choice. Once its data is included, that choice also covers data opened later, so a plain Save (Ctrl+S) copied a newly opened file into the project and said "saved". A choice about one file was used as consent for another
+- **The fix:** a plain Save asks, naming the new files, before it copies any of them for the first time. A new link or function is not asked about, but is named in the result: "It now links to: b.csv." The app core and the RFC are unchanged, because the UI sends the same `project_data_choice` as before
+- **Evidence:** `f_301_*` in `apps/desktop/e2e/open-data.spec.ts` and `apps/desktop/test/open-data.test.ts`
+- **Evidence level / confidence:** EV-C / Strong for the cause; whether one question per new file is too many is TODO(verify) with users
+- **Affects:** B05-T09; RFC-0002 §15 (behaviour of the desktop app only)
+- **Papers:** none
+
+### F-302 · After a dataset is closed and the project reopened, a newly opened file can take the ID of another
+
+- **Date:** 2026-12-26 · **Phase:** B05-T04 · **Type:** engineering (data integrity) · **Status:** fixed
+- **Statement:**
+  - **The cause.** `load_project` keeps each dataset's ID from the file but counts the next one from the number of datasets (`next_dataset`, `crates/sonarithm-app/src/app/projects.rs`). A project that holds only `d2`, because `d1` was closed, reopens with 2 as the next number, so the next file opened is `d2` as well.
+  - **The effect.** `open_datasets` maps IDs to data, and the later file replaces the earlier: the project's spec plays the new file's data. A save writes both to `data/d2.parquet`, so the earlier data is lost.
+  - **Reach.** It needs a gap in the IDs. Until now only a cancelled chart read left one; Close makes gaps common.
+  - **A second way in.** The IDs a spec names count too. A project whose only file was closed had no datasets, so the next file opened became `d1`, and the spec played it in place of the closed one.
+- **The fix:** the next number is above every number in use, in the IDs of the project's datasets (unavailable and unknown ones included), of those its specs read, and of its corrections. Numbers of 2^31 and more are not counted, so a crafted project cannot use up the 32-bit table IDs
+- **Not fixed:** a project file that already holds two datasets with one ID is still opened. No released build can have written one
+- **Evidence:** `f_302_*` in `crates/sonarithm-app/tests/project_ui.rs` and `src/app/projects.rs`. Another session built them on Windows: both tests in `project_ui.rs` fail without the fix and pass with it
+- **Evidence level / confidence:** EV-C / Strong (reproduced by the tests, then fixed)
+- **Affects:** B05-T04, B05-T09; RFC-0002 §15
+- **Papers:** none
+
+### F-303 · Closing a chart leaves its corrections in the project file, and Undo then claims to change it
+
+- **Date:** 2026-12-26 · **Phase:** C02-T06 · **Type:** engineering (privacy, wrong announcement) · **Status:** fixed
+- **Statement:**
+  - **Corrections stay.** `dataset_close` removes the dataset but not its member `annotations/corrections-<id>.json` in `project.reserved`. For a chart that came with an opened project, the next save writes the corrections and the calibration again, though the chart is gone.
+  - **Undo.** The history keeps the closed chart's corrections. `history_undo` finds no dataset for them, changes nothing, and still replies with the edit's label, so the UI says that a correction was undone.
+- **The fix:** `dataset_close` removes the member and that dataset's edits from both the undo and the redo stack. Each edit holds the whole state before and after it, so the others stay right in their order
+- **Evidence:** `f_303_*` in `crates/sonarithm-app/tests/corrections.rs` and `src/history.rs`. Another session built them on Windows: the tests in `corrections.rs` fail without their part of the fix and pass with it
+- **Evidence level / confidence:** EV-C / Strong (reproduced by the tests, then fixed)
+- **Affects:** C02-T06, B05-T09
 - **Papers:** none

@@ -13,6 +13,7 @@ import type { Announcer } from "../announcer/announcer.ts";
 import { useCommand, useCommandTable } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import { changeSettings, inTurn } from "../preferences/settings.ts";
+import type { XKind } from "../plot/calendar.ts";
 import type { ValueKind } from "./ValueDialog.tsx";
 import { ValueDialog } from "./ValueDialog.tsx";
 
@@ -79,11 +80,14 @@ export function ExplorerCommands({
   onEffective,
   onQueryMenu,
   onRefused,
+  x,
 }: {
   readonly client: Client | null;
   readonly announcer: Announcer;
   readonly onEffective: (settings: readonly EffectiveSetting[]) => void;
   readonly onQueryMenu: () => void;
+  /** What the chart's x values are, for typing one. */
+  readonly x: XKind;
   /** The app core refused to move or to say where the cursor is. */
   readonly onRefused: (error: unknown) => void;
 }) {
@@ -156,6 +160,7 @@ export function ExplorerCommands({
   return (
     <ValueDialog
       kind={dialog}
+      x={x}
       onClose={() => {
         setDialog(null);
       }}

@@ -31,6 +31,7 @@ ui-transport-nothing =
     { $reason ->
         [no-data] Nothing to play yet. Open a file first.
         [not-compiled] Nothing to play yet. Apply the spec in the Spec tab first.
+        [stream] This project plays a live stream. "Listen live" in the command palette starts it.
        *[no-spec] Nothing to play yet. Use "Choose what to hear" in the File menu.
     }
 # Scrubbing without a drag (B06-T06; A11Y-26): steps and a typed time.
@@ -255,6 +256,8 @@ ui-explorer-nothing =
     { $reason ->
         [no-data] Nothing to explore yet. Open a file first.
         [not-compiled] Nothing to explore yet. Apply the spec in the Spec tab first.
+        [stream] There is nothing to explore: this project plays a live stream.
+        [live] The explorer is not available while you listen live. Stop listening first.
         [other-data] The arrow keys explore the data that plays now, not { $name }. Choose what to hear to change that.
        *[no-spec] Nothing to explore yet. Choose what to hear first.
     }
@@ -262,6 +265,19 @@ ui-explorer-start = At the dataset
 ui-explorer-go-to = Go to an x value
 ui-explorer-go-to-value = X value
 ui-explorer-go-to-action = Go
+# On an x axis of dates or instants ($kind: `date` or `instant`), typed as a calendar has them.
+ui-explorer-date = Date
+ui-explorer-instant = Date and time
+ui-explorer-date-hint =
+    { $kind ->
+        [instant] Such as 2026-01-31 14:30. Without a time, midnight.
+       *[date] Such as 2026-01-31: the year, the month and the day.
+    }
+ui-explorer-date-invalid =
+    { $kind ->
+        [instant] This is not a date and time. Type it as 2026-01-31 14:30.
+       *[date] This is not a date. Type it as 2026-01-31.
+    }
 ui-explorer-find = Find a value
 ui-explorer-find-value = Value
 ui-explorer-find-action = Find
@@ -342,6 +358,35 @@ ui-gpu-restart-hint = Takes effect after a restart.
 ui-gpu-unavailable = Only Windows lets SONARITHM choose the GPU; this system makes its own choice.
 # Said and shown at start-up when the GPU setting could not be applied (B04-T02).
 ui-gpu-fallback = The high-performance GPU setting will apply after SONARITHM is fully closed and started again.
+
+## Notices about the settings (ADR-0017 "Settings notices"; F-239). One message for each
+## `kind` of a `SettingsNotice`: what was lost and what is used now. $kept is yes or no, and
+## $name is the kept copy's file name, never a path. That changes last only until the app
+## closes is said here, once, and not at each change.
+
+# The heading over the notices in the Status region, and the button that removes one.
+ui-settings-notices = Notices about your settings
+ui-dismiss = Dismiss
+ui-settings-restored =
+    { $kept ->
+        [yes] Your settings file was damaged. Your last good copy is in use, so your latest changes may be missing. The damaged file was kept as { $name }.
+       *[no] Your settings file was damaged. Your last good copy is in use, so your latest changes may be missing. SONARITHM could not keep a copy of the damaged file, so it has not replaced it. Changes you make to settings last only until SONARITHM closes.
+    }
+ui-settings-reset =
+    { $kept ->
+        [yes] Your settings file could not be used, so SONARITHM is using its default settings. Your old file was kept as { $name }.
+       *[no] Your settings file could not be used, so SONARITHM is using its default settings. SONARITHM could not keep a copy of your old file, so it has not replaced it. Changes you make to settings last only until SONARITHM closes.
+    }
+ui-settings-newer = Your settings come from a newer version of SONARITHM. This version is using its default settings and has left your file alone. Changes you make to settings last only until SONARITHM closes. Update SONARITHM to use your own settings.
+ui-settings-unreadable = Your settings file could not be read, perhaps because another program is using it. SONARITHM is using its default settings and has left your file alone. Changes you make to settings last only until SONARITHM closes.
+# $commands is a list of command names and $count how many.
+ui-settings-keys-refused =
+    { $count ->
+        [one] This command lost its own keys, because the keys are reserved: { $commands }. Set new keys in Preferences, Keyboard.
+       *[other] These commands lost their own keys, because the keys are reserved: { $commands }. Set new keys in Preferences, Keyboard.
+    }
+ui-settings-project-keys = This project sets its own keys. They are not used, because a project cannot change your keyboard. Set keys in Preferences, Keyboard.
+ui-settings-not-saved = Your settings could not be saved. Changes you make to settings last only until SONARITHM closes.
 
 ## Functions (C03-T08b; ADR-0017 "Functions"). Expressions and numbers are data, shown as
 ## they are; the critical points' own text comes from the app core.
@@ -478,6 +523,8 @@ command-mod-braille-mode = Braille review line or sparkline
 command-mod-visual = Visual highlight on or off
 command-mod-reset = Reset the toggles to the profile's defaults
 command-stream-connect = Connect to a live stream…
+command-stream-listen = Listen live
+command-stream-set-up = Set up live listening…
 # The palette's result count, announced as it filters; $count is a number.
 command-results =
     { $count ->
@@ -605,6 +652,12 @@ ui-spec-applied-not-compiled =
         [one] Spec applied, not compiled: { $errors } error. First: { $detail }
        *[other] Spec applied, not compiled: { $errors } errors. First: { $detail }
     }
+# A spec that plays a live stream; $on is whether one is listened to now.
+ui-spec-applied-stream =
+    { $on ->
+        [yes] Spec applied. You will hear the change when you stop listening and start again.
+       *[no] Spec applied. "Listen live" in the Streams tab plays it.
+    }
 ui-spec-not-applied = Spec not applied: { $cause }
 # Apply set the spec (Undo steps it back), but the compile could not run at all.
 ui-spec-applied-compile-failed = Spec applied, but it could not be compiled: { $cause }
@@ -652,6 +705,8 @@ ui-redo-spec = Redid spec change: { $label }
 # The one history also holds chart-point corrections (C02-T11); undoing one says so.
 ui-undo-correction = Undid correction: { $label }
 ui-redo-correction = Redid correction: { $label }
+# Added when Undo or Redo takes away the spec of the live stream that is heard.
+ui-history-live = The live sound goes on until you stop listening.
 ui-nothing-to-undo = Nothing to undo.
 ui-nothing-to-redo = Nothing to redo.
 command-spec-edit = Edit the spec
@@ -920,7 +975,7 @@ ui-stream-port = Port
 ui-stream-port-note = A UDP port number for OSC, or a device such as COM3 or /dev/ttyUSB0 for serial.
 ui-stream-topic = Topic
 ui-stream-path = File to follow
-ui-stream-path-note = The full path of a file that grows, such as a log. Only new lines are read.
+ui-stream-path-note = The full path of a file that grows, such as a log. Only new lines are played. The start of the file is read too, to find its column names.
 ui-stream-required = Fill this in to continue.
 ui-stream-continue = Continue
 # The consent prompt (ADR-0012): nothing opens until the listener chooses Connect.
@@ -938,19 +993,34 @@ ui-stream-consent-network = SONARITHM will read the file { $target } from anothe
 ui-stream-consent-topic = Topic: { $topic }.
 ui-stream-connect-action = Connect
 ui-streams-empty = No live stream is open. Connect one with "Connect to a live stream…" in the command palette.
-# One stream in the Streams tab, by its target and transport.
+# A stream of a broker: its address and topic.
+ui-stream-name = { $target }, topic { $topic }
+# One stream in the Streams tab, below its name. First whether it is the one heard.
+ui-stream-listening =
+    { $state ->
+        [waiting] Listening live, waiting for data.
+        [paused] Listening live, paused.
+       *[playing] Listening live.
+    }
+# No row has come for a while, although it is connected (`StreamInfo.quiet`).
+ui-stream-quiet = No new data.
 ui-stream-status =
-    { $target }: { $connection ->
-        [connecting] connecting
-        [connected] receiving
-        [paused] paused, data discarded
-        [reconnecting] lost, trying again
-       *[stopped] stopped
+    { $connection ->
+        [connecting] Connecting
+        [connected] Receiving
+        [paused] Paused, data discarded
+        [reconnecting] Lost, trying again
+       *[stopped] Stopped
     }, notices { $notices ->
         [active] spoken
         [paused] waiting
        *[hidden] logged only
     }. { $received } received, { $invalid } dropped.
+# Beside the stream that is heard, about its sound: $detail is the app core's code and message.
+ui-stream-notice = Notice: { $detail }
+ui-stream-listen = Listen live
+# The description of "Listen live" while the project's spec does not play that stream.
+ui-stream-listen-setup = Asks what to hear first.
 ui-stream-pause = Pause
 ui-stream-hide = Hide notices
 ui-stream-stop = Stop
@@ -961,8 +1031,47 @@ ui-stream-control-failed =
         [resume] resume
         [hide] hide the notices of
         [show] show the notices of
+        [listen] listen to
+        [stop-listening] stop listening to
        *[stop] stop
     } { $target }. { $detail }
+
+## Setting up "Listen live" (ADR-0017). $name is the stream, $field the value to hear and $x
+## the time field; both are data.
+
+ui-listen-title = Listen to { $name }
+ui-listen-which = Set up which stream?
+ui-listen-waiting = Waiting for data from { $name }. A few seconds of it show what can be heard.
+# Said once when the choices appear, while the focus stays on Cancel.
+ui-listen-arrived = The first data has come. You can choose what to hear now.
+ui-listen-no-numbers = Nothing from { $name } can be heard: it has no field with numbers.
+# A project that plays a stream was opened again, and the stream has another address now.
+ui-listen-sound = Sound
+ui-listen-keep = Keep this project's sound settings
+ui-listen-keep-note = Only the stream they are used for changes.
+ui-listen-choose = Choose again
+ui-listen-choose-note = From the data that comes from this stream.
+ui-listen-value = Value to hear
+ui-listen-time = Time
+ui-listen-time-hint = A field that counts seconds, or the moment each value arrives.
+ui-listen-as-it-arrives = As it arrives
+ui-listen-low = Lowest value
+ui-listen-high = Highest value
+ui-listen-range-hint = Values outside this range sound at its nearest end.
+ui-listen-range-wrong = The lowest value must be below the highest.
+ui-listen-events = Chime for unusual values
+ui-listen-events-hint = A short sound marks a value that is far from the others.
+# What Listen live will do, read with it.
+ui-listen-plays = Plays { $field } along { $x }.
+ui-listen-plays-arriving = Plays { $field } as it arrives.
+ui-listen-replaces = This replaces the project's spec; Undo brings the old spec back.
+ui-listen-saves = The project saves the stream's name and address, without any password. The data that comes is not saved.
+
+# Above the plot, the table and the points while a live stream is heard.
+ui-live-other-data = This is { $name }, not the live stream.
+# Said once, when the spec is changed while a live stream is heard.
+ui-live-edit = You will hear changes to the sound when you stop listening and start again.
+ui-live-not-shown = The live stream's data is not shown here.
 
 ## Opening a data or chart file (C01-T13; keyboard-and-navigation §5.13). Only file names
 ## are shown or said, never paths.
@@ -1005,6 +1114,14 @@ ui-quick-summary =
         [yes] Plays { $field } along { $x }, from { $name }. This replaces the project's spec; Undo brings the old spec back.
        *[no] Plays { $field } along { $x }, from { $name }.
     }
+# After the summary, when the spec that is replaced has another mode: $mode is that mode.
+ui-quick-mode =
+    { $mode ->
+        [presentation] This also changes the mode from Presentation to Analysis.
+       *[monitoring] This also changes the mode from Monitoring to Analysis.
+    }
+# Added to it while a live stream is heard.
+ui-quick-ends-listening = You will stop hearing the live stream.
 ui-quick-make = Make the sound
 # $duration is the sound's length.
 ui-quick-ready =
@@ -1019,6 +1136,12 @@ ui-quick-failed =
     { $restored ->
         [yes] The sound could not be made, and nothing was changed. { $cause }
        *[no] The sound could not be made. { $cause }
+    }
+# The same when a live stream was heard: the try has ended that.
+ui-quick-failed-ended =
+    { $restored ->
+        [yes] The sound could not be made, and you no longer hear the live stream. The spec was not changed. { $cause }
+       *[no] The sound could not be made, and you no longer hear the live stream. { $cause }
     }
 ui-quick-no-data = No data is open yet. Open a data file or make a new function first.
 ui-quick-no-numbers = Nothing in { $name } can be heard: it has no field with numbers.
@@ -1050,10 +1173,21 @@ ui-project-opened-unavailable =
         [one] { $name } opened. One linked data file is unavailable.
        *[other] { $name } opened. { $count } linked data files are unavailable.
     }
+# Added when the project plays the live stream $name. $state is whether it is connected; a
+# file is saved by its name alone.
+ui-project-plays-stream =
+    { $state ->
+        [connected] It plays the live stream { $name }. "Listen live" in the Streams tab starts it.
+        [file] It plays the live stream { $name }. To hear it, use "Connect to a live stream…" in the command palette and give the file's full path again.
+       *[closed] It plays the live stream { $name }. To hear it, use "Connect to a live stream…" in the command palette.
+    }
 # The project's diagnostics are listed in the Project region.
 ui-project-opened-notes = The Project region has notes about it.
 ui-project-save-done = { $name } saved.
 ui-project-save-done-draft = { $name } saved, without the edits in the Spec tab that are not applied.
+# Said after "saved" for data that is new in the file, when no question named it before.
+ui-project-save-included = It now includes the data of: { $names }.
+ui-project-save-linked = It now links to: { $names }.
 ui-project-failed = The project was not saved. { $cause }
 ui-project-open-failed = The project was not opened. { $cause }
 # The window was asked to close while a dialog waits for an answer.
@@ -1067,17 +1201,22 @@ ui-project-no-spec = This project has no spec yet, so it cannot be saved. "Choos
 ui-project-save-as-title = Save the project as
 ui-project-data = Data in the project
 ui-project-embed = Include the data
-ui-project-embed-note = The data is copied into the project file. Anyone you give the file to can read it.
+# What each choice does. $names lists data by file name: "a.csv, b.csv" (F-300).
+ui-project-embed-note = Includes the data of: { $names }. Anyone you give the file to can read it.
+# Linked data that could not be verified is never copied (RFC-0002 §4).
+ui-project-embed-missing = Unavailable, so only linked: { $names }.
 ui-project-link = Link to the data files
-ui-project-link-note = The project keeps only where the files are, starting from its own folder, so it can hold folder names. It needs those files to stay where they are, unchanged. Anyone you give it to needs them too.
-# Data that came from no file, such as a function or recovered work.
-ui-project-data-always =
-    { $count ->
-        [one] One dataset came from no file, so it is saved in the project either way.
-       *[other] { $count } datasets came from no file, so they are saved in the project either way.
-    }
+ui-project-link-note = Links to: { $names }. The project keeps only where the files are, starting from its own folder, so it can hold folder names. It needs those files to stay where they are, unchanged. Anyone you give it to needs them too.
+# Data with no known file, such as a function or data kept in the project itself.
+ui-project-link-always = Included all the same, because there is no file to link to: { $names }.
+# Data a save would include or link although the spec plays none of it.
+ui-project-unused = The spec does not use: { $names }.
+ui-project-leave-out = To leave out data that the spec does not use, close it. Your files stay as they are.
+# In Save as and the unsaved-changes question, when the project plays the live stream $name.
+ui-project-stream = Data from the live stream { $name } is not saved, only where it comes from.
 # Save met data that was never saved with this project.
 ui-project-data-title = Include the new data in { $name }?
+ui-project-data-none = There is no new data any more. Save changes the rest of the project.
 ui-project-data-body = The project has data that has not been saved with it before. Your choice is used for this save and the next ones. Data already saved stays as it is.
 ui-project-path = File
 ui-project-path-hint = The full path of the project file. It ends in .sonarithm.
@@ -1101,14 +1240,61 @@ ui-project-unavailable = Unavailable data
 ui-project-relink = Check and relink this file
 ui-project-notes = Notes
 
+# The open data (F-300). $name is a file's name, never a path.
+ui-data-title = Open data
+# Two open files share a name, so each says which it is, in the order they were opened.
+ui-data-same = { $name } ({ $index } of { $total })
+# $current is whether the Plot and Table tabs show it.
+ui-data-rows =
+    { $current ->
+        [yes] { $rows ->
+            [one] One row. Shown now.
+           *[other] { $rows } rows. Shown now.
+        }
+       *[no] { $rows ->
+            [one] One row.
+           *[other] { $rows } rows.
+        }
+    }
+ui-data-show = Show
+ui-data-show-name = Show { $name }
+ui-data-close = Close
+ui-data-close-name = Close { $name }
+ui-data-closed = { $name } closed.
+ui-data-closed-shows = { $name } closed. { $other } is shown now.
+# The question before a close that loses something: one sentence for each thing lost.
+ui-data-close-title = Close { $name }?
+ui-data-loss-spec = The spec plays this data. It cannot make the sound again without it.
+ui-data-loss-corrections =
+    { $count ->
+        [one] Its correction is lost.
+       *[other] Its { $count } corrections are lost.
+    }
+ui-data-loss-calibration = Its calibration is lost.
+ui-data-loss-only-copy = SONARITHM knows no file to open it from again.
+# $saved is whether the project's file holds the data.
+ui-data-close-final =
+    { $saved ->
+        [yes] Undo does not bring it back. The project file keeps it until you save.
+       *[no] Undo does not bring it back.
+    }
+
 # Checking a linked file the project could not verify (RFC-0008 §6, ADR-0017). $rows is the
 # file's row count now, $total the one the project recorded.
 ui-relink-title = Relink { $name }?
 ui-relink-older = This data could not be verified against the project: the project has no record of the file's contents to compare it with.
 ui-relink-changed = This file has changed since the project was saved.
+ui-relink-read-differently = This file has not changed since the project was saved, but this version of SONARITHM reads it differently.
+ui-relink-unchanged = This file is back, and it has not changed since the project was saved.
 ui-relink-rows = It has { $rows } rows now; the project recorded { $total }.
+ui-relink-rows-same =
+    { $rows ->
+        [one] It has { $rows } row.
+       *[other] It has { $rows } rows.
+    }
 ui-relink-rows-differ = The number of rows has changed.
 ui-relink-effect = If you relink it, SONARITHM uses the file as it is now. Relinking changes the project: save it to keep the link, or close it without saving to undo.
+ui-relink-effect-unchanged = If you relink it, SONARITHM uses the file again. Save the project to keep the link, or close it without saving to undo.
 ui-relink-relink = Relink
 ui-relink-none = No linked data is unavailable.
 ui-relink-choose = Check and relink linked data

@@ -8,12 +8,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use serde_json::{Map, Value};
 use sonarithm_core::TableId;
-use sonarithm_data::{Capacity, StreamTable};
+use sonarithm_data::{Capacity, CsvOptions, StreamTable};
 
 use crate::StreamError;
-use crate::decode::row;
+use crate::decode::{Message, Received, row};
 use crate::endpoint::{Consent, Endpoint};
 use crate::rows::RowBuffer;
 use crate::schema::MessageSchema;
@@ -25,6 +24,10 @@ use crate::transports;
 pub struct Options {
     /// The message schema, or `None` to take it from the first valid message.
     pub schema: Option<MessageSchema>,
+    /// How a followed CSV file is read, as the file importer's options. Whatever is `None`
+    /// is found from the file's first lines; a decimal comma is never guessed, and numbers
+    /// that could have one are told ([`ConnectionStatus::unsettled_numbers`]).
+    pub csv: CsvOptions,
     /// How much the stream table keeps (03 §8).
     pub capacity: Capacity,
     /// Append once this many rows wait…
@@ -44,6 +47,7 @@ impl Options {
     pub fn new(capacity: Capacity) -> Self {
         Self {
             schema: None,
+            csv: CsvOptions::new(),
             capacity,
             flush_rows: 256,
             flush_every: Duration::from_millis(50),
@@ -56,6 +60,13 @@ impl Options {
     #[must_use]
     pub fn with_schema(mut self, schema: MessageSchema) -> Self {
         self.schema = Some(schema);
+        self
+    }
+
+    /// The same options with the file importer's options for a followed CSV file.
+    #[must_use]
+    pub fn with_csv(mut self, csv: CsvOptions) -> Self {
+        self.csv = csv;
         self
     }
 }
@@ -84,8 +95,19 @@ pub struct ConnectionStatus {
     pub state: ConnectionState,
     /// Messages received.
     pub received: u64,
-    /// Messages dropped because they did not fit the schema.
+    /// Messages dropped because they did not fit the schema, and lines that could not be
+    /// read.
     pub invalid: u64,
+    /// Rows kept although something in them did not fit a followed file's columns: a value
+    /// became missing, a short row was padded or extra fields were left out.
+    pub repaired: u64,
+    /// The followed file now has other columns than the stream started with. Connecting
+    /// again takes the new ones.
+    pub columns_changed: bool,
+    /// The followed file's columns with numbers such as `1,234`, which could be 1234 or
+    /// 1.234 (F-254), in the order they were found. A column found when following starts is
+    /// text; in one found later those values are missing.
+    pub unsettled_numbers: Vec<String>,
     /// Messages discarded while paused.
     pub discarded: u64,
     /// Connection attempts that failed since the last success.
@@ -142,7 +164,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// [`StreamError::Table`] when the thread cannot start.
 pub fn connect(consent: Consent, options: Options) -> Result<Connection, StreamError> {
     let endpoint = consent.into_endpoint();
-    let source = transports::open(&endpoint)?;
+    let source = transports::open(&endpoint, &options)?;
     let shared = Arc::new(Shared {
         stop: AtomicBool::new(false),
         paused: AtomicBool::new(false),
@@ -150,6 +172,9 @@ pub fn connect(consent: Consent, options: Options) -> Result<Connection, StreamE
             state: ConnectionState::Connecting,
             received: 0,
             invalid: 0,
+            repaired: 0,
+            columns_changed: false,
+            unsettled_numbers: Vec::new(),
             discarded: 0,
             failed_attempts: 0,
             last_error: None,
@@ -234,9 +259,8 @@ impl Drop for Connection {
 pub(crate) trait Reader: Send {
     /// Opens or reopens the connection.
     fn open(&mut self) -> Result<(), String>;
-    /// The messages that arrived, waiting about 100 ms at most; an error means the
-    /// connection was lost.
-    fn read(&mut self) -> Result<Vec<Map<String, Value>>, String>;
+    /// What arrived, waiting about 100 ms at most; an error means the connection was lost.
+    fn read(&mut self) -> Result<Received, String>;
 }
 
 /// The thread: connect, read, append, reconnect, until stopped.
@@ -273,7 +297,8 @@ fn run(mut source: Box<dyn Reader>, options: &Options, shared: &Shared, name: &s
         let mut last_flush = Instant::now();
         while !stopped() {
             match source.read() {
-                Ok(messages) => {
+                Ok(received) => {
+                    let messages = accept(received, &mut schema, &mut buffer, shared);
                     for message in messages {
                         take(&message, &mut schema, &mut buffer, shared);
                     }
@@ -299,9 +324,36 @@ fn run(mut source: Box<dyn Reader>, options: &Options, shared: &Shared, name: &s
     flush(&mut buffer, options, shared, name);
 }
 
+/// Counts what could not be read, takes the fields a transport knows if there is no schema
+/// yet, and hands on the messages.
+fn accept(
+    received: Received,
+    schema: &mut Option<MessageSchema>,
+    buffer: &mut Option<RowBuffer>,
+    shared: &Shared,
+) -> Vec<Message> {
+    let mut status = lock(&shared.status);
+    status.received += received.unreadable;
+    status.invalid += received.unreadable;
+    status.columns_changed |= received.columns_changed;
+    status.unsettled_numbers.extend(received.unsettled);
+    if schema.is_none()
+        && let Some(fields) = received.fields
+    {
+        match MessageSchema::in_order(fields) {
+            Ok(known) => {
+                *buffer = Some(RowBuffer::new(known.clone()));
+                *schema = Some(known);
+            }
+            Err(error) => status.last_error = Some(error.to_string()),
+        }
+    }
+    received.messages
+}
+
 /// Decodes one message into the buffer, creating the schema from it if there is none.
 fn take(
-    message: &Map<String, Value>,
+    message: &Message,
     schema: &mut Option<MessageSchema>,
     buffer: &mut Option<RowBuffer>,
     shared: &Shared,
@@ -313,7 +365,7 @@ fn take(
         return;
     }
     if schema.is_none() {
-        let Ok(inferred) = MessageSchema::infer(message) else {
+        let Ok(inferred) = MessageSchema::infer(&message.object) else {
             status.invalid += 1;
             return;
         };
@@ -323,8 +375,8 @@ fn take(
     let (Some(schema), Some(buffer)) = (schema.as_ref(), buffer.as_mut()) else {
         return;
     };
-    match row(message, schema).and_then(|cells| buffer.push(cells)) {
-        Ok(()) => {}
+    match row(&message.object, schema).and_then(|cells| buffer.push(cells)) {
+        Ok(()) => status.repaired += u64::from(message.repaired),
         Err(_) => status.invalid += 1,
     }
 }

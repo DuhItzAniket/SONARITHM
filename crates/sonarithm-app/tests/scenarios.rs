@@ -654,22 +654,19 @@ fn a_damaged_settings_file_falls_back_to_the_last_good_copy() {
     store.save(&newer).unwrap(); // the light copy is now the backup
     std::fs::write(store.path(), b"{ \"settingsVersion\": 1, \"aud").unwrap();
 
-    let sink = CollectingSink::new();
-    let app = App::new(
+    let mut app = App::new(
         AppConfig::new(dir.path()).with_audio(AudioOutput::null()),
-        Arc::new(sink.clone()),
+        Arc::new(CollectingSink::new()),
     )
     .unwrap();
+    let reply = app
+        .dispatch_json(&json!({ "command": "settings_notices" }).to_string())
+        .unwrap();
     drop(app);
-    let notices: Vec<String> = sink
-        .events()
-        .into_iter()
-        .filter_map(|event| match event {
-            Event::SettingsNotice { error } => Some(error.code),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(notices, ["SNR-APP-011"]);
+    let notices = reply["notices"].as_array().unwrap();
+    assert_eq!(notices.len(), 1, "{reply}");
+    assert_eq!(notices[0]["error"]["code"], "SNR-APP-011");
+    assert_eq!(notices[0]["notice"]["kind"], "restored");
     // The backup was restored as the main file.
     assert_eq!(
         SettingsStore::new(dir.path()).load().settings.theme,

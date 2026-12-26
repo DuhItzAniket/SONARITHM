@@ -13,6 +13,7 @@ import { useId, useState } from "react";
 
 import { useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
+import type { XKind } from "../plot/calendar.ts";
 import styles from "./explorer.module.css";
 import type { Statistic } from "./queries.ts";
 import { PLAIN_QUERIES, STATISTICS, statisticMessage } from "./queries.ts";
@@ -41,6 +42,7 @@ export function Explorer({
   dataset,
   cursor,
   surface,
+  x,
   nothing,
   onRefused,
   queryOpen,
@@ -51,6 +53,8 @@ export function Explorer({
   readonly cursor: CursorState | null;
   /** The surface, for `view.focusExplorer`. */
   readonly surface: RefObject<HTMLDivElement | null>;
+  /** What the chart's x values are, for typing one. */
+  readonly x: XKind;
   /** Why the keys do not explore this data, in words; `null` when they do. */
   readonly nothing: string | null;
   /** The app core refused a question. */
@@ -144,6 +148,7 @@ export function Explorer({
       </MenuButton>
       <ValueDialog
         kind={valueAt ? "valueAt" : null}
+        x={x}
         onClose={() => {
           setValueAt(false);
           surface.current?.focus();

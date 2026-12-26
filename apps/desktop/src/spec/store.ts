@@ -8,6 +8,7 @@ import type {
   DiagnosticInfo,
   HistoryState,
   IpcError,
+  LiveSound,
   PatchOp,
   SpecEffective,
   SpecPatchResult,
@@ -28,6 +29,8 @@ export interface SpecSnapshot {
   readonly text: string | null;
   /** Counts every change of the session's spec, whatever made it (editor, inspector, undo). */
   readonly revision: number;
+  /** Counts the changes made with {@link SpecStore.patch}: the Inspector's and the mode's. */
+  readonly patches: number;
   /**
    * The text the spec editor's own Apply set last, a new object each time: the editor's
    * new base, never a change made outside it. `null` before its first Apply.
@@ -38,6 +41,8 @@ export interface SpecSnapshot {
    * shows the new project's spec, since the user has already answered for the draft.
    */
   readonly session: number;
+  /** Counts the Scores made: a new one plays the data at other times (B04-T04). */
+  readonly scores: number;
   /** The latest diagnostics: live validation, an apply or a compile. */
   readonly checked: Checked | null;
   /** Whether a newer text is being validated. */
@@ -113,8 +118,10 @@ export type HistoryOutcome =
 const EMPTY: SpecSnapshot = {
   text: null,
   revision: 0,
+  patches: 0,
   applied: null,
   session: 0,
+  scores: 0,
   checked: null,
   checking: false,
   effective: null,
@@ -217,6 +224,7 @@ export class SpecStore {
     const ticket = ++this.compileTicket;
     const { revision } = this.state;
     const report = await this.client.call({ command: "compile" });
+    if (report.ok) this.update({ scores: this.state.scores + 1 });
     if (ticket !== this.compileTicket) return report;
     if (report.ok) this.made = report;
     if (revision !== this.state.revision) return report;
@@ -284,6 +292,31 @@ export class SpecStore {
     return { kind: "failed", cause, restored };
   }
 
+  /**
+   * The app core's spec for a live stream (`spec_live`, one undoable edit), with `sound`, or
+   * `null` to keep the sound of the spec there is. It is not compiled: listening does that,
+   * window by window. Resolves with the refusal, if any, and with whether there is an edit
+   * to undo: the very spec the session had is none.
+   */
+  async live(choice: {
+    readonly stream: string;
+    readonly sound: LiveSound | null;
+  }): Promise<{
+    readonly refused: IpcError | null;
+    readonly undoable: boolean;
+  }> {
+    try {
+      const { text, undoToken } = await this.client.call({
+        command: "spec_live",
+        args: { ...choice },
+      });
+      this.setText(text);
+      return { refused: null, undoable: undoToken !== null };
+    } catch (error) {
+      return { refused: ipcError(error), undoable: false };
+    }
+  }
+
   private async setAndCompile(
     text: string,
     /** The spec editor's, for its own Apply; `null` for a change made elsewhere. */
@@ -339,6 +372,7 @@ export class SpecStore {
     });
     this.validation += 1;
     this.setText(reply.text, {
+      patches: this.state.patches + 1,
       checked: {
         text: reply.text,
         diagnostics: reply.diagnostics,
@@ -411,7 +445,10 @@ export class SpecStore {
   private setText(
     text: string | null,
     more: Partial<
-      Pick<SpecSnapshot, "applied" | "session" | "checked" | "checking">
+      Pick<
+        SpecSnapshot,
+        "applied" | "session" | "checked" | "checking" | "patches"
+      >
     > = {},
   ): void {
     // Only a new text is a change: the revision counts changes of the spec, and the editor

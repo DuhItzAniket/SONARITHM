@@ -76,6 +76,12 @@ pub(super) fn member(dataset: &str) -> String {
     format!("annotations/corrections-{dataset}.json")
 }
 
+/// The dataset whose corrections the project member `path` holds; `None` for another member.
+pub(super) fn dataset_of(path: &str) -> Option<&str> {
+    path.strip_prefix("annotations/corrections-")?
+        .strip_suffix(".json")
+}
+
 fn invalid(message: impl Into<String>) -> IpcError {
     IpcError::new(&codes::CORRECTIONS_INVALID, message)
 }

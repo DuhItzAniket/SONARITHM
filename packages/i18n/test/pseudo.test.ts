@@ -66,6 +66,8 @@ function sampleArgs(style: string): MessageArgs {
     date: "6",
     time: "7",
     field: "8",
+    // Columns whose numbers could be read two ways (F-254).
+    more: { number: 2 },
     series: "9",
     range: "10",
     low: { number: 400 },
@@ -75,10 +77,17 @@ function sampleArgs(style: string): MessageArgs {
     ticks: "yes",
     reference: "yes",
     name: "11",
+    // The open data (B05-T09): a list of file names.
+    names: "29",
+    current: "yes",
+    saved: "yes",
     state: "on",
     side: "above",
     stream: "13",
     event: "14",
+    problem: "17",
+    before: "yes",
+    lifted: "yes",
     condition: "15",
     device: "16",
     paused: "yes",
@@ -147,6 +156,9 @@ function sampleArgs(style: string): MessageArgs {
     // Choose what to hear: whether it replaces a spec.
     replaces: "yes",
     restored: "yes",
+    // Notices about the settings: the command names come from the catalogue.
+    kept: "yes",
+    commands: "32",
   };
 }
 

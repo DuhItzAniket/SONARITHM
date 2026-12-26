@@ -155,6 +155,7 @@ announce-invalid =
         [no-insights] No insights
         [not-found] Not found
         [no-landmark] No such landmark
+        [all-excluded] Every series is filtered out
        *[other] Not available
     }
 announce-invalid-verbose =
@@ -165,6 +166,7 @@ announce-invalid-verbose =
         [no-insights] Not available: this series has no insights
         [not-found] Not available: no point matches
         [no-landmark] Not available: this chart has no such landmark
+        [all-excluded] Not available: every series is filtered out
        *[other] Not available here
     }
 
@@ -219,9 +221,10 @@ announce-legend-cues =
             }
     }
 
-## The explorer's filters (B03-T09): Enter on a filter while a live stream is monitored.
+## The explorer while listening to a live stream (ADR-0017 "Listen live"): what it would
+## read is the data heard before.
 
-announce-filter-live = Filters cannot change while a live stream is monitored. Stop monitoring first.
+announce-explorer-live = The explorer is not available while you listen live. Stop listening first.
 
 ## Queries (B03-T09; keyboard-and-navigation §7): answers about the series under the
 ## cursor. $series is its name, $value and $x a point's value and position, $from, $to and
@@ -334,6 +337,19 @@ announce-audio-lost =
         [yes] Audio output stopped: { $detail }. Playback is paused.
        *[no] Audio output stopped: { $detail }.
     }
+
+## Data files (F-254): numbers such as 1,234 that could be 1234 or 1.234 were kept as text.
+## $name is the file's name alone, $field the first such column and $more how many others
+## there are. The app has no setting for it, so the message says what to do with the file.
+## 1,234 and 1.234 are examples of what the file holds: they stay as they are in every
+## language.
+
+announce-unsettled-numbers =
+    In { $name }, { $more ->
+        [0] numbers in { $field }
+        [one] numbers in { $field } and one more column
+       *[other] numbers in { $field } and { $more } more columns
+    } such as 1,234 could mean 1234 or 1.234, so SONARITHM keeps them as text. To hear them, write them in the file as 1234 or 1.234, then open the file again.
 
 ## Projects (RFC-0008 §6): a linked dataset was checked and relinked. $name is its file name
 ## alone. Relinking is not on the undo history, so the announcement says how to undo it.

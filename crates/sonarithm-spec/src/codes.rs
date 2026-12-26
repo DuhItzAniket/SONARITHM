@@ -323,6 +323,15 @@ code!(
 );
 
 code!(
+    /// A live stream spec without a window (F-268). The host that plays it live reports this,
+    /// not the validator: a host that compiles a stream itself chooses the rows.
+    DEFAULT_LIVE_WINDOW, "SNR-SPEC-049", Warning,
+    "A live spec has no window",
+    "Write `data.source.window` to choose how much of the stream each compile covers.",
+    []
+);
+
+code!(
     /// An invalid chart calibration (RFC-0004 §5).
     INVALID_CALIBRATION, "SNR-SPEC-054", Error,
     "Invalid chart calibration",
@@ -428,6 +437,7 @@ pub const CODES: CodeTable = CodeTable {
         SUPPRESSION_WITHOUT_REASON,
         UNKNOWN_EXPERIMENT,
         SILENT_ALARM,
+        DEFAULT_LIVE_WINDOW,
         INVALID_PACE,
         INVALID_SOURCE,
         ABSOLUTE_PATH,

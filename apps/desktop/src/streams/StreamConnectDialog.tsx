@@ -72,6 +72,13 @@ export function StreamConnectDialog({
     setOffer(null);
     setError(null);
   };
+  // The dialog starts afresh when it opens, not when it closes: the first form would come
+  // back while the prompt closes, take the focus and be read.
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) reset();
+  }
   const describe = () => {
     if (client === null || address.trim() === "") return;
     const value = address.trim();
@@ -105,10 +112,7 @@ export function StreamConnectDialog({
         offer === null ? "ui-stream-connect" : "ui-stream-consent-title",
       )}
       isOpen={isOpen}
-      onOpenChange={(open) => {
-        if (!open) reset();
-        onOpenChange(open);
-      }}
+      onOpenChange={onOpenChange}
     >
       {(close) =>
         offer === null ? (

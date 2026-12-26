@@ -158,19 +158,3 @@ export function projectNotes(
 export function plainMessage(message: string): string {
   return message.replace(/`([^`]*)`/g, "$1");
 }
-
-/** What Save as and Save may ask about the project's data. */
-export interface DataChoice {
-  /** Whether there is a choice: some of the data came from a file. */
-  readonly offered: boolean;
-  /** How many datasets came from no file, so they are saved with the project anyway. */
-  readonly always: number;
-}
-
-export function dataChoice(project: ProjectSummary | null): DataChoice {
-  const datasets = project?.datasets ?? [];
-  return {
-    offered: datasets.some((d) => d.canLink),
-    always: datasets.filter((d) => !d.canLink).length,
-  };
-}

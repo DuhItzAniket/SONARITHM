@@ -19,18 +19,25 @@ import type { Recompiled, SpecStore } from "./store.ts";
  */
 export const CORRECTIONS_QUIET_MS = 600;
 
-/** Whether the spec `text` reads the open dataset `id`. */
-export function readsDataset(text: string | null, id: string): boolean {
-  if (text === null) return false;
+/** The ID of the open dataset the spec `text` reads; `null` for another source. */
+export function datasetRead(text: string | null): string | null {
+  if (text === null) return null;
   try {
     const spec = JSON.parse(text) as {
       data?: { source?: { kind?: unknown; id?: unknown } | null } | null;
     } | null;
     const source = spec?.data?.source;
-    return source?.kind === "dataset" && source.id === id;
+    return source?.kind === "dataset" && typeof source.id === "string"
+      ? source.id
+      : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** Whether the spec `text` reads the open dataset `id`. */
+export function readsDataset(text: string | null, id: string): boolean {
+  return datasetRead(text) === id;
 }
 
 /** When a {@link Recompiler} may compile, and what is told when it may not. */
@@ -85,6 +92,11 @@ export class Recompiler<T> {
   /** Runs a resting compile now; resolves when none is resting or running. */
   settle(): Promise<void> {
     return this.timer === null ? this.running : this.run();
+  }
+
+  /** Whether a compile rests or waits, so that dropping it would lose something. */
+  due(): boolean {
+    return this.timer !== null || this.waiting;
   }
 
   /** Drops a compile that rests or waits, and the result of a running one. */
@@ -172,6 +184,11 @@ export interface SpecRecompiler {
   resume(): void;
   settle(): Promise<void>;
   cancel(): void;
+  /**
+   * Drops what is due, as `cancel` does, and returns what asks for it again, for a caller
+   * that then finds the old spec is staying.
+   */
+  drop(): () => void;
 }
 
 /**
@@ -241,17 +258,25 @@ export function specRecompiler(
       },
     },
   );
+  const request = (why: RecompileCause = "corrections") => {
+    if (why === "corrections") cause = why;
+    own.request();
+  };
   return {
-    request: (why = "corrections") => {
-      if (why === "corrections") cause = why;
-      own.request();
-    },
+    request,
     resume: () => {
       own.resume();
     },
     settle: () => own.settle(),
     cancel: () => {
       own.cancel();
+    },
+    drop: () => {
+      const why = own.due() ? cause : null;
+      own.cancel();
+      return () => {
+        if (why !== null) request(why);
+      };
     },
   };
 }
