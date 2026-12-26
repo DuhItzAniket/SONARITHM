@@ -7,7 +7,7 @@ import type {
   EffectiveSetting,
   IpcTransport,
 } from "@sonarithm/ipc";
-import { connect } from "@sonarithm/ipc";
+import { connect, IpcFailure } from "@sonarithm/ipc";
 import { Tab, TabList, TabPanel, Tabs } from "@sonarithm/ui";
 import type { Key } from "react-aria-components";
 import {
@@ -52,7 +52,7 @@ import { Inspector } from "../inspector/Inspector.tsx";
 import { ExportDialog } from "../export/ExportDialog.tsx";
 import { OpenFileDialog } from "../open/OpenFileDialog.tsx";
 import { dropped, fileName, isImage, isProject } from "../open/model.ts";
-import { EditorBridge, SpecContext } from "../spec/context.ts";
+import { EditorBridge, SpecContext, useSpecText } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
 import {
@@ -63,6 +63,9 @@ import {
 import { SpecStore } from "../spec/store.ts";
 import { DiscardDialog } from "../project/DiscardDialog.tsx";
 import { FileMenu } from "../project/FileMenu.tsx";
+import { nothingYet } from "../quick/model.ts";
+import { QuickSpecDialog } from "../quick/QuickSpecDialog.tsx";
+import { exploreReason, nextStep, playReason } from "../quick/speech.ts";
 import { keepFocusOn } from "../project/focus.ts";
 import { recentEntries, unavailable } from "../project/model.ts";
 import { PickDialog } from "../project/PickDialog.tsx";
@@ -94,6 +97,9 @@ function startFacts(): { readonly gpuFallback: boolean } {
     Reflect.get(value, "gpuFallback") === true;
   return { gpuFallback };
 }
+
+/** The app core's refusal while no Score is compiled (`SNR-APP-090`). */
+const NOTHING_TO_EXPLORE = "SNR-APP-090";
 
 type Start =
   | { readonly state: "starting" }
@@ -337,6 +343,28 @@ export function App({
   useEffect(() => {
     if (!monitoring) recompiler.current?.resume();
   }, [monitoring]);
+  // What stands between the data shown and its sound: Play and the explorer say it.
+  const specText = useSpecText(spec?.store ?? null);
+  const nothing = nothingYet(dataset, specText, transportView.state?.loaded);
+  // A key the explorer cannot act on yet says why, with speech off too; the next press
+  // replaces it.
+  const exploreRefused = (error: unknown) => {
+    if (!(error instanceof IpcFailure) || error.code !== NOTHING_TO_EXPLORE) {
+      return;
+    }
+    announcer.announce({
+      text: exploreReason(t, nothing ?? "no-spec", dataset?.name ?? ""),
+      assertive: false,
+      error: true,
+      passing: true,
+    });
+  };
+  // "Choose what to hear": the first sound of a data file or a function.
+  const [quickOpen, setQuickOpen] = useState(false);
+  useCommand("data.quickSpec", () => {
+    setQuickOpen(true);
+  });
+  const playButton = useRef<HTMLButtonElement>(null);
   const showSpec = () => {
     flushSync(() => {
       setWorkspaceTab("spec");
@@ -369,7 +397,8 @@ export function App({
   // A dataset just opened ("Open…", a drop, a calibrated chart image; C01-T13) becomes the
   // one the workspace shows. A chart's template spec is applied as one undoable step and
   // compiled, so the explorer has its tree; the app core has already said its summary,
-  // which the announcement history keeps. A data file is said here.
+  // which the announcement history keeps. A data file is said here. Without a template,
+  // what to do next is said too: nothing can be heard until a value is chosen.
   const showOpened = useCallback(
     (next: DatasetSummary) => {
       setDataset(next);
@@ -384,7 +413,11 @@ export function App({
         });
       }
       const template = next.chartSpec;
-      if (template === null || spec === null) return;
+      if (template === null) {
+        announcer.announce({ text: nextStep(t, next), assertive: false });
+        return;
+      }
+      if (spec === null) return;
       setWorkspaceTab("plot");
       void spec.store.apply(template).then((outcome) => {
         if (outcome.kind !== "applied") {
@@ -604,7 +637,16 @@ export function App({
             />
             {/* The File menu comes first, but F6 lands on Play (keyboard §3). */}
             <div data-lands-first="">
-              <TransportBar transport={transportView} announcer={announcer} />
+              <TransportBar
+                transport={transportView}
+                nothing={
+                  nothing === null || nothing === "other-data"
+                    ? null
+                    : playReason(t, nothing)
+                }
+                announcer={announcer}
+                playRef={playButton}
+              />
             </div>
           </>
         }
@@ -647,6 +689,12 @@ export function App({
                     dataset={dataset}
                     cursor={cursor}
                     surface={explorer}
+                    nothing={
+                      nothing === null
+                        ? null
+                        : exploreReason(t, nothing, dataset.name)
+                    }
+                    onRefused={exploreRefused}
                     queryOpen={queryOpen}
                     onQueryOpenChange={setQueryOpen}
                   />
@@ -793,6 +841,7 @@ export function App({
         announcer={announcer}
         onEffective={showEffective}
         onQueryMenu={openQueryMenu}
+        onRefused={exploreRefused}
       />
       <SpecCommands announcer={announcer} showSpec={showSpec} />
       <ModeCommands announcer={announcer} />
@@ -804,6 +853,22 @@ export function App({
         // the Inspector asks the app core for its critical points by the dataset's ID.
         onOpened={(next) => {
           setDataset(next.dataset);
+          announcer.announce({
+            text: nextStep(t, next.dataset),
+            assertive: false,
+          });
+        }}
+      />
+      <QuickSpecDialog
+        dataset={dataset}
+        announcer={announcer}
+        isOpen={quickOpen}
+        onClose={() => {
+          setQuickOpen(false);
+        }}
+        onMade={() => {
+          // The button that asked goes away with "No spec yet": Play is the next step.
+          keepFocusOn(playButton);
         }}
       />
       <ExportDialog

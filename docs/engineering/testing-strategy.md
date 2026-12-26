@@ -262,6 +262,7 @@ The headless app core (`sonarithm-app`, B01) holds all non-UI desktop behaviour,
 | Layer | Tooling | Scope |
 |---|---|---|
 | Unit | Vitest 5 | Zustand stores, XState machines (model-based tests of transport and export machines), formatters, keymap resolution, token contrast calculations |
+| Reachability | `apps/desktop/test/reachability.test.ts` | Every IPC command has a sender in the UI and every event a reader, or is listed there with a reason and an owner task; an entry that is no longer needed fails too ([F-239](../research-paper/findings-log.md)). The mock host does not count |
 | Component | Vitest 5 browser mode with `toMatchScreenshot` | Component behaviour and visuals. Baselines are taken on one pinned Linux Chromium image to avoid font-rendering differences, plus a small per-OS smoke set |
 | Workbench and a11y | Storybook 10 with the Vitest addon and the accessibility addon (axe-core) | Every component story, in every state (focus, disabled, error) and theme (dark, light, high contrast, forced colours). CI fails on serious and critical violations |
 | Cross-engine E2E | Playwright with Tauri `mockIPC` in Chromium, WebKit and Firefox; `@axe-core/playwright` on key flows | User flows and visual regression without the Rust backend |

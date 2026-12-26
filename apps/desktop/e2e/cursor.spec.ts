@@ -152,6 +152,12 @@ test("b04_t06_t_10_the_table_and_the_plot_show_the_same_cursor", async ({
 test("b04_t06_f246_a_row_returned_to_after_the_cursor_moved_elsewhere_is_the_cursor_again", async ({
   page,
 }) => {
+  // The explorer's commands need a compiled spec: a session whose user has chosen.
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILED__", true);
+  });
+  await page.reload();
+  await page.getByRole("tab", { name: "Table" }).click();
   await grid(page).getByRole("rowheader").first().focus();
   await page.keyboard.press("ArrowDown");
   await expect(readout(page)).toContainText("Data row 2");

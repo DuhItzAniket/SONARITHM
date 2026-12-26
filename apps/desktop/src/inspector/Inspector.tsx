@@ -25,6 +25,7 @@ import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
+import { useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
 import { MODES } from "../spec/mode.tsx";
@@ -161,6 +162,7 @@ export function Inspector({
   readonly dataFields: readonly string[];
 }) {
   const t = useLocalizer();
+  const registry = useCommands();
   const context = useSpecContext();
   const snapshot = useSpecSnapshot(context?.store ?? null);
   const effective = snapshot.effective;
@@ -183,7 +185,20 @@ export function Inspector({
   };
 
   if (model === null || effective === null) {
-    return <p className={styles.empty}>{t.format("ui-inspector-no-spec")}</p>;
+    return (
+      <div className={styles.inspector}>
+        <p className={styles.none}>{t.format("ui-inspector-no-spec")}</p>
+        <div>
+          <Button
+            onPress={() => {
+              registry.run("data.quickSpec");
+            }}
+          >
+            {t.format("command-data-quick-spec")}
+          </Button>
+        </div>
+      </div>
+    );
   }
 
   /** Writes `value` at the setting's pointer, as one undoable edit named after it. */

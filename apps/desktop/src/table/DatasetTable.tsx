@@ -4,7 +4,7 @@
 import type { Client, CursorState, DatasetSummary } from "@sonarithm/ipc";
 import { readView } from "@sonarithm/ipc";
 import type { DataSort } from "@sonarithm/ui";
-import { DataTable } from "@sonarithm/ui";
+import { Button, DataTable } from "@sonarithm/ui";
 import type { KeyboardEvent } from "react";
 import {
   useCallback,
@@ -30,6 +30,7 @@ import {
   windowStart,
 } from "./paging.ts";
 import styles from "./table.module.css";
+import { rowsUnread, tableUnread } from "./unread.ts";
 
 /** A move to another window, from the key press until its cell has the focus. */
 interface Move {
@@ -126,6 +127,9 @@ function frame(): Promise<void> {
  *   range; the window still changes (F-247).
  * - "Go to row…" (command palette) loads the window holding a row and focuses it.
  * - Enter on a column header sorts through `table_page`, starting again at row 1.
+ * - Rows that cannot be read leave the table, its order and the person where they are, and
+ *   that is said, once per attempt (an error: with speech off too). With no rows to show at
+ *   all, a Try again button stands in for the table.
  *
  * The row header is the true row number, so a screen reader names each cell's position in
  * the whole table; a visible line, also announced politely when the window changes, says
@@ -166,6 +170,12 @@ export function DatasetTable({
     readonly start: number;
     readonly order: DataSort | null;
   } | null>(null);
+  // What the loaded rows are of, and their order: where a failed load leaves the table.
+  const shown = useRef<typeof asked.current>(null);
+  // What is shown of rows that could not be read, until some are.
+  const [unread, setUnread] = useState<string | null>(null);
+  // The window that last failed: a held key, or a cursor moving on elsewhere, says it once.
+  const failed = useRef<number | null>(null);
   // Each load has a number, so a slow reply never replaces a newer one.
   const loadId = useRef(0);
   // Where the cursor is, so focus inside its row sends nothing, while a row returned to after
@@ -180,11 +190,52 @@ export function DatasetTable({
   const [focusInside, setFocusInside] = useState(false);
 
   const load = useCallback(
-    async (start: number, order: DataSort | null): Promise<TableWindow> => {
+    async (
+      start: number,
+      order: DataSort | null,
+      /** Whether nobody asked for these rows here: a failure is said once per window. */
+      background = false,
+    ): Promise<TableWindow> => {
       const id = ++loadId.current;
-      asked.current = { dataset: dataset.id, start, order };
+      const request = { dataset: dataset.id, start, order };
+      asked.current = request;
       // A load of another window (a sort, a cursor moved elsewhere) replaces the move.
       if (moving.current?.start !== start) moving.current = null;
+      /** The table stays where it is, with its order and its keys, and says so. */
+      const stay = async (from: number, error: unknown): Promise<void> => {
+        const move = moving.current;
+        moving.current = null;
+        const again = failed.current === from;
+        failed.current = from;
+        const say = (text: string) => {
+          announcer.announce({ text, assertive: false, error: true });
+        };
+        const rows = shown.current;
+        if (rows?.dataset !== dataset.id) {
+          // Nothing of this dataset to show: never another one's rows under its name.
+          setWindow(null);
+          setSort(order);
+          const text = tableUnread(t, error);
+          setUnread(text);
+          say(text);
+          return;
+        }
+        asked.current = rows;
+        setSort(rows.order);
+        const to = Math.min(from + WINDOW_ROWS, dataset.rows);
+        setUnread(rowsUnread(t, from + 1, to, null, error));
+        if (background && again) return;
+        // The "Go to row" dialog may still be giving the focus back.
+        const waits = () =>
+          move?.fromTable === false &&
+          (document.activeElement === document.body ||
+            inDialog(document.activeElement));
+        for (let i = 0; i < 10 && waits(); i += 1) await frame();
+        const element = container.current;
+        const cell = element === null ? null : focusedCell(element);
+        const row = cell === null ? null : rows.start + cell.row + 1;
+        say(rowsUnread(t, from + 1, to, row, error));
+      };
       try {
         const buffer = await client.binary({
           command: "table_page",
@@ -202,15 +253,21 @@ export function DatasetTable({
           },
         });
         const next = windowOf(t, dataset, readView(buffer), start);
-        if (id === loadId.current) setWindow(next);
+        if (id === loadId.current) {
+          shown.current = request;
+          failed.current = null;
+          setUnread(null);
+          // The order is these rows': another dataset starts without the last one's.
+          setSort(order);
+          setWindow(next);
+        }
         return next;
       } catch (error) {
-        // The table stays where it is, and so do the keys.
-        if (id === loadId.current) moving.current = null;
+        if (id === loadId.current) await stay(start, error);
         throw error;
       }
     },
-    [client, dataset, t],
+    [client, dataset, t, announcer],
   );
 
   useEffect(() => {
@@ -367,6 +424,8 @@ export function DatasetTable({
     if (target !== null) {
       event.preventDefault();
       event.stopPropagation();
+      // A held key does not try the same rows again; pressing it again does.
+      if (event.repeat && failed.current === windowStart(target.row)) return;
       moveTo(target, true);
     }
   };
@@ -398,7 +457,7 @@ export function DatasetTable({
     ) {
       return;
     }
-    void load(windowStart(cursorRow), null).catch(() => undefined);
+    void load(windowStart(cursorRow), null, true).catch(() => undefined);
   }, [
     cursorRow,
     cursor?.origin,
@@ -496,10 +555,23 @@ export function DatasetTable({
   return (
     <div className={styles.table} data-scope="table">
       <p className={styles.status}>
-        {window === null
-          ? t.format("ui-table-loading")
-          : rangeText(t, window.start, window.rows.length, dataset.rows)}
+        {window !== null
+          ? rangeText(t, window.start, window.rows.length, dataset.rows)
+          : (unread ?? t.format("ui-table-loading"))}
       </p>
+      {window !== null && unread !== null && (
+        <p className={styles.failure}>{unread}</p>
+      )}
+      {window === null && unread !== null && (
+        // Kept while it tries again, so the focus stays; the first cell has it afterwards.
+        <Button
+          onPress={() => {
+            moveTo({ row: asked.current?.start ?? 0, column: 1 }, false);
+          }}
+        >
+          {t.format("ui-table-try-again")}
+        </Button>
+      )}
       {window !== null && (
         <DataTable
           label={t.format("ui-table-label", { name: dataset.name })}

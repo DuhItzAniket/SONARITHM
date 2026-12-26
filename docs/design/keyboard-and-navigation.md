@@ -51,7 +51,7 @@ While a dialog or menu is open, only overlay commands and `transport.stopAll` ru
 | 4 | Inspector (right) | Last focused control; first time, the first section header |
 | 5 | Status (bottom) | Latest announcement in the log |
 
-F6 moves forward, Shift+F6 backward, wrapping. The order is the same at every breakpoint; in the Narrow layout, F6 also brings the target region into view ([design language §4.3](design-language.md)). The File menu (B05-T09) is before the transport in the top bar's Tab order, but the first F6 still lands on Play; with nothing to play it lands on the File menu. Collapsed regions stay in the cycle as an "Expand" control. Each region is also a landmark, so screen-reader landmark navigation works in browse mode.
+F6 moves forward, Shift+F6 backward, wrapping. The order is the same at every breakpoint; in the Narrow layout, F6 also brings the target region into view ([design language §4.3](design-language.md)). The File menu (B05-T09) is before the transport in the top bar's Tab order, but the first F6 still lands on Play; with nothing to play Play is still there, unavailable, and its description says why (§5.15). Collapsed regions stay in the cycle as an "Expand" control. Each region is also a landmark, so screen-reader landmark navigation works in browse mode.
 
 ## 4. The NavTree and movement verbs
 
@@ -227,7 +227,9 @@ The Table tab is a React Aria `Table` following the APG grid pattern (A11Y-03).
 | Primary+F | Search the table |
 | Go to row… (command palette) | Load the window that holds a row number and focus that row, in the same column |
 
-The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). The focused row is the shared cursor (A11Y-11): moving it moves the plot highlight and the explorer cursor, and plays the point cue if sonification is on. The move is not announced, because the screen reader reads the focused row (ADR-0017 "Cursor", INFER, OD-30). The cursor's row is shown selected, and the Status region's readout and breadcrumb follow it. A cursor moved elsewhere never moves the focus (B04-T06). Moving within the focused row, or back to it, then makes that row the cursor again; a dialog giving the focus back to it does not, so "Next at this level" run twice from the palette goes two rows on (F-246).
+The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). When rows cannot be read, the table, its order and the focus stay where they are: "Rows 1,001 to 2,000 could not be read. You are still on row 1,000.", with a plain reason where one is known. It is an error, so it is spoken with speech off too, once per press; pressing the key again tries again. A person on no row (a column header, another region) hears the first sentence only. When no rows can be shown at all, the tab says "The table could not be read." and has a Try again button, which keeps the focus until the rows are there; then the first cell has it. The app core's own message is never shown.
+
+The focused row is the shared cursor (A11Y-11): moving it moves the plot highlight and the explorer cursor, and plays the point cue if sonification is on. The move is not announced, because the screen reader reads the focused row (ADR-0017 "Cursor", INFER, OD-30). The cursor's row is shown selected, and the Status region's readout and breadcrumb follow it. A cursor moved elsewhere never moves the focus (B04-T06). Moving within the focused row, or back to it, then makes that row the cursor again; a dialog giving the focus back to it does not, so "Next at this level" run twice from the palette goes two rows on (F-246).
 
 ### 5.7 Project tree
 
@@ -366,7 +368,7 @@ What follows an open:
 
 - **A project** replaces the session, so unsaved changes are asked about first (§5.14), over this dialog. Cancel there leaves the dialog open with its path.
 - **A chart:** its extraction summary ("36 points: 0 exact, 36 calibrated, 0 estimated, median confidence 0.99") is said once by the app core and kept in the announcement history (A11Y-24). The chart's chart-type spec is applied as one undoable step, so the explorer (§5.4) opens on the chart, and the Plot tab is selected. The focus stays where it was; "Go to the chart explorer" reaches it.
-- **A data file:** "temps.csv opened: 3 rows." The spec is not changed.
+- **A data file:** "temps.csv opened: 3 rows. To hear it, use "Choose what to hear" in the File menu." The spec is not changed. Data with nothing to hear says so instead (§5.15). A function made with "New function…" says the same after its summary.
 - **A chart image read after Cancel** (§5.11): the app core may already have said its summary; the dataset is closed again and "Read cancelled: rain.png was not opened." is said last.
 
 The table (§5.6) shows each value's provenance in its own column.
@@ -389,6 +391,23 @@ The **Project region** holds the project's name (a heading), then "Unsaved chang
 - **Notes:** what the app core reported about the project.
 
 When a button that was used goes away, as after Recover or Relink, the focus moves to the project's name (KB-05). Each outcome is said once, with file names only: "Rainfall opened.", "rain.sonarithm saved."
+
+### 5.15 Choosing what to hear
+
+An opened data file or function makes no sound until a spec says which value to play. `data.quickSpec` (no key; "Choose what to hear…" in the File menu and the palette, and as a button in the empty Spec tab, the Inspector without a spec, and beside the chart explorer) opens a modal dialog (APG Dialog):
+
+1. **Value:** the fields with numbers. **X axis:** the field to play it along, a number or a date, never the value itself. Both start with what a time series means: the y field over the x field, else over the first date, else over the first number.
+2. **Make the sound** has the focus, and its description says what it will do: "Plays temperature along time, from temps.csv." So Enter alone is enough. When the project has a spec already, the description goes on: "This replaces the project's spec; Undo brings the old spec back."
+3. The app core makes the spec (`spec_quick`, which picks every sound default) as one undoable edit, and it is compiled. "Ready to play: temperature, 12.5 seconds." is said once, politely. A spec that does not compile says why, with speech off too; a refusal is an alert in the dialog, which stays open. If the button that opened the dialog has gone, the focus moves to Play (KB-05).
+
+**When nothing can be heard,** the dialog says why, as the description of its one button, Close: no open data, no field with numbers, or only one field with numbers and nothing to play it along.
+
+**Before there is a compiled sound,** nothing is silent about it:
+
+- **Play** is unavailable (`aria-disabled`) but stays in the Tab order. Its description, also shown beside it, says what is missing: "Nothing to play yet. Use "Choose what to hear" in the File menu.", or to open a file, or to apply the spec. Pressing it, or its key, says the same.
+- **The chart explorer's** description says "Nothing to explore yet. Choose what to hear first." instead of the hint, and any of its movement keys, W and the query menu answer with it. When a second file is opened, the keys still explore the data that plays, and the description says so.
+
+Such an answer is said with speech off too (§5.5), and the next press replaces it (§9.1).
 
 ## 6. Where am I
 
@@ -627,3 +646,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-11-01 | KB-04's "no Alt+arrows" scoped to Windows and Linux: Alt+arrows are webview history in WebView2 and WebKitGTK only (WKWebView uses Cmd), and on macOS Option+arrows are Jump (KB-07). The keymap lint follows. Option+arrows with VoiceOver added to the B07 [CHECK] items. No default binding changed. Approved by the coordinator (B03-T09). | Lane U |
 | 2026-12-26 | §5.5: speech off also covers the announcements the UI makes itself, as the text already said; which of them count as errors is stated (INFER, OD-30). B05-T09, asked for by the coordinator. | B05 UI session |
 | 2026-12-26 | §9.1: when a live stream's alarms are spoken, and what happens while a condition stays on (INFER). §15: the open question about a spoken reminder. Approved by the coordinator. | ECHOMETRIC lane |
+| 2026-12-26 | §5.15 added: choosing what to hear, and what Play and the explorer say before there is a sound; §3 and §5.13 follow. Asked for by the coordinator (F-291). | Lane U session |

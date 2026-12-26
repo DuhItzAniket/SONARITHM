@@ -1661,6 +1661,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** 08 §4; keyboard §5.5 and §5.9; OD-30; A11Y-17
 - **Papers:** none yet
 
+### F-239 · What the app core offered and no control reached: every layer passed its own tests, and the mock host hid the gap between them
+
+- **Date:** 2026-12-26 · **Phase:** B05 (B01, B03, B06 and C03 code) · **Type:** engineering (test coverage) · **Status:** recorded; the gaps have owners in the test's lists
+- **Statement:** of the protocol's 86 commands, 18 have no sender in the desktop UI, and of its 14 events and the meter frames, 6 have no reader. 11 of the commands and 3 of the others leave a user without something that is built and tested in the app core: a quick spec for a data file or function, profiles and presets (SDR-15 and SDR-38, both MUST), live sound, the playback speed (FR-050), notices about the settings, notices about live windows, and the level meter. The rest are left out on purpose.
+- **Why no test noticed:** the app core's tests send the command themselves. The UI's tests used hooks of the mock host that do what no user can: load a Score, start live monitoring. The mock also played and explored without a spec, which the app core refuses. One command had looked reachable in a text search, because the transport machine has a case for it that no control uses.
+- **Also found, outside what the test covers:** no view lists the datasets a session holds or closes one, and a save includes them all; the `theme` setting is read by nothing; the playhead's clock is in a module that nothing imports, so the plot shows no playhead; `settings_notice` is sent at the start before the page listens, so a reader alone will not show it.
+- **Fix:** `apps/desktop/test/reachability.test.ts` fails for a command without a sender or an event without a reader, and for a listed exception that is no longer needed. It reads the modules the app loads, not the mock host or the smoke run. It cannot see a control that covers only part of what a command is for, a setting without a control, or a sender in a function that nothing calls.
+- **Evidence:** that test, run with an entry taken out and with an entry too many (both fail); the other gaps were read in the code and not reproduced in the app
+- **Evidence level / confidence:** EV-B / Strong for the lists; EV-C / Moderate for the other gaps
+- **Affects:** FR-032, FR-044, FR-050; SDR-15, SDR-38; A11Y-12; testing-strategy §12; the notes of v0.4.0
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)
@@ -1798,7 +1810,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **The fix:** the table scrolls the cell into view itself, at once; it scrolls again on each frame until the row is drawn; and a jump pressed during another starts from where that one is going. A window that was given up is neither shown nor said.
 - **Evidence:** `apps/desktop/e2e/table.spec.ts`, two tests named `f247`: one takes the first scroll back as WebKit did, one holds the page back. Both fail every time on the old code, in Chromium and WebKit. The flaky test in WebKit, one worker: 3 of 40 failed before. After: 0 of 40, and 0 of 20 in Chromium.
 - **Then the other keys (2026-12-26, branch `recompile-and-jump-keys`):** an arrow key pressed while a jump loaded still moved in the window shown, which was read, and then the jump landed and was read too. Now the arrows, Page Up, Page Down, Home and End start from the cell the jump goes to, as if it had landed at once. The focus lands once, on the last cell asked for, and one range is said. A third `f247` test counts every cell that takes the focus and every range said; it fails on the code before.
-- **Then leaving (2026-12-26, branch `next-frontend`):** after Tab or F6 during a jump, the landing pulled the focus back into the table. With the command palette open the focus stayed, but the range was said, about a place the person was no longer in. The window still changes now, but a person who has left keeps the focus and hears nothing; one who is back before it lands gets the jump. The range is said when the cell has the focus, not before. A page that cannot be read leaves the person where they were, with the keys working; that was right already and now has a test. Nothing says that the page failed, which is open.
+- **Then leaving (2026-12-26, branch `next-frontend`):** after Tab or F6 during a jump, the landing pulled the focus back into the table. With the command palette open the focus stayed, but the range was said, about a place the person was no longer in. The window still changes now, but a person who has left keeps the focus and hears nothing; one who is back before it lands gets the jump. The range is said when the cell has the focus, not before. A page that cannot be read leaves the person where they were, with the keys working; that was right already and now has a test. Nothing said that the page failed; since branch `table-read-failure` it is said once per press, with the row the person is still on. That work found three more silences: a sort that failed left its column marked as sorted, a dataset whose first page failed left the last dataset's rows under the new name, and its Try again would have asked for the last one's sort column.
 - **Lesson:** a flaky focus test was a real fault again (F-246). In a list that reuses its elements, never leave the scroll of a focus to the browser.
 - **Evidence level / confidence:** EV-C / Strong for the fault and the fix; Moderate for WebKit's part.
 - **Affects:** B04-T05; keyboard §5.6
@@ -1830,12 +1842,24 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-290 · A function opened in the desktop app had no critical-point insights, because Quick spec never asked for them
 
-- **Date:** 2026-12-06 · **Phase:** C03 (C03-T08c) · **Type:** engineering (integration gap) · **Status:** resolved
+- **Date:** 2026-12-06 · **Phase:** C03 (C03-T08c) · **Type:** engineering (integration gap) · **Status:** resolved in the app core; people could not reach it until F-291
 - **Statement:** CURVASONA finds a function's zeros, extrema and asymptotes only when the spec asks for them (`analysis.detect: ["critical-points"]`). The facade's own function spec asks for them. But in the desktop app, `function_open` sets no spec, and Quick spec built its spec from the facade's generic `quick()`, which adds no analysis. So a function opened in the app had no insights: N and Shift+N in the chart explorer found nothing, and the function's cues had no earcons. The critical-point list still showed the points, from `function_open`'s reply, which hid the gap. Every unit and E2E test passed, because each covered one side.
 - **The fix:** `sonarithm::function_analysis()` is the one analysis block. `function_spec` and the app core's `spec_quick` (for a function dataset only) both use it, so they cannot drift. Quick spec over other data is unchanged, shown by a snapshot taken with the old code.
 - **Evidence:** a read of `origin/main` (`app/functions.rs`, `app/profiles.rs::spec_quick`, `compiler/pipeline.rs::detector_id`, `sonarithm/src/function.rs::function_spec`); `crates/sonarithm-app/tests/functions.rs::a11y_28_quick_spec_on_a_function_has_its_critical_points`; `tests/profiles.rs::c03_t08c_quick_spec_on_data_is_unchanged`.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
+
+### F-291 · The desktop app could open data but not make a sound from it, and the mock host hid this
+
+- **Date:** 2026-12-26 · **Phase:** B05, C03 · **Type:** engineering (integration gap, test method) · **Status:** resolved in the UI and the mock host; not yet checked in the built app
+- **Statement:** The app core makes a first spec with `spec_quick`, but no UI code ever sent it. After opening a CSV or a function, a person could not play or explore it unless they wrote a JSON spec by hand. Play was disabled with no reason that a screen reader could reach, the explorer's keys did nothing silently, and three texts named a "Quick spec" command that did not exist. Chart files were not affected: they bring their own spec.
+- **Why the tests passed:** the mock host was more generous than the app core. It played and explored any dataset, and reached a function's critical points, without a compiled spec. T-18's test passed in this way, and F-290's "resolved" and its changelog entry relied on it. The author of that entry (this lane) made the mistake.
+- **The fix:** "Choose what to hear" (keyboard §5.15). The mock host now refuses what the app core refuses, with its codes: play, seek and loop (`SNR-APP-004`), explore (`SNR-APP-090`), export and compile without a spec. 20 of the 248 Chromium tests that were run then failed: T-18 now goes through the dialog, and the others (braille, explorer, export, cursor, points) declare a session that starts with a chosen sound.
+- **Found on the way, open:** (1) `spec_quick` needs two number or date fields, so a table of text months and one number column has no first sound. (2) Undo, Redo, the Inspector's edits and the calculator's Apply do not compile, so Play keeps the old sound; nothing says so. The audification calculator even says "Track a now plays at speed-up k …" after such an edit.
+- **Lesson:** a mock that succeeds where the real host refuses hides exactly the missing step. A mock host needs the refusals before the successes.
+- **Evidence:** `apps/desktop/e2e/quick.spec.ts`; `apps/desktop/test/quick.test.ts`; the refusals in `crates/sonarithm-app/src/transport.rs::require_score` and `src/app/nav.rs`
+- **Evidence level / confidence:** EV-C / Strong for the gap (read from the code; no UI call existed); the fix is tested against the mock host only
+- **Affects:** B05, C03-T08c, T-18, v0.4.0, NFR-12
 
 ### F-280 · A shaper cannot see the spec, so AXONOTE is built for each spec and joins only compiles that use `music.quantize`
 

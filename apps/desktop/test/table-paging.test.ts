@@ -9,7 +9,7 @@ import { test } from "node:test";
 
 import { SOURCE_LOCALE, createLocalizer } from "@sonarithm/i18n";
 import type { DatasetSummary } from "@sonarithm/ipc";
-import { encodeView, readView } from "@sonarithm/ipc";
+import { IpcFailure, encodeView, readView } from "@sonarithm/ipc";
 
 import {
   PROVENANCE_ID,
@@ -23,6 +23,7 @@ import {
   windowOf,
   windowStart,
 } from "../src/table/paging.ts";
+import { rowsUnread, tableUnread } from "../src/table/unread.ts";
 
 const locales = new URL(
   "../../../crates/sonarithm-i18n/locales/en-US/",
@@ -163,4 +164,34 @@ test("b04_t05_f247 a key steps from the cell a jump goes to, and stays in the ta
     assert.deepEqual(to(key, last), [2_499, 4]);
   }
   for (const key of ["Enter", "Tab", " ", "a"]) assert.equal(to(key), null);
+});
+
+test("b04_t05 rows that cannot be read are said in plain words, never the app core's", () => {
+  const failure = (code: string) =>
+    new IpcFailure({
+      code,
+      message: "`C:/private/a.csv` cannot be read. See 03 §4 and `derive`.",
+      hint: "C:/private",
+      pointer: null,
+    });
+  assert.equal(
+    rowsUnread(t, 1_001, 2_000, 1_000, failure("SNR-DATA-001")),
+    "Rows 1,001 to 2,000 could not be read. You are still on row 1,000.",
+  );
+  assert.equal(
+    rowsUnread(t, 1, 1_000, null, failure("SNR-DATA-050")),
+    "Rows 1 to 1,000 could not be read. The column the rows are sorted by cannot be used.",
+  );
+  assert.equal(
+    tableUnread(t, failure("SNR-APP-002")),
+    "The table could not be read. The dataset is no longer open.",
+  );
+  assert.equal(
+    tableUnread(t, failure("SNR-DATA-041")),
+    "The table could not be read. The columns that say where the values came from are not valid.",
+  );
+  assert.equal(
+    tableUnread(t, new Error("C:/private")),
+    "The table could not be read.",
+  );
 });

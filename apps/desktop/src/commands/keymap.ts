@@ -91,6 +91,14 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     keys: [],
   },
   {
+    // From the File menu, the empty Spec tab, the Inspector and the palette; a default key
+    // waits for the keymap review.
+    id: "data.quickSpec",
+    name: "command-data-quick-spec",
+    scope: "global",
+    keys: [],
+  },
+  {
     // B05-T09: from the Project region and the palette (ADR-0017).
     id: "data.relink",
     name: "command-data-relink",
