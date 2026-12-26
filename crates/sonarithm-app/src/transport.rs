@@ -2256,33 +2256,45 @@ mod tests {
     /// next sound stood still for up to as long as the last output had played, and then jumped.
     #[test]
     fn the_position_moves_at_once_on_a_newly_opened_output() {
-        let moves = |control: &mut Control<NullBackend, _>| {
-            let from = control.model.position_s;
-            control.play().unwrap();
-            std::thread::sleep(Duration::from_millis(300));
-            control.service();
-            control.model.position_s > from
+        // However slow the machine is; a position that stands still does so for longer.
+        let wait = |control: &mut Control<NullBackend, _>,
+                    done: fn(&mut Player<_>, f64) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                control.service();
+                let position = control.model.position_s;
+                if done(control.player.as_mut().unwrap(), position) {
+                    return true;
+                }
+                if Instant::now() > deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
         };
         let mut control = null_control();
+        let long = sonarithm_render::fixtures::benchmark_score(60.0, 1);
+        control.load(Some(Arc::new(long)));
         control.play().unwrap();
-        // A seek after an hour and a half of blocks.
+        // A seek to 10 s after an hour and a half of blocks, which the engine has taken.
         let long_played = |control: &mut Control<NullBackend, _>| {
-            control.seek(0.5).unwrap();
+            control.seek(10.0).unwrap();
             control.stale_until += 1_000_000;
-            // The engine takes the seek.
-            std::thread::sleep(Duration::from_millis(50));
-            control.service();
+            let taken = |player: &mut Player<_>, _| player.state().graph.position.0 > 480_000;
+            assert!(wait(control, taken));
         };
         long_played(&mut control);
         control.load(control.score.clone());
         control.model.position_s = 0.0;
-        assert!(moves(&mut control), "another sound");
+        control.play().unwrap();
+        assert!(wait(&mut control, |_, at| at > 0.0), "another sound");
 
         long_played(&mut control);
         unplug_null(control.player.as_mut().unwrap().backend_mut());
         control.service();
         assert_eq!(control.model.status, PlaybackStatus::Paused);
-        assert!(moves(&mut control), "another device");
+        control.play().unwrap();
+        assert!(wait(&mut control, |_, at| at > 10.5), "another device");
     }
 
     /// Two messages about the live sound are 20 seconds apart, and none comes while it is
