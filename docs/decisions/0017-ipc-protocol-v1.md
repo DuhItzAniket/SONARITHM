@@ -385,8 +385,10 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 * **The applied spec,** never the spec editor's unapplied draft, which stays as it is.
 * **Once per burst:** the compile waits until corrections have rested for 600 ms, longer than the usual half second before a held key repeats. Two of these compiles never overlap, and a result that something newer has replaced is neither shown nor said.
 * **Play does not wait out the 600 ms:** it runs the waiting compile at once and starts after it, with the corrected values. "Stop all audio" in between wins: playback then does not start (A11Y-15).
-* **Playback** is as after any compile: it pauses and keeps its position, and live monitoring ends.
-* **What is said:** nothing when it succeeds. New warnings (by code and place, against the last compile that made a Score) are said politely. A failure is said assertively, with its first cause and that playback and exports still have the old values. Both are in the Diagnostics tab when the editor holds the applied text.
+* **Playback** pauses and keeps its position, as after any compile. When it was playing, the UI says so politely, once: "Playback paused to use the corrected values."
+* **During live monitoring** (`live` in the `TransportState`) the compile waits, because it would end the monitoring. The UI says politely, once until the compile runs: "Corrections are kept and will be heard after live monitoring stops." One compile follows when it stops, however many corrections there were; Play resumes the monitoring and does not run the compile.
+* **Another project, or closing:** from the moment the UI asks for another project or closes the window, nothing is compiled for a correction, because the app core's session may already be the next one. A project that opened drops the waiting compile; one that could not be opened leaves it.
+* **What else is said:** nothing when it succeeds. New warnings (by code and place, against the last compile that made a Score) are said politely. A failure is said assertively, with its first cause and that playback and exports still have the old values. Both are in the Diagnostics tab when the editor holds the applied text.
 * **A spec that no longer fits the data** fails to compile; the correction stays.
 
 **Not here.** An overlay for vector charts (SVG, PDF, Office) would draw the file itself in the webview; that needs its own review (CSP, scripts in SVG) and is a plan follow-up of C02-T11. Retyping a point (`retype`) and edits of several points at once are not commands yet.

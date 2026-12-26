@@ -67,6 +67,7 @@ function setup(
   const calls: string[] = [];
   const outcomes: Outcome[] = [];
   const replaced: ProjectSummary[] = [];
+  const leaving: boolean[] = [];
   const port: ProjectPort = {
     // The app core knows the project; one it cannot describe rejects.
     current: () =>
@@ -109,11 +110,12 @@ function setup(
       report: (outcome) => outcomes.push(outcome),
       replaced: (next) => replaced.push(next),
       moved: () => calls.push("moved"),
+      leaving: (on) => leaving.push(on),
     },
     () => draft,
   );
   if (start !== null) flow.accept(start);
-  return { flow, calls, outcomes, replaced };
+  return { flow, calls, outcomes, replaced, leaving };
 }
 
 /** Lets the flow reach its next question. */
@@ -133,6 +135,28 @@ test("a saved project is replaced without a question", async () => {
     ["opened"],
   );
   assert.equal(replaced.length, 1);
+});
+
+test("f246 the session counts as leaving from the request until it is replaced or stays", async () => {
+  const order: string[] = [];
+  const { flow, leaving } = setup(project(), {
+    open: () => {
+      order.push(`asked ${String(leaving.at(-1))}`);
+      return Promise.resolve(project({ name: "Other" }));
+    },
+    create: () => Promise.reject(new Error("No.")),
+  });
+  await flow.open("C:/w/other.sonarithm");
+  assert.deepEqual([order, leaving], [["asked true"], [true, false]]);
+  assert.equal(await flow.create(), false);
+  assert.deepEqual(leaving, [true, false, true, false]);
+  // A cancelled question never got that far.
+  const asked = setup(CHANGED);
+  const done = asked.flow.create();
+  await settled();
+  asked.flow.answerUnsaved("cancel");
+  await done;
+  assert.deepEqual(asked.leaving, []);
 });
 
 for (const [name, run] of [

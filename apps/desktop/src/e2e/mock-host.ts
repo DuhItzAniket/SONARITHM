@@ -686,18 +686,28 @@ let scored: (number | null)[] = [];
 let played: (number | null)[] | null = null;
 const spec = mockSpec(say, () => {
   scored = mockPoints.map((p) => p.y);
-  // As the app core: a new Score pauses playback and keeps the position.
-  if (transport.status === "playing") {
-    transport = { ...transport, status: "paused" };
-    emit({
-      event: "clock",
-      transport,
-      hostTimeS: null,
-      outputLatencyS: null,
-      seq: 1,
-    });
-  }
+  loadTransport();
 });
+/** As the app core: a new Score, or none, pauses playback and ends live monitoring. */
+function loadTransport(): void {
+  if (transport.status !== "playing" && !transport.live) return;
+  transport = {
+    ...transport,
+    status: transport.status === "playing" ? "paused" : transport.status,
+    live: false,
+    liveBand: null,
+  };
+  sendClock();
+}
+function sendClock(): void {
+  emit({
+    event: "clock",
+    transport,
+    hostTimeS: null,
+    outputLatencyS: null,
+    seq: 1,
+  });
+}
 /** The export job and the save dialog (B05-T05). */
 const exporting = mockExport(emit);
 /** The project commands and their events (B05-T09). */
@@ -708,6 +718,8 @@ const project = mockProject({
   },
   spec: () => spec.text(),
   loadSpec: (text) => {
+    // The monitoring ends before the UI has the reply that names the other project.
+    loadTransport();
     spec.load(text);
   },
   emit,
@@ -1563,6 +1575,16 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
    */
   undoCorrection() {
     void spec.handlers.history_undo?.({ command: "history_undo" });
+  },
+  /** Starts (`true`) or stops live monitoring, as `live_start` and `live_stop` do. */
+  monitor(on: boolean) {
+    transport = {
+      ...transport,
+      loaded: true,
+      live: on,
+      status: on ? "playing" : "paused",
+    };
+    sendClock();
   },
   /** The points' values the last Play had: those of the last compile (F-246). */
   playedValues(): (number | null)[] | null {

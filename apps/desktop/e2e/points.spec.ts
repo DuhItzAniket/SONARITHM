@@ -759,3 +759,152 @@ test("c02_t11_f246_a_spec_of_other_data_is_not_compiled_again", async ({
   await page.waitForTimeout(QUIET);
   expect(await compiles(page)).toBe(0);
 });
+
+const PAUSED = "Playback paused to use the corrected values.";
+const HELD =
+  "Corrections are kept and will be heard after live monitoring stops.";
+
+/** Starts or stops live monitoring, which no control of the UI does yet. */
+const monitor = (page: Page, on: boolean) =>
+  page.evaluate((live) => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        monitor(on: boolean): void;
+      }
+    ).monitor(live);
+  }, on);
+const live = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        Reflect.get(window, "__SONARITHM_MOCK__") as {
+          transport(): { live: boolean };
+        }
+      ).transport().live,
+  );
+
+/** Keeps every text the polite and the assertive region hold from now on. */
+async function listen(page: Page) {
+  await page.evaluate(() => {
+    const said: string[] = [];
+    Reflect.set(window, "__SAID__", said);
+    for (const region of document.querySelectorAll(
+      "[data-announcer] [aria-live]",
+    )) {
+      new MutationObserver(() => {
+        const text = region.textContent;
+        if (text !== "") {
+          said.push(`${region.getAttribute("aria-live") ?? ""}: ${text}`);
+        }
+      }).observe(region, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
+  });
+  return async (text: string) =>
+    (
+      await page.evaluate(() => Reflect.get(window, "__SAID__") as string[])
+    ).filter((said) => said.endsWith(text));
+}
+
+test("c02_t11_f246_a_correction_that_pauses_playback_says_so_once", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  const said = await listen(page);
+  // Nothing plays: nothing about playback is said.
+  await correct(page, "Series 1#1", "49");
+  await expect.poll(() => compiles(page)).toBe(1);
+  await page.waitForTimeout(200);
+  expect(await said(PAUSED)).toEqual([]);
+
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect.poll(() => status(page)).toBe("playing");
+  await undoElsewhere(page);
+  await undoElsewhere(page);
+  await expect(polite(page)).toHaveText(PAUSED);
+  expect(await status(page)).toBe("paused");
+  await page.waitForTimeout(QUIET);
+  expect(await said(PAUSED)).toEqual([`polite: ${PAUSED}`]);
+});
+
+test("c02_t11_f246_corrections_during_live_monitoring_wait_for_its_end", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  const said = await listen(page);
+  await monitor(page, true);
+  await correct(page, "Series 1#2", "51");
+  await expect(polite(page)).toHaveText(HELD);
+  await correct(page, "Series 1#3", "50");
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(0);
+  expect(await live(page)).toBe(true);
+  expect(await status(page)).toBe("playing");
+  expect(await said(HELD)).toEqual([`polite: ${HELD}`]);
+
+  await monitor(page, false);
+  await expect.poll(() => compiles(page)).toBe(1);
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(1);
+  expect(await said(HELD)).toHaveLength(1);
+  // The compile paused nothing: the monitoring had ended.
+  expect(await said(PAUSED)).toEqual([]);
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect.poll(() => playedValues(page)).toContain(50);
+});
+
+test("c02_t11_f246_another_project_opened_while_corrections_wait_is_not_compiled_for_them", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  await monitor(page, true);
+  await correct(page, "Series 1#3", "50");
+  await expect(polite(page)).toHaveText(HELD);
+  // The app core has the other project, and has ended the monitoring, long before it
+  // answers: longer than corrections rest.
+  await page.evaluate(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_OPEN_DELAY__", 2_000);
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        drop(paths: string[]): void;
+      }
+    ).drop(["C:/work/other.sonarithm"]);
+  });
+  await expect.poll(() => live(page)).toBe(false);
+  await page.waitForTimeout(1_500);
+  expect(await compiles(page)).toBe(0);
+  // Once it is here, only its own compile runs, as for any project opened.
+  await expect.poll(() => compiles(page)).toBe(1);
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(1);
+});
+
+test("c02_t11_f246_closing_the_window_while_corrections_wait_compiles_nothing", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  await monitor(page, true);
+  await correct(page, "Series 1#3", "50");
+  await expect(polite(page)).toHaveText(HELD);
+  await page.evaluate(() => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as { requestClose(): void }
+    ).requestClose();
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          Reflect.get(window, "__SONARITHM_MOCK__") as { closing(): string[] }
+        ).closing(),
+      ),
+    )
+    .toContain("close");
+  // The app core drops the live worker as it goes.
+  await monitor(page, false);
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(0);
+});
