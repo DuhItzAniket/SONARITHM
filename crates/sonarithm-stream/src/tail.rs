@@ -998,7 +998,7 @@ mod tests {
         assert_eq!(received.unsettled, ["flow"]);
         lines.restart();
         lines.push(b"t;temp;flow\n5;1,111;9,125\n");
-        assert!(lines.take().unsettled.is_empty());
+        assert_eq!(lines.take().unsettled, [""; 0]);
     }
 
     #[test]

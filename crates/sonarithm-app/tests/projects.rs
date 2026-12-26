@@ -1179,6 +1179,10 @@ fn f_254_an_embedded_column_keeps_its_numbers() {
         &mut app,
         &json!({ "command": "dataset_open", "args": { "path": csv } }),
     );
+    ok(
+        &mut app,
+        &json!({ "command": "spec_set", "args": { "text": spec("d1") } }),
+    );
     let path = dir.path().join("p.sonarithm");
     ok(
         &mut app,
