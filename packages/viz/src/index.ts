@@ -29,6 +29,7 @@ export {
   type PlotRange,
   type PlotSeries,
   type PlotSummary,
+  type PlotTicks,
 } from "./Plot.tsx";
 export { Playhead, type PlayheadProps } from "./Playhead.tsx";
 export { type PlayheadAnchor, PlayheadClock } from "./playhead.ts";

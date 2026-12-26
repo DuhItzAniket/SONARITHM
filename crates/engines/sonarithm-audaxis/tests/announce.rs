@@ -603,6 +603,78 @@ fn keyboard_7_queries_answer_about_the_cursors_series() {
     assert_eq!(cursor, before, "a query never moves the cursor");
 }
 
+/// Keyboard §7: no question ends in silence. From every node of the chart, reached straight
+/// or by a landmark from inside a series, each query is a spoken response at both
+/// verbosities. In the app, Maximum on the dataset said nothing after a visit to a point.
+#[test]
+fn keyboard_7_every_query_answers_at_every_level() {
+    use sonarithm_audaxis::announce::Query;
+    let tree = weather();
+    let inside = tree.points(tree.series().next().unwrap())[2];
+    let mut cursors: Vec<Cursor> = tree
+        .iter()
+        .map(|(id, _)| Cursor::at(&tree, id).unwrap())
+        .collect();
+    for landmark in [
+        Landmark::Dataset,
+        Landmark::XAxis,
+        Landmark::Insights,
+        Landmark::Filters,
+    ] {
+        let mut cursor = Cursor::at(&tree, inside).unwrap();
+        assert!(matches!(
+            cursor.apply(&tree, &Verb::Landmark(landmark)),
+            Outcome::Moved(_)
+        ));
+        cursors.push(cursor);
+    }
+    let localizer = english();
+    for verbosity in [Verbosity::Terse, Verbosity::Verbose] {
+        let settings = Settings {
+            verbosity,
+            ..Settings::default()
+        };
+        for cursor in &cursors {
+            for (query, starts) in [
+                (Query::Summary, ""),
+                (Query::Minimum, "Minimum of "),
+                (Query::Maximum, "Maximum of "),
+                (Query::Range, "Range of "),
+                (Query::ValueAt(XTarget::Number(5.0)), "At "),
+            ] {
+                let mut composer = Composer::new(&localizer, settings.clone());
+                let answer = composer.query(&tree, cursor, &query).unwrap();
+                let at = format!("{query:?}, {verbosity:?}, {:?}", cursor.node());
+                assert_eq!(answer.class, Class::Response, "{at}");
+                assert!(answer.speak, "{at}: {}", answer.speech);
+                assert!(answer.speech.starts_with(starts), "{at}: {}", answer.speech);
+                assert!(!answer.speech.is_empty(), "{at}");
+            }
+        }
+    }
+}
+
+/// Keyboard §7: a question that has no answer says a short reason, spoken in terse mode too,
+/// unlike a move that goes nowhere, whose earcon says enough.
+#[test]
+fn keyboard_7_a_refused_query_says_why_in_terse_mode() {
+    use sonarithm_audaxis::announce::Query;
+    let tree = weather();
+    let localizer = english();
+    let mut composer = Composer::new(&localizer, Settings::default());
+    let nowhere = Query::ValueAt(XTarget::Category("no such place".to_owned()));
+    let refused = composer.query(&tree, &Cursor::new(), &nowhere).unwrap();
+    assert_eq!((refused.class, refused.speak), (Class::Response, true));
+    assert_eq!(refused.speech, "Not found");
+    let mut cursor = Cursor::new();
+    cursor.set_excluded(tree.series().collect::<Vec<_>>());
+    for query in [Query::Summary, Query::Maximum, Query::Range] {
+        let refused = composer.query(&tree, &cursor, &query).unwrap();
+        assert_eq!((refused.class, refused.speak), (Class::Response, true));
+        assert_eq!(refused.speech, "Every series is filtered out", "{query:?}");
+    }
+}
+
 /// AGENTS rule 7 (#513 review): a query answer never drops the qualifier. With every
 /// point estimated from a chart image (confidence 0.6), each query kind says so, at both
 /// verbosities and in both renderings.

@@ -705,7 +705,9 @@ impl<'l> Composer<'l> {
 
     /// The answer to a query (keyboard §7), about the series under `cursor` (or the first
     /// series when the cursor is in none). It is a response: announced, written to the log,
-    /// and it never moves the cursor; the targets are found on a copy of it.
+    /// and it never moves the cursor; the targets are found on a copy of it. A question with
+    /// no answer says a short reason, spoken in terse mode too: the person asked, and silence
+    /// would leave them waiting.
     ///
     /// # Errors
     ///
@@ -717,11 +719,12 @@ impl<'l> Composer<'l> {
         query: &Query,
     ) -> Result<Announcement, I18nError> {
         let Some(series) = cursor.query_series(tree) else {
-            let text = self.message(
-                "announce-invalid",
-                &Args::new().text("reason", reason_key(Invalid::NotInSeries)),
-            )?;
-            return Ok(self.earcon_text(text, cursor.node(), EarconId::Invalid));
+            let reason = if tree.series().next().is_none() {
+                reason_key(Invalid::NoValues)
+            } else {
+                "all-excluded"
+            };
+            return self.refused_query(cursor, reason);
         };
         if *query == Query::Summary {
             return self.describe(tree, series);
@@ -729,9 +732,11 @@ impl<'l> Composer<'l> {
         if let Query::Statistic(answer) = query {
             return self.statistic(tree, series, answer);
         }
-        // The targets come from the cursor's own verbs, run on a copy in this series.
+        // The targets come from the cursor's own verbs, run on a copy in this series. The
+        // cursor remembers its series on the dataset, an axis or a filter too, where those
+        // verbs do not work, so what counts is the node it stands on.
         let mut probe = cursor.clone();
-        if probe.series() != Some(series) {
+        if series_of(tree, probe.node()) != Some(series) {
             let Some(first) = first_point(tree, series).and_then(|p| Cursor::at(tree, p)) else {
                 return self.invalid_query(cursor, Invalid::NoValues);
             };
@@ -1019,11 +1024,22 @@ impl<'l> Composer<'l> {
     }
 
     fn invalid_query(&self, cursor: &Cursor, reason: Invalid) -> Result<Announcement, I18nError> {
-        let text = self.message(
-            "announce-invalid",
-            &Args::new().text("reason", reason_key(reason)),
-        )?;
-        Ok(self.earcon_text(text, cursor.node(), EarconId::Invalid))
+        self.refused_query(cursor, reason_key(reason))
+    }
+
+    /// A question that has no answer: a response like any answer, so it is spoken at both
+    /// verbosities, unlike a move that goes nowhere, whose earcon says enough.
+    fn refused_query(&self, cursor: &Cursor, reason: &str) -> Result<Announcement, I18nError> {
+        let id = match self.settings.verbosity {
+            Verbosity::Verbose => "announce-invalid-verbose",
+            Verbosity::Terse => "announce-invalid",
+        };
+        let text = self.message(id, &Args::new().text("reason", reason))?;
+        Ok(Announcement {
+            class: Class::Response,
+            speak: true,
+            ..self.earcon_text(text, cursor.node(), EarconId::Invalid)
+        })
     }
 
     /// The "where am I" report (keyboard §6, A11Y-07), verbose whatever the setting: every
@@ -1744,6 +1760,28 @@ impl<'l> Composer<'l> {
     ) -> Result<String, I18nError> {
         let (year, month, day) = civil_from_days(days);
         self.localizer.date((year, month, day), pattern, length)
+    }
+
+    /// Where a point or a segment is, when x is a date or an instant: the text "where am I"
+    /// says, for views that show the cursor's place. `None` for other nodes and other x
+    /// values, whose own text needs no calendar.
+    ///
+    /// # Errors
+    ///
+    /// As [`Composer::outcome`].
+    pub fn calendar_place(
+        &self,
+        tree: &NavTree,
+        id: NavNodeId,
+    ) -> Result<Option<String>, I18nError> {
+        if !matches!(x_type(tree), XType::Date | XType::Timestamp) {
+            return Ok(None);
+        }
+        match tree.node(id).map(|node| &node.kind) {
+            Some(NavKind::Point(point)) => self.x_label(tree, point.x.as_ref(), true),
+            Some(NavKind::Segment(_)) => self.x_span(tree, id, true),
+            _ => Ok(None),
+        }
     }
 
     /// The name of a node for "where am I": its label, or the dataset title.

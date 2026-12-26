@@ -275,6 +275,12 @@ const openDataset = (id: string): DatasetSummary | null =>
 const OPENED_CHART_SUMMARY =
   "36 points: 0 exact, 36 calibrated, 0 estimated, median confidence 0.99";
 
+/** `days.csv` starts on 1 January 2026, day 20454 since 1970, with a row for each day. */
+const FIRST_DAY = 20_454;
+/** The x value on row `i` of the shown dataset: the day in `days.csv`, else `i / 10` s. */
+const xOn = (i: number) =>
+  dataset?.name === "days.csv" ? FIRST_DAY + i : i / 10;
+
 /** The columns of `rooms.csv`; the data layer names a column without a name by its place. */
 const ROOMS = [
   ["time", null],
@@ -293,6 +299,7 @@ const ROOMS = [
  * the app core refuses a file it cannot read, naming the file alone. `names.csv` has no
  * field with numbers, `sales.csv` has one, beside a field of text, and `rooms.csv` has the
  * column names of real files: a unit, a space, a digit first, another script and none.
+ * `days.csv` has a date and a temperature for each of 12 days.
  */
 function openFile(path: string) {
   const name = path.split(/[\\/]/).pop() ?? path;
@@ -329,8 +336,12 @@ function openFile(path: string) {
   const summary: DatasetSummary = {
     id,
     name,
-    rows: chart ? 36 : 3,
+    rows: chart ? 36 : name === "days.csv" ? 12 : 3,
     fields: {
+      "days.csv": [
+        { ...field("day", null), dataType: "Date32", fieldType: "temporal" },
+        field("temperature", "°C"),
+      ],
       "names.csv": [text],
       "sales.csv": [text, field("sales", "€")],
       "rooms.csv": ROOMS.map(([name, unit]) => field(name, unit)),
@@ -486,7 +497,15 @@ function tablePage(args: {
         dataType: "i64",
         values: index.map((i) => BigInt(i)),
       },
-      { name: "time", dataType: "f64", values: index.map((i) => i / 10) },
+      dataset?.name === "days.csv"
+        ? {
+            name: "day",
+            dataType: "utf8",
+            values: index.map((i) =>
+              new Date(xOn(i) * 86_400_000).toISOString().slice(0, 10),
+            ),
+          }
+        : { name: "time", dataType: "f64", values: index.map(xOn) },
       {
         name: "temperature",
         dataType: "f64",
@@ -573,11 +592,13 @@ function viewTile(
 ): ArrayBuffer {
   const total = dataset?.rows ?? 0;
   // x is row / 10, so a range of x is a range of rows (B04-T07).
-  const first = range === null ? 0 : Math.max(0, Math.ceil(range.start * 10));
+  const rowAt = (x: number, round: (row: number) => number) =>
+    round(dataset?.name === "days.csv" ? x - FIRST_DAY : x * 10);
+  const first = range === null ? 0 : Math.max(0, rowAt(range.start, Math.ceil));
   const last =
     range === null
       ? total - 1
-      : Math.min(total - 1, Math.floor(range.end * 10));
+      : Math.min(total - 1, rowAt(range.end, Math.floor));
   const span = Math.max(0, last - first);
   const count = Math.min(span + 1, Math.max(1, pxWidth));
   const rows = Array.from({ length: count }, (_, i) =>
@@ -588,7 +609,7 @@ function viewTile(
     generation: 1,
     columns: [
       { name: "row", dataType: "i64", values: rows.map((r) => BigInt(r)) },
-      { name: "x", dataType: "f64", values: rows.map((r) => r / 10) },
+      { name: "x", dataType: "f64", values: rows.map(xOn) },
       { name: "y", dataType: "f64", values: rows.map(valueOn) },
     ],
   });

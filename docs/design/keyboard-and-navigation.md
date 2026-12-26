@@ -420,6 +420,8 @@ W speaks a full orientation report regardless of the verbosity setting (A11Y-07)
 
 The visual equivalent is the breadcrumb above the plot and the persistent cursor readout. On a braille display the review line shows the same path in compact form.
 
+**Dates are dates wherever the place is shown or said:** in the breadcrumb, the explorer's surface, the braille line, the answers of §7, and the plot's axis and shown range, which is also said after a zoom. The number behind a date (days, or seconds, since 1970) is never shown. A year is written without a thousands separator. On an x axis of dates, "Go to x" (G) and "Value at x" take a date such as 2026-01-31, or 2026-01-31 14:30 where x has a time; anything else is refused in the field and nothing moves.
+
 ## 7. Query commands
 
 Q opens a query menu (a React Aria `Menu`; type-ahead works). Answers are announced, written to the log, and do not move the cursor unless the item says so. The scope is the selection if one exists, otherwise the series containing the cursor; the first menu item shows and changes the scope (A11Y-22).
@@ -437,6 +439,8 @@ Q opens a query menu (a React Aria `Menu`; type-ahead works). Answers are announ
 | Value at x | Opens the go-to field; answers "On 3 Mar: 9.4 °C" and offers to move there |
 
 **As built (B03-T09, C05-T06).** The menu has Summary first, then two named groups, which screen readers announce as groups: "Values" (Minimum, Maximum, Range, Value at x…), answered on the plot as the explorer keys move, and "Statistics" (Mean, Median, Mode, Standard deviation, Sum, Count), computed from the table. Each statistic sends `nav_query` with its tag (`mean` … `standardDeviation` … `count`). Mode stays enabled for continuous data, and its answer says why it has no value. Type-ahead takes several letters: "med" reaches Median.
+
+**No question ends in silence.** Each item is answered at every level of the chart, the dataset, axes and filters included: with the cursor outside a series, about the series it was last in, else the first one the filters keep. A question that has no answer says a short reason ("No values", "Not found", "Every series is filtered out"), as a response that is spoken in terse mode too. A move that goes nowhere stays as in §9.1: in terse mode its earcon says enough.
 
 *As built (C05-T06), the app core's answers:*
 - **Scope:** every row the series plays (after its track's filter). With no series of the explorer's own, or one the filters took out, it is the first series the filters keep.
@@ -650,3 +654,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-26 | §5.5: speech off also covers the announcements the UI makes itself, as the text already said; which of them count as errors is stated (INFER, OD-30). B05-T09, asked for by the coordinator. | B05 UI session |
 | 2026-12-26 | §9.1: when a live stream's alarms are spoken, and what happens while a condition stays on (INFER). §15: the open question about a spoken reminder. Approved by the coordinator. | ECHOMETRIC lane |
 | 2026-12-26 | §5.15 added: choosing what to hear, and what Play and the explorer say before there is a sound; §3 and §5.13 follow. Asked for by the coordinator (F-291). | Lane U session |
+| 2026-12-26 | §6: dates are shown and typed as dates everywhere. §7: every question is answered at every level, and a refusal is spoken in terse mode (F-293). Asked for by the coordinator. | Lane U session |

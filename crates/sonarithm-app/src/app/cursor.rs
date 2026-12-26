@@ -282,7 +282,11 @@ impl App {
                 },
                 _ => self.cursor.nav.as_ref().and_then(Cursor::x),
             };
-            state.path.extend(path_of(tree, node));
+            let composer = self
+                .localizer
+                .as_ref()
+                .map(|localizer| Composer::new(localizer, self.composer_settings()));
+            state.path.extend(path_of(tree, node, composer.as_ref()));
             state.braille = self.braille_state(node);
         }
         state.excluded = self
@@ -375,8 +379,15 @@ fn series_of(tree: &NavTree, node: NavNodeId) -> Option<NavNodeId> {
 /// The levels above and at `node` below the dataset, outermost first. Labels are data
 /// names (a track or field, a segment's span, the point's x, an axis' field), never UI
 /// words: the UI names each level through its own catalogue, and a group (axes, insights,
-/// filters) has an empty label.
-fn path_of(tree: &NavTree, node: NavNodeId) -> Vec<CursorPathItem> {
+/// filters) has an empty label. A date or an instant is worded by `composer`, as the
+/// announcements word it, never shown as the days or seconds it is kept in.
+fn path_of(
+    tree: &NavTree,
+    node: NavNodeId,
+    composer: Option<&Composer<'_>>,
+) -> Vec<CursorPathItem> {
+    let calendar =
+        |id: NavNodeId| composer.and_then(|composer| composer.calendar_place(tree, id).ok()?);
     let mut items = Vec::new();
     let mut at = Some(node);
     while let Some(id) = at {
@@ -388,11 +399,15 @@ fn path_of(tree: &NavTree, node: NavNodeId) -> Vec<CursorPathItem> {
             }),
             NavKind::Segment(_) => Some(CursorPathItem {
                 level: PathLevel::Segment,
-                label: current.label.clone().unwrap_or_else(|| {
-                    current.span.map_or_else(String::new, |span| {
-                        format!("{}–{}", number(span.start), number(span.end))
-                    })
-                }),
+                label: current
+                    .label
+                    .clone()
+                    .or_else(|| calendar(id))
+                    .unwrap_or_else(|| {
+                        current.span.map_or_else(String::new, |span| {
+                            format!("{}–{}", number(span.start), number(span.end))
+                        })
+                    }),
             }),
             NavKind::Axes => Some(group(PathLevel::Axes)),
             NavKind::Insights => Some(group(PathLevel::Insights)),
@@ -405,11 +420,11 @@ fn path_of(tree: &NavTree, node: NavNodeId) -> Vec<CursorPathItem> {
             NavKind::Filter(_) => Some(labelled(PathLevel::Filter, current.label.as_ref())),
             NavKind::Point(point) => Some(CursorPathItem {
                 level: PathLevel::Point,
-                label: match &point.x {
+                label: calendar(id).unwrap_or_else(|| match &point.x {
                     Some(XValue::Number(x)) => number(*x),
                     Some(XValue::Category(name)) => name.clone(),
                     None => (point.index + 1).to_string(),
-                },
+                }),
             }),
             _ => None,
         };

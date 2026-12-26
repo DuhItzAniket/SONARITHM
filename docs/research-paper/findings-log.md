@@ -1849,6 +1849,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
 
+### F-293 · The explorer answered a question with silence, and showed dates as day numbers
+
+- **Date:** 2026-12-26 · **Phase:** B03, B04 · **Type:** engineering (accessibility) · **Status:** resolved in the code; not yet checked in the built app
+- **Statement:** Found by driving the built app over a CSV with dates. (1) After a visit to a point, D and then "Maximum" said nothing. The cursor remembers its series on the dataset, but the verb behind the query works only inside one, so it refused. The refusal was worded as an earcon's text, which terse mode does not speak, and the reply still said `queued: true`. (2) The breadcrumb called 1 January 2026 "20454", while the announcement for the same point said "Jan 1". The plot's axis, its shown range and the range said after each zoom did the same, and "Go to x" asked for the day's number.
+- **Why it was missed:** the announcements were right, and they are what the tests check; the test host's x is a plain number of seconds, so no browser test ever showed a date.
+- **The fix:** a query looks at the node the cursor stands on, not at the series it remembers; a refused query is a response, spoken at both verbosities. One wording for dates: the app core's composer for the cursor's place, and `plot/calendar.ts` for the plot and for typing a date. The mock host has a file with dates.
+- **Trap:** the plot's tiles hold instants in the column's own unit (ms, µs or ns), while the navigation tree has seconds.
+- **Evidence:** `crates/engines/sonarithm-audaxis/tests/announce.rs::keyboard_7_every_query_answers_at_every_level`; `crates/sonarithm-app/tests/explorer_answers.rs`; `apps/desktop/test/calendar.test.ts`; `apps/desktop/e2e/plot.spec.ts` ("over dates")
+- **Evidence level / confidence:** EV-C / Strong for the fault (seen in the built app, cause read from the code); the Rust tests were written without being run
+- **Affects:** keyboard §4.2, §6, §7; A11Y-07, A11Y-11, A11Y-22
+
 ### F-292 · The global play key did nothing while a button had the focus
 
 - **Date:** 2026-12-26 · **Phase:** B05 (B02-T07's dispatcher) · **Type:** engineering (keyboard) · **Status:** resolved in the UI; not yet checked in the built app
