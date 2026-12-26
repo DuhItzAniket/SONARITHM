@@ -82,7 +82,7 @@ impl Received {
             && !self.columns_changed
     }
 
-    /// Adds one line ([`line`]), or counts it as unreadable. Numbers without names give the
+    /// Adds one line ([`line()`]), or counts it as unreadable. Numbers without names give the
     /// stream its fields, so that a cell that is empty in the first line has one too.
     pub fn push_line(&mut self, text: &str) {
         let Ok(object) = line(text) else {

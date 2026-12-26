@@ -274,7 +274,7 @@ impl Lines {
     /// them, and is reported when its own differ.
     fn adopt(&mut self, layout: CsvLayout) -> CsvLayout {
         let own: Vec<String> = layout.columns().iter().map(|(n, _)| n.clone()).collect();
-        let Some((names, named)) = &self.first else {
+        let Some((names, had_header)) = &self.first else {
             self.first = Some((own, layout.has_header()));
             return if let Some(columns) = &self.columns {
                 layout.with_kinds(columns)
@@ -291,7 +291,7 @@ impl Lines {
             };
         };
         // Without a header on either side the position is all there is to go by.
-        let by_position = names.len() == own.len() && !(*named && layout.has_header());
+        let by_position = names.len() == own.len() && !(*had_header && layout.has_header());
         let same = own.len() == names.len() && own.iter().all(|name| names.contains(name));
         if !same && (layout.has_header() || !by_position) {
             self.out.columns_changed = true;
@@ -800,7 +800,7 @@ mod tests {
         let received = lines.take();
         assert_eq!(objects(&received), json!([{ "t": 4.0, "place": "c" }]));
         assert_eq!(received.unreadable, 1);
-        assert!(lines.pending.is_empty());
+        assert_eq!(lines.pending, Vec::<u8>::new());
     }
 
     #[test]

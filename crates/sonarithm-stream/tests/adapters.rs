@@ -19,18 +19,29 @@ use sonarithm_stream::{
     Capacity, Connection, ConnectionState, ConnectionStatus, Consent, Endpoint, Options, connect,
 };
 
-/// Waits until `done` holds for the connection's table, at most 10 s.
+/// Waits until the connection has received `rows` rows, at most 60 s, and returns how many it
+/// has. A debug build on a busy machine needs over 10 s for the largest file.
 fn wait_rows(connection: &Connection, rows: u64) -> u64 {
     let start = Instant::now();
     loop {
         let held = connection
             .read(sonarithm_stream::StreamTable::next_seq)
             .unwrap_or(0);
-        if held >= rows || start.elapsed() > Duration::from_secs(10) {
+        if held >= rows || start.elapsed() > Duration::from_secs(60) {
             return held;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// CSV lines that start with the numbers of `range` and all end in `rest`.
+fn numbered(range: std::ops::Range<u32>, rest: &str) -> String {
+    use std::fmt::Write as _;
+    let mut lines = String::new();
+    for number in range {
+        let _ = writeln!(lines, "{number},{rest}");
+    }
+    lines
 }
 
 fn values(connection: &Connection, field: &str) -> Vec<f64> {
@@ -327,7 +338,7 @@ fn wait_status(connection: &Connection, done: impl Fn(&ConnectionStatus) -> bool
 /// and not the counts either.
 #[test]
 fn a_followed_csv_has_its_columns_and_none_of_its_old_rows() {
-    let old: String = (0..500).map(|t| format!("{t},north,20\n")).collect();
+    let old = numbered(0..500, "north,20");
     let file = temp_file("old-rows", format!("t,station,temp\n{old}"));
     let mut connection = follow(&file.0);
     std::thread::sleep(Duration::from_millis(300));
@@ -388,7 +399,7 @@ fn a_truncated_file_is_read_from_its_start() {
     assert_eq!(wait_rows(&connection, 1), 1);
     std::fs::write(&file.0, "t,temp\n5,24\n").unwrap();
     assert_eq!(wait_rows(&connection, 2), 2);
-    let longer: String = (6..40).map(|t| format!("{t},25\n")).collect();
+    let longer = numbered(6..40, "25");
     std::fs::write(&file.0, format!("t,temp\n{longer}")).unwrap();
     assert_eq!(wait_rows(&connection, 36), 36);
     connection.stop();
@@ -425,9 +436,7 @@ fn a_replaced_file_is_followed_and_its_new_columns_are_told() {
 fn a_large_new_file_stays_within_the_capacity() {
     let file = temp_file("large", "");
     let mut connection = follow(&file.0);
-    let rows: String = (0..60_000)
-        .map(|t| format!("{t},1.00000000000000000000\n"))
-        .collect();
+    let rows = numbered(0..60_000, "1.00000000000000000000");
     assert!(rows.len() > sonarithm_stream::decode::MAX_MESSAGE);
     std::fs::write(&file.0, rows).unwrap();
     assert_eq!(wait_rows(&connection, 60_000), 60_000);

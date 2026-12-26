@@ -126,12 +126,12 @@ impl CsvLayout {
         } else {
             (0..first.len()).map(|index| format!("v{index}")).collect()
         };
-        let mut valued = true;
+        let mut filled = true;
         let mut columns = Vec::with_capacity(names.len());
         for ((name, column), value) in names.into_iter().zip(&parsed.columns).zip(&first) {
             let own = (!header).then_some(*value);
             let values = || own.into_iter().chain(column.values());
-            valued &= values().any(|v| text::scalar(v, &text_options) != Scalar::Missing);
+            filled &= values().any(|v| text::scalar(v, &text_options) != Scalar::Missing);
             let kind = match text::storage_of(values(), &text_options) {
                 Storage::Int | Storage::Float => CsvKind::Number,
                 Storage::Bool => CsvKind::Boolean,
@@ -151,7 +151,7 @@ impl CsvLayout {
             columns,
             preamble: parsed.preamble,
             header_known,
-            settled: header_known && (records >= super::to_u64(SNIFF_RECORDS) || (valued && table)),
+            settled: header_known && (records >= super::to_u64(SNIFF_RECORDS) || (filled && table)),
         }))
     }
 
@@ -515,9 +515,11 @@ mod tests {
     #[test]
     fn a_header_that_keeps_half_its_names_replaces_the_old_one() {
         let layout = learn("t,temp,note\n1,20,a\n");
-        let CsvLine::NewHeader(next) = layout.read(b"note,t,humidity\n") else {
-            panic!("a new header");
+        let next = match layout.read(b"note,t,humidity\n") {
+            CsvLine::NewHeader(next) => Some(next),
+            _ => None,
         };
+        let next = next.expect("a new header");
         assert_eq!(
             columns(&next),
             [
