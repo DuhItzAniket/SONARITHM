@@ -6,7 +6,7 @@
 ## Context and phase
 
 - `1,234` in a file separated by semicolons was read as 1234, with no warning, although it is as likely 1.234.
-- Branch `ambiguous-thousands`, from `stream-csv-columns`. **No code was compiled or run**: another lane had the builder.
+- Branch `ambiguous-thousands`, from `stream-csv-columns`. The code was written without compiling it, because another lane had the builder; it was built and tested the same day, after it was joined into `next-batch`.
 
 ## What was done
 
@@ -25,13 +25,24 @@
 | A fourth, `unchanged`, for a file that was missing and is back | the dialog said that it had changed | RFC-0008 §14, ADR-0017; approved the same way |
 | A live value with an unsettled comma, in a column known as numbers, is missing | the stream's columns are fixed, so it cannot become text | 07 |
 
+## Checked
+
+| Check | Result |
+|---|---|
+| The three `f_254_…` and `f_255_…` tests | Fail on ab95cbb1, before the fix; pass from 9e93bdfc on |
+| Fuzz targets `csv_read` and `stream_line` (9e93bdfc) | No crash |
+| Workspace tests, Clippy, docs, codegen, codes (9573900a, Windows) | Pass; the hand-written lines in `protocol.ts` and `error-codes.md` are what the generators write |
+| The real app and the command line (9573900a, Windows) | Pass; one gap, below |
+
+- The gap: a project saved by this version, with such a file linked, opens without the warning. Left as it is for v0.4.0 (coordinator), and in the known issues.
+
 ## Findings to log
 
 - F-254 and F-255, logged.
 
 ## Next steps
 
-- [ ] With the builder: first run the three `f_254_…` and `f_255_…` tests of the first commit there (they must fail), then everything on the branch; Clippy; `cargo doc`; `cargo xtask codes` (the new row in `error-codes.md` was written by hand); the fuzz targets `csv_read` and `stream_line` for some minutes.
-- [ ] `cargo xtask codegen`: the new values in `packages/ipc/src/generated/protocol.ts` were written by hand.
+- [x] With the builder: the tests before and after the fix, Clippy, docs, codes, codegen and fuzzing (see Checked).
+- [ ] After v0.4.0: say `SNR-DATA-038` also when a project opens a linked file with such a column.
 - [ ] After v0.4.0: ask "Does 1,234 mean 1234 or 1.234?" when a file opens, and split `10:00;21,5` at the semicolon. Both are in the known issues.
 - [ ] `sheet` and the options of JSON and spreadsheet sources (F-255).
