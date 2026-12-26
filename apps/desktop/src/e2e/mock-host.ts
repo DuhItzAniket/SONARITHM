@@ -275,13 +275,24 @@ const openDataset = (id: string): DatasetSummary | null =>
 const OPENED_CHART_SUMMARY =
   "36 points: 0 exact, 36 calibrated, 0 estimated, median confidence 0.99";
 
+/** The columns of `rooms.csv`; the data layer names a column without a name by its place. */
+const ROOMS = [
+  ["time", null],
+  ["Temp (°C)", "°C"],
+  ["co2 ppm", "ppm"],
+  ["2nd", null],
+  ["温度", null],
+  ["column_6", null],
+] as const;
+
 /**
  * `dataset_open` as the app core does it (C01-T13): a chart file (`.svg`, `.pdf`, `.html`,
  * `.pptx`, `.docx`, or a `.json` whose name has "chart" in it) opens with the extraction
  * summary, said as an announcement, and its template spec, which reads the dataset by its
  * ID (rule 9); a data file opens with neither. A name with "missing" in it is refused as
  * the app core refuses a file it cannot read, naming the file alone. `names.csv` has no
- * field with numbers, and `sales.csv` has one, beside a field of text.
+ * field with numbers, `sales.csv` has one, beside a field of text, and `rooms.csv` has the
+ * column names of real files: a unit, a space, a digit first, another script and none.
  */
 function openFile(path: string) {
   const name = path.split(/[\\/]/).pop() ?? path;
@@ -299,7 +310,7 @@ function openFile(path: string) {
     (extension === "json" && name.includes("chart"));
   opened += 1;
   const id = `d${String(opened)}`;
-  const field = (fieldName: string, unit: string) => ({
+  const field = (fieldName: string, unit: string | null) => ({
     name: fieldName,
     dataType: "Float64",
     fieldType: fieldName === "time" ? "temporal" : "quantitative",
@@ -319,9 +330,11 @@ function openFile(path: string) {
     id,
     name,
     rows: chart ? 36 : 3,
-    fields: { "names.csv": [text], "sales.csv": [text, field("sales", "€")] }[
-      name
-    ] ?? [field("time", "s"), field("temperature", "°C")],
+    fields: {
+      "names.csv": [text],
+      "sales.csv": [text, field("sales", "€")],
+      "rooms.csv": ROOMS.map(([name, unit]) => field(name, unit)),
+    }[name] ?? [field("time", "s"), field("temperature", "°C")],
     diagnostics: chart
       ? [
           {

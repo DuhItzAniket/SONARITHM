@@ -401,7 +401,7 @@ An opened data file or function makes no sound until a spec says which value to 
 
 1. **Value:** the fields with numbers. **X axis:** the field to play it along, a number or a date, never the value itself. Both start with what a time series means: the y field over the x field, else over the first date, else over the first number.
 2. **Make the sound** has the focus, and its description says what it will do: "Plays temperature along time, from temps.csv." So Enter alone is enough. When the project has a spec already, the description goes on: "This replaces the project's spec; Undo brings the old spec back."
-3. The app core makes the spec (`spec_quick`, which picks every sound default) as one undoable edit, and it is compiled. "Ready to play: temperature, 12.5 seconds." is said once, politely. A spec that does not compile says why, with speech off too; a refusal is an alert in the dialog, which stays open. If the button that opened the dialog has gone, the focus moves to Play (KB-05).
+3. The app core makes the spec (`spec_quick`, which picks every sound default) as one undoable edit, and it is compiled. "Ready to play: temperature, 12.5 seconds." is said once, politely. When no sound can be made, the edit is undone and the dialog stays open, with the focus where it was and an alert that says why in words, read with speech off too: "The sound could not be made, and nothing was changed. …" If the button that opened the dialog has gone, the focus moves to Play (KB-05).
 
 **When nothing can be heard,** the dialog says why, as the description of its one button, Close: no open data, no field with numbers, or only one field with numbers and nothing to play it along.
 
