@@ -33,9 +33,16 @@ async function openAndChoose(page: Page) {
 
 async function start(
   page: Page,
-  options: { save?: string; mode?: string; existing?: string[] },
+  options: {
+    save?: string;
+    mode?: string;
+    existing?: string[];
+    compiled?: boolean;
+  },
 ) {
   await page.addInitScript((o) => {
+    // Only a compiled sound can be exported.
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILED__", o.compiled !== false);
     if (o.save !== undefined)
       Reflect.set(window, "__SONARITHM_MOCK_SAVE__", o.save);
     if (o.mode !== undefined)
@@ -244,4 +251,16 @@ test("a_failed_export_is_said_at_once_with_its_cause", async ({ page }) => {
     "Export failed: Could not write temps.wav: the disk is full. Free some space and export again.",
   );
   await expect(dialog(page).getByText(/^Export failed:/)).toBeVisible();
+});
+
+test("without_a_sound_the_export_is_refused_and_says_so", async ({ page }) => {
+  await start(page, { save: SAVED, compiled: false });
+  await openAndChoose(page);
+  await dialog(page)
+    .getByRole("button", { name: "Export", exact: true })
+    .focus();
+  await page.keyboard.press("Enter");
+  await expect(assertive(page)).toHaveText(
+    "Export not started: There is no compiled Score to export.",
+  );
 });

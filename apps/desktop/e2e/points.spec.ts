@@ -397,10 +397,25 @@ test("c02_t11_f246_points_that_load_late_never_take_the_focus_from_another_contr
   await expect(points(page).locator(":focus")).toHaveCount(0);
 });
 
+/**
+ * Starts again with the chart's sound made, as it is after opening a chart file, and opens
+ * its points: the explorer's commands need a compiled spec.
+ */
+async function openCompiled(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILED__", true);
+  });
+  await page.reload();
+  await expect(
+    page.getByRole("application", { name: /^Chart explorer/ }),
+  ).toBeVisible();
+  await openPoints(page);
+}
+
 test("c02_t11_f246_a_row_returned_to_after_the_cursor_moved_elsewhere_is_the_point_again", async ({
   page,
 }) => {
-  await openPoints(page);
+  await openCompiled(page);
   await header(page, "Series 1#2").focus();
   await expectChosen(page, "Series 1#2");
   // The explorer's "Next", from the palette: the cursor goes on, the focus stays.
@@ -435,7 +450,7 @@ test("c02_t11_f246_a_row_returned_to_after_the_cursor_moved_elsewhere_is_the_poi
 test("c02_t11_f246_a_palette_closed_without_a_command_leaves_the_row_it_returns_to", async ({
   page,
 }) => {
-  await openPoints(page);
+  await openCompiled(page);
   await header(page, "Series 1#2").focus();
   await run(page, "Next at this level");
   await expectChosen(page, "Series 1#3");

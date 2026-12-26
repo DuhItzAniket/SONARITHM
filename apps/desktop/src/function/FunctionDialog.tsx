@@ -191,8 +191,8 @@ export function FunctionDialog({
       });
       setFailure(null);
       close();
-      onOpened({ dataset: reply.dataset, info: reply.function });
       announcer.announce({ text: reply.function.summary, assertive: false });
+      onOpened({ dataset: reply.dataset, info: reply.function });
     } catch (error: unknown) {
       setFailure(error instanceof Error ? error.message : String(error));
     }

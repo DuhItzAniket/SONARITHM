@@ -9,6 +9,8 @@ import { useLocalizer } from "../i18n.ts";
 import type { RecentEntry } from "./model.ts";
 
 const OPENING = ["file.new", "file.open"] as const;
+// Between opening and saving, as the work goes: a file that was opened is chosen from next.
+const HEARING = ["data.quickSpec"] as const;
 const SAVING = ["file.save", "file.saveAs"] as const;
 const EXPORTING = ["file.export"] as const;
 
@@ -51,6 +53,7 @@ export function FileMenu({
         );
       });
 
+  const hearing = items(HEARING);
   const saving = items(SAVING);
   const exporting = items(EXPORTING);
   return (
@@ -77,6 +80,8 @@ export function FileMenu({
           )}
         </Submenu>
       )}
+      {hearing.length > 0 && <MenuSeparator />}
+      {hearing}
       {saving.length > 0 && <MenuSeparator />}
       {saving}
       {exporting.length > 0 && <MenuSeparator />}

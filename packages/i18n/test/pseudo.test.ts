@@ -140,6 +140,8 @@ function sampleArgs(style: string): MessageArgs {
     // A network file's host is data; a failed control names its action (B06-T06 review).
     host: "30",
     action: "pause",
+    // Choose what to hear: whether it replaces a spec.
+    replaces: "yes",
   };
 }
 

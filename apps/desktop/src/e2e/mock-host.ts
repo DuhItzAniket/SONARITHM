@@ -29,7 +29,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 
 import { mockExport } from "./mock-export.ts";
 import { mockProject } from "./mock-project.ts";
-import { mockSpec } from "./mock-spec.ts";
+import { COMPILED_S, datasetOf, mockSpec, quickText } from "./mock-spec.ts";
 
 /**
  * Tauri's `mockIPC` answering the host's commands from `@sonarithm/ipc`'s in-memory host,
@@ -39,7 +39,13 @@ import { mockSpec } from "./mock-spec.ts";
  * Tests push app-core events with `window.__SONARITHM_MOCK__.emit(event)`: each goes to
  * the Tauri channels subscribed to its ADR-0017 channel, as the host's router does.
  */
-/** The mock transport: no Score until a test loads one, so nothing is playable at start. */
+/**
+ * The mock transport: no Score until a spec is compiled, so nothing is playable at start,
+ * as in the app. A test about something else says that it starts with one:
+ * `window.__SONARITHM_MOCK_COMPILED__ = true` before the page loads stands for a session
+ * whose user has already chosen what to hear (its spec is `__SONARITHM_MOCK_SPEC__`, else
+ * Quick spec's over the start dataset).
+ */
 let transport: TransportState = {
   status: "stopped",
   positionS: 0,
@@ -255,6 +261,12 @@ function mockDataset(): DatasetSummary | null {
 }
 // `let`: "Open…" and a drop replace it (C01-T13), and the table and list follow.
 let dataset = mockDataset();
+/** Every open dataset by its ID: opening another keeps the earlier ones, as Rust does. */
+const datasets = new Map<string, DatasetSummary>();
+if (dataset !== null) datasets.set(dataset.id, dataset);
+/** The dataset `id` as it is now: a correction changes the shown one's rows. */
+const openDataset = (id: string): DatasetSummary | null =>
+  id === dataset?.id ? dataset : (datasets.get(id) ?? null);
 
 /** The extraction summary the mock says for an opened chart file (C01-T13). */
 const OPENED_CHART_SUMMARY =
@@ -265,7 +277,8 @@ const OPENED_CHART_SUMMARY =
  * `.pptx`, `.docx`, or a `.json` whose name has "chart" in it) opens with the extraction
  * summary, said as an announcement, and its template spec, which reads the dataset by its
  * ID (rule 9); a data file opens with neither. A name with "missing" in it is refused as
- * the app core refuses a file it cannot read, naming the file alone.
+ * the app core refuses a file it cannot read, naming the file alone. `names.csv` has no
+ * field with numbers, and `sales.csv` has one, beside a field of text.
  */
 function openFile(path: string) {
   const name = path.split(/[\\/]/).pop() ?? path;
@@ -291,11 +304,21 @@ function openFile(path: string) {
     unit,
     concept: null,
   });
+  const text = {
+    name: "name",
+    dataType: "Utf8",
+    fieldType: "nominal",
+    role: null,
+    unit: null,
+    concept: null,
+  };
   const summary: DatasetSummary = {
     id,
     name,
     rows: chart ? 36 : 3,
-    fields: [field("time", "s"), field("temperature", "°C")],
+    fields: { "names.csv": [text], "sales.csv": [text, field("sales", "€")] }[
+      name
+    ] ?? [field("time", "s"), field("temperature", "°C")],
     diagnostics: chart
       ? [
           {
@@ -310,6 +333,7 @@ function openFile(path: string) {
     chartSpec: null,
   };
   dataset = summary;
+  datasets.set(id, summary);
   if (!chart) return { reply: "dataset" as const, ...summary };
   say(OPENED_CHART_SUMMARY);
   const template = {
@@ -564,7 +588,7 @@ function navMove(verb: string): {
   outcome: "moved" | "boundary";
   edge: string | null;
 } {
-  const total = dataset?.rows ?? 0;
+  const total = explored().rows;
   const at = cursor.row ?? 0;
   const jump = Math.max(1, Math.round(total / 10));
   const target =
@@ -622,18 +646,19 @@ function streamAct(
 }
 
 /**
- * N and Shift+N on an open function (C03-T08c, T-18), as the app core answers them once
- * Quick spec asks for its critical points: the next or previous critical point with a row,
+ * N and Shift+N on a function (C03-T08c, T-18), as the app core answers them once a
+ * compiled spec asks for its critical points: the next or previous critical point with a row,
  * said as the point's text, the cursor on it at the insight level. Off the ends it stays
- * and plays E-BOUNDARY; without a function it is invalid ("no insights").
+ * and plays E-BOUNDARY; without that analysis it is invalid ("no insights").
  */
 function insightMove(direction: 1 | -1) {
-  // The explored function: the cursor's, else the one opened last (the Score's data).
-  const datasetId =
-    cursor.dataset !== null && functions.has(cursor.dataset)
-      ? cursor.dataset
-      : ([...functions.keys()].at(-1) ?? null);
-  const points = (functions.get(datasetId ?? "")?.criticalPoints ?? [])
+  // The explored function: the data of the compiled Score, never one that is only open.
+  const datasetId = score?.dataset ?? null;
+  const points = (
+    score?.insights === true
+      ? (functions.get(datasetId ?? "")?.criticalPoints ?? [])
+      : []
+  )
     .flatMap((point) =>
       point.row === null ? [] : [{ row: point.row, text: point.text }],
     )
@@ -684,20 +709,75 @@ function insightMove(direction: 1 | -1) {
 /** The points' values as the last compile read them, and as the last Play played them. */
 let scored: (number | null)[] = [];
 let played: (number | null)[] | null = null;
-const spec = mockSpec(say, () => {
-  scored = mockPoints.map((p) => p.y);
-  loadTransport();
+/**
+ * What the last successful compile made, or `null`: the dataset it reads and whether it has
+ * a function's critical points. Without it there is nothing to play, explore or export.
+ */
+let score: {
+  readonly dataset: string | null;
+  readonly insights: boolean;
+} | null = null;
+/** A Score of `text`, as a successful compile makes one. */
+function scoreOf(text: string): NonNullable<typeof score> {
+  const { analysis } = JSON.parse(text) as { analysis?: unknown };
+  return { dataset: datasetOf(text), insights: analysis !== undefined };
+}
+const spec = mockSpec({
+  say,
+  compiled: (text) => {
+    scored = mockPoints.map((p) => p.y);
+    score = scoreOf(text);
+    loadTransport(COMPILED_S);
+  },
+  dataset: (id) => {
+    const summary = openDataset(id);
+    return summary === null ? null : { summary, isFunction: functions.has(id) };
+  },
 });
-/** As the app core: a new Score, or none, pauses playback and ends live monitoring. */
-function loadTransport(): void {
-  if (transport.status !== "playing" && !transport.live) return;
+/**
+ * As the app core: a new Score, or none (`null`), pauses playback and ends live monitoring;
+ * without one the playhead goes back to the start.
+ */
+function loadTransport(durationS: number | null): void {
+  const loaded = durationS !== null;
   transport = {
     ...transport,
-    status: transport.status === "playing" ? "paused" : transport.status,
+    loaded,
+    durationS: durationS ?? 0,
+    positionS: loaded ? Math.min(transport.positionS, durationS) : 0,
+    status: !loaded
+      ? "stopped"
+      : transport.status === "playing"
+        ? "paused"
+        : transport.status,
     live: false,
     liveBand: null,
   };
   sendClock();
+}
+/** Refuses as the app core does while no Score is compiled (SNR-APP-004). */
+function requireScore(): void {
+  if (transport.loaded) return;
+  throw new IpcFailure({
+    code: "SNR-APP-004",
+    message: "There is no compiled Score to play.",
+    hint: null,
+    pointer: null,
+  });
+}
+/** The data of the compiled Score, which the explorer moves in (SNR-APP-090 without). */
+function explored(): { readonly id: string | null; readonly rows: number } {
+  if (score === null) {
+    throw new IpcFailure({
+      code: "SNR-APP-090",
+      message: "There is nothing to explore yet. Compile the spec first.",
+      hint: null,
+      pointer: null,
+    });
+  }
+  const summary =
+    (score.dataset === null ? null : openDataset(score.dataset)) ?? dataset;
+  return { id: summary?.id ?? null, rows: summary?.rows ?? 0 };
 }
 function sendClock(): void {
   emit({
@@ -709,17 +789,21 @@ function sendClock(): void {
   });
 }
 /** The export job and the save dialog (B05-T05). */
-const exporting = mockExport(emit);
+const exporting = mockExport(emit, () => transport.loaded);
 /** The project commands and their events (B05-T09). */
 const project = mockProject({
   dataset: () => dataset,
   setDataset: (next) => {
     dataset = next;
+    datasets.clear();
+    if (next !== null) datasets.set(next.id, next);
   },
   spec: () => spec.text(),
   loadSpec: (text) => {
-    // The monitoring ends before the UI has the reply that names the other project.
-    loadTransport();
+    // The Score goes with the project it was made from, before the UI has the reply that
+    // names the other one; its own spec is compiled when the UI asks.
+    score = null;
+    loadTransport(null);
     spec.load(text);
   },
   emit,
@@ -919,6 +1003,7 @@ function openFunction(args: {
     },
   };
   functions.set(opened.dataset.id, opened.function);
+  datasets.set(opened.dataset.id, opened.dataset);
   return opened;
 }
 
@@ -1296,13 +1381,14 @@ const handlers: MockHandlers = {
   stream_list: () => streamsReply(),
   nav_move: (request) => {
     const verb = request.args.verb.verb;
+    const { id } = explored();
     if (verb === "nextInsight" || verb === "previousInsight") {
       return insightMove(verb === "nextInsight" ? 1 : -1);
     }
     const step = navMove(verb);
     return {
       reply: "nav" as const,
-      cursor: moveCursor(step.row, "nav"),
+      cursor: moveCursor(step.row, "nav", id),
       outcome: step.outcome,
       edge: step.edge,
       reason: null,
@@ -1314,7 +1400,10 @@ const handlers: MockHandlers = {
       announced: true,
     };
   },
-  nav_where: () => ({ reply: "announce" as const, queued: true }),
+  nav_where: () => {
+    explored();
+    return { reply: "announce" as const, queued: true };
+  },
   modality_toggle: (request) => toggle(request.args.modality),
   choices_reset: () => {
     settings = { ...settings, choices: {} };
@@ -1335,7 +1424,10 @@ const handlers: MockHandlers = {
     const row = cursor.row - line.caret + request.args.cell;
     return { reply: "cursor" as const, ...moveCursor(row, "braille") };
   },
-  nav_query: () => ({ reply: "announce" as const, queued: true }),
+  nav_query: () => {
+    explored();
+    return { reply: "announce" as const, queued: true };
+  },
   announce_repeat: () => ({ reply: "announce" as const, queued: true }),
   cursor_set: (request) => ({
     reply: "cursor" as const,
@@ -1355,7 +1447,7 @@ const handlers: MockHandlers = {
   cursor_get: () => ({ reply: "cursor" as const, ...cursor }),
   dataset_list: () => ({
     reply: "datasets" as const,
-    datasets: dataset === null ? [] : [dataset],
+    datasets: [...datasets.keys()].flatMap((id) => openDataset(id) ?? []),
   }),
   stop_all: () =>
     reply(
@@ -1386,6 +1478,7 @@ const handlers: MockHandlers = {
   },
   transport_state: () => reply(transport),
   transport_play: () => {
+    requireScore();
     played = scored;
     return reply({ ...transport, status: "playing", device: "Mock output" });
   },
@@ -1397,11 +1490,14 @@ const handlers: MockHandlers = {
     ),
   transport_stop: () =>
     reply({ ...transport, status: "stopped", positionS: 0 }),
-  transport_set_loop: (request) =>
-    reply({ ...transport, loopRange: request.args.range }),
+  transport_set_loop: (request) => {
+    if (request.args.range !== null) requireScore();
+    return reply({ ...transport, loopRange: request.args.range });
+  },
   // As the app core: from the true position (which `setPosition` may have moved without
   // telling the UI), clamped to the Score.
   transport_seek_by: (request) => {
+    requireScore();
     const positionS = Math.min(
       transport.durationS,
       Math.max(0, transport.positionS + request.args.deltaS),
@@ -1417,6 +1513,7 @@ const handlers: MockHandlers = {
   },
   // As the app core: at most the Score's end, and a stopped transport becomes paused.
   transport_seek: (request) => {
+    requireScore();
     const positionS = Math.min(request.args.seconds, transport.durationS);
     return reply({
       ...transport,
@@ -1428,6 +1525,14 @@ const handlers: MockHandlers = {
     });
   },
 };
+// The session that starts with its sound made (see `transport` above).
+if (Reflect.get(window, "__SONARITHM_MOCK_COMPILED__") === true) {
+  if (spec.text() === null) {
+    spec.load(quickText(dataset?.id ?? "mock-1", "time", "temperature"));
+  }
+  score = scoreOf(spec.text() ?? "{}");
+  transport = { ...transport, loaded: true, durationS: COMPILED_S };
+}
 const host = createMockTransport(handlers, {
   binary: {
     table_page: (request) =>
@@ -1542,16 +1647,13 @@ function emit(event: Event): void {
 }
 
 Reflect.set(window, "__SONARITHM_MOCK__", {
-  /** Loads a Score of `durationS` seconds and reports it, as a compile would. */
+  /**
+   * Gives the transport a Score of `durationS` seconds, for tests of the transport alone.
+   * It compiles nothing, so there is still nothing to explore.
+   */
   loadScore(durationS: number) {
     transport = { ...transport, loaded: true, durationS };
-    emit({
-      event: "clock",
-      transport,
-      hostTimeS: null,
-      outputLatencyS: null,
-      seq: 1,
-    });
+    sendClock();
   },
   emit,
   /** Holds back every `command` from now on, until `release` (F-246). */

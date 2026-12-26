@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { Localizer } from "@sonarithm/i18n";
-import type { DiagnosticInfo } from "@sonarithm/ipc";
+import type { CompileReport, DiagnosticInfo } from "@sonarithm/ipc";
 
-import type { HistoryOutcome } from "./store.ts";
+import type { ApplyOutcome, HistoryOutcome } from "./store.ts";
 
 /**
  * Diagnostics in words, and the step from one to the next (B05-T03). No parser here: the
@@ -102,6 +102,34 @@ export function diagnosticSpeech(
     line: { number: at.line },
     column: { number: at.column },
     detail: detailOf(placed.info),
+  });
+}
+
+/** What Apply says: applied and compiled, applied with errors, or not applied. */
+export function applySpeech(t: Localizer, outcome: ApplyOutcome): string {
+  if (outcome.kind === "notApplied") {
+    return t.format("ui-spec-not-applied", { cause: outcome.error.message });
+  }
+  if (outcome.kind === "appliedNotCompiled") {
+    return t.format("ui-spec-applied-compile-failed", {
+      cause: outcome.error.message,
+    });
+  }
+  const report: CompileReport = outcome.report;
+  if (report.ok && report.score !== null) {
+    return t.format("ui-spec-applied", {
+      count: { number: report.score.tracks.length },
+      duration: t.format("unit-second", {
+        style: "verbose",
+        value: { number: report.score.durationS, maximumFractionDigits: 1 },
+      }),
+      warnings: { number: report.counts.warnings },
+    });
+  }
+  const first = report.diagnostics.find((d) => d.severity === "error");
+  return t.format("ui-spec-applied-not-compiled", {
+    errors: { number: report.counts.errors },
+    detail: first === undefined ? "" : `${first.code}: ${first.message}`,
   });
 }
 
