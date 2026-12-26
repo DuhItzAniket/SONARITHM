@@ -641,3 +641,40 @@ test("f246 a compile after a relink or a save waits for live monitoring too, in 
     mock.timers.reset();
   }
 });
+
+test("a compile that was dropped can be asked for again, for what it was due for", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    let compiles = 0;
+    const own = specRecompiler(
+      {
+        compileAgain: () => {
+          compiles += 1;
+          return Promise.resolve({
+            kind: "compiled" as const,
+            report: report(true),
+            before: null,
+          });
+        },
+      },
+      IDLE,
+      () => undefined,
+    );
+    // Nothing was due, so nothing is asked for.
+    own.drop()();
+    mock.timers.tick(CORRECTIONS_QUIET_MS);
+    await own.settle();
+    assert.equal(compiles, 0);
+
+    own.request();
+    const again = own.drop();
+    mock.timers.tick(CORRECTIONS_QUIET_MS);
+    await own.settle();
+    assert.equal(compiles, 0);
+    again();
+    await own.settle();
+    assert.equal(compiles, 1);
+  } finally {
+    mock.timers.reset();
+  }
+});

@@ -102,7 +102,7 @@ Each task has a pass criterion. A task passes when the tester, using only the ke
 | T-11 | **Export** audio with its cue sidecar | Export completes; result announced with duration, sample rate and loudness | 24, 29 |
 | T-12 | Edit the spec, find and fix a diagnostic | Diagnostic reached and announced; fix applied | 29 |
 | T-13 | Stop all audio from any region | Silence within the interaction budget, from every region | 15 |
-| T-14 | Pause and hide a live stream (from B06) | Stream and announcements pause; rate limits respected | 16 |
+| T-14 | Listen to a live stream: connect, set it up with the suggested sound, listen; then pause and hide it (from B06) | The sound starts with the first data and nothing else sounds before; stream and announcements pause; rate limits respected | 15, 16 |
 | T-15 | Remap a shortcut and disable single-key commands | Remap works; letters inert in the explorer when disabled | 06 |
 | T-16 | **Open a chart file** and reach its data (C01-T13) | Summary announced once, with its provenance mix, and found in the announcement history; the table shows provenance; the explorer opens on the chart; only the file's name is said | 01, 03, 17, 24 |
 | T-17 | **Correct a low-confidence point** (C02-T11) | The point is found, heard and corrected, then announced as user-edited; table and overlay stay on the same point | 03, 05, 10, 24, 26, 29 |

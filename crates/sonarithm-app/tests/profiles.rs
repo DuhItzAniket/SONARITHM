@@ -371,13 +371,17 @@ fn keyboard_13_a_projects_keys_are_ignored_with_a_notice() {
     let sink = sonarithm_app::CollectingSink::new();
     let config = AppConfig::new(dir.path().join("config")).with_audio(AudioOutput::null());
     let mut app = App::new(config, Arc::new(sink.clone())).unwrap();
+    // The page has asked for the notices of the start: there are none.
+    let ask = json!({ "command": "settings_notices" }).to_string();
+    assert_eq!(app.dispatch_json(&ask).unwrap()["notices"], json!([]));
     let open = json!({ "command": "project_open", "args": { "path": bundle } });
     app.dispatch_json(&open.to_string()).unwrap();
     let notices: Vec<(String, String)> = sink
         .events()
         .into_iter()
         .filter_map(|event| match event {
-            sonarithm_app::ipc::Event::SettingsNotice { error } => {
+            sonarithm_app::ipc::Event::SettingsNotice { error, notice } => {
+                assert_eq!(notice, sonarithm_app::ipc::SettingsNotice::ProjectKeys);
                 Some((error.code, error.message))
             }
             _ => None,
@@ -524,19 +528,18 @@ fn keyboard_13_rule_6_a_hand_edited_profile_never_binds_tab() {
     drop(h);
     let sink = sonarithm_app::CollectingSink::new();
     let config = AppConfig::new(dir.path().join("config")).with_audio(AudioOutput::null());
-    let _app = App::new(config, Arc::new(sink.clone())).unwrap();
-    let notices: Vec<(String, String)> = sink
-        .events()
-        .into_iter()
-        .filter_map(|event| match event {
-            sonarithm_app::ipc::Event::SettingsNotice { error } => {
-                Some((error.code, error.message))
-            }
-            _ => None,
-        })
-        .collect();
-    assert_eq!(notices.len(), 1, "{notices:?}");
-    assert_eq!(notices[0].0, "SNR-APP-091");
-    assert!(notices[0].1.contains("app.preferences"), "{}", notices[0].1);
-    assert!(!notices[0].1.contains("Tab"), "{}", notices[0].1);
+    let mut app = App::new(config, Arc::new(sink)).unwrap();
+    let reply = app
+        .dispatch_json(&json!({ "command": "settings_notices" }).to_string())
+        .unwrap();
+    let notices = reply["notices"].as_array().unwrap();
+    assert_eq!(notices.len(), 1, "{reply}");
+    assert_eq!(notices[0]["error"]["code"], "SNR-APP-091");
+    assert_eq!(
+        notices[0]["notice"],
+        json!({ "kind": "keys_refused", "source": "profile", "commands": ["app.preferences"] })
+    );
+    let message = notices[0]["error"]["message"].as_str().unwrap();
+    assert!(message.contains("app.preferences"), "{message}");
+    assert!(!message.contains("Tab"), "{message}");
 }

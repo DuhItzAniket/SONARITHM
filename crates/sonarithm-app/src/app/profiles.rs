@@ -10,7 +10,7 @@ use sonarithm_audaxis::announce::{Part, Settings as ComposerSettings};
 
 use super::App;
 use crate::codes;
-use crate::ipc::{IpcError, ProfileInfo, Reply};
+use crate::ipc::{IpcError, KeySource, ProfileInfo, Reply};
 use crate::profile::{
     self, EffectiveSetting, Layer, Layers, MarkPreference, PRESET_PREFIX, PROJECT_ID, PartName,
     Profile,
@@ -200,7 +200,7 @@ impl App {
     }
 
     /// The marks the profile layers prefer, if any.
-    fn preferred_marks(&self) -> Option<MarkPreference> {
+    pub(super) fn preferred_marks(&self) -> Option<MarkPreference> {
         let active = self.active_profile();
         let project = self.project_profile();
         profile::sound(active.as_ref(), project.as_ref())
@@ -251,32 +251,24 @@ impl App {
         }
         let mut settings = self.settings.clone();
         settings.active_profile = id;
-        self.store.save(&settings)?;
-        self.settings = settings;
+        self.change_settings(settings)?;
         self.transport.configure(self.output_config())?;
         self.notice_reserved_profile_keys();
         Ok(self.profile_list(&[]))
     }
 
-    /// Says once, as a settings notice, that the active profile's file binds a command to
-    /// a reserved combination, which the effective keymap leaves out (keyboard §13 rule 6;
-    /// a file edited by hand, since saving and importing refuse it). It names the command,
-    /// not the chord the file holds. Sent when the profile becomes active: at start-up and
+    /// Says once, as a settings notice, that the active profile's file binds commands to
+    /// reserved combinations, which the effective keymap leaves out (keyboard §13 rule 6;
+    /// a file edited by hand, since saving and importing refuse it). It names the commands,
+    /// not the chords the file holds. Sent when the profile becomes active: at start-up and
     /// on `profile_activate`.
-    pub(super) fn notice_reserved_profile_keys(&self) {
+    pub(super) fn notice_reserved_profile_keys(&mut self) {
         let Some(profile) = self.active_profile() else {
             return;
         };
-        if let Some((command, _)) = crate::keymap::first_reserved(&profile.interaction.keymap) {
-            self.sink.emit(crate::ipc::Event::SettingsNotice {
-                error: IpcError::new(
-                    &codes::KEYMAP_RESERVED,
-                    format!(
-                        "Your profile binds {command} to a reserved combination, so that \
-                         binding is not used. Set its keys in Preferences › Keyboard."
-                    ),
-                ),
-            });
+        let commands = crate::keymap::reserved_commands(&profile.interaction.keymap);
+        if !commands.is_empty() {
+            self.notice(crate::settings::keys_notice(KeySource::Profile, commands));
         }
     }
 
@@ -422,8 +414,7 @@ impl App {
         if self.settings.active_profile.as_deref() != Some(id.as_str()) {
             let mut settings = self.settings.clone();
             settings.active_profile = Some(id);
-            self.store.save(&settings)?;
-            self.settings = settings;
+            self.change_settings(settings)?;
         }
         self.compile()
     }
@@ -439,7 +430,8 @@ impl App {
     }
 
     /// A quick spec over an open dataset with the preferred marks (SDR-38), set as an
-    /// undoable edit.
+    /// undoable edit. It is always an analysis spec; the caller runs it as an edit, which
+    /// says the mode it replaced (SDR-36).
     pub(super) fn spec_quick(
         &mut self,
         dataset: &str,
@@ -495,9 +487,7 @@ impl App {
         value["tracks"][0]["id"] = serde_json::json!(sonarithm_spec::track_id(y));
         value["tracks"][0]["channels"]["pitch"]["field"] = serde_json::json!(y);
         let text = serde_json::to_string_pretty(&value).unwrap_or_default();
-        let reply = self.spec_set(text)?;
-        self.changed();
-        Ok(reply)
+        self.spec_set(text)
     }
 }
 

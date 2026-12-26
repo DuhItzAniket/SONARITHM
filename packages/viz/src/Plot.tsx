@@ -5,6 +5,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 
+import type { PlayheadClock, PlayheadPath } from "./playhead.ts";
+import { followPlayhead, placeOnPath } from "./playhead.ts";
+import head from "./playhead.module.css";
 import styles from "./plot.module.css";
 import { dashFor, seriesToken } from "./series.ts";
 
@@ -28,11 +31,21 @@ export interface PlotSeries {
   readonly values: ArrayLike<number | null>;
 }
 
+/** How the x axis is marked when plain numbers would not say what they are, as for dates. */
+export interface PlotTicks {
+  /** The steps between marks to choose from, ascending; uPlot's own when left out. */
+  readonly steps?: readonly number[];
+  /** The text of each mark, for marks `step` apart. */
+  readonly text: (values: readonly number[], step: number) => readonly string[];
+}
+
 /** Props for {@link Plot}. */
 export interface PlotProps {
   readonly summary: PlotSummary;
   /** The x values, ascending. */
   readonly x: ArrayLike<number>;
+  /** The x axis's marks; `null` or none for numbers. Keep the object between renders. */
+  readonly xTicks?: PlotTicks | null;
   /** Up to eight series; more wrap the palette, so use small multiples instead (§6). */
   readonly series: readonly PlotSeries[];
   /** The plot area's height in CSS pixels; the width follows the container. */
@@ -42,6 +55,11 @@ export interface PlotProps {
    * known. Rust owns the cursor; the plot only shows it.
    */
   readonly cursor?: PlotCursor | null;
+  /**
+   * The playhead (B04-T04): a solid line at the x value that is heard, moved outside React.
+   * `null`, or a path with no entries, shows none.
+   */
+  readonly playhead?: PlotPlayhead | null;
   /**
    * Called with the x value under a click (B04-T06): the caller moves the cursor to the
    * nearest row. Pointers only; the table and the chart explorer are the keyboard ways.
@@ -67,6 +85,16 @@ const DRAG_PX = 4;
 export interface PlotCursor {
   readonly x: number;
   readonly y: number | null;
+}
+
+/** What moves the playhead over a plot. */
+export interface PlotPlayhead {
+  /** The clock the anchors feed; it is read every frame, never copied into React state. */
+  readonly clock: PlayheadClock;
+  /** The output latency in seconds. */
+  readonly latencyS: number;
+  /** Which x value plays when. */
+  readonly path: PlayheadPath;
 }
 
 /** Changes whenever the theme can change: the `data-theme` setting or the OS preferences. */
@@ -113,9 +141,11 @@ function useThemeVersion(): number {
 export function Plot({
   summary,
   x,
+  xTicks = null,
   series,
   height,
   cursor,
+  playhead,
   onPick,
   onZoom,
 }: PlotProps) {
@@ -126,12 +156,14 @@ export function Plot({
   const overlay = useRef<{
     line: HTMLDivElement;
     marker: HTMLDivElement;
+    head: HTMLDivElement;
   } | null>(null);
+  const redrawHead = useRef<(() => void) | null>(null);
   // Read by uPlot's hooks and the click listener, so a new cursor or callback does not
   // rebuild the plot.
-  const latest = useRef({ cursor, onPick, onZoom });
+  const latest = useRef({ cursor, playhead, onPick, onZoom });
   useEffect(() => {
-    latest.current = { cursor, onPick, onZoom };
+    latest.current = { cursor, playhead, onPick, onZoom };
   });
 
   /** Puts the crosshair and the marker at the cursor, or hides them. */
@@ -179,7 +211,22 @@ export function Plot({
       // No uPlot cursor: no hover readout (DL-X11). Clicks and drags are handled below.
       cursor: { show: false },
       scales: { x: { time: false } },
-      axes: [axis, axis],
+      axes: [
+        xTicks === null
+          ? axis
+          : {
+              ...axis,
+              // Room for a date with its year beside the next one.
+              space: 90,
+              ...(xTicks.steps === undefined
+                ? {}
+                : { incrs: [...xTicks.steps] }),
+              values: (_plot, splits, _axis, _space, step) => [
+                ...xTicks.text(splits, step),
+              ],
+            },
+        axis,
+      ],
       series: [
         {},
         ...series.map((s, i) => ({
@@ -203,9 +250,13 @@ export function Plot({
     line.dataset.plotCursor = "";
     const marker = document.createElement("div");
     marker.className = styles.marker ?? "";
-    plot.over.append(line, marker);
-    overlay.current = { line, marker };
+    const playing = document.createElement("div");
+    playing.className = head.playhead ?? "";
+    playing.dataset.plotPlayhead = "";
+    plot.over.append(line, marker, playing);
+    overlay.current = { line, marker, head: playing };
     place(plot);
+    redrawHead.current?.();
     // A press and release in place is a click, which moves the cursor; a drag across the
     // plot selects an x range to zoom to. Positions come from the overlay's box at each
     // event, never a cached one, so a layout shift cannot misplace them.
@@ -262,6 +313,7 @@ export function Plot({
     const resize = new ResizeObserver(() => {
       plot.setSize({ width: Math.max(element.clientWidth, 1), height });
       place(plot);
+      redrawHead.current?.();
     });
     resize.observe(element);
     return () => {
@@ -274,12 +326,43 @@ export function Plot({
       plotRef.current = null;
       plot.destroy();
     };
-  }, [x, series, height, theme]);
+  }, [x, xTicks, series, height, theme]);
 
   // A cursor move repositions the crosshair without rebuilding or redrawing the plot.
   useEffect(() => {
     if (plotRef.current !== null) place(plotRef.current);
   }, [cursor?.x, cursor?.y]);
+
+  // The playhead moves every frame while it plays, and never through React.
+  const clock = playhead?.clock ?? null;
+  useEffect(() => {
+    if (clock === null) return;
+    const following = followPlayhead(
+      clock,
+      () => latest.current.playhead?.latencyS ?? 0,
+      (positionS) => {
+        const line = overlay.current?.head;
+        const plot = plotRef.current;
+        const path = latest.current.playhead?.path;
+        if (line === undefined || plot === null) return;
+        const x = path === undefined ? null : placeOnPath(path, positionS);
+        const left = x === null ? Number.NaN : plot.valToPos(x, "x");
+        const inside = left >= 0 && left <= plot.over.clientWidth;
+        line.style.visibility = inside ? "visible" : "hidden";
+        if (inside) line.style.transform = `translateX(${String(left)}px)`;
+      },
+    );
+    redrawHead.current = following.redraw;
+    return () => {
+      following.stop();
+      redrawHead.current = null;
+      const line = overlay.current?.head;
+      if (line !== undefined) line.style.visibility = "hidden";
+    };
+  }, [clock]);
+  useEffect(() => {
+    redrawHead.current?.();
+  }, [playhead?.path, playhead?.latencyS]);
 
   return (
     <div

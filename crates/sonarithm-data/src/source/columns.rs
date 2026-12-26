@@ -52,7 +52,8 @@ impl RawColumn {
 }
 
 /// A table from named text columns of equal length: each column gets its inferred type and
-/// unit, and every change inference made is reported.
+/// unit, and every change inference made is reported. Also the names of the columns kept as
+/// text because of their commas ([`Loaded::unsettled_numbers`](super::Loaded)).
 pub(super) fn text_table(
     name: &str,
     names: &[String],
@@ -60,8 +61,9 @@ pub(super) fn text_table(
     text_options: &TextOptions,
     options: &ReadOptions,
     diagnostics: &mut Diagnostics,
-) -> Result<Table, DataError> {
-    let (fields, arrays) = typed_fields(names, columns, text_options, options, diagnostics);
+) -> Result<(Table, Vec<String>), DataError> {
+    let (fields, arrays, unsettled) =
+        typed_fields(names, columns, text_options, options, diagnostics);
     let schema = Arc::new(Schema::new(fields));
     let batch =
         arrow_array::RecordBatch::try_new(Arc::clone(&schema), arrays).map_err(|source| {
@@ -70,19 +72,22 @@ pub(super) fn text_table(
                 source,
             }
         })?;
-    Table::new(options.table, name, schema, vec![batch])
+    let table = Table::new(options.table, name, schema, vec![batch])?;
+    Ok((table, unsettled))
 }
 
-/// Infers each column's type and unit, reporting what was changed or assumed.
+/// Infers each column's type and unit, reporting what was changed or assumed. The last part
+/// is the names of the columns whose commas nothing settles.
 fn typed_fields(
     names: &[String],
     columns: &[RawColumn],
     text_options: &TextOptions,
     options: &ReadOptions,
     diagnostics: &mut Diagnostics,
-) -> (Vec<Field>, Vec<arrow_array::ArrayRef>) {
+) -> (Vec<Field>, Vec<arrow_array::ArrayRef>, Vec<String>) {
     let mut fields = Vec::with_capacity(names.len());
     let mut arrays = Vec::with_capacity(names.len());
+    let mut unsettled = Vec::new();
     for (name, column) in names.iter().zip(columns) {
         let (array, storage, report) = text::infer_column(column.values(), text_options);
         let mut meta = FieldMeta::new();
@@ -101,10 +106,13 @@ fn typed_fields(
             meta = meta.with_unit(unit);
         }
         report_column(name, storage, &report, options, diagnostics);
+        if report.unsettled_commas.is_some() {
+            unsettled.push(name.clone());
+        }
         fields.push(meta.apply(Field::new(name, array.data_type().clone(), true)));
         arrays.push(array);
     }
-    (fields, arrays)
+    (fields, arrays, unsettled)
 }
 
 /// A one-row range in the table being built, for diagnostics.
@@ -178,6 +186,18 @@ fn report_column(
             ),
         ));
     }
+    if let Some(first) = report.unsettled_commas {
+        diagnostics.push(
+            Diagnostic::new(
+                &codes::AMBIGUOUS_NUMBERS,
+                format!(
+                    "Field `{name}` holds numbers such as `1,234`, which could be 1234 or 1.234, so it was kept as text, first at row {}. In the source options, set `decimalComma` to `true` if the comma is a decimal sign or to `false` if it separates thousands, or write the numbers without it.",
+                    first + 1
+                ),
+            )
+            .rows(row_range(options, first)),
+        );
+    }
 }
 
 /// Whether the first record is a header: some typed column's first value does not fit the
@@ -188,9 +208,12 @@ pub(super) fn detect_header(first: &[&str], columns: &[RawColumn], options: &Tex
     for (value, column) in first.iter().zip(columns) {
         let sample: Vec<&str> = column.values().take(HEADER_SAMPLE).collect();
         let storage = text::storage_of(sample.iter().copied(), options);
-        if storage == Storage::Text {
-            continue;
-        }
+        // A first value of 3.5 above whole numbers is a number like them, not a name.
+        let storage = match storage {
+            Storage::Text => continue,
+            Storage::Int => Storage::Float,
+            other => other,
+        };
         if text::fits(value, storage, options) && !value.trim().is_empty() {
             data_votes += 1;
         } else {

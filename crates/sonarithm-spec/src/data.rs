@@ -106,7 +106,10 @@ pub enum Source {
         /// Message schema.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         schema: Option<JsonObject>,
-        /// How much history to keep.
+        /// How much of the stream each live compile covers, from the newest row back: with a
+        /// time field, seconds of that field (its own numbers when it is not a date or a
+        /// time); without one, seconds of sound. Left out, live playback covers the newest 30
+        /// seconds of sound.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window: Option<DurationValue>,
     },

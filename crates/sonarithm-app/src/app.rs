@@ -3,15 +3,15 @@
 
 //! [`App`]: the session and the command bus behind the IPC protocol.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use sonarithm::{Compiled, DataBundle, Datasets, Normalization, RenderOptions, Sonarithm, Spec};
 use sonarithm_audaxis::announce::{Announcement, Composer};
+use sonarithm_core::TableId;
 use sonarithm_core::nav::{NavKind, NavNodeId, NavTree};
-use sonarithm_core::{TableId, TrackId};
 use sonarithm_data::{BundleId, ReadOptions, Table, TileCache, read_file};
 use sonarithm_i18n::Localizer;
 use sonarithm_speech::WordsPerMinute;
@@ -24,23 +24,27 @@ use crate::ipc::{
     ChannelLimitsInfo, CompileReport, ConceptInfo, Counts, DatasetSummary, DefaultInfo,
     DeviceSummary, DiagnosticInfo, Event, ExportRequest, ExportResult, FieldSummary, HistoryState,
     IpcError, JobKind, PROTOCOL_VERSION, PlaybackStatus, ProjectSummary, Reply, Request, ScoreInfo,
-    SpecEffective, SpecPatchResult, SpecState, TrackInfo,
+    SettingsNotice, SettingsNoticeInfo, SpecEffective, SpecPatchResult, SpecState, TrackInfo,
 };
 use crate::jobs::{Failure, JobQueue, Output, Work};
 use crate::settings::{Settings, SettingsStore};
 use crate::speech::{SequencerConfig, SpeakerSource};
 use crate::streams::StreamConnector;
 use crate::streams::{self, StreamAction};
-use crate::transport::{Action, AudioOutput, OutputConfig, Transport};
+use crate::transport::{Action, AudioOutput, LiveStart, OutputConfig, Transport};
 
 mod braille;
 mod corrections;
 pub(crate) mod cue;
 mod cursor;
 mod functions;
+mod listen;
+#[cfg(test)]
+mod live_tests;
 mod modalities;
 mod mode;
 mod nav;
+mod playhead;
 mod points;
 mod profiles;
 mod projects;
@@ -179,6 +183,11 @@ pub struct App {
     sink: Arc<dyn EventSink>,
     store: SettingsStore,
     settings: Settings,
+    /// Notices about the settings until the UI asks for them, since those of the start come
+    /// before any page listens; `None` once it has, when they go out as events.
+    held_notices: Option<Vec<SettingsNoticeInfo>>,
+    /// The user has been told that changes to the settings last only for this session.
+    told_unsaved: bool,
     datasets: BTreeMap<u64, Open>,
     next_dataset: u64,
     /// Chart images open for calibration (C02-T10).
@@ -200,6 +209,9 @@ pub struct App {
     /// The live worker while playback follows a stream (B06-T07).
     live: Option<crate::live::LiveWorker>,
     next_live: u64,
+    /// Whether the transport was given to a live stream since [`App::load_playback`]: what
+    /// it plays is then a window of the stream, and not `compiled`.
+    live_heard: bool,
     /// The one cursor (B04-T06).
     cursor: cursor::CursorModel,
     // Dropped in this order: the live worker and jobs stop before the transport.
@@ -220,7 +232,7 @@ impl std::fmt::Debug for App {
 impl App {
     /// Starts the app core: reads (and if needed migrates) the settings and starts the
     /// control and job threads. No audio device opens until the first play (09 §7).
-    /// Settings notices go to `sink` as [`Event::SettingsNotice`].
+    /// Notices about the settings wait for [`Request::SettingsNotices`].
     ///
     /// # Errors
     ///
@@ -238,10 +250,8 @@ impl App {
         let autosaves = crate::autosave::Autosaver::spawn(data_dir.join("autosave"), autosave_gap)?;
         let mut store = SettingsStore::new(config_dir.clone());
         let loaded = store.load();
-        for error in loaded.notices {
-            sink.emit(Event::SettingsNotice { error });
-        }
         let settings = loaded.settings;
+        let told_unsaved = loaded.notices.iter().any(|n| n.notice.unsaved());
         // The toggles' choices, saved in the settings, are the explicit-UI-action layer.
         let session_prefs = crate::profile::choices_layer(&settings.choices);
         let transport = Transport::spawn(audio, output(&settings), Arc::clone(&sink), speaker)?;
@@ -263,6 +273,8 @@ impl App {
             sink,
             store,
             settings,
+            held_notices: Some(loaded.notices),
+            told_unsaved,
             datasets: BTreeMap::new(),
             next_dataset: 1,
             raster: raster::Sessions::default(),
@@ -278,6 +290,7 @@ impl App {
             autosaves,
             live: None,
             next_live: 1,
+            live_heard: false,
             cursor: cursor::CursorModel::default(),
             jobs,
             transport,
@@ -327,6 +340,10 @@ impl App {
         reply
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per command, almost all of a single line"
+    )]
     fn run(&mut self, request: Request) -> Result<Reply, IpcError> {
         match request {
             Request::Hello { protocol } => hello(protocol),
@@ -336,7 +353,8 @@ impl App {
             | Request::DatasetRelinkCheck { .. }
             | Request::DatasetRelink { .. }
             | Request::ViewGet { .. }
-            | Request::TablePage { .. }) => self.datasets_request(request),
+            | Request::TablePage { .. }
+            | Request::PlayheadMap { .. }) => self.datasets_request(request),
             Request::SpecGet => Ok(self.spec_get()),
             Request::SpecSet { text } => self.edit(|app| app.spec_set(text)),
             Request::SpecApply { patch, label } => self.edit(|app| app.spec_apply(&patch, label)),
@@ -346,6 +364,7 @@ impl App {
             Request::TransportState => self.act(Action::State),
             Request::TransportPlay => self.act(Action::Play),
             Request::TransportPause => self.pause(),
+            Request::TransportStop if self.live.is_some() => self.live_stop(),
             Request::TransportStop => self.act(Action::Stop),
             Request::TransportSeek { seconds } => self.act(Action::Seek(seconds)),
             Request::TransportSeekBy { delta_s } => self.act(Action::SeekBy(delta_s)),
@@ -360,6 +379,7 @@ impl App {
             Request::HistoryRedo => self.edit(|app| Ok(app.step(false))),
             Request::SettingsGet => Ok(Reply::Settings(self.settings.clone())),
             Request::SettingsSet { settings } => self.settings_set(settings),
+            Request::SettingsNotices => Ok(self.settings_notices()),
             Request::DevicesList => self.devices(),
             Request::DeviceSelect { id } => self.device_select(id),
             Request::AnnounceRepeat => self.announce_repeat(),
@@ -370,8 +390,9 @@ impl App {
             | Request::StreamHide { .. }
             | Request::StreamSet { .. }
             | Request::StreamStop { .. }
-            | Request::StreamList) => self.streams_request(request),
-            Request::LiveStart { stream } => self.live_start(stream),
+            | Request::StreamList
+            | Request::StreamFields { .. }) => self.streams_request(request),
+            Request::LiveStart { stream, play } => self.live_start(stream, play),
             Request::LiveStop => self.live_stop(),
             Request::ProfileList => Ok(self.profile_list(&[])),
             Request::ProfileGet { id } => self.profile_get(&id),
@@ -381,7 +402,10 @@ impl App {
             Request::ProfileExport { id, path } => self.profile_export(&id, &path),
             Request::ProfileFlipPolarity { field } => self.profile_flip_polarity(&field),
             Request::SettingsEffective => self.settings_effective(),
-            Request::SpecQuick { dataset, x, y } => self.spec_quick(&dataset, x, &y),
+            Request::SpecQuick { dataset, x, y } => {
+                self.edit(|app| app.spec_quick(&dataset, x, &y))
+            }
+            Request::SpecLive { stream, sound } => self.spec_live(&stream, sound.as_ref()),
             request @ (Request::CorrectionsGet { .. }
             | Request::CorrectionsApply { .. }
             | Request::CorrectionsExport { .. }
@@ -470,9 +494,8 @@ impl App {
                 self.stream_act(id, StreamAction::Set { paused, hidden })
             }
             Request::StreamStop { id } => self.stream_act(id, StreamAction::Stop),
-            _ => Ok(Reply::Streams {
-                streams: self.transport.stream_list()?,
-            }),
+            Request::StreamFields { id } => self.stream_fields(id),
+            _ => Ok(self.streams_reply(self.transport.stream_list()?)),
         }
     }
 
@@ -527,37 +550,37 @@ impl App {
         let id = format!("s{}", self.next_stream);
         self.next_stream += 1;
         self.transport.stream_open(id, endpoint, connection);
-        Ok(Reply::Streams {
-            streams: self.transport.stream_list()?,
-        })
+        Ok(self.streams_reply(self.transport.stream_list()?))
     }
 
     /// Plays stream `stream` live through the session's spec (B06-T07): a worker compiles
     /// the newest window about once a second and the transport swaps it in.
-    fn live_start(&mut self, stream: String) -> Result<Reply, IpcError> {
+    /// What was loaded is unloaded, and with `play` the sound starts with the first window.
+    fn live_start(&mut self, stream: String, play: bool) -> Result<Reply, IpcError> {
         let text = self.spec.as_deref().ok_or_else(|| {
             IpcError::new(&codes::NO_SPEC, "The session has no spec to play live.")
         })?;
         let (effective, _) = self.effective_spec(text)?;
-        let plan = crate::live::plan(&effective)?;
+        let mut live = crate::live::plan(&effective)?;
+        let warning = live.warning.take();
         let reader = self.transport.stream_reader(stream.clone())?;
         self.live = None;
         let session = self.next_live;
         self.next_live += 1;
         let feed = self.transport.feed(session);
-        let state = self.transport.live(Some(session))?;
-        // The explorer's filters apply to live windows too (B03-T09): the series they took
-        // out before monitoring started stay out of every window. They cannot change while
-        // it runs, so the worker gets the tracks the transport reports as left out.
-        let excluded = state
-            .excluded_tracks
-            .iter()
-            .map(|id| TrackId::new(id.as_str()))
-            .collect();
+        self.transport.live(Some(LiveStart {
+            session,
+            stream: stream.clone(),
+            play,
+        }))?;
+        self.live_heard = true;
+        // A filter belongs to the Score it was set on. Kept, it would take a track of the
+        // same name out of every window, and could not be lifted while listening.
+        self.cursor.excluded.clear();
+        self.cursor.nav = None;
         let worker = crate::live::LiveWorker::spawn(
             self.snr.clone(),
-            plan,
-            excluded,
+            live,
             crate::live::Said {
                 stream,
                 settings: self.composer_settings(),
@@ -571,23 +594,62 @@ impl App {
             Ok(worker) => self.live = Some(worker),
             Err(err) => {
                 let _ = self.transport.live(None);
+                // The Score from before is unloaded, so nothing may read it either.
+                self.forget_score();
                 return Err(err);
             }
+        }
+        // Once, however many windows the worker compiles.
+        if let Some(warning) = warning {
+            self.sink.emit(Event::LiveNotice {
+                error: IpcError {
+                    hint: Some(sonarithm_spec::codes::DEFAULT_LIVE_WINDOW.help.to_owned()),
+                    ..IpcError::from_diagnostic(&warning)
+                },
+            });
         }
         self.act(Action::State)
     }
 
-    /// Stops live playback (B06-T07): drops the worker and takes the transport off the
-    /// live session.
+    /// Ends listening: drops the worker and unloads the last window. The stream's connection
+    /// stays open. The Score compiled before listening goes too: the session's spec is the
+    /// stream's, so nothing may play or read that one as if it were the spec's.
     fn live_stop(&mut self) -> Result<Reply, IpcError> {
-        self.live = None;
+        if self.live.take().is_some() {
+            self.forget_score();
+        }
         Ok(Reply::Transport(self.transport.live(None)?))
     }
 
+    /// Forgets the compiled Score, and what was explored in it.
+    fn forget_score(&mut self) {
+        self.compiled = None;
+        self.instruments = crate::transport::Instruments::new();
+        self.renumber_nav(&BTreeSet::new(), None);
+    }
+
+    /// Refuses, with a reason, what would use the Score from before while a live stream is
+    /// heard.
+    fn not_while_live(&self, what: &str) -> Result<(), IpcError> {
+        if self.live.is_none() {
+            return Ok(());
+        }
+        Err(IpcError::new(
+            &codes::NOT_WHILE_LIVE,
+            format!("{what} Stop listening live first."),
+        ))
+    }
+
     fn stream_act(&mut self, id: String, action: StreamAction) -> Result<Reply, IpcError> {
-        Ok(Reply::Streams {
-            streams: self.transport.stream_act(id, action)?,
-        })
+        // Stopping the stream that is heard ends listening (it is said).
+        if action == StreamAction::Stop
+            && self.act(Action::State).is_ok_and(
+                |reply| matches!(&reply, Reply::Transport(state) if state.live_stream.as_ref() == Some(&id)),
+            )
+        {
+            self.live_stop()?;
+        }
+        Ok(self.streams_reply(self.transport.stream_act(id, action)?))
     }
 
     /// The transport's output configuration: the settings' device and volume, and the
@@ -607,6 +669,19 @@ impl App {
     /// Pauses, then announces the current value (A11Y-09, keyboard §9.2 item 3).
     fn pause(&mut self) -> Result<Reply, IpcError> {
         let reply = self.act(Action::Pause)?;
+        // The compiled Score is not what is heard live, so no value of it is said.
+        if self.live.is_some() {
+            if let Some(text) = self.localizer.as_ref().and_then(|localizer| {
+                localizer
+                    .format("announce-paused", &sonarithm_i18n::Args::new())
+                    .ok()
+            }) {
+                let mut paused = Announcement::status(text.clone(), text);
+                paused.class = sonarithm_audaxis::announce::Class::Response;
+                self.transport.announce(paused);
+            }
+            return Ok(reply);
+        }
         if let Reply::Transport(state) = &reply
             && state.status == PlaybackStatus::Paused
             && let Some(announcement) = self.current_value(state.position_s)
@@ -634,8 +709,8 @@ impl App {
             .ok()
     }
 
-    /// Runs a command whose reply is a binary view (ADR-0017 §6): `view_get` and
-    /// `table_page`.
+    /// Runs a command whose reply is a binary view (ADR-0017 §6): `view_get`, `table_page`
+    /// and `playhead_map`.
     ///
     /// # Errors
     ///
@@ -660,6 +735,13 @@ impl App {
                 limit,
                 sort,
             } => crate::views::page(&self.table(&dataset)?, offset, limit, sort.as_ref()),
+            Request::PlayheadMap {
+                dataset,
+                x,
+                y,
+                range,
+                px_width,
+            } => self.playhead_map(&dataset, &x, &y, range, px_width),
             other => Err(IpcError::new(
                 &codes::BAD_REQUEST,
                 format!("{} replies in JSON; send it with dispatch.", other.name()),
@@ -733,6 +815,7 @@ impl App {
                 if let Some(unsaved) = restore {
                     self.project.unsaved = unsaved;
                 }
+                self.autosave_without_closed();
                 Ok(reply)
             }
             Request::DatasetList => Ok(self.datasets()),
@@ -772,6 +855,7 @@ impl App {
         let chart = open_chart(&path, &name, BundleId(number), TableId(ids))?;
         let mut chart_state = None;
         let mut template = None;
+        let mut unsettled = Vec::new();
         let (bundle, diagnostics) = if let Some((bundle, diagnostics, state, spec)) = chart {
             chart_state = Some(state);
             template = spec;
@@ -780,6 +864,7 @@ impl App {
             let options = ReadOptions::new().with_ids(BundleId(number), TableId(ids));
             let loaded = read_file(&path, None, &options)
                 .map_err(|err| IpcError::from_diagnostic(&err.to_diagnostic()))?;
+            unsettled = loaded.unsettled_numbers;
             (loaded.bundle, loaded.diagnostics)
         };
         self.next_dataset += 1;
@@ -798,13 +883,33 @@ impl App {
                 file,
             },
         );
-        // A chart's summary is said and kept in the history; data says nothing here.
+        // A chart's summary is said and kept in the history; data says nothing here, unless
+        // some of its numbers were kept as text.
         self.announce_extraction(&summary);
+        self.announce_unsettled(&name, &unsettled);
         // The template goes with this reply only; the session's summary keeps none.
         Ok(Reply::Dataset(DatasetSummary {
             chart_spec: template,
             ..summary
         }))
+    }
+
+    /// Says which columns of the file `name` were kept as text because their numbers could
+    /// be read two ways (`SNR-DATA-038`, F-254), and what to do in the file. It is spoken
+    /// once and kept in the announcement history; the UI shows no reader diagnostics.
+    fn announce_unsettled(&self, name: &str, fields: &[String]) {
+        let Some(args) = crate::streams::columns_named(fields) else {
+            return;
+        };
+        let args = args.text("name", name);
+        if let Some(text) = self
+            .localizer
+            .as_ref()
+            .and_then(|localizer| localizer.format("announce-unsettled-numbers", &args).ok())
+        {
+            self.transport
+                .announce(Announcement::status(text.clone(), text));
+        }
     }
 
     /// Says a chart's extraction summary (`SNR-ENG-385`, 10 §5 rule 1) as a status
@@ -822,6 +927,9 @@ impl App {
         }
     }
 
+    /// Closes the dataset `id`. Nothing of it stays in the project: a chart's corrections,
+    /// which a reopened project keeps as a member, go too, and so do their edits in the
+    /// history, which could restore nothing (F-303). Closing is not undoable (OD-32).
     fn dataset_close(&mut self, id: &str) -> Result<Reply, IpcError> {
         let number = self
             .datasets
@@ -836,6 +944,10 @@ impl App {
             self.tiles
                 .retain_generation(table.id(), sonarithm_core::Generation(u64::MAX));
         }
+        self.project.reserved.remove(&corrections::member(id));
+        self.history.forget(
+            |state| matches!(state, Snapshot::Corrections { dataset, .. } if *dataset == number),
+        );
         Ok(self.datasets())
     }
 
@@ -932,11 +1044,20 @@ impl App {
             .ok_or_else(|| IpcError::new(&codes::NO_SPEC, "The session has no spec to compile."))?;
         // The profile and project layers fill what the spec leaves unset (ADR-0020 §3).
         let (effective, _) = self.effective_spec(text)?;
-        let spec = Spec::from_json_str(effective).map_err(|err| first_error(&err))?;
+        let spec = Spec::from_json_str(effective.as_str()).map_err(|err| first_error(&err))?;
         let datasets = self.open_datasets();
-        // A compile replaces a live stream's Scores; the transport leaves live mode.
-        self.live = None;
-        match self.snr.compile_with(&spec, &datasets) {
+        if crate::live::is_stream(&effective) {
+            return self.check_stream_spec(&effective, &spec, &datasets);
+        }
+        // Another Score replaces a live stream's: listening ends, whether the compile works
+        // or not. The transport leaves live mode as it loads the new Score.
+        let listening = self.live.take().is_some();
+        let compiled = self.snr.compile_with(&spec, &datasets);
+        if listening && compiled.is_err() {
+            self.forget_score();
+            self.transport.live(None)?;
+        }
+        match compiled {
             Ok(compiled) => {
                 let mut report = report(true, compiled.diagnostics().iter(), Some(&compiled));
                 // The filters' excluded series carry over by label (B03-T09), so the
@@ -975,6 +1096,47 @@ impl App {
                 Ok(Reply::Compile(report(false, diagnostics.iter(), None)))
             }
         }
+    }
+
+    /// `compile` of a spec that plays a stream: checks it against the rows received so far,
+    /// and does not touch what is heard. Listening goes on with the spec it started with.
+    /// Before any row there is nothing to check it against, so the report has no Score.
+    fn check_stream_spec(
+        &mut self,
+        effective: &str,
+        spec: &Spec,
+        datasets: &Datasets,
+    ) -> Result<Reply, IpcError> {
+        let plan = crate::live::plan(effective)?;
+        let window = self.played_rows()?.map(|rows| plan.window(&rows));
+        let mut report = match window.map(|rows| self.snr.compile_stream(spec, datasets, &rows)) {
+            None => {
+                let diagnostics = spec.validate();
+                let ok = !diagnostics.iter().any(sonarithm::Diagnostic::is_error);
+                report(ok, diagnostics.iter(), None)
+            }
+            Some(Ok(compiled)) => report(true, compiled.diagnostics().iter(), Some(&compiled)),
+            Some(Err(err)) => {
+                let diagnostics = err.diagnostics();
+                if diagnostics.is_empty() {
+                    return Err(IpcError::new(
+                        &codes::COMPILE_FAILED,
+                        format!("The compile failed: {err}."),
+                    ));
+                }
+                report(false, diagnostics.iter(), None)
+            }
+        };
+        if let Some(warning) = &plan.warning {
+            report.diagnostics.push(DiagnosticInfo::from(warning));
+            report.counts = count(&report.diagnostics);
+        }
+        if self.live.is_none() {
+            // Play must not play an older Score as if it were this spec's.
+            self.forget_score();
+            self.load_playback();
+        }
+        Ok(Reply::Compile(report))
     }
 
     /// The folder relative instrument paths are read from: the saved project's (C04-T04).
@@ -1094,6 +1256,7 @@ impl App {
     }
 
     fn export(&mut self, request: &ExportRequest) -> Result<Reply, IpcError> {
+        self.not_while_live("The sound of a live stream cannot be exported.")?;
         let compiled = self.compiled.clone().ok_or_else(|| {
             IpcError::new(
                 &codes::NOT_COMPILED,
@@ -1213,9 +1376,52 @@ impl App {
         })
     }
 
-    fn settings_set(&mut self, settings: Settings) -> Result<Reply, IpcError> {
-        self.store.save(&settings)?;
+    /// The notices held so far. From here on each one is an event.
+    fn settings_notices(&mut self) -> Reply {
+        Reply::SettingsNotices {
+            notices: self.held_notices.take().unwrap_or_default(),
+        }
+    }
+
+    /// Tells the UI about the settings: at once when it has asked for the notices before,
+    /// otherwise when it asks. Commands run one at a time, so none is lost or sent twice.
+    fn notice(&mut self, info: SettingsNoticeInfo) {
+        if let Some(held) = &mut self.held_notices {
+            held.push(info);
+        } else {
+            let SettingsNoticeInfo { error, notice } = info;
+            self.sink.emit(Event::SettingsNotice { error, notice });
+        }
+    }
+
+    /// Puts `settings` into effect and saves them; every change of the settings goes
+    /// through here. Settings that cannot be saved still apply until the app closes:
+    /// someone who turns speech off must not hear it go on because of a file (F-286). That
+    /// is said once, not at every change, and again only after a save has worked.
+    ///
+    /// # Errors
+    ///
+    /// `SNR-APP-013` or `SNR-APP-091` for a value that cannot be used; nothing changes.
+    fn change_settings(&mut self, settings: Settings) -> Result<(), IpcError> {
+        settings.validate()?;
+        match self.store.save(&settings) {
+            Ok(()) => self.told_unsaved = false,
+            Err(error) => {
+                if !self.told_unsaved {
+                    self.told_unsaved = true;
+                    self.notice(SettingsNoticeInfo {
+                        error,
+                        notice: SettingsNotice::NotSaved,
+                    });
+                }
+            }
+        }
         self.settings = settings;
+        Ok(())
+    }
+
+    fn settings_set(&mut self, settings: Settings) -> Result<Reply, IpcError> {
+        self.change_settings(settings)?;
         self.session_prefs = crate::profile::choices_layer(&self.settings.choices);
         self.transport.configure(self.output_config())?;
         // The braille line follows its mode, cell count and modality at once (B03-T10).
@@ -1254,8 +1460,7 @@ impl App {
         }
         let mut settings = self.settings.clone();
         settings.audio.device = id;
-        self.store.save(&settings)?;
-        self.settings = settings;
+        self.change_settings(settings)?;
         self.transport
             .configure(self.output_config())
             .map(Reply::Transport)

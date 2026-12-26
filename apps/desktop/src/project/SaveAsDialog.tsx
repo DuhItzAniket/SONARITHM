@@ -3,13 +3,14 @@
 
 import { Button, DialogActions, ModalDialog, TextField } from "@sonarithm/ui";
 import { save } from "@tauri-apps/plugin-dialog";
-import { useState } from "react";
+import type { ReactNode } from "react";
+import { useId, useState } from "react";
 
 import { useLocalizer } from "../i18n.ts";
 import { PROJECT_EXTENSION } from "../open/model.ts";
+import type { DataChoice } from "./data.ts";
 import { DataChoiceFields } from "./DataChoice.tsx";
 import type { Prompt, SaveFailure, SaveRequest } from "./flow.ts";
-import type { DataChoice } from "./model.ts";
 import { saveTarget } from "./model.ts";
 import styles from "./project.module.css";
 
@@ -21,15 +22,18 @@ function SaveAsForm({
   suggested,
   choice,
   startsEmbedded,
+  children,
   onAnswer,
 }: {
   readonly failure: SaveFailure | null;
   readonly choice: DataChoice;
   readonly suggested: string;
   readonly startsEmbedded: boolean;
+  readonly children: ReactNode;
   readonly onAnswer: (request: SaveRequest | null) => void;
 }) {
   const t = useLocalizer();
+  const note = useId();
   const [embed, setEmbed] = useState(startsEmbedded);
   const [path, setPath] = useState("");
   // The OS dialog's own failure; the app core's comes from the flow.
@@ -78,11 +82,20 @@ function SaveAsForm({
       }}
     >
       {/* The choice decides who can read the data, so it comes first. */}
-      <DataChoiceFields choice={choice} embed={embed} onChange={setEmbed} />
+      <DataChoiceFields
+        choice={choice}
+        embed={embed}
+        onChange={setEmbed}
+        noteId={note}
+      />
+      {children}
       <Button
         // The first control when there is no choice about the data.
         // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
         autoFocus={!choice.offered}
+        {...(choice.offered || choice.embed === ""
+          ? {}
+          : { "aria-describedby": note })}
         onPress={choose}
       >
         {t.format("ui-project-choose")}
@@ -127,6 +140,7 @@ export function SaveAsDialog({
   suggested,
   choice,
   startsEmbedded,
+  children,
   onAnswer,
   onReplace,
 }: {
@@ -136,6 +150,8 @@ export function SaveAsDialog({
   readonly choice: DataChoice;
   /** Whether "Include the data" is chosen at first. */
   readonly startsEmbedded: boolean;
+  /** What to do about data the spec does not read. */
+  readonly children: ReactNode;
   readonly onAnswer: (request: SaveRequest | null) => void;
   readonly onReplace: (replace: boolean) => void;
 }) {
@@ -158,7 +174,9 @@ export function SaveAsDialog({
             choice={choice}
             startsEmbedded={startsEmbedded}
             onAnswer={onAnswer}
-          />
+          >
+            {children}
+          </SaveAsForm>
           <ModalDialog
             role="alertdialog"
             title={t.format("ui-project-exists", {

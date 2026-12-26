@@ -29,7 +29,15 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "webkit", use: { ...devices["Desktop Safari"] } },
-    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    {
+      name: "firefox",
+      use: { ...devices["Desktop Firefox"] },
+      // The limit of a whole test. In CI, Firefox takes about twice as long as Chromium: the
+      // tests with live sound took 23 to 28 of the default 30 s, and one ran out while its
+      // app still had to answer (#546). Each `expect` keeps its own 5 s, so a missing or late
+      // answer still fails there.
+      timeout: 60_000,
+    },
   ],
   webServer: {
     command: `pnpm exec vite --port ${String(PORT)} --strictPort`,

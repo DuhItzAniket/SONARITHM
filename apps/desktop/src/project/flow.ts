@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import type { ProjectDatasetInfo, ProjectSummary } from "@sonarithm/ipc";
+
+import { newData } from "./data.ts";
 import type { SaveTarget } from "./model.ts";
-import type { ProjectSummary } from "@sonarithm/ipc";
 
 /** The app core's code for a file that exists and may not be replaced unasked. */
 const FILE_EXISTS = "SNR-APP-023";
@@ -57,7 +59,7 @@ export type Prompt =
       readonly draft: boolean;
     }
   | { readonly kind: "saveAs"; readonly failure: SaveFailure | null }
-  /** Save has data that was never saved with the project. */
+  /** Save has data that the project's file does not hold yet. */
   | { readonly kind: "data" }
   /** Over Save as, which stays open under it. */
   | { readonly kind: "replace"; readonly name: string };
@@ -78,6 +80,8 @@ export type Outcome =
       readonly kind: "saved";
       readonly project: ProjectSummary;
       readonly draft: boolean;
+      /** Data the file holds since this save, which no question named before it. */
+      readonly added: readonly ProjectDatasetInfo[];
     }
   | { readonly kind: "noSpec" }
   /** The window cannot close while a question is open. */
@@ -106,7 +110,13 @@ export interface FlowSnapshot {
   /** The project as the app core last described it; `null` before it has. */
   readonly project: ProjectSummary | null;
   readonly prompt: Prompt | null;
+  /** The IDs of the datasets that the project's file holds, copied or linked. */
+  readonly saved: ReadonlySet<string>;
 }
+
+const NONE: ReadonlySet<string> = new Set();
+const idsOf = (project: ProjectSummary): ReadonlySet<string> =>
+  new Set(project.datasets.map(({ id }) => id));
 
 function codeOf(error: unknown): string | null {
   if (typeof error !== "object" || error === null) return null;
@@ -128,7 +138,7 @@ function messageOf(error: unknown): string {
  * dialogs never compete for the focus.
  */
 export class ProjectFlow {
-  private state: FlowSnapshot = { project: null, prompt: null };
+  private state: FlowSnapshot = { project: null, prompt: null, saved: NONE };
   private readonly listeners = new Set<() => void>();
   private answer: ((value: unknown) => void) | null = null;
   private busy = false;
@@ -299,7 +309,10 @@ export class ProjectFlow {
         }
         return false;
       }
-      this.update({ project });
+      this.update({
+        project,
+        saved: kind === "opened" ? idsOf(project) : NONE,
+      });
       this.events.replaced(project);
       this.events.leaving(false);
       this.events.report({ kind, project });
@@ -334,7 +347,12 @@ export class ProjectFlow {
   private async saveNow(): Promise<boolean> {
     if (this.refusedForNoSpec()) return false;
     if ((this.state.project?.fileName ?? null) === null) return this.askWhere();
-    let choose = this.state.project?.needsDataChoice === true;
+    const fresh = () => newData(this.state.project, this.state.saved);
+    // The app core copies new data into a project that includes its data without asking
+    // again (RFC-0002 §15). Whoever gets the file can read it, so it is named first (F-301).
+    const copies = () =>
+      this.state.project?.embedsData === true && fresh().some((d) => d.canLink);
+    let choose = this.state.project?.needsDataChoice === true || copies();
     for (;;) {
       if (choose) {
         const embed = await this.ask<boolean | null>({ kind: "data" });
@@ -347,8 +365,9 @@ export class ProjectFlow {
           return false;
         }
       }
+      const added = choose ? NONE : new Set(fresh().map(({ id }) => id));
       try {
-        this.saved(await this.port.save());
+        this.saved(await this.port.save(), added);
         return true;
       } catch (error) {
         // Data came in after the project was last described.
@@ -376,7 +395,8 @@ export class ProjectFlow {
       failure = null;
       for (;;) {
         try {
-          this.saved(await this.port.saveAs(path, { embed, overwrite }));
+          // Save as has named all of the data.
+          this.saved(await this.port.saveAs(path, { embed, overwrite }), NONE);
           this.events.moved();
           return true;
         } catch (error) {
@@ -399,9 +419,14 @@ export class ProjectFlow {
     return true;
   }
 
-  private saved(project: ProjectSummary): void {
-    this.update({ project });
-    this.events.report({ kind: "saved", project, draft: this.hasDraft() });
+  private saved(project: ProjectSummary, added: ReadonlySet<string>): void {
+    this.update({ project, saved: idsOf(project) });
+    this.events.report({
+      kind: "saved",
+      project,
+      draft: this.hasDraft(),
+      added: project.datasets.filter(({ id }) => added.has(id)),
+    });
   }
 
   private nextChange(): Promise<void> {
@@ -431,6 +456,13 @@ export class ProjectFlow {
   }
 
   private update(next: Partial<FlowSnapshot>): void {
+    const { project } = next;
+    if (this.state.project === null && project != null) {
+      // The first description: a file with no changes holds all of the data. With changes
+      // it is not known which data is new, so all of it is named at the next Save.
+      const holds = project.fileName !== null && !project.unsaved;
+      this.state = { ...this.state, saved: holds ? idsOf(project) : NONE };
+    }
     this.state = { ...this.state, ...next };
     for (const listener of this.listeners) listener();
   }

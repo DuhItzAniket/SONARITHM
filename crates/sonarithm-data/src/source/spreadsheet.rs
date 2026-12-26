@@ -109,6 +109,7 @@ pub(super) fn read_sheet(
     let mut columns = columns;
     let text_options = TextOptions {
         decimal_comma: false,
+        unsettled_commas: false,
         date_format: sheets.date_format.clone(),
     };
     let first_refs: Vec<&str> = first.iter().map(String::as_str).collect();
@@ -123,7 +124,7 @@ pub(super) fn read_sheet(
     let given: Vec<Option<&str>> = first_refs.iter().map(|name| Some(*name)).collect();
     let (field_names, renamed) = unique_names(header.then_some(given.as_slice()), width);
     let mut diagnostics = Diagnostics::new();
-    let table = text_table(
+    let (table, _) = text_table(
         &sheet,
         &field_names,
         &columns,

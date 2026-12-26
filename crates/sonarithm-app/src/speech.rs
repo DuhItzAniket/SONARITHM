@@ -11,7 +11,8 @@
 //! 2. **Key repeat.** While an arrow key auto-repeats, only cues play; the latest position
 //!    is spoken when the key is released.
 //! 3. **During playback** the cursor follows the playhead silently: navigation and earcon
-//!    texts are logged, not spoken, and status and stream notices wait for the pause.
+//!    texts are logged, not spoken, and status and stream notices wait for the pause, or
+//!    until nothing sounds: a live stream that waits for its first data, or has run dry.
 //!    Errors and alarms are spoken at once. On pause the current value is announced
 //!    (A11Y-09; the app core composes it).
 //! 4. **Responses during playback** (where am I, repeat) pause playback first, or, with
@@ -215,13 +216,19 @@ impl Sequencer {
         self.queue.history()
     }
 
+    /// When what was spoken so far is estimated to end.
+    #[must_use]
+    pub const fn speech_end_ms(&self) -> u64 {
+        self.speech_end_ms
+    }
+
     /// Whether the ducker is engaged.
     #[must_use]
     pub const fn ducked(&self) -> bool {
         self.ducked
     }
 
-    /// One step at `now_ms`. `playing` is the transport; `speaking` is what a self-voicing
+    /// One step at `now_ms`. `playing` is whether something sounds; `speaking` is what a self-voicing
     /// engine reports (`None` when it cannot tell, or for the screen reader).
     pub fn poll(&mut self, now_ms: u64, playing: bool, speaking: Option<bool>) -> Vec<Output> {
         let mut out = Vec::new();

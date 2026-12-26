@@ -9,12 +9,13 @@
 //! |---|---|---|
 //! | WebSocket, MQTT | A JSON object (text) | As sent |
 //! | OSC | An OSC 1.0 packet; bundles are flattened | `address`, then `v0`, `v1`, … for numbers, strings and booleans |
-//! | Serial, file tail | One line: a JSON object, or numbers separated by commas, semicolons, tabs or spaces | As sent, or `v0`, `v1`, … |
+//! | Serial | One line: a JSON object, or numbers separated by commas, semicolons, tabs or spaces | As sent, or `v0`, `v1`, … |
+//! | File tail | CSV by the file importer's rules ([`crate::tail`]), or a line as from a serial port | The columns' names |
 
 use serde_json::{Map, Number, Value};
 
 use crate::StreamError;
-use crate::schema::{FieldKind, MessageSchema};
+use crate::schema::{FieldKind, MessageSchema, positional};
 
 /// The largest message decoded, in bytes; larger ones are refused.
 pub const MAX_MESSAGE: usize = 1 << 20;
@@ -34,6 +35,83 @@ pub enum Cell {
     Bool(bool),
     /// No value.
     Null,
+}
+
+/// One decoded message.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Message {
+    /// Its values by field name.
+    pub object: Map<String, Value>,
+    /// Something was changed to fit the columns: a value that does not fit is missing, or
+    /// fields were added or left out.
+    pub repaired: bool,
+}
+
+impl From<Map<String, Value>> for Message {
+    fn from(object: Map<String, Value>) -> Self {
+        Self {
+            object,
+            repaired: false,
+        }
+    }
+}
+
+/// What a transport received since it was last asked.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct Received {
+    /// The messages, in order.
+    pub messages: Vec<Message>,
+    /// The stream's fields, in order, where the transport knows them better than its first
+    /// message shows. Used only when the stream has no schema yet.
+    pub fields: Option<Vec<(String, FieldKind)>>,
+    /// Lines that could not be read.
+    pub unreadable: u64,
+    /// A followed file's columns are no longer those the stream started with.
+    pub columns_changed: bool,
+    /// Columns of a followed file found since the last call to hold numbers such as
+    /// `1,234`, which could be 1234 or 1.234, so they are not read as numbers.
+    pub unsettled: Vec<String>,
+}
+
+impl Received {
+    /// Whether nothing was received.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.messages.is_empty()
+            && self.fields.is_none()
+            && self.unreadable == 0
+            && !self.columns_changed
+            && self.unsettled.is_empty()
+    }
+
+    /// Adds one line ([`line()`]), or counts it as unreadable. Numbers without names give the
+    /// stream its fields, so that a cell that is empty in the first line has one too.
+    pub fn push_line(&mut self, text: &str) {
+        let Ok(object) = line(text) else {
+            self.unreadable += 1;
+            return;
+        };
+        if self.messages.is_empty() && self.fields.is_none() && !text.trim_start().starts_with('{')
+        {
+            self.fields = Some(
+                (0..object.len())
+                    .map(|index| (positional(index), FieldKind::Number))
+                    .collect(),
+            );
+        }
+        self.messages.push(Message::from(object));
+    }
+}
+
+impl From<Vec<Map<String, Value>>> for Received {
+    fn from(objects: Vec<Map<String, Value>>) -> Self {
+        Self {
+            messages: objects.into_iter().map(Message::from).collect(),
+            ..Self::default()
+        }
+    }
 }
 
 fn decode_error(why: impl Into<String>) -> StreamError {
@@ -64,34 +142,45 @@ pub fn json_object(bytes: &[u8]) -> Result<Map<String, Value>, StreamError> {
     }
 }
 
-/// One line from a serial port or a followed file.
+/// One line from a serial port or a followed file: a JSON object, or numbers called `v0`,
+/// `v1`, … by position. Commas, semicolons and tabs separate cells, and an empty cell is a
+/// missing value in its place (F-253). Spaces separate numbers and never make a cell.
 ///
 /// # Errors
 ///
 /// [`StreamError::Decode`] for an oversized or empty line, a line that is neither a JSON
-/// object nor separated numbers, or a number that is not finite.
+/// object nor separated numbers, one without any number, or a number that is not finite.
 pub fn line(text: &str) -> Result<Map<String, Value>, StreamError> {
     check_size(text.as_bytes())?;
-    let text = text.trim();
-    if text.is_empty() {
+    if text.trim().is_empty() {
         return Err(decode_error("the line is empty"));
     }
-    if text.starts_with('{') {
-        return json_object(text.as_bytes());
+    if text.trim_start().starts_with('{') {
+        return json_object(text.trim().as_bytes());
     }
-    let mut object = Map::new();
-    let parts = text
-        .split([',', ';', '\t', ' '])
-        .filter(|part| !part.is_empty());
-    for (index, part) in parts.enumerate() {
-        let number: f64 = part
-            .parse()
-            .map_err(|_| decode_error(format!("`{part}` is not a number")))?;
-        let number = Number::from_f64(number)
-            .ok_or_else(|| decode_error(format!("`{part}` is not a finite number")))?;
-        object.insert(format!("v{index}"), Value::Number(number));
+    let mut values = Vec::new();
+    // A tab at either end is a separator too, so only line breaks go.
+    for cell in text.trim_matches(['\r', '\n']).split([',', ';', '\t']) {
+        if cell.trim().is_empty() {
+            values.push(Value::Null);
+        }
+        for part in cell.split_whitespace() {
+            let number: f64 = part
+                .parse()
+                .map_err(|_| decode_error(format!("`{part}` is not a number")))?;
+            let number = Number::from_f64(number)
+                .ok_or_else(|| decode_error(format!("`{part}` is not a finite number")))?;
+            values.push(Value::Number(number));
+        }
     }
-    Ok(object)
+    if values.iter().all(Value::is_null) {
+        return Err(decode_error("the line has no number"));
+    }
+    Ok(values
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| (positional(index), value))
+        .collect())
 }
 
 /// The messages of one OSC packet.
@@ -218,6 +307,28 @@ mod tests {
         assert!(line("  ").is_err());
         assert!(line("1, two").is_err());
         assert!(line("1e999").is_err());
+    }
+
+    /// F-253: only a comma, a semicolon or a tab makes an empty cell; spaces never do.
+    #[test]
+    fn f_253_an_empty_cell_keeps_its_place() {
+        assert_eq!(
+            Value::Object(line("1,,3").unwrap()),
+            json!({ "v0": 1.0, "v1": null, "v2": 3.0 })
+        );
+        assert_eq!(
+            Value::Object(line("1; ;3\t\t5").unwrap()),
+            json!({ "v0": 1.0, "v1": null, "v2": 3.0, "v3": null, "v4": 5.0 })
+        );
+        assert_eq!(
+            Value::Object(line("1  3").unwrap()),
+            json!({ "v0": 1.0, "v1": 3.0 })
+        );
+        assert_eq!(
+            Value::Object(line(" 1 , 3 \r\n").unwrap()),
+            json!({ "v0": 1.0, "v1": 3.0 })
+        );
+        assert!(line(",,").is_err(), "a line without any value");
     }
 
     #[cfg(feature = "osc")]

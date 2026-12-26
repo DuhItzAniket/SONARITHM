@@ -105,6 +105,87 @@ fn a_plan_swap_keeps_the_transport_and_retires_the_old_graph() {
     assert_eq!(control.live_allocations(), 1);
 }
 
+/// F-269: a live window after a gap is far past the end of the one before, and the seek to it
+/// is sent with the swap. The audio thread applies commands first, on the old, shorter graph.
+/// The new graph starts where the seek went, also when the swap waits for another's crossfade.
+#[test]
+fn a_seek_past_the_end_goes_there_in_the_next_plan() {
+    let seconds = |seconds: u64| Frames(seconds * 48_000);
+    let (mut control, mut audio) = realtime(bed_window("bed", 0.0, 1.0));
+    let mut out = vec![0.0; 2 * 480];
+    control.send(Command::Play);
+    audio.process(&mut out, None);
+    let mut after = |control: &mut Controller, end: f64, seek: Option<u64>| {
+        let next = bed_window("bed", end - 1.0, end);
+        control.swap(next).map_err(|_| "ring full").unwrap();
+        if let Some(target) = seek {
+            control.send(Command::Seek(seconds(target)));
+        }
+        audio.process(&mut out, None);
+        control.state().graph.position.0
+    };
+    assert_eq!(after(&mut control, 60.0, Some(58)), seconds(58).0 + 480);
+    // 10 ms later the first crossfade still runs, so this swap waits and takes the seek along.
+    let waiting = after(&mut control, 120.0, Some(118));
+    assert!(
+        waiting < seconds(61).0,
+        "still in the shorter plan: {waiting}"
+    );
+    for _ in 0..4 {
+        audio.process(&mut out, None);
+    }
+    let there = control.state().graph.position.0;
+    assert!((seconds(118).0..seconds(119).0).contains(&there), "{there}");
+    // It is used once, and a later seek or a stop replaces it.
+    for command in [Command::Seek(Frames(480)), Command::Stop] {
+        control.send(Command::Seek(seconds(500)));
+        control.send(command);
+        control
+            .swap(bed_window("bed", 0.0, 600.0))
+            .map_err(|_| "ring full")
+            .unwrap();
+        for _ in 0..4 {
+            audio.process(&mut out, None);
+        }
+        let position = control.state().graph.position.0;
+        assert!(position < seconds(1).0, "{position}");
+    }
+}
+
+/// F-269: a live stream that has run dry goes on where it ended when the next window comes.
+/// One that was paused, stopped or silenced since does not start by itself (A11Y-15).
+#[test]
+fn a_plan_that_ran_out_goes_on_in_the_next_one() {
+    for (command, plays) in [
+        (None, true),
+        (Some(Command::Pause), false),
+        (Some(Command::Stop), false),
+        (Some(Command::StopAll), false),
+    ] {
+        let (mut control, mut audio) = realtime(bed_window("bed", 0.0, 0.1));
+        let mut out = vec![0.0; 2 * 4_800];
+        control.send(Command::Play);
+        for _ in 0..3 {
+            audio.process(&mut out, None);
+        }
+        assert!(!control.state().graph.playing, "it has run out");
+        if let Some(command) = command {
+            control.send(command);
+            audio.process(&mut out, None);
+        }
+        let before = control.state().graph.position.0;
+        control
+            .swap(bed_window("bed", 0.0, 1.0))
+            .map_err(|_| "ring full")
+            .unwrap();
+        audio.process(&mut out, None);
+        let state = control.state().graph;
+        assert_eq!(state.playing, plays, "after {command:?}");
+        let moved = if plays { 4_800 } else { 0 };
+        assert_eq!(state.position.0, before + moved, "after {command:?}");
+    }
+}
+
 /// A graph of one track with `events`, lasting `seconds`.
 fn one_track(
     id: &str,

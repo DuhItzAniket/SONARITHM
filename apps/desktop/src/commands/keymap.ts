@@ -508,6 +508,19 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     keys: [],
   },
   {
+    // "Listen live": starts or ends listening to a stream; palette and Streams tab.
+    id: "stream.listen",
+    name: "command-stream-listen",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "stream.setUp",
+    name: "command-stream-set-up",
+    scope: "global",
+    keys: [],
+  },
+  {
     id: "mod.reset",
     name: "command-mod-reset",
     scope: "global",

@@ -18,7 +18,7 @@ use sonarithm_i18n::Args;
 use super::{App, Open, file_name, summarize, unknown_dataset};
 use crate::codes;
 use crate::ipc::{IpcError, RelinkReason, Reply};
-use crate::project::{self, ProjectDataset};
+use crate::project::{self, ProjectDataset, Relink};
 
 impl App {
     /// The unavailable linked dataset `id`, with the folder its link starts from:
@@ -79,7 +79,7 @@ impl App {
                 .primary()
                 .map_or(0, sonarithm_data::Table::num_rows),
             recorded_rows: dataset.rows,
-            reason: reason(dataset),
+            reason: reason(dataset, &read),
         })
     }
 
@@ -117,6 +117,11 @@ impl App {
         // Marked unsaved here, before the reply is built, so the reply says so.
         self.changed();
         self.announce_relinked(&dataset.name);
+        // A column that was numbers in the project can be text now: say why.
+        self.announce_unsettled(
+            &file_name(Path::new(&dataset.name)),
+            &read.loaded.unsettled_numbers,
+        );
         Ok(Reply::Relinked {
             dataset: summary,
             project: self.project_info(),
@@ -137,12 +142,20 @@ impl App {
     }
 }
 
-/// Why `dataset` could not be verified: saved before RFC-0008, or its file changed.
-fn reason(dataset: &ProjectDataset) -> RelinkReason {
+/// Why `dataset` was not available, from what is in its file now (RFC-0008 §6, §13, §14).
+fn reason(dataset: &ProjectDataset, read: &Relink) -> RelinkReason {
     if dataset.fingerprint_scheme == sonarithm_core::score::FINGERPRINT_SCHEME_1 {
         RelinkReason::OlderBuild
-    } else {
+    } else if dataset.file.as_ref() != Some(&read.file) {
         RelinkReason::Changed
+    } else if dataset.fingerprint_scheme == sonarithm_data::FINGERPRINT_SCHEME
+        && dataset.fingerprint != read.fingerprint
+    {
+        RelinkReason::ReadDifferently
+    } else {
+        // Under another scheme the fingerprints cannot be compared, and the file's size and
+        // hash vouch for it, as when a project is opened.
+        RelinkReason::Unchanged
     }
 }
 

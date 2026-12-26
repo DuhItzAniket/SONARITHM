@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { PlayheadClock } from "./playhead.ts";
+import { PlayheadClock, placeOnPath } from "./playhead.ts";
 
 /** One frame at 60 Hz, in seconds: the drift budget. */
 const FRAME_S = 1 / 60;
@@ -84,4 +84,58 @@ void test("b04_t04 pause, speed changes and backward seeks start a new line", ()
   // A backward seek of 1 s while playing is taken at once.
   clock.update({ positionS: 2.5, speed: 2, playing: true }, 7);
   assert.ok(Math.abs(clock.positionAt(7, 0) - 2.5) < 1e-9);
+});
+
+void test("b04_t04 the place on a path follows the entries, not the share of the time", () => {
+  // Four rows a second apart in time, far apart in the middle in x.
+  const path = { t: [0, 1, 2, 3], x: [0, 1, 10, 11] };
+  assert.equal(placeOnPath(path, 0), 0);
+  assert.equal(placeOnPath(path, 1), 1);
+  assert.equal(placeOnPath(path, 1.5), 5.5);
+  assert.equal(placeOnPath(path, 2), 10);
+  // Before the first note and in the tail after the last one it stands still.
+  assert.equal(placeOnPath(path, -1), 0);
+  assert.equal(placeOnPath(path, 9), 11);
+  assert.equal(placeOnPath({ t: [2], x: [7] }, 0), 7);
+  assert.equal(placeOnPath({ t: [2], x: [7] }, 5), 7);
+  assert.equal(placeOnPath({ t: [], x: [] }, 1), null);
+  // x may run the other way.
+  assert.equal(placeOnPath({ t: [0, 2], x: [10, 0] }, 0.5), 7.5);
+});
+
+void test("b04_t04 the clock tells its listeners of a change, not of a late copy", () => {
+  const clock = new PlayheadClock();
+  let calls = 0;
+  const stop = clock.listen(() => {
+    calls += 1;
+  });
+  assert.equal(clock.known, false);
+  clock.update({ positionS: 0, speed: 1, playing: true }, 0);
+  assert.equal(clock.known, true);
+  assert.equal(calls, 1);
+  // The same line, received 2 ms late.
+  clock.update({ positionS: 2, speed: 1, playing: true }, 2.002);
+  assert.equal(calls, 1);
+  clock.update({ positionS: 3, speed: 1, playing: false }, 3);
+  assert.equal(calls, 2);
+  stop();
+  clock.update({ positionS: 0, speed: 1, playing: false }, 4);
+  assert.equal(calls, 2);
+});
+
+void test("b04_t04 the playhead goes round with a loop, as it is heard", () => {
+  const clock = new PlayheadClock();
+  const loop = { startS: 2, endS: 10 };
+  clock.update({ positionS: 9, speed: 1, playing: true, loop }, 0);
+  assert.equal(clock.positionAt(0.5, 0), 9.5);
+  assert.equal(clock.positionAt(1, 0), 2);
+  assert.equal(clock.positionAt(3, 0), 4);
+  assert.equal(clock.positionAt(17, 0), 2);
+  // The engine is back at the start, and the end is still heard.
+  assert.equal(clock.positionAt(1.25, 0.5), 9.75);
+  // Without the loop it plays on, and a paused one stays.
+  clock.update({ positionS: 9, speed: 1, playing: true, loop: null }, 0);
+  assert.equal(clock.positionAt(3, 0), 12);
+  clock.update({ positionS: 9, speed: 1, playing: false, loop }, 0);
+  assert.equal(clock.positionAt(3, 0), 9);
 });

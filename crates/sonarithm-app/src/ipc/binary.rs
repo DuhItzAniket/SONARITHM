@@ -30,8 +30,9 @@ use std::fmt;
 
 /// The first four bytes of every view.
 pub const MAGIC: [u8; 4] = *b"SNRV";
-/// The header layout version.
-pub const HEADER_VERSION: u16 = 1;
+/// The header's version: 2 since the kind [`ViewKind::PlayheadMap`] (ADR-0017 §6: a new kind
+/// raises it, so an older reader refuses the buffer instead of guessing).
+pub const HEADER_VERSION: u16 = 2;
 /// The header's size in bytes.
 pub const HEADER_BYTES: usize = 32;
 /// A directory entry's size in bytes.
@@ -83,11 +84,18 @@ pub enum ViewKind {
     LttbTile = 2,
     /// A page of table rows (B04).
     TablePage = 3,
+    /// Where a plot's x values are in Score time, for its playhead (B04-T04).
+    PlayheadMap = 4,
 }
 
 impl ViewKind {
     /// Every kind, in code order.
-    pub const ALL: [Self; 3] = [Self::M4Tile, Self::LttbTile, Self::TablePage];
+    pub const ALL: [Self; 4] = [
+        Self::M4Tile,
+        Self::LttbTile,
+        Self::TablePage,
+        Self::PlayheadMap,
+    ];
 
     /// The kind with code `code`.
     #[must_use]
@@ -102,6 +110,7 @@ impl ViewKind {
             Self::M4Tile => "m4Tile",
             Self::LttbTile => "lttbTile",
             Self::TablePage => "tablePage",
+            Self::PlayheadMap => "playheadMap",
         }
     }
 }
@@ -613,7 +622,7 @@ mod tests {
     fn header_fields_sit_at_their_documented_offsets() {
         let bytes = sample().encode().unwrap();
         assert_eq!(&bytes[..4], b"SNRV");
-        assert_eq!(get_u16(&bytes, offset::VERSION).unwrap(), 1);
+        assert_eq!(get_u16(&bytes, offset::VERSION).unwrap(), 2);
         assert_eq!(get_u16(&bytes, offset::KIND).unwrap(), 3);
         assert_eq!(get_u32(&bytes, offset::COLUMNS).unwrap(), 6);
         assert_eq!(get_u32(&bytes, offset::RESERVED).unwrap(), 0);
@@ -646,7 +655,7 @@ mod tests {
         unknown_type[HEADER_BYTES] = 99;
         assert!(View::decode(&unknown_type).is_err());
         let mut newer = bytes.clone();
-        newer[offset::VERSION] = 2;
+        newer[offset::VERSION] = 3;
         assert!(View::decode(&newer).is_err());
         let error: crate::ipc::IpcError = View::decode(&newer).unwrap_err().into();
         assert_eq!(error.code, "SNR-APP-050");

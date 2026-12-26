@@ -68,6 +68,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("history_redo", "history"),
     ("settings_get", "settings"),
     ("settings_set", "settings"),
+    ("settings_notices", "settings_notices"),
     ("devices_list", "devices"),
     ("device_select", "transport"),
     ("project_get", "project"),
@@ -90,6 +91,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("stream_set", "streams"),
     ("stream_stop", "streams"),
     ("stream_list", "streams"),
+    ("stream_fields", "stream_fields"),
     ("live_start", "transport"),
     ("live_stop", "transport"),
     ("profile_list", "profiles"),
@@ -101,6 +103,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("profile_flip_polarity", "compile"),
     ("settings_effective", "effective"),
     ("spec_quick", "spec"),
+    ("spec_live", "spec"),
     ("corrections_get", "corrections"),
     ("corrections_apply", "corrections"),
     ("corrections_export", "corrections"),
@@ -127,7 +130,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
 
 /// The commands whose reply is a binary view (ADR-0017 §6), sent with
 /// [`crate::App::dispatch_binary`] and the transport's `binary`.
-pub const BINARY_COMMANDS: &[&str] = &["view_get", "table_page"];
+pub const BINARY_COMMANDS: &[&str] = &["view_get", "table_page", "playhead_map"];
 
 /// Every event kind with the channel that carries it ([`Event::channel`]).
 pub const EVENTS: &[(&str, &str)] = &[
@@ -213,6 +216,12 @@ pub enum Request {
     /// [`Reply::SpecEffective`].
     SpecEffective,
     /// Compiles the session's spec against the open datasets. Replies [`Reply::Compile`].
+    ///
+    /// A spec whose source is a stream is checked against the rows received so far, and
+    /// listening goes on with the spec it started with: the change is heard once listening
+    /// stops and starts again. Before any row has come there is nothing to check it against,
+    /// so the report is `ok` with no `score` ("Listen live", approved by the coordinator on
+    /// 2026-12-26).
     /// Compiling never starts playback (A11Y-15).
     Compile,
     /// The authoritative transport state. Replies [`Reply::Transport`].
@@ -277,6 +286,10 @@ pub enum Request {
         /// The new settings.
         settings: Settings,
     },
+    /// Takes the notices about the settings held so far (ADR-0017 "Settings notices"). The
+    /// UI sends it once it listens to the `app` channel; from then on each notice is a
+    /// `settings_notice` event. Replies [`Reply::SettingsNotices`].
+    SettingsNotices,
     /// The output devices. Replies [`Reply::Devices`].
     DevicesList,
     /// Chooses the output device (`null` for the system default) and saves it in the
@@ -400,16 +413,33 @@ pub enum Request {
     },
     /// The open streams. Replies [`Reply::Streams`].
     StreamList,
+    /// What a stream's rows hold, for the setup of listening: its fields, how fast rows
+    /// come, and a suggested first sound. Read from the rows kept now; it opens and changes
+    /// nothing. Before the first row the reply has no fields. Replies
+    /// [`Reply::StreamFields`]. Added in protocol 1 ("Listen live"; additive, approved by the
+    /// coordinator on 2026-12-26).
+    StreamFields {
+        /// The stream's ID.
+        id: String,
+    },
     /// Plays an open stream live through the session's spec, whose source must be a
     /// stream (B06-T07). About once a second the newest window is compiled and swapped in;
     /// playback follows about 2 s behind the newest data and never stops at a window's
-    /// end. Nothing sounds until `transport_play` (A11Y-15). Replies [`Reply::Transport`].
+    /// end. The Score that was loaded is unloaded at once, so nothing of it can sound as if
+    /// it were the stream. Another stream's listening ends. Replies [`Reply::Transport`].
     LiveStart {
         /// The stream's ID.
         stream: String,
+        /// Whether to play as soon as the first window comes: the user pressed "Listen
+        /// live", which is the command that starts the sound (A11Y-15). Until then the
+        /// transport is `playing` with `liveWaiting`, so Pause, Stop and Stop all audio
+        /// cancel it. Without it nothing sounds until `transport_play`. Added in protocol 1
+        /// ("Listen live"; additive, approved by the coordinator on 2026-12-26).
+        #[serde(default)]
+        play: bool,
     },
-    /// Stops following the stream; playback pauses on the last window. Replies
-    /// [`Reply::Transport`].
+    /// Stops listening: the last window is unloaded, and the stream's connection stays open.
+    /// `transport_stop` does the same while listening. Replies [`Reply::Transport`].
     LiveStop,
     /// The profiles: the presets, the user's, and the project's (ADR-0020). Replies
     /// [`Reply::Profiles`].
@@ -466,6 +496,21 @@ pub enum Request {
         x: Option<String>,
         /// The y field.
         y: String,
+    },
+    /// A spec that plays an open stream, set as one undoable edit, as `spec_quick` is for a
+    /// dataset. It replaces the session's spec, or with no `sound` changes only its data
+    /// source. The source names no folder, user name, password or query (AGENTS rule 9),
+    /// because `live_start` takes the stream by its ID. A mode it changes is not announced:
+    /// listening says itself what starts. It neither compiles nor plays. Replies
+    /// [`Reply::Spec`]. Added in protocol 1 ("Listen live"; additive, approved by the
+    /// coordinator on 2026-12-26).
+    SpecLive {
+        /// The stream's ID.
+        stream: String,
+        /// What to hear. `null` keeps the sound of the session's spec, which must play a
+        /// stream already, and changes only which stream it reads: a reopened project whose
+        /// stream now has another address (`SNR-APP-073` otherwise).
+        sound: Option<LiveSound>,
     },
     /// The corrections of a dataset opened from a chart (C02-T06, RFC-0005). Replies
     /// [`Reply::Corrections`].
@@ -713,6 +758,26 @@ pub enum Request {
         /// The order; by default the table's.
         sort: Option<TableSort>,
     },
+    /// Where the playhead is on a plot of a dataset (B04-T04, ADR-0017 §6): which x value
+    /// plays at which Score time. Binary: a `playheadMap` view with the columns `t` (seconds,
+    /// ascending) and `x`; between two rows the line moves evenly, after the last it stays.
+    /// It has no rows when nothing of the dataset plays, when `x` is not a number or a time,
+    /// and while a live stream is heard: then there is no playhead to show. Ask again after
+    /// each compile. Times are Score time, whatever the playback speed. Added in protocol 1
+    /// (additive, approved by the coordinator on 2026-12-26).
+    PlayheadMap {
+        /// The dataset's ID.
+        dataset: String,
+        /// The plot's x field.
+        x: String,
+        /// The plot's y field: the series that plays it, else the first that is heard.
+        y: String,
+        /// The x range drawn; by default all of x.
+        range: Option<ViewRange>,
+        /// The plot's width in device pixels: at most two points are kept per visit to a pixel
+        /// column.
+        px_width: u32,
+    },
 }
 
 /// An x range for [`Request::ViewGet`], in the x field's units (seconds for times).
@@ -780,6 +845,7 @@ impl Request {
             Self::HistoryRedo => "history_redo",
             Self::SettingsGet => "settings_get",
             Self::SettingsSet { .. } => "settings_set",
+            Self::SettingsNotices => "settings_notices",
             Self::DevicesList => "devices_list",
             Self::DeviceSelect { .. } => "device_select",
             Self::ProjectGet => "project_get",
@@ -802,6 +868,7 @@ impl Request {
             Self::StreamSet { .. } => "stream_set",
             Self::StreamStop { .. } => "stream_stop",
             Self::StreamList => "stream_list",
+            Self::StreamFields { .. } => "stream_fields",
             Self::LiveStart { .. } => "live_start",
             Self::LiveStop => "live_stop",
             Self::ProfileList => "profile_list",
@@ -813,6 +880,7 @@ impl Request {
             Self::ProfileFlipPolarity { .. } => "profile_flip_polarity",
             Self::SettingsEffective => "settings_effective",
             Self::SpecQuick { .. } => "spec_quick",
+            Self::SpecLive { .. } => "spec_live",
             Self::CorrectionsGet { .. } => "corrections_get",
             Self::CorrectionsApply { .. } => "corrections_apply",
             Self::CorrectionsExport { .. } => "corrections_export",
@@ -837,6 +905,7 @@ impl Request {
             Self::NavQuery { .. } => "nav_query",
             Self::ViewGet { .. } => "view_get",
             Self::TablePage { .. } => "table_page",
+            Self::PlayheadMap { .. } => "playhead_map",
         }
     }
 }
@@ -979,6 +1048,11 @@ pub enum Reply {
     History(HistoryState),
     /// The settings in effect.
     Settings(Settings),
+    /// The notices about the settings that were waiting for the UI.
+    SettingsNotices {
+        /// Oldest first; empty when there are none, or when they were taken already.
+        notices: Vec<SettingsNoticeInfo>,
+    },
     /// The output devices.
     Devices {
         /// The devices, the system default marked.
@@ -1026,6 +1100,8 @@ pub enum Reply {
         /// In the order they were opened.
         streams: Vec<StreamInfo>,
     },
+    /// What a stream's rows hold.
+    StreamFields(StreamFieldsInfo),
     /// The profiles.
     Profiles {
         /// Presets first, then the user's by ID, then the project's.
@@ -1137,6 +1213,83 @@ impl IpcError {
     }
 }
 
+/// One notice about the settings, as in the `settings_notice` event.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct SettingsNoticeInfo {
+    /// The code and the message in English, for a log.
+    pub error: IpcError,
+    /// What happened, for the UI's own sentence.
+    pub notice: SettingsNotice,
+}
+
+/// What happened to the settings (ADR-0017 "Settings notices"). The UI has a sentence for
+/// each in `ui.ftl`; the code alone cannot choose it. `keptAs` is a file name, never a path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+#[non_exhaustive]
+pub enum SettingsNotice {
+    /// The settings file was damaged, and the last good copy is in use.
+    Restored {
+        /// Whether a copy of the damaged file was kept. If not, it was not replaced.
+        kept: bool,
+        /// The name of that copy, in the settings folder.
+        kept_as: Option<String>,
+    },
+    /// The settings file could not be used and there is no good copy, so the defaults are
+    /// in use.
+    Reset {
+        /// Whether a copy of the old file was kept. If not, it was not replaced.
+        kept: bool,
+        /// The name of that copy, in the settings folder.
+        kept_as: Option<String>,
+    },
+    /// The settings file is from a newer version. It is left alone, and the defaults are in
+    /// use.
+    Newer,
+    /// The settings file could not be read, such as one another program has locked. It is
+    /// left alone, and the defaults are in use for this session.
+    Unreadable,
+    /// Commands lost their own keys, because the keys are reserved (keyboard §13 rule 6).
+    KeysRefused {
+        /// Where the keys were set.
+        source: KeySource,
+        /// The commands' IDs.
+        commands: Vec<String>,
+    },
+    /// A project's profile sets keys, which are never applied (keyboard §13).
+    ProjectKeys,
+    /// The settings could not be written. Changes last until the app closes.
+    NotSaved,
+}
+
+impl SettingsNotice {
+    /// Whether it says that changes to the settings last only until the app closes.
+    pub(crate) fn unsaved(&self) -> bool {
+        match self {
+            Self::Restored { kept, .. } | Self::Reset { kept, .. } => !kept,
+            Self::Newer | Self::Unreadable | Self::NotSaved => true,
+            Self::KeysRefused { .. } | Self::ProjectKeys => false,
+        }
+    }
+}
+
+/// Where refused keys were set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum KeySource {
+    /// The user's settings; the keys were removed from them.
+    Settings,
+    /// The active profile; its file is as it was.
+    Profile,
+}
+
 /// An event pushed to the UI on one of the channels of ADR-0017 §4.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(
@@ -1172,15 +1325,19 @@ pub enum Event {
         /// What happened.
         error: IpcError,
     },
-    /// A notice about the settings, such as a recovery from a damaged file.
+    /// A notice about the settings, such as a recovery from a damaged file. Sent only after
+    /// the first `settings_notices`; earlier ones are in its reply.
     SettingsNotice {
-        /// The notice.
+        /// The code and the message in English, for a log.
         error: IpcError,
+        /// What happened, for the UI's own sentence.
+        notice: SettingsNotice,
     },
     /// Text for the announcer (08 §4), in the order it may be spoken.
     Announcement(AnnouncementInfo),
     /// A live window did not compile (`SNR-APP-074`); playback goes on with the last one
-    /// that did. Sent once per distinct problem.
+    /// that did. Sent once per distinct problem. Also a warning about the spec when listening
+    /// starts, sent once: that it has no window (`SNR-SPEC-049`).
     LiveNotice {
         /// What happened.
         error: IpcError,
@@ -1298,6 +1455,13 @@ pub enum RelinkReason {
     OlderBuild,
     /// The file's size or SHA-256 no longer matches the recorded ones.
     Changed,
+    /// The file matches its recorded size and SHA-256, but this version reads another table
+    /// from it (RFC-0008 §13).
+    ReadDifferently,
+    /// The file matches its recorded size and SHA-256 and gives the same table: it was only
+    /// unavailable when the project was opened, such as a file that was missing (RFC-0008
+    /// §14).
+    Unchanged,
 }
 
 /// Where a cursor move came from (B04-T06, ADR-0017 "Cursor"). It decides what is spoken:
@@ -1386,7 +1550,7 @@ pub struct CursorPathItem {
     /// The level.
     pub level: PathLevel,
     /// A data name, shown as it is: the dataset's file name, a series' track or field, a
-    /// segment's span or a point's x.
+    /// segment's span or a point's x. Dates and instants are worded as in announcements.
     pub label: String,
 }
 
@@ -1668,16 +1832,107 @@ pub struct StreamInfo {
     pub id: String,
     /// The transport.
     pub transport: String,
-    /// What it connects to: a URL, a port, or a file name.
+    /// What it connects to: a URL without its user name, password and query, a port, or a
+    /// file name. It is shown, spoken and saved with a project, and a query can hold a
+    /// token (AGENTS rule 9; since 2026-12-26 for the query). The consent prompt's offer
+    /// still shows the query: there the user checks what will be opened.
     pub target: String,
+    /// The MQTT topic, if any: two streams of one broker differ only by it. Added in
+    /// protocol 1, as `playable` and `quiet` (additive, approved by the coordinator on
+    /// 2026-12-26).
+    pub topic: Option<String>,
     /// The connection.
     pub connection: StreamConnection,
     /// Whether its notices are spoken, waiting or logged only.
     pub notices: StreamNotices,
     /// Messages received.
     pub received: u64,
-    /// Messages dropped because they did not fit the schema.
+    /// Messages dropped because they did not fit the schema, and lines that could not be
+    /// read.
     pub invalid: u64,
+    /// Rows kept although something in them did not fit a followed file's columns: a value
+    /// is missing, a short row was filled up or extra fields were left out. Added in
+    /// protocol 1 (additive, approved by the coordinator on 2026-12-26).
+    pub repaired: u64,
+    /// Whether the session's spec plays this stream, so `live_start` can start with no
+    /// setup: its source is a stream with this transport, target and topic, and its pace
+    /// has a fixed place for new rows.
+    pub playable: bool,
+    /// Whether it is connected but no row has come for a while: three times the usual gap
+    /// between its rows, from 10 seconds to 5 minutes (a proposal), or 10 seconds while that
+    /// gap is not known. Never while it is paused or its connection is
+    /// lost: `connection` says that.
+    pub quiet: bool,
+}
+
+/// What a stream's rows hold (`stream_fields`), from the rows kept now.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct StreamFieldsInfo {
+    /// The stream's ID.
+    pub id: String,
+    /// The rows kept now; 0 until the first one has come.
+    pub rows: u64,
+    /// How many rows come each second, over the time they have been coming; `None` until
+    /// that can be measured. The spec's pace follows it for a stream without a time field.
+    pub rows_per_s: Option<f64>,
+    /// The fields, in the order of the stream's columns; empty until the first row.
+    pub fields: Vec<StreamFieldInfo>,
+    /// What the setup starts with. `None` when no field has numbers, and until rows have
+    /// come long enough to tell how fast and which field is the time: about 2 seconds, at
+    /// most 10 after the first row. A setup that fills its fields once waits for it.
+    pub suggested: Option<LiveSound>,
+}
+
+/// A field of a stream's rows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct StreamFieldInfo {
+    /// Its name.
+    pub name: String,
+    /// What it holds. Only numbers can be heard.
+    pub kind: StreamFieldKind,
+    /// Its smallest and largest finite value so far; `None` for a field without one.
+    pub range: Option<[f64; 2]>,
+    /// The lowest and highest value to start with when this field is heard: `range`,
+    /// rounded outwards, and never empty. `None` when `range` is.
+    pub domain: Option<[f64; 2]>,
+    /// Whether it can be the time: numbers in seconds that only rise, about one for each
+    /// second in which rows come. Milliseconds and dates as text cannot: the spec's
+    /// `window` reads numbers as seconds.
+    pub time: bool,
+}
+
+/// What a field of a stream holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum StreamFieldKind {
+    /// Numbers.
+    Number,
+    /// Text, dates written as text among it.
+    Text,
+    /// True or false.
+    Boolean,
+}
+
+/// What to hear of a stream (`spec_live`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveSound {
+    /// The field to hear, as pitch.
+    pub y: String,
+    /// The field with the time in seconds; `None` plays the rows as they arrive, at the
+    /// rate they have been coming.
+    pub time: Option<String>,
+    /// The lowest and highest value, as numbers. It is always written into the spec, so a
+    /// value keeps its pitch from one window to the next. Values outside sound at the
+    /// nearest end.
+    pub domain: [f64; 2],
+    /// Whether unusual values also chime (the `outliers` detector).
+    pub events: bool,
 }
 
 /// Where a stream's connection is.
@@ -2193,7 +2448,8 @@ pub struct ConceptInfo {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub struct CompileReport {
-    /// Whether a Score was produced. When `false`, the previous Score stays loaded.
+    /// Whether the spec compiled. When `false`, the previous Score stays loaded. A spec that
+    /// plays a stream is `ok` with no `score` until the stream has rows to compile.
     pub ok: bool,
     /// Every diagnostic, applied defaults included.
     pub diagnostics: Vec<DiagnosticInfo>,
@@ -2265,7 +2521,8 @@ pub enum PlaybackStatus {
 }
 
 /// Where a seek may go while playback is live (B06-T06): the band behind the newest data
-/// that the transport keeps the playhead in. A seek outside it is moved back to it.
+/// that the transport keeps the playhead in. A seek outside it is moved back to it. While the
+/// playhead catches up from further behind, the band starts at the playhead.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveBand {
@@ -2290,6 +2547,10 @@ pub struct LoopSpan {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one state, as the UI reads them"
+)]
 pub struct TransportState {
     /// Stopped, playing or paused.
     pub status: PlaybackStatus,
@@ -2297,7 +2558,9 @@ pub struct TransportState {
     pub position_s: f64,
     /// The Score's duration in seconds; 0 before a compile.
     pub duration_s: f64,
-    /// The speed.
+    /// The speed. While live, the app core changes it by itself for a short time to stay near
+    /// the newest data without leaving any out: 1.5 while the playhead is more than 4 s
+    /// behind, 0.5 while it is nearly at the end (proposals).
     pub speed: f64,
     /// The loop, if any.
     pub loop_range: Option<LoopSpan>,
@@ -2311,6 +2574,13 @@ pub struct TransportState {
     /// (scrubbing, B06-T06) can stay inside it; `None` otherwise. Added in protocol 1
     /// (additive, approved by the coordinator on 2026-11-28).
     pub live_band: Option<LiveBand>,
+    /// The ID of the stream listened to; `None` unless `live`. Added in protocol 1, as
+    /// `liveWaiting` ("Listen live"; additive, approved by the coordinator on 2026-12-26).
+    pub live_stream: Option<String>,
+    /// While live, whether no window has come yet, so there is nothing to hear and `loaded`
+    /// is `false`. With `status` `playing` the sound starts by itself when the first one
+    /// comes; Pause, Stop and Stop all audio cancel that (A11Y-15).
+    pub live_waiting: bool,
     /// Underruns the output reported since the session started (PB-02, PB-11).
     pub xruns: u64,
     /// Sonification is off (B03-T09): the output is silent until it is turned on again.
@@ -2581,6 +2851,8 @@ mod tests {
             device: None,
             live: false,
             live_band: None,
+            live_stream: None,
+            live_waiting: false,
             xruns: 0,
             muted: false,
             excluded_tracks: Vec::new(),
@@ -2620,6 +2892,7 @@ mod tests {
             },
             Event::SettingsNotice {
                 error: error.clone(),
+                notice: SettingsNotice::NotSaved,
             },
             Event::Announcement(AnnouncementInfo {
                 seq: 1,
@@ -2650,6 +2923,45 @@ mod tests {
             let json = serde_json::to_value(event).unwrap();
             assert_eq!(json["event"], *name);
             assert_eq!(serde_json::to_value(event.channel()).unwrap(), *channel);
+        }
+    }
+
+    /// The names the UI chooses its sentence by.
+    #[test]
+    fn f_286_settings_notices_have_their_names_on_the_wire() {
+        let json = |notice: SettingsNotice| serde_json::to_value(notice).unwrap();
+        assert_eq!(
+            json(SettingsNotice::Restored {
+                kept: true,
+                kept_as: Some("settings.damaged.json".to_owned()),
+            }),
+            serde_json::json!({
+                "kind": "restored", "kept": true, "keptAs": "settings.damaged.json"
+            })
+        );
+        assert_eq!(
+            json(SettingsNotice::Reset {
+                kept: false,
+                kept_as: None,
+            }),
+            serde_json::json!({ "kind": "reset", "kept": false, "keptAs": null })
+        );
+        assert_eq!(
+            json(SettingsNotice::KeysRefused {
+                source: KeySource::Profile,
+                commands: vec!["nav.next".to_owned()],
+            }),
+            serde_json::json!({
+                "kind": "keys_refused", "source": "profile", "commands": ["nav.next"]
+            })
+        );
+        for (notice, kind) in [
+            (SettingsNotice::Newer, "newer"),
+            (SettingsNotice::Unreadable, "unreadable"),
+            (SettingsNotice::ProjectKeys, "project_keys"),
+            (SettingsNotice::NotSaved, "not_saved"),
+        ] {
+            assert_eq!(json(notice), serde_json::json!({ "kind": kind }));
         }
     }
 }

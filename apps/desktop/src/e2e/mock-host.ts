@@ -14,8 +14,8 @@ import type {
   NavOutcome,
   Request,
   Settings,
-  StreamInfo,
-  StreamOfferInfo,
+  SettingsNotice,
+  SettingsNoticeInfo,
   ToggleTarget,
   TransportState,
 } from "@sonarithm/ipc";
@@ -28,6 +28,7 @@ import {
 import { mockIPC } from "@tauri-apps/api/mocks";
 
 import { mockExport } from "./mock-export.ts";
+import { mockLive } from "./mock-live.ts";
 import { mockProject } from "./mock-project.ts";
 import { COMPILED_S, datasetOf, mockSpec, quickText } from "./mock-spec.ts";
 
@@ -56,15 +57,46 @@ let transport: TransportState = {
   device: null,
   live: false,
   liveBand: null,
+  liveStream: null,
+  liveWaiting: false,
   xruns: 0,
   muted: false,
   excludedTracks: [],
 };
 
 function reply(next: TransportState) {
-  transport = next;
-  return { reply: "transport" as const, ...next };
+  // As the app core: a stream waits only while it is playing, for its first window.
+  transport = {
+    ...next,
+    liveWaiting:
+      next.live &&
+      next.status === "playing" &&
+      (next.liveWaiting || !next.loaded),
+  };
+  // Every change sends an anchor too (09, "Clock anchors").
+  sendClock();
+  return { reply: "transport" as const, ...transport };
 }
+
+/**
+ * The notices about the settings, held until the page asks once (ADR-0017 "Settings
+ * notices"); `null` after that, when each is an event. A test sets those of the start in
+ * `window.__SONARITHM_MOCK_SETTINGS_NOTICES__`.
+ */
+const noticeInfo = (notice: SettingsNotice): SettingsNoticeInfo => ({
+  // The message for a log, which the page never shows.
+  error: {
+    code: "SNR-APP-011",
+    message: "SNR message for a log",
+    hint: null,
+    pointer: null,
+  },
+  notice,
+});
+let heldNotices: SettingsNoticeInfo[] | null = (
+  (Reflect.get(window, "__SONARITHM_MOCK_SETTINGS_NOTICES__") as
+    SettingsNotice[] | undefined) ?? []
+).map(noticeInfo);
 
 /** The mock settings (B01-T08): the app core's defaults. */
 let settings: Settings = {
@@ -271,9 +303,32 @@ if (dataset !== null) datasets.set(dataset.id, dataset);
 const openDataset = (id: string): DatasetSummary | null =>
   id === dataset?.id ? dataset : (datasets.get(id) ?? null);
 
+/** Every open dataset, in the order they were opened. */
+const allOpen = (): DatasetSummary[] =>
+  [...datasets.keys()].flatMap((id) => openDataset(id) ?? []);
+/** Refuses a dataset that is not open, as the app core does. */
+function requireOpen(id: string): DatasetSummary {
+  const summary = openDataset(id);
+  if (summary !== null) return summary;
+  throw new IpcFailure({
+    code: "SNR-APP-002",
+    message: `No open dataset has the ID ${id}.`,
+    hint: null,
+    pointer: null,
+  });
+}
+const isChart = (summary: DatasetSummary | null) =>
+  summary?.diagnostics.some((d) => d.code === "SNR-ENG-385") === true;
+
 /** The extraction summary the mock says for an opened chart file (C01-T13). */
 const OPENED_CHART_SUMMARY =
   "36 points: 0 exact, 36 calibrated, 0 estimated, median confidence 0.99";
+
+/** `days.csv` starts on 1 January 2026, day 20454 since 1970, with a row for each day. */
+const FIRST_DAY = 20_454;
+const hasDays = (id: string) => openDataset(id)?.name === "days.csv";
+/** The x value on row `i` of dataset `id`: the day in `days.csv`, else `i / 10` s. */
+const xOn = (id: string, i: number) => (hasDays(id) ? FIRST_DAY + i : i / 10);
 
 /** The columns of `rooms.csv`; the data layer names a column without a name by its place. */
 const ROOMS = [
@@ -293,6 +348,7 @@ const ROOMS = [
  * the app core refuses a file it cannot read, naming the file alone. `names.csv` has no
  * field with numbers, `sales.csv` has one, beside a field of text, and `rooms.csv` has the
  * column names of real files: a unit, a space, a digit first, another script and none.
+ * `days.csv` has a date and a temperature for each of 12 days.
  */
 function openFile(path: string) {
   const name = path.split(/[\\/]/).pop() ?? path;
@@ -329,8 +385,12 @@ function openFile(path: string) {
   const summary: DatasetSummary = {
     id,
     name,
-    rows: chart ? 36 : 3,
+    rows: chart ? 36 : name === "days.csv" ? 12 : 3,
     fields: {
+      "days.csv": [
+        { ...field("day", null), dataType: "Date32", fieldType: "temporal" },
+        field("temperature", "°C"),
+      ],
       "names.csv": [text],
       "sales.csv": [text, field("sales", "€")],
       "rooms.csv": ROOMS.map(([name, unit]) => field(name, unit)),
@@ -459,18 +519,19 @@ function correctionsState() {
 }
 
 /** The value on row `i`: the point's for a chart, else a made-up temperature. */
-function valueOn(i: number): number {
-  const chart = dataset?.diagnostics.some((d) => d.code === "SNR-ENG-385");
-  return (chart === true ? mockPoints[i]?.y : null) ?? 15 + (i % 7);
+function valueOn(id: string, i: number): number {
+  const chart = isChart(openDataset(id));
+  return (chart ? mockPoints[i]?.y : null) ?? 15 + (i % 7);
 }
 
 /** A table page of the mock dataset, encoded as the app core does (ADR-0017 §6). */
 function tablePage(args: {
+  readonly dataset: string;
   readonly offset: number;
   readonly limit: number;
   readonly sort: { readonly descending: boolean } | null;
 }): ArrayBuffer {
-  const total = dataset?.rows ?? 0;
+  const total = openDataset(args.dataset)?.rows ?? 0;
   const count = Math.max(0, Math.min(args.limit, total - args.offset));
   const index = Array.from({ length: count }, (_, i) =>
     args.sort?.descending === true
@@ -486,11 +547,25 @@ function tablePage(args: {
         dataType: "i64",
         values: index.map((i) => BigInt(i)),
       },
-      { name: "time", dataType: "f64", values: index.map((i) => i / 10) },
+      hasDays(args.dataset)
+        ? {
+            name: "day",
+            dataType: "utf8",
+            values: index.map((i) =>
+              new Date(xOn(args.dataset, i) * 86_400_000)
+                .toISOString()
+                .slice(0, 10),
+            ),
+          }
+        : {
+            name: "time",
+            dataType: "f64",
+            values: index.map((i) => xOn(args.dataset, i)),
+          },
       {
         name: "temperature",
         dataType: "f64",
-        values: index.map(valueOn),
+        values: index.map((i) => valueOn(args.dataset, i)),
       },
       {
         name: "__snr_prov",
@@ -568,16 +643,19 @@ function moveCursor(
  * thins the rows rather than computing M4, which is enough for the cursor's tests.
  */
 function viewTile(
+  id: string,
   pxWidth: number,
   range: { readonly start: number; readonly end: number } | null,
 ): ArrayBuffer {
-  const total = dataset?.rows ?? 0;
+  const total = openDataset(id)?.rows ?? 0;
   // x is row / 10, so a range of x is a range of rows (B04-T07).
-  const first = range === null ? 0 : Math.max(0, Math.ceil(range.start * 10));
+  const rowAt = (x: number, round: (row: number) => number) =>
+    round(hasDays(id) ? x - FIRST_DAY : x * 10);
+  const first = range === null ? 0 : Math.max(0, rowAt(range.start, Math.ceil));
   const last =
     range === null
       ? total - 1
-      : Math.min(total - 1, Math.floor(range.end * 10));
+      : Math.min(total - 1, rowAt(range.end, Math.floor));
   const span = Math.max(0, last - first);
   const count = Math.min(span + 1, Math.max(1, pxWidth));
   const rows = Array.from({ length: count }, (_, i) =>
@@ -588,8 +666,37 @@ function viewTile(
     generation: 1,
     columns: [
       { name: "row", dataType: "i64", values: rows.map((r) => BigInt(r)) },
-      { name: "x", dataType: "f64", values: rows.map((r) => r / 10) },
-      { name: "y", dataType: "f64", values: rows.map(valueOn) },
+      { name: "x", dataType: "f64", values: rows.map((r) => xOn(id, r)) },
+      { name: "y", dataType: "f64", values: rows.map((r) => valueOn(id, r)) },
+    ],
+  });
+}
+
+/** The dataset shown when a test gave the transport a Score without a compile (`loadScore`). */
+let loadedFor: string | null = null;
+let path: { readonly t: number[]; readonly x: number[] } | null = null;
+/**
+ * `playhead_map` for the mock's one Score: every row of its dataset in turn over the whole
+ * Score, or the path a test set. No rows for another dataset than the Score's, when nothing
+ * is loaded or when a stream is heard, and refused for one that is not open, as the app core
+ * answers.
+ */
+function playheadMap(id: string): ArrayBuffer {
+  const total = requireOpen(id).rows;
+  const plays = id === (score === null ? loadedFor : score.dataset);
+  const heard = plays && transport.loaded && !transport.live && total > 0;
+  const { t, x } = heard
+    ? (path ?? {
+        t: [0, transport.durationS],
+        x: [xOn(id, 0), xOn(id, total - 1)],
+      })
+    : { t: [], x: [] };
+  return encodeView({
+    kind: 4,
+    generation: 1,
+    columns: [
+      { name: "t", dataType: "f64", values: t },
+      { name: "x", dataType: "f64", values: x },
     ],
   });
 }
@@ -624,41 +731,6 @@ function navMove(verb: string): {
     };
   }
   return { row: target, outcome: "moved", edge: null };
-}
-
-/**
- * Live streams as the app core keeps them (B06-T06): an offer is a one-time token for one
- * description, and only `stream_connect` with it opens a stream (ADR-0012). A file is
- * named alone, never with its folders.
- */
-const offers = new Map<number, StreamOfferInfo>();
-let nextOffer = 1;
-let streams: StreamInfo[] = [];
-let nextStream = 1;
-/** While set, stream controls fail as a lost stream's would (B06-T06 review). */
-let streamsFail = false;
-const streamsReply = () => ({
-  reply: "streams" as const,
-  streams: streams.map((stream) => ({ ...stream })),
-});
-function streamAct(
-  id: string,
-  change: (stream: StreamInfo) => StreamInfo | null,
-): void {
-  const stream = streams.find((s) => s.id === id);
-  if (stream === undefined || streamsFail) {
-    throw new IpcFailure({
-      code: "SNR-APP-070",
-      message: `No open stream has the ID ${id}.`,
-      hint: null,
-      pointer: null,
-    });
-  }
-  const next = change(stream);
-  streams =
-    next === null
-      ? streams.filter((s) => s.id !== id)
-      : streams.map((s) => (s.id === id ? next : s));
 }
 
 /**
@@ -740,7 +812,12 @@ function scoreOf(text: string): NonNullable<typeof score> {
 }
 const spec = mockSpec({
   say,
+  streamFields: (text) => live.fieldsOf(text),
+  failed: () => {
+    live.end();
+  },
   compiled: (text) => {
+    live.end();
     scored = mockPoints.map((p) => p.y);
     score = scoreOf(text);
     loadTransport(COMPILED_S);
@@ -768,18 +845,65 @@ function loadTransport(durationS: number | null): void {
         : transport.status,
     live: false,
     liveBand: null,
+    liveStream: null,
+    liveWaiting: false,
   };
   sendClock();
 }
-/** Refuses as the app core does while no Score is compiled (SNR-APP-004). */
-function requireScore(): void {
-  if (transport.loaded) return;
+/** The live streams, and listening to one ("Listen live"). */
+const live = mockLive({
+  transport: () => transport,
+  change: (next) => {
+    transport = { ...transport, ...next };
+    sendClock();
+  },
+  unload: () => {
+    score = null;
+  },
+  spec: () => spec.text(),
+  setSpec: (text) => spec.set(text),
+  say,
+  notice: (code, message) => {
+    emit({
+      event: "live_notice",
+      error: { code, message, hint: null, pointer: null },
+    });
+  },
+});
+/**
+ * Refuses as the app core does while no Score is compiled (SNR-APP-004). While a stream is
+ * listened to, Play and Stop work before its first window.
+ */
+function requireScore(orLive = false): void {
+  if (transport.loaded || (orLive && transport.live)) return;
   throw new IpcFailure({
     code: "SNR-APP-004",
     message: "There is no compiled Score to play.",
     hint: null,
     pointer: null,
   });
+}
+/** Refuses what a live stream does not have (SNR-APP-102), as the app core words it. */
+function refuseWhileLive(what: string): void {
+  if (!transport.live) return;
+  throw new IpcFailure({
+    code: "SNR-APP-102",
+    message: `${what} Stop listening live first.`,
+    hint: null,
+    pointer: null,
+  });
+}
+const ONE_SPEED = "A live stream plays at its own speed and has no loop.";
+/** Says that the explorer reads nothing while a live stream is heard; `false` when none is. */
+function saysNotWhileLive(): boolean {
+  if (transport.live) {
+    say(
+      "The explorer is not available while you listen live. Stop listening first.",
+      false,
+      "navigation",
+    );
+  }
+  return transport.live;
 }
 /** The data of the compiled Score, which the explorer moves in (SNR-APP-090 without). */
 function explored(): { readonly id: string | null; readonly rows: number } {
@@ -805,19 +929,23 @@ function sendClock(): void {
   });
 }
 /** The export job and the save dialog (B05-T05). */
-const exporting = mockExport(emit, () => transport.loaded);
+const exporting = mockExport(emit, () => {
+  refuseWhileLive("The sound of a live stream cannot be exported.");
+  return transport.loaded;
+});
 /** The project commands and their events (B05-T09). */
 const project = mockProject({
-  dataset: () => dataset,
-  setDataset: (next) => {
-    dataset = next;
+  datasets: allOpen,
+  setDatasets: (next) => {
+    dataset = next.at(-1) ?? null;
     datasets.clear();
-    if (next !== null) datasets.set(next.id, next);
+    for (const summary of next) datasets.set(summary.id, summary);
   },
   spec: () => spec.text(),
   loadSpec: (text) => {
     // The Score goes with the project it was made from, before the UI has the reply that
     // names the other one; its own spec is compiled when the UI asks.
+    live.end();
     score = null;
     loadTransport(null);
     spec.load(text);
@@ -1056,19 +1184,25 @@ function audifyReadout(wanted: number | null) {
   };
 }
 
-/** The dataset a calibrated chart image opens as (C02-T10). */
+/** The charts read from a calibrated image: closing one loses its calibration. */
+const calibrated = new Set<string>();
+
+/** The dataset a calibrated chart image opens as (C02-T10): a new one, as on the host. */
 function applied() {
-  return {
-    reply: "dataset" as const,
-    ...(dataset ?? {
-      id: "d1",
-      name: "rain.png",
-      rows: 0,
-      fields: [],
-      diagnostics: [],
-      chartSpec: null,
-    }),
+  opened += 1;
+  const summary: DatasetSummary = {
+    id: `d${String(opened)}`,
     name: "rain.png",
+    rows: 36,
+    fields: ["time", "temperature"].map((name) => ({
+      name,
+      dataType: "Float64",
+      fieldType: name === "time" ? "temporal" : "quantitative",
+      role: null,
+      unit: null,
+      concept: null,
+    })),
+    chartSpec: null,
     diagnostics: [
       {
         severity: "info",
@@ -1080,6 +1214,10 @@ function applied() {
       },
     ],
   };
+  dataset = summary;
+  datasets.set(summary.id, summary);
+  calibrated.add(summary.id);
+  return { reply: "dataset" as const, ...summary };
 }
 
 const handlers: MockHandlers = {
@@ -1312,91 +1450,23 @@ const handlers: MockHandlers = {
   ...spec.handlers,
   ...exporting.handlers,
   ...project.handlers,
-  stream_offer: (request) => {
-    const { transport, url, port, topic, path } = request.args;
-    const target =
-      transport === "tail"
-        ? ((path ?? "").split(/[\\/]/).pop() ?? "")
-        : (url ?? port ?? "");
-    // As the app core: the host of a network path, read from the text alone.
-    const network =
-      transport === "tail"
-        ? /^[\\/]{2}([^\\/?.][^\\/]*)/.exec(path ?? "")
-        : null;
-    const offer: StreamOfferInfo = {
-      token: nextOffer,
-      transport,
-      target,
-      topic: topic ?? null,
-      host: network?.[1] ?? null,
-    };
-    nextOffer += 1;
-    offers.set(offer.token, offer);
-    return { reply: "stream_offer" as const, ...offer };
-  },
-  stream_connect: (request) => {
-    const offer = offers.get(request.args.token);
-    if (offer === undefined) {
-      throw new IpcFailure({
-        code: "SNR-APP-072",
-        message: "That stream offer was used or is unknown. Ask again.",
-        hint: null,
-        pointer: null,
-      });
-    }
-    offers.delete(offer.token);
-    streams = [
-      ...streams,
-      {
-        id: `s${String(nextStream)}`,
-        transport: offer.transport,
-        target: offer.target,
-        connection: "connected",
-        notices: "active",
-        received: 0,
-        invalid: 0,
-      },
-    ];
-    nextStream += 1;
-    say(`${offer.target} connected.`, false, "stream");
-    return streamsReply();
-  },
-  stream_pause: (request) => {
-    streamAct(request.args.id, (s) => ({
-      ...s,
-      connection: "paused",
-      notices: "paused",
-    }));
-    return streamsReply();
-  },
-  stream_resume: (request) => {
-    streamAct(request.args.id, (s) => ({
-      ...s,
-      connection: "connected",
-      notices: "active",
-    }));
-    return streamsReply();
-  },
-  stream_hide: (request) => {
-    streamAct(request.args.id, (s) => ({ ...s, notices: "hidden" }));
-    return streamsReply();
-  },
-  stream_set: (request) => {
-    const { paused, hidden } = request.args;
-    streamAct(request.args.id, (s) => ({
-      ...s,
-      connection: paused ? "paused" : "connected",
-      notices: hidden ? "hidden" : paused ? "paused" : "active",
-    }));
-    return streamsReply();
-  },
-  stream_stop: (request) => {
-    streamAct(request.args.id, () => null);
-    return streamsReply();
-  },
-  stream_list: () => streamsReply(),
+  ...live.handlers,
   nav_move: (request) => {
     const verb = request.args.verb.verb;
+    if (saysNotWhileLive()) {
+      return {
+        reply: "nav" as const,
+        cursor,
+        outcome: "invalid" as const,
+        edge: null,
+        reason: "liveMonitoring" as const,
+        included: null,
+        earcon: "E-INVALID",
+        highlight: null,
+        cue: false,
+        announced: true,
+      };
+    }
     const { id } = explored();
     if (verb === "nextInsight" || verb === "previousInsight") {
       return insightMove(verb === "nextInsight" ? 1 : -1);
@@ -1417,7 +1487,7 @@ const handlers: MockHandlers = {
     };
   },
   nav_where: () => {
-    explored();
+    if (!saysNotWhileLive()) explored();
     return { reply: "announce" as const, queued: true };
   },
   modality_toggle: (request) => toggle(request.args.modality),
@@ -1441,7 +1511,7 @@ const handlers: MockHandlers = {
     return { reply: "cursor" as const, ...moveCursor(row, "braille") };
   },
   nav_query: () => {
-    explored();
+    if (!saysNotWhileLive()) explored();
     return { reply: "announce" as const, queued: true };
   },
   announce_repeat: () => ({ reply: "announce" as const, queued: true }),
@@ -1463,8 +1533,47 @@ const handlers: MockHandlers = {
   cursor_get: () => ({ reply: "cursor" as const, ...cursor }),
   dataset_list: () => ({
     reply: "datasets" as const,
-    datasets: [...datasets.keys()].flatMap((id) => openDataset(id) ?? []),
+    datasets: allOpen(),
   }),
+  // As the app core: the compiled Score stays, and a cursor on the data goes.
+  dataset_close: ({ args }) => {
+    requireOpen(args.id);
+    datasets.delete(args.id);
+    functions.delete(args.id);
+    if (dataset?.id === args.id) dataset = allOpen().at(-1) ?? null;
+    if (cursor.dataset === args.id) {
+      cursor = {
+        ...cursor,
+        seq: cursor.seq + 1,
+        dataset: null,
+        row: null,
+        path: [],
+        origin: null,
+        braille: null,
+      };
+      emit({ event: "cursor", ...cursor });
+    }
+    return { reply: "datasets" as const, datasets: allOpen() };
+  },
+  corrections_get: ({ args }) => {
+    const summary = requireOpen(args.dataset);
+    if (isChart(summary)) {
+      // The mock's corrections are the shown chart's; an image has its calibration too.
+      const calibration = calibrated.has(args.dataset) ? { axes: [] } : null;
+      return {
+        ...correctionsReply(),
+        dataset: args.dataset,
+        edits: args.dataset === dataset?.id ? mockEdits.length : 0,
+        text: JSON.stringify({ format: "sonarithm-corrections", calibration }),
+      };
+    }
+    throw new IpcFailure({
+      code: "SNR-APP-086",
+      message: `\`${summary.name}\` was not opened from a chart.`,
+      hint: null,
+      pointer: null,
+    });
+  },
   stop_all: () =>
     reply(
       transport.status === "playing"
@@ -1472,6 +1581,11 @@ const handlers: MockHandlers = {
         : transport,
     ),
   settings_get: () => ({ reply: "settings" as const, ...settings }),
+  settings_notices: () => {
+    const notices = heldNotices ?? [];
+    heldNotices = null;
+    return { reply: "settings_notices" as const, notices };
+  },
   settings_set: (request) => {
     settings = request.args.settings;
     // The cursor's braille line follows the modality and mode, as the app core's does.
@@ -1494,8 +1608,9 @@ const handlers: MockHandlers = {
   },
   transport_state: () => reply(transport),
   transport_play: () => {
-    requireScore();
+    requireScore(true);
     played = scored;
+    live.played();
     return reply({ ...transport, status: "playing", device: "Mock output" });
   },
   transport_pause: () =>
@@ -1504,11 +1619,17 @@ const handlers: MockHandlers = {
         ? { ...transport, status: "paused" }
         : transport,
     ),
-  transport_stop: () =>
-    reply({ ...transport, status: "stopped", positionS: 0 }),
+  // While a stream is listened to, Stop ends that ("Listen live").
+  transport_stop: (request) =>
+    transport.liveStream === null
+      ? reply({ ...transport, status: "stopped", positionS: 0 })
+      : (live.handlers.live_stop?.({
+          ...request,
+          command: "live_stop",
+        }) as ReturnType<typeof reply>),
   transport_set_speed: ({ args }) => {
-    // As the app core will while a stream is heard, should the UI ask all the same.
-    if (transport.live || args.speed < 0.25 || args.speed > 4) {
+    refuseWhileLive(ONE_SPEED);
+    if (args.speed < 0.25 || args.speed > 4) {
       throw new IpcFailure({
         code: "SNR-APP-012",
         message: "The speed cannot be set.",
@@ -1519,7 +1640,10 @@ const handlers: MockHandlers = {
     return reply({ ...transport, speed: args.speed });
   },
   transport_set_loop: (request) => {
-    if (request.args.range !== null) requireScore();
+    if (request.args.range !== null) {
+      refuseWhileLive(ONE_SPEED);
+      requireScore();
+    }
     return reply({ ...transport, loopRange: request.args.range });
   },
   // As the app core: from the true position (which `setPosition` may have moved without
@@ -1569,7 +1693,15 @@ const host = createMockTransport(handlers, {
         : new ArrayBuffer(0),
     view_get: (request) =>
       request.command === "view_get"
-        ? viewTile(request.args.pxWidth, request.args.range)
+        ? viewTile(
+            request.args.dataset,
+            request.args.pxWidth,
+            request.args.range,
+          )
+        : new ArrayBuffer(0),
+    playhead_map: (request) =>
+      request.command === "playhead_map"
+        ? playheadMap(request.args.dataset)
         : new ArrayBuffer(0),
   },
 });
@@ -1691,9 +1823,11 @@ function emit(event: Event): void {
 Reflect.set(window, "__SONARITHM_MOCK__", {
   /**
    * Gives the transport a Score of `durationS` seconds, for tests of the transport alone.
-   * It compiles nothing, so there is still nothing to explore.
+   * It compiles nothing, so there is still nothing to explore. The plot's playhead takes it
+   * for a Score of the dataset opened last.
    */
   loadScore(durationS: number) {
+    loadedFor = dataset?.id ?? null;
     transport = { ...transport, loaded: true, durationS };
     sendClock();
   },
@@ -1715,6 +1849,11 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   fail(command: string, times = 1, code = "SNR-DATA-001") {
     failing.set(command, { code, times });
   },
+  /** Closes all data behind the UI's back, so its next close is refused. */
+  forgetData() {
+    datasets.clear();
+    dataset = null;
+  },
   /** Drops files on the window, as the host forwards a native drop (C01-T13). */
   drop(paths: string[]) {
     emit({ event: "files_dropped", paths });
@@ -1726,15 +1865,15 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   undoCorrection() {
     void spec.handlers.history_undo?.({ command: "history_undo" });
   },
-  /** Starts (`true`) or stops live monitoring, as `live_start` and `live_stop` do. */
-  monitor(on: boolean) {
-    transport = {
-      ...transport,
-      loaded: true,
-      live: on,
-      status: on ? "playing" : "paused",
-    };
-    sendClock();
+  /** Which x value plays when, from the next `playhead_map` on; `null` for an even one. */
+  setPath(next: { t: number[]; x: number[] } | null) {
+    path = next;
+  },
+  /** Something happened to the settings: an event, or held while the page has not asked. */
+  settingsNotice(notice: SettingsNotice) {
+    const info = noticeInfo(notice);
+    if (heldNotices === null) emit({ event: "settings_notice", ...info });
+    else heldNotices.push(info);
   },
   /** The points' values the last Play had: those of the last compile (F-246). */
   playedValues(): (number | null)[] | null {
@@ -1799,8 +1938,13 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   },
   /** Makes every stream control fail (`true`) or work again (B06-T06 review). */
   failStreams(on: boolean) {
-    streamsFail = on;
+    live.fail(on);
   },
+  /** What happens to the streams outside the app (`LiveWorld`). */
+  arrive: live.arrive,
+  silence: live.silence,
+  lose: live.lose,
+  breakWindow: live.breakWindow,
   /** The settings as the UI last saved them. */
   settings(): Settings {
     return settings;

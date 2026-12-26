@@ -276,6 +276,7 @@ No data member is written: the definition is the dataset. The manifest stays can
 | Date | Change | Approved |
 |---|---|---|
 | 2026-12-26 | Behaviour only; `formatVersion` stays 1.2. Save keeps how each dataset is stored; no data is copied or linked without a choice; autosaves of an earlier session are kept until the user answers; a timer writes the last changes. Replaces §8's second, third and fourth points, and §9's note on `project_save` | Coordinator, under the owner's delegation of contract approvals (B05-T09) |
+| 2026-12-26 | Behaviour only; `formatVersion` stays 1.2. A new dataset's ID is above every ID the project names; closing a dataset takes its corrections out of the project and the dataset out of the session's autosaves ("Closing a dataset" below) | Coordinator, under the owner's delegation (B05-T09; F-302, F-303) |
 | 2026-12-26 | Behaviour only; `formatVersion` stays 1.2. The name of a project follows its file on Save as, unless it is the project's own ("Name" below). Written down: Save as does not copy SoundFonts | Coordinator, under the owner's delegation (B05-T09) |
 
 **Storage.** §9 let `project_save` link whatever came from a file, so a project saved with its data lost it at the next Save. Now:
@@ -299,6 +300,12 @@ No data member is written: the definition is the dataset. The manifest stays can
 - **Timer.** A change is autosaved at once when the last autosave is 30 s old or older, and otherwise when it becomes so, whether or not another change follows. A thread of the app core writes it, not the thread that runs commands and never the audio thread. Nothing is written when nothing has changed. An autosave that cannot be written is tried again after 30 s.
 - A crash can still lose the changes of the last 30 s.
 - A session without a spec has no autosave, since a project needs one.
+
+**Closing a dataset.** The desktop app can close any dataset, so IDs can have gaps, and closed data must be gone.
+
+- A new dataset gets the ID `d<n>` with `n` above every number in use: those of the project's datasets, unavailable and unknown ones included, of the datasets its specs read, open or not, and of its corrections. Before, `n` was the number of datasets plus one, so after a close and a reopen a new file could take the ID of another and replace its data ([F-302](../research-paper/findings-log.md)). Numbers of 2^31 and more in a file are not counted.
+- The dataset's member `annotations/corrections-<id>.json` leaves the project with it ([F-303](../research-paper/findings-log.md)).
+- An autosave without the dataset is written at once, not after the 30 s, and then the session's older autosaves are deleted. If it cannot be written, they stay until a later one is. When nothing is unsaved, or there is no spec, all of the session's autosaves are deleted.
 
 **Tests** (`crates/sonarithm-app/tests/project_ui.rs`): Save after "include the data" still embeds; a mixed project keeps each dataset as it was; a project without data asks once before it copies any; an unanswered recovery offer survives a save and a clean exit; a second copy of the app is not offered the first one's autosaves; the timer writes the last change and nothing more; `overwrite: false` never replaces a file; the link of unavailable data still leads to its file after Save as to another folder, and a link that cannot be written is named.
 

@@ -265,6 +265,27 @@ Scheme-1 fingerprints are never recomputed. They depend on the arrow-ipc version
 
 §6 gave one description for both reasons, "the project has no record of the file's contents to compare it with". That is true for `olderBuild` only. For `changed` the project has a record, the size and SHA-256, and the file does not match it. The dialog now says that instead. The commands and replies do not change.
 
+### 13. Amendment 3 (2026-12-26): a file that is read differently
+
+| Date | Change | Approved by |
+|---|---|---|
+| 2026-12-26 | The warning for a linked file that has not changed, but whose numbers this version keeps as text, says that and why | Coordinator, under the owner's delegation of contract approvals (the condition and the wording, 2026-12-26) |
+| 2026-12-26 | `dataset_relink_check` gains the reason `readDifferently`, and the dialog a first sentence for it | Coordinator, under the owner's delegation of contract approvals; additive |
+
+A linked file can match its recorded size and SHA-256 and still give another table, because the reader changed: since F-254, numbers such as `1,234` stay text in some files. Under scheme 2 the fingerprint then differs, and the dataset stays unavailable (`SNR-APP-034`), as any difference does. "Has changed since the project was saved" would be false, so the warning is: "The linked data `{file}` has not changed, but no longer matches the project: this version of SONARITHM keeps the numbers in `{column}` as text, because values such as 1,234 could be 1234 or 1.234, so it is unavailable. Choose Check and relink this file to read it again." When the reader changed in another way, the reason is "has not changed, but no longer matches the project, because this version of SONARITHM reads it differently". After relinking, the app core also says which columns are text and what to do in the file.
+
+**The dialog.** `dataset_relink_check` answers `readDifferently` when the file matches its recorded size and SHA-256 but gives another table. `{lead}` is then: "This file has not changed since the project was saved, but this version of SONARITHM reads it differently." The rest of the description does not change.
+
+### 14. Amendment 4 (2026-12-26): a file that is back
+
+| Date | Change | Approved by |
+|---|---|---|
+| 2026-12-26 | `dataset_relink_check` gains the reason `unchanged`, and the dialog a description for it | Coordinator, under the owner's delegation of contract approvals; additive |
+
+A linked file can be missing, or impossible to read, when the project is opened, and be back later as it was. The check then answered `changed`, which was false. It now answers `unchanged` when the file matches its recorded size and SHA-256 and gives the same table. The user asked for the check, so the dialog still asks, but nothing in it speaks of a change in the data:
+
+- "This file is back, and it has not changed since the project was saved. It has {rows} rows. If you relink it, SONARITHM uses the file again. Save the project to keep the link, or close it without saving to undo."
+
 ## Resolved questions
 
 Decided by the coordinator on 2026-11-26, under the owner's delegation:

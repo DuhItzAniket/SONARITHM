@@ -18,9 +18,12 @@
 | Problem | Cause | Resolution |
 |---|---|---|
 | The Speed menu opened by itself when live sound ended | a press while it was unavailable took effect once the menu was no longer held closed | the menu's open state is always the component's own |
-| The playhead was not built | the plot's x axis is data and the playhead is Score time; only the compiled Score knows which row plays when | a proposal for a small reply from the app core |
+| The playhead could not be built in the UI alone | the plot's x axis is data and the playhead is Score time; only the compiled Score knows which row plays when | `playhead_map`, a small reply from the app core (branch `playhead`) |
+| Playback that loops ran past the end of the loop on the clock until the next anchor, up to 2 s | the clock did not know the loop | it goes round with it, latency included |
+| The plot was drawn again at every render of the app, every 2 s while playing | its series was a new array each time | the array is kept while the data are the same |
 
 ## Next steps
 
-- [ ] The playhead in the plot (B04-T04): decide on the reply that maps Score time to x values, then build it in the UI.
+- [x] The playhead in the plot (B04-T04), branch `playhead`. The Rust was written without a build and compiled unchanged by the AXONOTE session, which ran its tests on Windows.
+- [ ] See the playhead against real sound in the app, with a calibrated latency (the browser tests use the mock host).
 - [ ] The steps of the playback speed are a proposal; check them with listeners (B07).

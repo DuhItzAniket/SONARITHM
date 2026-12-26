@@ -1002,6 +1002,206 @@ fn rfc_0008_a_same_length_file_with_other_values_is_never_opened_silently() {
     assert_eq!(check["rows"], 2);
 }
 
+/// `path` with `change` applied to its manifest. The members stay as they are.
+fn change_manifest(path: &Path, change: impl FnOnce(&mut Value)) {
+    let mut manifest = manifest_of(path);
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut members: Vec<(String, Vec<u8>, CompressionMethod)> = Vec::new();
+    for listed in manifest["members"].as_array().unwrap() {
+        let name = listed["path"].as_str().unwrap().to_owned();
+        let mut member = archive.by_name(&name).unwrap();
+        let method = member.compression();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut member, &mut bytes).unwrap();
+        members.push((name, bytes, method));
+    }
+    drop(archive);
+    change(&mut manifest);
+    let members: Vec<(&str, Vec<u8>, CompressionMethod)> = members
+        .iter()
+        .map(|(name, bytes, method)| (name.as_str(), bytes.clone(), *method))
+        .collect();
+    craft(path, &members, &manifest);
+}
+
+/// F-254: a linked file that an earlier version read as numbers and this one keeps as text
+/// is unavailable, with the reason, and relinking says it again. Nothing says that the file
+/// has changed, because it has not.
+#[test]
+fn f_254_a_linked_column_that_is_text_now_is_reported_with_the_reason() {
+    let dir = TempDir::new("linked-numbers");
+    let mut app = self::app(dir.path());
+    let csv = write_csv(dir.path(), "log.csv", "day;temp\n1;1,234\n2;950\n");
+    ok(
+        &mut app,
+        &json!({ "command": "dataset_open", "args": { "path": csv } }),
+    );
+    ok(
+        &mut app,
+        &json!({ "command": "spec_set", "args": { "text": spec("d1") } }),
+    );
+    let path = dir.path().join("p.sonarithm");
+    ok(
+        &mut app,
+        &json!({ "command": "project_save_as", "args": { "path": path, "embedData": false } }),
+    );
+    // As an earlier version recorded it, which read other values from the same bytes.
+    change_manifest(&path, |manifest| {
+        manifest["datasets"][0]["fingerprint"] = json!("0".repeat(64));
+    });
+
+    let sink = Arc::new(sonarithm_app::CollectingSink::new());
+    let config = AppConfig::new(dir.path().join("config")).with_audio(AudioOutput::null());
+    let mut app = App::new(config, sink.clone()).unwrap();
+    let opened = ok(
+        &mut app,
+        &json!({ "command": "project_open", "args": { "path": path } }),
+    );
+    assert_eq!(listed(&opened, "d1")["available"], false, "{opened}");
+    let warning = &opened["diagnostics"][0];
+    assert_eq!(warning["code"], "SNR-APP-034");
+    assert_eq!(
+        warning["message"],
+        "The linked data `log.csv` has not changed, but no longer matches the project: this version of SONARITHM keeps the numbers in `temp` as text, because values such as 1,234 could be 1234 or 1.234, so it is unavailable. Choose Check and relink this file to read it again."
+    );
+    let check = ok(
+        &mut app,
+        &json!({ "command": "dataset_relink_check", "args": { "id": "d1" } }),
+    );
+    assert_eq!(check["reason"], "readDifferently");
+    ok(
+        &mut app,
+        &json!({ "command": "dataset_relink", "args": { "id": "d1" } }),
+    );
+    let start = std::time::Instant::now();
+    let reason = |event: &sonarithm_app::ipc::Event| {
+        matches!(event, sonarithm_app::ipc::Event::Announcement(info)
+            if info.speech.starts_with("In log.csv, numbers in temp such as 1,234"))
+    };
+    while !sink.events().iter().any(reason) {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(5),
+            "the reason is said after relinking"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// A linked file that has not changed, but that this version reads differently for another
+/// reason (such as F-256), is not reported as changed either.
+#[test]
+fn a_linked_file_that_is_read_differently_is_not_reported_as_changed() {
+    let dir = TempDir::new("linked-reader");
+    let mut app = session(dir.path());
+    let path = dir.path().join("p.sonarithm");
+    ok(
+        &mut app,
+        &json!({ "command": "project_save_as", "args": { "path": path, "embedData": false } }),
+    );
+    change_manifest(&path, |manifest| {
+        manifest["datasets"][0]["fingerprint"] = json!("0".repeat(64));
+    });
+    let mut app = self::app(dir.path());
+    let opened = ok(
+        &mut app,
+        &json!({ "command": "project_open", "args": { "path": path } }),
+    );
+    assert_eq!(listed(&opened, "d1")["available"], false, "{opened}");
+    assert_eq!(
+        opened["diagnostics"][0]["message"],
+        "The linked data `temps.csv` has not changed, but no longer matches the project, because this version of SONARITHM reads it differently, so it is unavailable. Choose Check and relink this file to read it again."
+    );
+    let check = |app: &mut App| {
+        ok(
+            app,
+            &json!({ "command": "dataset_relink_check", "args": { "id": "d1" } }),
+        )
+    };
+    let found = check(&mut app);
+    assert_eq!(found["reason"], "readDifferently");
+    assert_eq!(found["rows"], found["recordedRows"]);
+    // The check reads the file as it is now: once its bytes differ, it has changed.
+    let file = dir.path().join("temps.csv");
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes.push(b'\n');
+    std::fs::write(&file, bytes).unwrap();
+    assert_eq!(check(&mut app)["reason"], "changed");
+}
+
+/// RFC-0008 §14: a linked file that was missing when the project was opened, and is back as
+/// it was, is not reported as changed.
+#[test]
+fn rfc_0008_a_missing_file_that_is_back_unchanged_is_reported_as_unchanged() {
+    let dir = TempDir::new("linked-back");
+    let mut app = session(dir.path());
+    let path = dir.path().join("p.sonarithm");
+    ok(
+        &mut app,
+        &json!({ "command": "project_save_as", "args": { "path": path, "embedData": false } }),
+    );
+    let (file, away) = (dir.path().join("temps.csv"), dir.path().join("away.csv"));
+    std::fs::rename(&file, &away).unwrap();
+    let mut app = self::app(dir.path());
+    let opened = ok(
+        &mut app,
+        &json!({ "command": "project_open", "args": { "path": path } }),
+    );
+    assert_eq!(listed(&opened, "d1")["available"], false, "{opened}");
+    assert_eq!(
+        opened["diagnostics"][0]["message"],
+        "The linked data `temps.csv` is missing, so it is unavailable."
+    );
+    std::fs::rename(&away, &file).unwrap();
+    let check = ok(
+        &mut app,
+        &json!({ "command": "dataset_relink_check", "args": { "id": "d1" } }),
+    );
+    assert_eq!(check["reason"], "unchanged");
+    assert_eq!(check["rows"], check["recordedRows"]);
+    // Nothing is used until the user confirms.
+    let project = ok(&mut app, &json!({ "command": "project_get" }));
+    assert_eq!(listed(&project, "d1")["available"], false, "{project}");
+    let relinked = ok(
+        &mut app,
+        &json!({ "command": "dataset_relink", "args": { "id": "d1" } }),
+    );
+    assert_eq!(listed(&relinked["project"], "d1")["available"], true);
+}
+
+/// F-254: embedded data keeps the columns it was saved with. It is never read from a CSV
+/// file again, whatever this version makes of that file.
+#[test]
+fn f_254_an_embedded_column_keeps_its_numbers() {
+    let dir = TempDir::new("embedded-numbers");
+    let mut app = self::app(dir.path());
+    let csv = write_csv(dir.path(), "log.csv", "day;temp\n1;1234\n2;950\n");
+    ok(
+        &mut app,
+        &json!({ "command": "dataset_open", "args": { "path": csv } }),
+    );
+    ok(
+        &mut app,
+        &json!({ "command": "spec_set", "args": { "text": spec("d1") } }),
+    );
+    let path = dir.path().join("p.sonarithm");
+    ok(
+        &mut app,
+        &json!({ "command": "project_save_as", "args": { "path": path, "embedData": true } }),
+    );
+    write_csv(dir.path(), "log.csv", "day;temp\n1;1,234\n2;950\n");
+    let mut app = self::app(dir.path());
+    let opened = ok(
+        &mut app,
+        &json!({ "command": "project_open", "args": { "path": path } }),
+    );
+    assert_eq!(opened["diagnostics"], json!([]), "{opened}");
+    let list = ok(&mut app, &json!({ "command": "dataset_list" }));
+    assert_eq!(
+        list["datasets"][0]["fields"][1]["dataType"], "Int64",
+        "{list}"
+    );
+}
+
 /// The `project_open` fuzz corpus (`fuzz/corpus/project_open`).
 fn fuzz_corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("fuzz/corpus/project_open")

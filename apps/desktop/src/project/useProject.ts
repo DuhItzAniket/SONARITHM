@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import type { Localizer } from "@sonarithm/i18n";
 import type {
   AutosaveInfo,
   Client,
@@ -18,6 +19,7 @@ import {
 
 import type { Announcer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
+import { reopenedText, streamRead } from "../streams/model.ts";
 import { closeWindow, projectPort } from "./client.ts";
 import type { FlowEvents, FlowSnapshot } from "./flow.ts";
 import { ProjectFlow } from "./flow.ts";
@@ -31,7 +33,11 @@ import { outcomeSpeech } from "./speech.ts";
  */
 const OFFER_AFTER_MS = 1000;
 
-const NOTHING: FlowSnapshot = { project: null, prompt: null };
+const NOTHING: FlowSnapshot = {
+  project: null,
+  prompt: null,
+  saved: new Set(),
+};
 const noop = () => () => undefined;
 /** Until the first effect connects the flow to the view. */
 const SILENT: FlowEvents = {
@@ -40,6 +46,30 @@ const SILENT: FlowEvents = {
   moved: () => undefined,
   leaving: () => undefined,
 };
+
+/**
+ * How to hear the live stream that the session's spec plays, in words; `null` for a spec
+ * that plays none, or when the app core does not say.
+ */
+async function readStream(
+  client: Client | null,
+  t: Localizer,
+): Promise<string | null> {
+  if (client === null) return null;
+  try {
+    const { text } = await client.call({ command: "spec_get" });
+    const saved = streamRead(text);
+    if (saved === null) return null;
+    const { streams } = await client.call({ command: "stream_list" });
+    return reopenedText(
+      t,
+      saved,
+      streams.some(({ playable }) => playable),
+    );
+  } catch {
+    return null;
+  }
+}
 
 /** The project as the views see it, and the flow that changes it. */
 export interface ProjectView extends FlowSnapshot {
@@ -121,7 +151,14 @@ export function useProject({
     flow?.listen(
       {
         report: (outcome) => {
-          announcer.announce(outcomeSpeech(t, outcome));
+          if (outcome.kind === "opened" || outcome.kind === "recovered") {
+            // One message with the stream it plays, so none of it is lost.
+            void readStream(client, t).then((stream) => {
+              announcer.announce(outcomeSpeech(t, outcome, stream));
+            });
+          } else {
+            announcer.announce(outcomeSpeech(t, outcome));
+          }
           // An open that failed may have found that the file is gone.
           if (outcome.kind !== "answerFirst") readRecent();
           if (outcome.kind.startsWith("recover")) readOffers();

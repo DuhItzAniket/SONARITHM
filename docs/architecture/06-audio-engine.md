@@ -111,6 +111,7 @@ The contract has two halves (F-036):
 - **Gains that add to 1.** The new graph's output fades in linearly over 20 ms while the old graph plays on and fades out by the same amount. Each graph is limited to −1 dBTP on its own, and a weighted mean of two signals within the ceiling stays within it (HS-02).
 - **Alignment.** Both graphs are planned at the stream's rate, so both limiters delay by the same 101 frames at 48 kHz, and an event that starts during the crossfade lines up in both. A new graph is silent for those 101 frames, so the crossfade starts after them and a swap takes 22 ms in all.
 - **One at a time.** A swap that arrives during a crossfade waits for its end.
+- **Seeks and the end of a plan (F-269).** A seek past the end of the current plan is kept, and the next plan that is long enough starts there: commands are applied before the swap, so a seek sent with a longer plan reaches the shorter one first. A plan that ran out while it played goes on in the next one, unless Pause, Stop or Stop all audio came in between (A11Y-15).
 - **Silent transport.** A graph that makes no sound at the swap is not faded over, so playback that starts right after it keeps its full onset.
 - **Voice handover.** An event that both plans hold and that is sounding goes on in the new graph from the same phase, filter state and envelope, with the new plan's pitch, length and breakpoints. The old voice plays on under the crossfade in step with it, so the sound holds its level. Without this, a glide would restart, a mallet note would be struck again and an earcon would play again.
   - **Which event is the same:** on the track with the same ID, a note with the same instrument or an earcon of the same kind that starts at the same score frame (give or take one frame of rounding), and the glide or audification that is sounding, whose start moves with a live window.
@@ -210,7 +211,8 @@ The **Score IR is the strict artifact** (byte-identical). Audio is compared with
 **As built (B04-T04, UI side).**
 
 - `@sonarithm/viz`'s `PlayheadClock` extrapolates the heard position from anchors received on the UI's own clock. While the status and speed stay the same, every anchor describes the same line, so it keeps the line that predicts furthest: the least-delayed anchor's (a minimum-delay filter against IPC jitter). An anchor more than 50 ms of position behind the line is a jump (a seek) and starts a new one.
-- The heard position is the engine's position minus the output latency times the speed.
+- The heard position is the engine's position minus the output latency times the speed. With a loop it goes round with it, so the end is still shown while the engine is already back at the start.
+- **In a plot** the x axis is data, not time, so the line stands at the x value that `playhead_map` gives for the heard time ([ADR-0017 §6](../decisions/0017-ipc-protocol-v1.md)). Without an answer there is no line. Frames are asked for only while playback moves.
 - `Playhead` moves a 2 px line with a CSS transform every animation frame, through refs: no React render and no redraw of the data.
 - **Tests:** a drift test with seeded 0–8 ms delays (within one frame over a minute, at speeds 1 and 2), the latency correction, and a story whose React Profiler counts no commit while the playhead moves for 30 frames.
 - **Latency source.** Each anchor carries `outputLatencyS` (ADR-0017 "Clock anchors", approved 2026-10-30). In order of precedence it is the device's calibrated latency (ADR-0016; `audio.calibratedLatencyS` in the settings, by device ID, set in Preferences), then the backend's reported latency, then `null`, which means no correction. The desktop app's `usePlayheadClock` feeds the clock from the `clock` channel.
@@ -218,6 +220,7 @@ The **Score IR is the strict artifact** (byte-identical). Audio is compared with
 ## 10. Hearing safety and levels
 
 - **Start-up.** Master gain starts at −20 dB and ramps over 500 ms. There are no full-scale onsets.
+- **Levels at the start.** The volume, the ducker and the bus levels are in the graph before a stream opens (`Graph::set_initial_level`, `Player::open_with_levels`), also when it is rebuilt after a device loss. The first frame has them, without a glide, and with sonification off nothing sounds. The start-up ramp comes on top. A change while a graph plays still glides over 10 ms (HS-01, F-310).
 - **Limiter.** A look-ahead true-peak limiter at −1 dBTP on the master. Limiter activity is metered and warned about in lint when it is sustained.
 - **Independent sonification volume** (A11Y-15), separate from the system volume. A **Stop all audio** command is always available (global shortcut).
 - **Session comfort.** An optional reminder after long sessions (SDR-39, experimental).

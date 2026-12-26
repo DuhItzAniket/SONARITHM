@@ -47,6 +47,8 @@ export function loopIntent(
  * "Go to time…" takes a typed time, within the Score, or within the band behind the
  * newest data while live. Back and Forward are relative seeks, so the app core moves
  * from where the playhead really is, and it clamps every seek to the Score or the band.
+ * While a live stream is listened to, Play, Pause and Stop work before its first window
+ * too; Stop ends the listening ("Listen live"), and the loop is off.
  * Each seek says the position its reply reports, once and politely; repeated seeks keep
  * one history entry (keyboard §9.1; B06-T06 review).
  */
@@ -55,6 +57,7 @@ export function TransportBar({
   nothing = null,
   announcer,
   playRef,
+  onLiveStopped,
 }: {
   readonly transport: TransportView;
   /** Why there is nothing to play yet, in words; `null` when there is. */
@@ -63,16 +66,23 @@ export function TransportBar({
   readonly playRef?: Ref<HTMLButtonElement>;
   /** Says the position after a seek. */
   readonly announcer?: Announcer;
+  /**
+   * The Stop button ended the listening to this stream, so it is unavailable now and the
+   * focus needs another place.
+   */
+  readonly onLiveStopped?: (stream: string) => void;
 }) {
   const t = useLocalizer();
   const { status, state, intend, seeked } = transport;
   const loaded = state?.loaded === true;
+  const live = state?.live === true;
+  const usable = loaded || live;
   const looping = state?.loopRange !== null && state?.loopRange !== undefined;
   const [timeOpen, setTimeOpen] = useState(false);
   const why = useId();
   const whySpeed = useId();
   const playPause = () => {
-    if (loaded) {
+    if (usable) {
       intend(playPauseIntent(status));
     } else if (nothing !== null) {
       // The answer to a press that did nothing, so it is said with speech off too.
@@ -110,10 +120,17 @@ export function TransportBar({
 
   useCommand("transport.playPause", playPause);
   useCommand("transport.stop", () => {
-    if (loaded) intend({ kind: "stop" });
+    if (usable) intend({ kind: "stop" });
+  });
+  const stopping = useRef<string | null>(null);
+  useEffect(() => {
+    const stream = stopping.current;
+    if (live || stream === null) return;
+    stopping.current = null;
+    onLiveStopped?.(stream);
   });
   useCommand("transport.loop", () => {
-    if (loaded) intend(loopIntent(state, !looping));
+    if (loaded && !live) intend(loopIntent(state, !looping));
   });
 
   return (
@@ -122,7 +139,7 @@ export function TransportBar({
         <Button
           variant="quiet"
           {...(playRef === undefined ? {} : { ref: playRef })}
-          aria-disabled={!loaded}
+          aria-disabled={!usable}
           {...(nothing === null ? {} : { "aria-describedby": why })}
           onPress={playPause}
         >
@@ -132,8 +149,9 @@ export function TransportBar({
           variant="quiet"
           // Enabled even when stopped (it then returns to the start): disabling the focused
           // button after a press would drop the keyboard focus.
-          isDisabled={!loaded}
+          isDisabled={!usable}
           onPress={() => {
+            stopping.current = state?.liveStream ?? null;
             intend({ kind: "stop" });
           }}
         >
@@ -141,7 +159,7 @@ export function TransportBar({
         </Button>
         <ToggleButton
           isSelected={looping}
-          isDisabled={!loaded}
+          isDisabled={!loaded || live}
           onChange={(on) => {
             intend(loopIntent(state, on));
           }}
@@ -192,7 +210,7 @@ export function TransportBar({
           {nothing}
         </p>
       )}
-      {state?.live === true && (
+      {live && (
         <p id={whySpeed} className={styles.why}>
           {t.format("ui-speed-live")}
         </p>

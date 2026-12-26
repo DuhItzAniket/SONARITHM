@@ -127,10 +127,16 @@ fn requests(dir: &TempDir) -> Vec<Value> {
         // The first offer's token.
         json!({ "command": "stream_connect", "args": { "token": 1 } }),
         json!({ "command": "stream_list" }),
+        json!({ "command": "stream_fields", "args": { "id": "s1" } }),
+        // No row has come (a followed file is read from its end), so no field is checked.
+        json!({ "command": "spec_live", "args": { "stream": "s1", "sound": {
+            "y": "temp", "time": "day", "domain": [5, 15], "events": false } } }),
         json!({ "command": "spec_set", "args": { "text": live } }),
         json!({ "command": "live_start", "args": { "stream": "s1" } }),
         json!({ "command": "live_stop" }),
         json!({ "command": "spec_set", "args": { "text": spec } }),
+        // Listening unloaded the Score that the export below renders.
+        json!({ "command": "compile" }),
         json!({ "command": "stream_hide", "args": { "id": "s1" } }),
         json!({ "command": "stream_pause", "args": { "id": "s1" } }),
         json!({ "command": "stream_set", "args": { "id": "s1", "paused": true, "hidden": true } }),
@@ -145,6 +151,7 @@ fn requests(dir: &TempDir) -> Vec<Value> {
         json!({ "command": "history_undo" }),
         json!({ "command": "history_redo" }),
         json!({ "command": "settings_get" }),
+        json!({ "command": "settings_notices" }),
         json!({ "command": "devices_list" }),
         json!({ "command": "device_select", "args": { "id": null } }),
         // Session 1 crashed before this one started (see `crash`).
@@ -251,6 +258,8 @@ fn every_command_answers_with_its_declared_reply_kind() {
                 "range": null, "pxWidth": 8, "method": "m4" } }),
         json!({ "command": "table_page", "args": { "dataset": id, "offset": 0, "limit": 2,
                 "sort": null } }),
+        json!({ "command": "playhead_map", "args": { "dataset": id, "x": "day", "y": "temp",
+                "range": null, "pxWidth": 8 } }),
     ] {
         let parsed: Request = serde_json::from_value(request).unwrap();
         let command = parsed.name();

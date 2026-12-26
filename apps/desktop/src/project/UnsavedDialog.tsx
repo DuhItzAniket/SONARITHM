@@ -22,11 +22,14 @@ const TITLES = {
 export function UnsavedDialog({
   prompt,
   name,
+  stream,
   onAnswer,
 }: {
   readonly prompt: Extract<Prompt, { kind: "unsaved" }> | null;
   /** The project's name. */
   readonly name: string;
+  /** The live stream the project plays, whose data no save keeps. */
+  readonly stream: string | null;
   readonly onAnswer: (answer: UnsavedAnswer) => void;
 }) {
   const t = useLocalizer();
@@ -49,6 +52,11 @@ export function UnsavedDialog({
           )}
           {about !== "draftOnly" && (
             <p className={styles.text}>{t.format("ui-project-ask-body")}</p>
+          )}
+          {about === "changes" && stream !== null && (
+            <p className={styles.text}>
+              {t.format("ui-project-stream", { name: stream })}
+            </p>
           )}
           {prompt?.draft === true && (
             <p className={styles.text}>

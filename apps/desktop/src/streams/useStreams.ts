@@ -11,9 +11,14 @@ const POLL_MS = 2000;
  * The open live streams (B06-T06; A11Y-16), as the app core reports them (`stream_list`).
  * Rust owns them (09 §3): the list is read again after every control, whenever a stream
  * announcement arrives (connected, lost, a notice), and every 2 s while one is open, for
- * its message counts. `set` takes a control's reply.
+ * its message counts. `set` takes a control's reply. A new spec is another reason to read
+ * it: `playable` says whether the spec plays a stream.
  */
-export function useStreams(client: Client | null): {
+export function useStreams(
+  client: Client | null,
+  /** The session's spec. */
+  specText: string | null,
+): {
   readonly streams: readonly StreamInfo[];
   readonly set: (streams: readonly StreamInfo[]) => void;
 } {
@@ -36,6 +41,9 @@ export function useStreams(client: Client | null): {
       }
     });
   }, [client, refresh]);
+  useEffect(() => {
+    refresh();
+  }, [specText, refresh]);
   const open = streams.some((stream) => stream.connection !== "stopped");
   useEffect(() => {
     if (!open) return;

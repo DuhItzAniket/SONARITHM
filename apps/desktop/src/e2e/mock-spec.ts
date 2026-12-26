@@ -13,6 +13,7 @@ import { IpcFailure } from "@sonarithm/ipc";
 
 import type { Json, PatchOp } from "../inspector/model.ts";
 import { applyPatch, at, setPatch } from "../inspector/model.ts";
+import { streamSource } from "./mock-live.ts";
 
 /**
  * The spec commands of the mock host (B05-T03): the session's spec, its undo history, and a
@@ -37,6 +38,8 @@ export interface MockSpec {
    * so Undo and Redo step it like a spec edit and reply with `corrections`.
    */
   recordCorrection(correction: MockCorrection): void;
+  /** Sets the spec as one undoable edit and says no mode change, as `spec_live` does. */
+  set(next: string): { text: string | null; undoToken: number | null };
 }
 
 /** A correction the history can undo and redo, and the state it leaves. */
@@ -58,6 +61,10 @@ export interface MockSession {
     readonly summary: DatasetSummary;
     readonly isFunction: boolean;
   } | null;
+  /** Called when a compile of anything but a stream's spec fails: listening ends too. */
+  readonly failed: () => void;
+  /** The fields of the stream a spec plays; `null` while it has no rows, or is not open. */
+  readonly streamFields: (text: string) => readonly string[] | null;
 }
 
 /**
@@ -373,9 +380,22 @@ function modeName(text: string | null): string | null {
 }
 
 /** The mock spec session. */
-export function mockSpec({ say, compiled, dataset }: MockSession): MockSpec {
+export function mockSpec({
+  say,
+  compiled,
+  dataset,
+  failed,
+  streamFields,
+}: MockSession): MockSpec {
   /** `validate` against the fields of the data the spec reads. */
   const check = (checked: string): DiagnosticInfo[] => {
+    if (streamSource(checked) !== null) {
+      // Without rows there are no fields to miss.
+      const fields = streamFields(checked);
+      return validate(checked, fields ?? []).filter(
+        (d) => fields !== null || d.code !== "SNR-SPEC-070",
+      );
+    }
     const id = datasetOf(checked);
     const open = id === null ? null : dataset(id);
     return validate(
@@ -556,29 +576,35 @@ export function mockSpec({ say, compiled, dataset }: MockSession): MockSpec {
         if (notice !== "") say(notice);
       }
       const ok = !diagnostics.some((d) => d.severity === "error");
-      if (ok) compiled(text);
+      // A stream spec is checked against the rows received; it loads nothing, ends no
+      // listening, and has no Score before the first row ("Listen live").
+      const stream = streamSource(text) !== null;
+      const checkedOnly = stream && streamFields(text) === null;
+      if (ok && !stream) compiled(text);
+      if (!ok && !stream) failed();
       return {
         reply: "compile" as const,
         ok,
         diagnostics,
         counts: counts(diagnostics),
-        score: ok
-          ? {
-              durationS: COMPILED_S,
-              mode: "analysis",
-              specHash: "mock",
-              scoreHash: "mock",
-              tracks: [
-                {
-                  id: "temperature",
-                  instrument: "sine",
-                  events: 125,
-                  estimated: 0,
-                },
-              ],
-              engines: {},
-            }
-          : null,
+        score:
+          ok && !checkedOnly
+            ? {
+                durationS: COMPILED_S,
+                mode: "analysis",
+                specHash: "mock",
+                scoreHash: "mock",
+                tracks: [
+                  {
+                    id: "temperature",
+                    instrument: "sine",
+                    events: 125,
+                    estimated: 0,
+                  },
+                ],
+                engines: {},
+              }
+            : null,
       };
     },
     history_undo: () => {
@@ -619,6 +645,13 @@ export function mockSpec({ say, compiled, dataset }: MockSession): MockSpec {
   return {
     handlers,
     text: () => text,
+    set: (next) => {
+      if (next === text) return { text, undoToken: null };
+      done.push({ label: "Set spec", before: text, after: next });
+      undone.length = 0;
+      text = next;
+      return { text, undoToken: ++token };
+    },
     load: (next) => {
       text = next;
       done.length = 0;

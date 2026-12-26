@@ -4,29 +4,32 @@
 //! The transports' readers. Each `open` connects (or binds), each `read` waits at most
 //! [`READ_TIMEOUT`], so a stop request is honoured quickly.
 
-use std::fs::File;
-use std::io::{BufRead as _, BufReader, Seek as _, SeekFrom};
-use std::path::PathBuf;
 use std::time::Duration;
 
-use serde_json::{Map, Value};
-
 use crate::StreamError;
-use crate::connection::Reader;
-use crate::decode;
+use crate::connection::{Options, Reader};
+#[cfg(feature = "serial")]
+use crate::decode::{MAX_MESSAGE, Received};
 use crate::endpoint::Endpoint;
+use crate::tail::Tail;
 
 /// The longest a read waits before the thread checks for a stop request.
 pub(crate) const READ_TIMEOUT: Duration = Duration::from_millis(100);
 
 /// The reader for `endpoint`. Nothing connects until the thread calls `open`.
-pub(crate) fn open(endpoint: &Endpoint) -> Result<Box<dyn Reader>, StreamError> {
+pub(crate) fn open(endpoint: &Endpoint, options: &Options) -> Result<Box<dyn Reader>, StreamError> {
     match endpoint {
-        Endpoint::Tail { path } => Ok(Box::new(Tail {
-            path: path.clone(),
-            reader: None,
-            position: None,
-        })),
+        Endpoint::Tail { path } => Ok(Box::new(Tail::new(
+            path.clone(),
+            options.csv.clone(),
+            options.schema.as_ref().map(|schema| {
+                schema
+                    .fields()
+                    .iter()
+                    .map(|(name, kind, _)| (name.clone(), *kind))
+                    .collect()
+            }),
+        ))),
         #[cfg(feature = "websocket")]
         Endpoint::WebSocket { url } => Ok(Box::new(websocket::WebSocket::new(url.clone()))),
         #[cfg(feature = "osc")]
@@ -42,67 +45,18 @@ pub(crate) fn open(endpoint: &Endpoint) -> Result<Box<dyn Reader>, StreamError> 
 
 /// Splits complete lines off `pending` and decodes each; a partial line stays.
 #[cfg(feature = "serial")]
-fn lines(pending: &mut Vec<u8>, out: &mut Vec<Map<String, Value>>) {
+fn lines(pending: &mut Vec<u8>, out: &mut Received) {
     while let Some(end) = pending.iter().position(|b| *b == b'\n') {
         let line: Vec<u8> = pending.drain(..=end).collect();
-        if let Ok(text) = std::str::from_utf8(&line)
-            && let Ok(object) = decode::line(text)
-        {
-            out.push(object);
+        match std::str::from_utf8(&line) {
+            Ok(text) if text.trim().is_empty() => {}
+            Ok(text) => out.push_line(text),
+            Err(_) => out.unreadable += 1,
         }
     }
-    if pending.len() > decode::MAX_MESSAGE {
+    if pending.len() > MAX_MESSAGE {
         pending.clear(); // an endless line: drop it
-    }
-}
-
-/// Lines appended to a file, from the end it had when the stream started.
-struct Tail {
-    path: PathBuf,
-    reader: Option<BufReader<File>>,
-    position: Option<u64>,
-}
-
-impl Reader for Tail {
-    fn open(&mut self) -> Result<(), String> {
-        let mut file = File::open(&self.path).map_err(|err| err.to_string())?;
-        let end = file.seek(SeekFrom::End(0)).map_err(|err| err.to_string())?;
-        // Resume where we were, unless the file was truncated or replaced by a shorter one.
-        let start = self.position.filter(|p| *p <= end).unwrap_or(end);
-        file.seek(SeekFrom::Start(start))
-            .map_err(|err| err.to_string())?;
-        self.position = Some(start);
-        self.reader = Some(BufReader::new(file));
-        Ok(())
-    }
-
-    fn read(&mut self) -> Result<Vec<Map<String, Value>>, String> {
-        let reader = self.reader.as_mut().ok_or("the file is not open")?;
-        let mut out = Vec::new();
-        let mut line = String::new();
-        loop {
-            line.clear();
-            let read = reader.read_line(&mut line).map_err(|err| err.to_string())?;
-            if read == 0 || !line.ends_with('\n') {
-                // At the end, or a partial line: go back to its start and wait.
-                if read > 0 {
-                    reader
-                        .seek_relative(-i64::try_from(read).unwrap_or(0))
-                        .map_err(|err| err.to_string())?;
-                }
-                break;
-            }
-            if let Some(p) = self.position.as_mut() {
-                *p += read as u64;
-            }
-            if let Ok(object) = decode::line(&line) {
-                out.push(object);
-            }
-        }
-        if out.is_empty() {
-            std::thread::sleep(READ_TIMEOUT);
-        }
-        Ok(out)
+        out.unreadable += 1;
     }
 }
 
@@ -110,13 +64,12 @@ impl Reader for Tail {
 mod websocket {
     use std::net::TcpStream;
 
-    use serde_json::{Map, Value};
     use tungstenite::stream::MaybeTlsStream;
     use tungstenite::{Message, WebSocket as Socket};
 
     use super::READ_TIMEOUT;
     use crate::connection::Reader;
-    use crate::decode;
+    use crate::decode::{self, Received};
 
     pub(super) struct WebSocket {
         url: String,
@@ -143,7 +96,7 @@ mod websocket {
             Ok(())
         }
 
-        fn read(&mut self) -> Result<Vec<Map<String, Value>>, String> {
+        fn read(&mut self) -> Result<Received, String> {
             let socket = self.socket.as_mut().ok_or("not connected")?;
             let mut out = Vec::new();
             match socket.read() {
@@ -170,7 +123,7 @@ mod websocket {
                 }
                 Err(err) => return Err(err.to_string()),
             }
-            Ok(out)
+            Ok(Received::from(out))
         }
     }
 }
@@ -179,11 +132,9 @@ mod websocket {
 mod osc {
     use std::net::UdpSocket;
 
-    use serde_json::{Map, Value};
-
     use super::READ_TIMEOUT;
     use crate::connection::Reader;
-    use crate::decode;
+    use crate::decode::{self, Received};
 
     pub(super) struct Osc {
         port: u16,
@@ -213,13 +164,14 @@ mod osc {
             Ok(())
         }
 
-        fn read(&mut self) -> Result<Vec<Map<String, Value>>, String> {
+        fn read(&mut self) -> Result<Received, String> {
             let socket = self.socket.as_ref().ok_or("not listening")?;
             match socket.recv(&mut self.buffer) {
                 Ok(n) => Ok(self
                     .buffer
                     .get(..n)
                     .and_then(|packet| decode::osc(packet).ok())
+                    .map(Received::from)
                     .unwrap_or_default()),
                 Err(err)
                     if matches!(
@@ -227,7 +179,7 @@ mod osc {
                         std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
                     ) =>
                 {
-                    Ok(Vec::new())
+                    Ok(Received::default())
                 }
                 Err(err) => Err(err.to_string()),
             }
@@ -239,10 +191,9 @@ mod osc {
 mod serial {
     use std::io::Read as _;
 
-    use serde_json::{Map, Value};
-
     use super::{READ_TIMEOUT, lines};
     use crate::connection::Reader;
+    use crate::decode::Received;
 
     pub(super) struct Serial {
         port: String,
@@ -273,10 +224,10 @@ mod serial {
             Ok(())
         }
 
-        fn read(&mut self) -> Result<Vec<Map<String, Value>>, String> {
+        fn read(&mut self) -> Result<Received, String> {
             let handle = self.handle.as_mut().ok_or("the port is not open")?;
             let mut chunk = [0_u8; 4096];
-            let mut out = Vec::new();
+            let mut out = Received::default();
             match handle.read(&mut chunk) {
                 Ok(0) => return Err("the port closed".to_owned()),
                 Ok(n) => {
@@ -295,11 +246,10 @@ mod serial {
 #[cfg(feature = "mqtt")]
 mod mqtt {
     use rumqttc::{Client, Connection, Event, MqttOptions, Packet, QoS};
-    use serde_json::{Map, Value};
 
     use super::READ_TIMEOUT;
     use crate::connection::Reader;
-    use crate::decode;
+    use crate::decode::{self, Received};
 
     pub(super) struct Mqtt {
         url: String,
@@ -345,15 +295,15 @@ mod mqtt {
             Ok(())
         }
 
-        fn read(&mut self) -> Result<Vec<Map<String, Value>>, String> {
+        fn read(&mut self) -> Result<Received, String> {
             let (_, connection) = self.session.as_mut().ok_or("not connected")?;
             match connection.recv_timeout(READ_TIMEOUT) {
                 Ok(Ok(Event::Incoming(Packet::Publish(publish)))) => {
                     Ok(decode::json_object(&publish.payload)
-                        .map(|object| vec![object])
+                        .map(|object| Received::from(vec![object]))
                         .unwrap_or_default())
                 }
-                Ok(Ok(_)) | Err(_) => Ok(Vec::new()),
+                Ok(Ok(_)) | Err(_) => Ok(Received::default()),
                 Ok(Err(err)) => Err(err.to_string()),
             }
         }

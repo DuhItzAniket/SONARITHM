@@ -42,40 +42,68 @@ import { brailleOn, speechOn, visualOn } from "../explorer/effective.ts";
 import { ExplorerCommands } from "../explorer/ExplorerCommands.tsx";
 import { FunctionCommands } from "../function/FunctionCommands.tsx";
 import { FunctionInspector } from "../function/FunctionInspector.tsx";
+import { explorerX } from "../plot/calendar.ts";
 import { DatasetPlot } from "../plot/DatasetPlot.tsx";
 import { useCursor } from "../cursor/useCursor.ts";
 import { StreamConnectDialog } from "../streams/StreamConnectDialog.tsx";
-import { StreamsPanel } from "../streams/StreamsPanel.tsx";
+import { ListenCommands } from "../streams/ListenCommands.tsx";
+import { LiveNote } from "../streams/LiveNote.tsx";
+import { newStream, streamRead } from "../streams/model.ts";
+import { listenButtonId, StreamsPanel } from "../streams/StreamsPanel.tsx";
+import { useListening } from "../streams/useListening.ts";
+import { useLiveNotice } from "../streams/useLiveNotice.ts";
 import { useStreams } from "../streams/useStreams.ts";
 import { DatasetTable } from "../table/DatasetTable.tsx";
 import { Inspector } from "../inspector/Inspector.tsx";
 import { ExportDialog } from "../export/ExportDialog.tsx";
 import { OpenFileDialog } from "../open/OpenFileDialog.tsx";
 import { dropped, fileName, isImage, isProject } from "../open/model.ts";
-import { EditorBridge, SpecContext, useSpecText } from "../spec/context.ts";
+import {
+  EditorBridge,
+  SpecContext,
+  useScores,
+  useSpecPatches,
+  useSpecText,
+} from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
 import {
+  datasetRead,
   readsDataset,
   recompileSpeech,
   specRecompiler,
 } from "../spec/recompile.ts";
 import { SpecStore } from "../spec/store.ts";
+import {
+  SettingsNoticeList,
+  useSettingsNotices,
+} from "../settings/SettingsNoticeList.tsx";
 import { showTheme } from "./theme.ts";
 import { DiscardDialog } from "../project/DiscardDialog.tsx";
 import { FileMenu } from "../project/FileMenu.tsx";
 import { nothingYet } from "../quick/model.ts";
 import { QuickSpecDialog } from "../quick/QuickSpecDialog.tsx";
 import { exploreReason, nextStep, playReason } from "../quick/speech.ts";
-import { keepFocusOn } from "../project/focus.ts";
+import {
+  focusAfterDialog,
+  focusIfLost,
+  keepFocusOn,
+} from "../project/focus.ts";
 import { recentEntries, unavailable } from "../project/model.ts";
 import { PickDialog } from "../project/PickDialog.tsx";
 import { ProjectPanel } from "../project/ProjectPanel.tsx";
+import {
+  CloseDataDialog,
+  OpenDataList,
+  showButtonId,
+} from "../project/OpenData.tsx";
 import { ProjectPrompts } from "../project/ProjectPrompts.tsx";
 import { RelinkDialog, useRelink } from "../project/Relink.tsx";
+import { useOpenData } from "../project/useOpenData.ts";
 import { useProject } from "../project/useProject.ts";
 import { PointsView } from "../points/PointsView.tsx";
 import { SUMMARY_CODE } from "../points/model.ts";
+import { usePlayheadClock } from "../transport/playhead.ts";
 import { useTransport } from "../transport/useTransport.ts";
 import styles from "./App.module.css";
 import { ChunkBoundary } from "./ChunkBoundary.tsx";
@@ -125,6 +153,8 @@ export function App({
   const client = start.state === "ready" ? start.client : null;
   // Every UI-side announcement goes through `announcer`, which also logs it (A11Y-24).
   const { log, announcer } = useAnnouncementFeed(client, route);
+  // What happened to the settings, said and kept in view (ADR-0017 "Settings notices").
+  const settingsNotices = useSettingsNotices(client, announcer);
   const [gpuFallback] = useState(() => startFacts().gpuFallback);
   // Said once the app is ready, and shown in the Status region: the GPU setting applies
   // after a full restart (B04-T02).
@@ -146,6 +176,7 @@ export function App({
     return stops.current === before;
   }, []);
   const transportView = useTransport(client, beforePlay);
+  const playhead = usePlayheadClock(client, transportView.state);
   const registry = useCommands();
   useKeymap(registry);
   // The user's keys and the single-key switch (B03-T09; keyboard §13).
@@ -168,10 +199,13 @@ export function App({
   // earcons and self-voicing, through the app core's `stop_all` (B01-T08).
   useCommand("transport.stopAll", () => {
     stops.current += 1;
-    void client?.call({ command: "stop_all" }).catch(() => undefined);
+    void client
+      ?.call({ command: "stop_all" })
+      .then(transportView.take)
+      .catch(() => undefined);
   });
-  // The dataset the Table tab shows: the first open one, until the project tree chooses
-  // (B03). Rust owns the list (09 §3).
+  // The dataset the workspace shows: the first open one at the start, then the one opened
+  // last or chosen in the Project region (F-300). Rust owns the list (09 §3).
   const [dataset, setDataset] = useState<DatasetSummary | null>(null);
   // Counts the projects the session has held (B05-T09): what follows the project is read
   // again at a new one.
@@ -346,7 +380,26 @@ export function App({
   }, [monitoring]);
   // What stands between the data shown and its sound: Play and the explorer say it.
   const specText = useSpecText(spec?.store ?? null);
-  const nothing = nothingYet(dataset, specText, transportView.state?.loaded);
+  // What is heard, by name: when it changes, the plot's playhead asks again which x value
+  // plays when (B04-T04).
+  const scores = useScores(spec?.store ?? null);
+  const heard = JSON.stringify([
+    scores,
+    transportView.state?.loaded ?? false,
+    transportView.state?.live ?? false,
+    transportView.state?.excludedTracks ?? [],
+  ]);
+  const nothing = nothingYet(
+    dataset,
+    specText,
+    transportView.state?.loaded,
+    monitoring,
+  );
+  // What the explorer's x values are, so that a date is typed as a date.
+  const explored = useMemo(
+    () => explorerX(specText, dataset?.fields ?? []),
+    [specText, dataset],
+  );
   // A key the explorer cannot act on yet says why, with speech off too; the next press
   // replaces it.
   const exploreRefused = (error: unknown) => {
@@ -480,6 +533,62 @@ export function App({
     },
   });
   const { flow, recent } = project;
+  // Every open dataset (F-300): the Project region lists them, and a save names them.
+  const openData = useOpenData({
+    client,
+    announcer,
+    project: project.project,
+    session,
+    saved: project.saved,
+    specText,
+    shown: dataset,
+    onClosed: (id, next) => {
+      // A compile that waits for corrections would read data that is gone.
+      if (readsDataset(specText, id)) recompiler.current?.cancel();
+      setDataset((shown) => (shown?.id === id ? next : shown));
+    },
+  });
+  // Nothing is loaded after listening has ended, nor after Undo has brought back the spec
+  // that a live setup replaced. The spec is compiled once then, if its data is open, so
+  // that Play works again.
+  const compileIfSilent = () => {
+    const text = spec?.store.snapshot().text ?? null;
+    const state = playback.current;
+    const read = datasetRead(text);
+    if (
+      text !== null &&
+      streamRead(text) === null &&
+      state?.loaded === false &&
+      !state.live &&
+      !leaving.current &&
+      (read === null || openData.datasets.some(({ id }) => id === read))
+    ) {
+      recompiler.current?.request("change");
+    }
+  };
+  const silent = useRef(compileIfSilent);
+  useEffect(() => {
+    silent.current = compileIfSilent;
+  });
+  // The live sound does not follow the spec: said once for each time of listening, at the
+  // first change in the Inspector or of the mode. Undo and Apply say it themselves.
+  const patches = useSpecPatches(spec?.store ?? null);
+  const heardPatches = useRef<number | null>(null);
+  useEffect(() => {
+    if (!monitoring) {
+      heardPatches.current = null;
+    } else if (heardPatches.current === null) {
+      heardPatches.current = patches;
+    } else if (heardPatches.current >= 0 && patches > heardPatches.current) {
+      heardPatches.current = -1;
+      announcer.announce({ text: t.format("ui-live-edit"), assertive: false });
+    }
+  }, [monitoring, patches, announcer, t]);
+  const wasMonitoring = useRef(false);
+  useEffect(() => {
+    if (wasMonitoring.current && !monitoring) silent.current();
+    wasMonitoring.current = monitoring;
+  }, [monitoring]);
   const [discarding, setDiscarding] = useState(false);
   useCommand("file.new", () => {
     void flow?.create();
@@ -589,7 +698,23 @@ export function App({
     setNextLowest((n) => n + 1);
   });
   // Live streams (B06-T06): the connect dialog asks before anything opens (ADR-0012).
-  const streams = useStreams(client);
+  const streams = useStreams(client, specText);
+  const [statusTab, setStatusTab] = useState<Key>("announcements");
+  const liveNotices = useLiveNotice({ client, announcer, live: monitoring });
+  const listening = useListening({
+    client,
+    announcer,
+    transport: transportView,
+    store: spec?.store ?? null,
+    beforePlay,
+    dropCompile: () => recompiler.current?.drop() ?? (() => undefined),
+    onRestored: () => {
+      silent.current();
+    },
+    starting: liveNotices.starting,
+  });
+  const listenButton = (id: string) => () =>
+    document.getElementById(listenButtonId(id));
   const [connectOpen, setConnectOpen] = useState(false);
   useCommand("stream.connect", () => {
     setConnectOpen(true);
@@ -643,12 +768,18 @@ export function App({
               <TransportBar
                 transport={transportView}
                 nothing={
-                  nothing === null || nothing === "other-data"
+                  nothing === null ||
+                  nothing === "other-data" ||
+                  nothing === "live"
                     ? null
                     : playReason(t, nothing)
                 }
                 announcer={announcer}
                 playRef={playButton}
+                onLiveStopped={(id) => {
+                  setStatusTab("streams");
+                  focusIfLost(() => listenButton(id)() ?? playButton.current);
+                }}
               />
             </div>
           </>
@@ -666,6 +797,21 @@ export function App({
             }}
             onRelink={relinking.start}
           >
+            <OpenDataList
+              datasets={openData.datasets}
+              labels={openData.labels}
+              shown={dataset?.id ?? null}
+              onShow={setDataset}
+              onClose={(id) => {
+                openData.close(id, (next) => {
+                  focusIfLost(() =>
+                    next === null
+                      ? projectHeading.current
+                      : document.getElementById(showButtonId(next.id)),
+                  );
+                });
+              }}
+            />
             {dataset === null && (
               <p className={styles.status}>{t.format("ui-workspace-empty")}</p>
             )}
@@ -673,7 +819,10 @@ export function App({
         }
         workspace={
           <Tabs
-            selectedKey={workspaceTab}
+            // The Points tab goes when data that is not from a chart is shown.
+            selectedKey={
+              workspaceTab === "points" && !isChart ? "plot" : workspaceTab
+            }
             onSelectionChange={setWorkspaceTab}
             // The editor scrolls, not the workspace, so the tabs stay in view (F-236).
             fill={workspaceTab === "spec"}
@@ -685,6 +834,7 @@ export function App({
               {isChart && <Tab id="points">{t.format("ui-tab-points")}</Tab>}
             </TabList>
             <TabPanel id="plot">
+              <LiveNote live={monitoring} name={dataset?.name ?? null} />
               {client !== null && dataset !== null ? (
                 <>
                   <Explorer
@@ -692,6 +842,7 @@ export function App({
                     dataset={dataset}
                     cursor={cursor}
                     surface={explorer}
+                    x={explored}
                     nothing={
                       nothing === null
                         ? null
@@ -714,6 +865,8 @@ export function App({
                     cursor={cursor}
                     highlight={visual}
                     announcer={announcer}
+                    playhead={playhead}
+                    heard={heard}
                   />
                 </>
               ) : (
@@ -721,6 +874,7 @@ export function App({
               )}
             </TabPanel>
             <TabPanel id="table">
+              <LiveNote live={monitoring} name={dataset?.name ?? null} />
               {client !== null && dataset !== null ? (
                 <DatasetTable
                   client={client}
@@ -760,6 +914,7 @@ export function App({
             </TabPanel>
             {isChart && client !== null && dataset !== null && (
               <TabPanel id="points">
+                <LiveNote live={monitoring} name={dataset.name} />
                 <PointsView
                   // A new dataset is a new view: nothing of the last one's points remains.
                   key={dataset.id}
@@ -797,10 +952,14 @@ export function App({
           <>
             <CursorReadout cursor={cursor} />
             <ModeStatus className={styles.status ?? ""} />
+            <SettingsNoticeList
+              notices={settingsNotices.shown}
+              onDismiss={settingsNotices.dismiss}
+            />
             {gpuFallback && (
               <p className={styles.status}>{t.format("ui-gpu-fallback")}</p>
             )}
-            <Tabs>
+            <Tabs selectedKey={statusTab} onSelectionChange={setStatusTab}>
               <TabList label={t.format("ui-region-status")}>
                 <Tab id="announcements">{t.format("ui-tab-announcements")}</Tab>
                 <Tab id="diagnostics">{t.format("ui-tab-diagnostics")}</Tab>
@@ -831,6 +990,9 @@ export function App({
                 <StreamsPanel
                   client={client}
                   streams={streams.streams}
+                  transport={transportView.state}
+                  notice={liveNotices.notice}
+                  onListen={listening.toggle}
                   onChange={streams.set}
                   announcer={announcer}
                 />
@@ -845,8 +1007,14 @@ export function App({
         onEffective={showEffective}
         onQueryMenu={openQueryMenu}
         onRefused={exploreRefused}
+        x={explored}
       />
-      <SpecCommands announcer={announcer} showSpec={showSpec} />
+      <SpecCommands
+        announcer={announcer}
+        showSpec={showSpec}
+        live={monitoring}
+        onStepped={compileIfSilent}
+      />
       <ModeCommands announcer={announcer} />
       <FunctionCommands
         client={client}
@@ -864,6 +1032,8 @@ export function App({
       />
       <QuickSpecDialog
         dataset={dataset}
+        client={client}
+        listening={monitoring}
         announcer={announcer}
         isOpen={quickOpen}
         onClose={() => {
@@ -885,7 +1055,28 @@ export function App({
         client={client}
         isOpen={connectOpen}
         onOpenChange={setConnectOpen}
-        onConnected={streams.set}
+        onConnected={(next) => {
+          // What to do next with a new stream: its "Listen live" has the focus.
+          const added = newStream(streams.streams, next);
+          streams.set(next);
+          if (added === null) return;
+          setStatusTab("streams");
+          focusAfterDialog(listenButton(added.id));
+        }}
+      />
+      <ListenCommands
+        client={client}
+        announcer={announcer}
+        streams={streams.streams}
+        heard={transportView.state?.liveStream ?? null}
+        listening={listening}
+        connect={() => {
+          setConnectOpen(true);
+        }}
+        showStreams={(id) => {
+          setStatusTab("streams");
+          focusAfterDialog(listenButton(id));
+        }}
       />
       <OpenFileDialog
         isOpen={openFileOpen}
@@ -936,6 +1127,13 @@ export function App({
         flow={flow}
         project={project.project}
         prompt={project.prompt}
+        saved={project.saved}
+        data={openData}
+      />
+      {/* Over a save dialog, that one shows the question. */}
+      <CloseDataDialog
+        question={project.prompt === null ? openData.question : null}
+        onAnswer={openData.answer}
       />
       <Preferences
         client={client}

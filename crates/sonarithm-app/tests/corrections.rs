@@ -262,3 +262,104 @@ fn data_files_have_no_corrections() {
         .unwrap_err();
     assert_eq!(err.code, "SNR-APP-086");
 }
+
+/// A spec over the chart `d1`, told from others by its name.
+fn spec(name: &str) -> String {
+    json!({
+        "specVersion": "0.3",
+        "name": name,
+        "data": { "source": { "kind": "dataset", "id": "d1" } },
+        "template": { "id": "chart-line" }
+    })
+    .to_string()
+}
+
+/// F-303: closing a chart takes its edits out of the history, and every other undo and redo
+/// still gives the right state.
+#[test]
+fn f_303_a_closed_charts_edits_leave_the_history_and_the_others_stay_right() {
+    let mut h = Harness::new("corr-close");
+    let chart = h.open_chart();
+    // A second chart, whose correction must stay.
+    let other = h.dir.path().join("snow.json");
+    std::fs::copy(chart, &other).unwrap();
+    let opened = h.ok(&json!({ "command": "dataset_open", "args": { "path": other } }));
+    assert_eq!(opened["id"], "d2");
+    let set = |h: &mut Harness, name: &str| {
+        h.ok(&json!({ "command": "spec_set", "args": { "text": spec(name) } }));
+    };
+    set(&mut h, "first");
+    h.apply(&move_north_jan("e1", 100.0));
+    h.ok(
+        &json!({ "command": "corrections_apply", "args": { "dataset": "d2", "label": "Correct snow",
+            "patch": [{ "op": "add", "path": "/edits/-", "value": move_north_jan("e1", 50.0) }] } }),
+    );
+    set(&mut h, "second");
+    h.ok(&json!({ "command": "dataset_close", "args": { "id": "d1" } }));
+
+    let undo = json!({ "command": "history_undo" });
+    let redo = json!({ "command": "history_redo" });
+    let step = h.ok(&undo);
+    assert_eq!(step["spec"]["text"], spec("first"), "{step}");
+    let step = h.ok(&undo);
+    // Not the closed chart's edit, which could restore nothing.
+    assert_eq!(step["label"], "Correct snow", "{step}");
+    assert_eq!(step["corrections"]["dataset"], "d2");
+    assert_eq!(step["corrections"]["edits"], 0);
+    let step = h.ok(&undo);
+    assert_eq!(step["spec"]["text"], Value::Null, "{step}");
+    assert_eq!(step["canUndo"], false);
+    assert_eq!(h.ok(&redo)["spec"]["text"], spec("first"));
+    assert_eq!(h.ok(&redo)["corrections"]["edits"], 1);
+    let step = h.ok(&redo);
+    assert_eq!(step["spec"]["text"], spec("second"));
+    assert_eq!(step["canRedo"], false);
+}
+
+/// F-303: spec edit, correction, spec edit, close; then Undo twice and Redo twice. A
+/// correction that was undone before the close cannot be redone after it.
+#[test]
+fn f_303_undo_and_redo_step_over_a_closed_chart() {
+    let mut h = Harness::new("corr-close-one");
+    h.open_chart();
+    let undo = json!({ "command": "history_undo" });
+    let redo = json!({ "command": "history_redo" });
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec("first") } }));
+    h.apply(&move_north_jan("e1", 100.0));
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec("second") } }));
+    h.apply(
+        &json!({ "op": "delete", "id": "e2", "series": "south", "point": 1,
+        "was": { "x": "Feb" }, "before": { "class": "exact" } }),
+    );
+    assert_eq!(h.ok(&undo)["corrections"]["edits"], 1);
+    h.ok(&json!({ "command": "dataset_close", "args": { "id": "d1" } }));
+    assert_eq!(h.ok(&redo)["token"], Value::Null, "nothing to redo");
+    assert_eq!(h.ok(&undo)["spec"]["text"], spec("first"));
+    assert_eq!(h.ok(&undo)["spec"]["text"], Value::Null);
+    assert_eq!(h.ok(&undo)["token"], Value::Null, "nothing to undo");
+    assert_eq!(h.ok(&redo)["spec"]["text"], spec("first"));
+    assert_eq!(h.ok(&redo)["spec"]["text"], spec("second"));
+}
+
+/// F-303: a chart that came with a project leaves nothing in it once closed and saved.
+#[test]
+fn f_303_a_closed_charts_corrections_leave_the_project_file() {
+    const MEMBER: &str = "annotations/corrections-d1.json";
+    let held = |path: &Path| {
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        archive.by_name(MEMBER).is_ok()
+    };
+    let mut h = Harness::new("corr-close-project");
+    h.open_chart();
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec("first") } }));
+    h.apply(&move_north_jan("e1", 100.0));
+    let project = h.dir.path().join("rain.sonarithm");
+    h.ok(&json!({ "command": "project_save_as", "args": { "path": project, "embedData": true } }));
+    assert!(held(&project));
+    let mut again = Harness::new("corr-close-reopen");
+    again.ok(&json!({ "command": "project_open", "args": { "path": project } }));
+    again.ok(&json!({ "command": "dataset_close", "args": { "id": "d1" } }));
+    assert!(held(&project), "closing alone writes nothing");
+    again.ok(&json!({ "command": "project_save" }));
+    assert!(!held(&project));
+}

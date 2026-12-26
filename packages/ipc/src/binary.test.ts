@@ -78,7 +78,7 @@ void test("an unknown data type or header version is refused with SNR-APP-050", 
       error instanceof BinaryViewError && error.code === "SNR-APP-050",
   );
   const newer = new Uint8Array(sampleBuffer());
-  newer[BINARY.offset.version] = 2;
+  newer[BINARY.offset.version] = BINARY.headerVersion + 1;
   assert.throws(() => readView(newer.buffer), BinaryViewError);
 });
 

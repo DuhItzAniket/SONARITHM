@@ -20,8 +20,8 @@ Owner: `sonarithm-app`.
 | `SNR-APP-007` | error | The playback control thread is not responding | Restart SONARITHM. If it happens again, report it with the log file. | — |
 | `SNR-APP-008` | error | The compile failed | Check the spec and its data source, then compile again. If it happens again, report it with the spec. | — |
 | `SNR-APP-009` | error | Invalid IPC request | Send a request generated from the protocol types: {"command": "<name>", "args": {...}}. | — |
-| `SNR-APP-010` | error | Settings could not be saved | Check that the settings folder is writable and the disk is not full. The previous settings stay in place. | — |
-| `SNR-APP-011` | warning | Settings were recovered | The settings file could not be read, so the last good copy or the defaults are in use. Saving settings writes a new file. | — |
+| `SNR-APP-010` | error | Settings could not be saved | Check that the settings folder is writable and the disk is not full. The file stays as it was. | — |
+| `SNR-APP-011` | warning | Settings were recovered | The settings file could not be used, so the last good copy or the default settings are in use. A damaged file is kept beside it as settings.damaged.json before it is replaced; a file that could not be read is left as it is. | — |
 | `SNR-APP-012` | warning | Settings come from a newer version | This version uses its defaults and does not overwrite the newer file. Update SONARITHM to use those settings. | — |
 | `SNR-APP-013` | error | Invalid setting | The sonification volume is −60 to 0 dB, and a buffer size is 16 to 8192 frames. | A11Y-15 |
 | `SNR-APP-020` | error | No job has this ID | export_render returns the job's ID; job_list lists the jobs of this session. | — |
@@ -64,6 +64,7 @@ Owner: `sonarithm-app`.
 | `SNR-APP-099` | warning | A SoundFont is not played until the project is saved | Save the project: a relative instrument path is read from the project's folder. Until then the track plays the mallet. | — |
 | `SNR-APP-100` | warning | An instrument could not be prepared | Check that the file is there and is a SoundFont the message does not refuse. Until then its tracks play the mallet. | — |
 | `SNR-APP-101` | error | Choose how the project stores its data | The project has data that was never saved with it. Choose whether to copy the data into the project file or to link to the data files, then save again. Nothing was written. | — |
+| `SNR-APP-102` | error | Not available while listening live | Stop listening to the live stream first. | — |
 
 ## SNR-COMP
 
@@ -129,6 +130,7 @@ Owner: `sonarithm-data`.
 | `SNR-DATA-035` | warning | Some values do not fit the field type and became missing | Fix the values the message points to, or declare the field's type in `data.fields`. | — |
 | `SNR-DATA-036` | warning | Dates could be day-first or month-first, so they stayed text | Set `dateFormat` in the source options, for example `%d/%m/%Y`. | — |
 | `SNR-DATA-037` | info | A unit was read from the values or the field name | Declare the unit in `data.fields` if it is wrong. | — |
+| `SNR-DATA-038` | warning | Numbers such as 1,234 could be 1234 or 1.234, so they stayed text | Set `decimalComma` in the source options: `true` if the comma is a decimal sign, `false` if it separates thousands. Or write the numbers without it. | — |
 | `SNR-DATA-040` | warning | A field metadata value cannot be read and was ignored | Fix the `snr.*` value in the file (03 §3 lists the allowed values) or declare the field in the spec's `data.fields`. | — |
 | `SNR-DATA-041` | error | The provenance columns are invalid | Write `__snr_prov` as class names (exact, vector, cv_estimate, ml_estimate, cloud_estimate, user_edited, derived, synthetic) and `__snr_conf` as numbers from 0 to 1 (03 §4). | — |
 | `SNR-DATA-050` | error | Unknown field | Name a field of the table; field names are case-sensitive. | — |
@@ -370,6 +372,7 @@ Owner: `sonarithm-spec`.
 | `SNR-SPEC-046` | error | A lint suppression has no reason | Say why the rule does not apply in `reason`; the lint reports it whenever it would have warned. | — |
 | `SNR-SPEC-047` | warning | Unknown experimental switch | This SONARITHM does not know the switch, so it has no effect. Check its spelling, or use the version that introduced it. | — |
 | `SNR-SPEC-048` | warning | An alarm that can never sound | Add the detector to `analysis.detect`, or remove the alarm. | SDR-35 |
+| `SNR-SPEC-049` | warning | A live spec has no window | Write `data.source.window` to choose how much of the stream each compile covers. | — |
 | `SNR-SPEC-050` | error | Invalid pace | Use a positive, finite pace with exactly one of `pointsPerSecond`, `duration` or `secondsPerUnit`. | — |
 | `SNR-SPEC-051` | error | Invalid data source parameters | Fix the source parameters the message names (RFC-0001 §4). | — |
 | `SNR-SPEC-052` | warning | Absolute path in the spec | Use a path relative to the spec, so the spec carries no user paths and stays portable. | — |

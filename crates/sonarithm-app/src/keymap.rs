@@ -36,6 +36,25 @@ pub fn first_reserved(keymap: &BTreeMap<String, String>) -> Option<(&str, &str)>
     })
 }
 
+/// Every command whose entry has a reserved chord, in order.
+#[must_use]
+pub fn reserved_commands(keymap: &BTreeMap<String, String>) -> Vec<String> {
+    keymap
+        .iter()
+        .filter(|(command, keys)| reserved_chord(command, keys).is_some())
+        .map(|(command, _)| command.clone())
+        .collect()
+}
+
+/// Removes every entry with a reserved chord and returns their commands, in order.
+pub(crate) fn remove_reserved(keymap: &mut BTreeMap<String, String>) -> Vec<String> {
+    let refused = reserved_commands(keymap);
+    for command in &refused {
+        keymap.remove(command);
+    }
+    refused
+}
+
 fn is_reserved(command: &str, chord: &str) -> bool {
     let mut parts: Vec<&str> = chord.split('+').collect();
     let Some(key) = parts.pop() else {

@@ -56,6 +56,7 @@ This table lists CI jobs. The authoritative list of test types per phase is [tes
 | `semver` | ubuntu | `cargo semver-checks` on published library crates (needs a published baseline) | A07 |
 | `python` | ubuntu, windows, macos | Build the wheel with maturin, install it, run the pytest smoke suite | A07 |
 | `frontend` | ubuntu, windows, macos | `pnpm install --frozen-lockfile`, lint, typecheck, Vitest browser-mode tests, Storybook axe checks and Playwright with Tauri IPC mocking (both from B02) | B01 |
+| `frontend-browser` | ubuntu, 4 shards | The browser tests in the pinned Playwright image ([testing strategy §12](testing-strategy.md)). Playwright's `--shard=N/4` puts each E2E test in exactly one shard, by test count: today shard 1 is Chromium, 2 Chromium and WebKit, 3 WebKit and Firefox, and 4 Firefox. Shard 1 also runs the `packages/ui` tests. A failed shard uploads `e2e-test-results-N`. When the longest shard nears 20 minutes, extend the `shard` list; the total follows from it | B02 (split 2026-12-26, fourth shard 2026-12-27) |
 | `licenses-npm` | ubuntu | `pnpm -r licenses list --json` (and `--prod` for the shipped packages) checked by `.github/scripts/npm_licences.py` against the allowlist, with the development-only licences only for packages that do not ship ([supply chain](supply-chain-and-licensing.md#npm-licence-checking)). Runs whenever the frontend jobs do | 2026-11 (planned for B01) |
 | `reuse` | ubuntu | `reuse lint` ([supply chain](supply-chain-and-licensing.md#reuse-and-spdx-headers)); runs in `docs.yml` | A01 |
 | `fuzz` | ubuntu | Pull requests only: `cargo +nightly fuzz run <target>` for 120 s, one matrix entry per target of a changed crate (the `fuzz` output of `changes`), with a crash's input uploaded as `fuzz-artifacts-<target>`. See [Fuzzing on PRs](#change-scoped-jobs) | A03 (moved from `nightly.yml` 2026-11-26) |
@@ -93,20 +94,20 @@ A file that code reads at run time, not through `include_str!` or `include_bytes
 | `cancelled` | any | Fails |
 | `changes` itself not `success` | — | Fails |
 
-**Jobs per PR**, counted from the workflows. A matrix job counts once per entry, and a job skipped by `if:` takes no runner. Rows marked "with `wheels`" include the 10 jobs of `wheels.yml`, which runs on every PR under `crates/**`. "Before" is before change scoping (#491); "after" is today, with the smoke fuzz in `ci` and no `nightly` jobs on PRs (2026-11-26).
+**Jobs per PR**, counted from the workflows. A matrix job counts once per entry, and a job skipped by `if:` takes no runner. Rows marked "with `wheels`" include the 10 jobs of `wheels.yml`, which runs on every PR under `crates/**`. "Before" is before change scoping (#491); "after" is today, with the smoke fuzz in `ci` and no `nightly` jobs on PRs (2026-11-26), and with `frontend-browser` in four shards (2026-12-27).
 
 | PR changes | `ci` | `docs` | `codeql` + `dco` + `pr-title` | `nightly` | Total before | Total after |
 |---|---|---|---|---|---|---|
 | Docs only | 2 | 5 | 5 | 0 | 37 | 12 |
-| Frontend only | 8 | 5 | 5 | 0 | 37 | 18 |
-| Rust, no fuzzed crate (with `wheels`) | 29 | 5 | 5 | 0 | 47 | 49 |
-| Rust in `sonarithm-data` (with `wheels`) | 29 + 4 fuzz | 5 | 5 | 0 | 74 | 53 |
-| Rust in PLOTSONA (with `wheels`) | 29 + 9 fuzz | 5 | 5 | 0 | 74 | 58 |
-| Rust in `sonarithm-core` only (with `wheels`) | 29 + 21 fuzz | 5 | 5 | 0 | 74 | 70 |
-| `Cargo.lock` only (with `wheels`) | 29 + 21 fuzz | 5 | 5 | 0 | 47 | 70 |
-| Dependency bump, root `Cargo.toml` and `Cargo.lock` (with `wheels` and the `release-plz` dry run) | 29 + 21 fuzz | 5 | 5 | 0 | 48 | 71 |
-| `ci.yml` or `ci_scope.py` | 29 + 21 fuzz | 5 | 5 | 0 | 37 | 60 |
-| Other `.github/**` only | 29 | 5 | 5 | 0 | 37 | 39 |
+| Frontend only | 11 | 5 | 5 | 0 | 37 | 21 |
+| Rust, no fuzzed crate (with `wheels`) | 32 | 5 | 5 | 0 | 47 | 52 |
+| Rust in `sonarithm-data` (with `wheels`) | 32 + 4 fuzz | 5 | 5 | 0 | 74 | 56 |
+| Rust in PLOTSONA (with `wheels`) | 32 + 9 fuzz | 5 | 5 | 0 | 74 | 61 |
+| Rust in `sonarithm-core` only (with `wheels`) | 32 + 21 fuzz | 5 | 5 | 0 | 74 | 73 |
+| `Cargo.lock` only (with `wheels`) | 32 + 21 fuzz | 5 | 5 | 0 | 47 | 73 |
+| Dependency bump, root `Cargo.toml` and `Cargo.lock` (with `wheels` and the `release-plz` dry run) | 32 + 21 fuzz | 5 | 5 | 0 | 48 | 74 |
+| `ci.yml` or `ci_scope.py` | 32 + 21 fuzz | 5 | 5 | 0 | 37 | 63 |
+| Other `.github/**` only | 32 | 5 | 5 | 0 | 37 | 42 |
 
 ## Required status checks
 
@@ -124,7 +125,7 @@ Configured in the `main` ruleset. Job names are part of the contract; renaming o
 
 In the ruleset, each check is the job's check-run name (`all-checks-pass`, `pr-title`, `dco`, `markdown`, `internal-links`, `reuse`), bound to the GitHub Actions app (integration ID 15368) so that no other app can satisfy it. The `main` ruleset was created in A01 with these checks before their first run, as the bootstrap exception to the rule below. The A01 pull request is their first run.
 
-Not required: Scorecard, scheduled jobs and external link checks. The external link check is advisory on pull requests (it warns but never fails), because third-party hosts rate-limit, reset connections or block CI clients unpredictably. Its weekly scheduled run fails on errors and is the signal to fix links or update `lychee.toml`. CodeQL alerts are triaged rather than gating merges; requiring code-scanning results in the ruleset is reconsidered at C06.
+Not required: Scorecard, scheduled jobs and external link checks. The external link check is advisory on pull requests (it warns but never fails), because third-party hosts rate-limit, reset connections or block CI clients unpredictably. Its weekly scheduled run fails on errors and is the signal to fix links or update `lychee.toml`. The job lists the links with `lychee --dump`, then `.github/scripts/external_links.py` has lychee check each address once and stops it after 8 minutes, because lychee otherwise waits for a dead site again for every place that cites it ([F-257](../research-paper/findings-log.md)). The job summary names the failed links with the places that cite them, and any site that had not answered. CodeQL alerts are triaged rather than gating merges; requiring code-scanning results in the ruleset is reconsidered at C06.
 
 ## Hardening rules
 

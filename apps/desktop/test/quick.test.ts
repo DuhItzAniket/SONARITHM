@@ -133,6 +133,10 @@ test("what is missing is named, and nothing is claimed before the app core answe
   assert.equal(nothingYet(data(), null, false), "no-spec");
   assert.equal(nothingYet(data(), spec("d1"), false), "not-compiled");
   assert.equal(nothingYet(data(), spec("d1"), true), null);
+  // A stream's spec is not applied to be heard, but listened to.
+  const stream = '{"data":{"source":{"kind":"stream","url":"ws://x"}}}';
+  assert.equal(nothingYet(data(), stream, false), "stream");
+  assert.equal(nothingYet(data(), stream, false, true), "live");
   // A second file is open and the sound is still the first one's.
   assert.equal(nothingYet(data(), spec("d0"), true), "other-data");
   // Data of the spec's own is not the shown dataset's business.

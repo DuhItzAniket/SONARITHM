@@ -9,6 +9,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { expectNoSeriousViolations } from "./axe.ts";
+import { startListening, stopListening } from "./live.ts";
 
 async function primary(page: Page): Promise<"Meta" | "Control"> {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
@@ -785,15 +786,37 @@ const PAUSED = "Playback paused to use the corrected values.";
 const HELD =
   "Corrections are kept and will be heard after live monitoring stops.";
 
-/** Starts or stops live monitoring, which no control of the UI does yet. */
-const monitor = (page: Page, on: boolean) =>
-  page.evaluate((live) => {
-    (
-      Reflect.get(window, "__SONARITHM_MOCK__") as {
-        monitor(on: boolean): void;
-      }
-    ).monitor(live);
-  }, on);
+/**
+ * Starts listening to a live stream, or ends it, as a person does. The setup replaces the
+ * chart's spec, so Undo then brings that back: only so does a correction have a sound to
+ * wait for while a stream is heard.
+ */
+async function monitor(page: Page, on: boolean): Promise<void> {
+  if (!on) {
+    await stopListening(page);
+    return;
+  }
+  await startListening(page);
+  await run(page, "Undo");
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          Reflect.get(window, "__SONARITHM_MOCK__") as {
+            specText(): string | null;
+          }
+        ).specText(),
+      ),
+    )
+    .not.toContain('"stream"');
+}
+
+/** Answers the question about the unsaved spec that listening has left. */
+const dontSave = (page: Page) =>
+  page
+    .getByRole("alertdialog", { name: /^Save the changes to/ })
+    .getByRole("button", { name: "Don't save" })
+    .press("Enter");
 const live = (page: Page) =>
   page.evaluate(
     () =>
@@ -894,6 +917,7 @@ test("c02_t11_f246_another_project_opened_while_corrections_wait_is_not_compiled
       }
     ).drop(["C:/work/other.sonarithm"]);
   });
+  await dontSave(page);
   await expect.poll(() => live(page)).toBe(false);
   await page.waitForTimeout(1_500);
   expect(await compiles(page)).toBe(0);
@@ -915,6 +939,7 @@ test("c02_t11_f246_closing_the_window_while_corrections_wait_compiles_nothing", 
       Reflect.get(window, "__SONARITHM_MOCK__") as { requestClose(): void }
     ).requestClose();
   });
+  await dontSave(page);
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -942,6 +967,8 @@ test("c02_t11_f246_with_speech_off_waits_and_pauses_are_only_logged_and_a_failur
   await expect.poll(() => said("Speech off")).toHaveLength(1);
 
   await monitor(page, true);
+  // Connecting has shown the Streams tab.
+  await page.getByRole("tab", { name: "Announcements" }).press("Enter");
   await correct(page, "Series 1#2", "51", log);
   await expect(logged(HELD)).toHaveCount(1);
   await monitor(page, false);

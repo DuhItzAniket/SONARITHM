@@ -80,3 +80,16 @@
   font-size: var(--type-13-size);
   line-height: var(--type-13-line);
 }
+
+/* The open data: more space between datasets than within one. */
+.datasets {
+  gap: var(--space-4);
+}
+
+/* The buttons of one dataset. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+}

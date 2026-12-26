@@ -132,6 +132,13 @@ impl Autosaves {
         Ok(id)
     }
 
+    /// Deletes the running session's autosaves but `id`.
+    fn keep_only(&self, id: u64) {
+        if let Some(session) = &self.session {
+            remove_saves(&session.dir, Some(id));
+        }
+    }
+
     /// Deletes the running session's autosaves, and nobody else's.
     pub fn discard(&mut self) {
         if let Some(session) = self.session.take() {
@@ -344,6 +351,9 @@ fn clear(dir: &Path, lock: File) {
 struct State {
     /// The session as the last change left it, not yet autosaved.
     pending: Option<Project>,
+    /// Whether the next autosave written replaces every older one of this session: they hold
+    /// data that the user has closed since.
+    alone: bool,
     /// When the last autosave was written or tried.
     last: Option<Instant>,
     stop: bool,
@@ -368,22 +378,36 @@ impl Shared {
     /// it then waits for the next try, unless a newer one has come.
     fn write_pending(&self) -> bool {
         let mut saves = locked(&self.saves);
-        let pending = locked(&self.state).pending.take();
+        let (pending, alone) = {
+            let mut state = locked(&self.state);
+            (state.pending.take(), std::mem::take(&mut state.alone))
+        };
         let Some(mut project) = pending else {
             return true;
         };
         // The links of unavailable data start from the folder the autosave lies in.
-        let written = saves.claim().is_ok_and(|dir| {
-            project::fill_fingerprints(&mut project)
+        let written = saves.claim().ok().and_then(|dir| {
+            let bytes = project::fill_fingerprints(&mut project)
                 .and_then(|()| project::write(&project, &save_path(&dir, 0), true))
-                .is_ok_and(|bytes| saves.write(&bytes).is_ok())
+                .ok()?;
+            saves.write(&bytes).ok()
         });
-        let mut state = locked(&self.state);
-        state.last = Some(Instant::now());
-        if !written && state.pending.is_none() {
-            state.pending = Some(project);
+        // The older ones go only once this one is there, so there is always one to recover.
+        if alone && let Some(id) = written {
+            saves.keep_only(id);
         }
-        written
+        let mut state = locked(&self.state);
+        // A `replace` that came during this write is not made to wait for the gap.
+        if !state.alone {
+            state.last = Some(Instant::now());
+        }
+        if written.is_none() {
+            state.alone |= alone;
+            if state.pending.is_none() {
+                state.pending = Some(project);
+            }
+        }
+        written.is_some()
     }
 
     fn run(&self) {
@@ -458,6 +482,18 @@ impl Autosaver {
         self.shared.wake.notify_one();
     }
 
+    /// Autosaves `project` at once, on the thread, and then deletes the session's older
+    /// autosaves, which hold data that has been closed. One that cannot be written is tried
+    /// again when due, and the older ones stay until then.
+    pub(crate) fn replace(&self, project: Project) {
+        let mut state = locked(&self.shared.state);
+        state.pending = Some(project);
+        state.alone = true;
+        state.last = None;
+        drop(state);
+        self.shared.wake.notify_one();
+    }
+
     /// Writes what is not yet autosaved, now; `false` if it could not be written.
     pub(crate) fn flush(&self) -> bool {
         self.shared.write_pending()
@@ -466,7 +502,10 @@ impl Autosaver {
     /// Forgets the running session's autosaves, written or not.
     pub(crate) fn discard(&self) {
         let mut saves = locked(&self.shared.saves);
-        locked(&self.shared.state).pending = None;
+        let mut state = locked(&self.shared.state);
+        state.pending = None;
+        state.alone = false;
+        drop(state);
         saves.discard();
     }
 

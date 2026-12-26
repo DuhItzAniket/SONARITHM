@@ -115,6 +115,38 @@ fn a_time_window_keeps_the_last_seconds() {
     assert_eq!(values(&s.snapshot()), [7.0, 8.0, 9.0]);
 }
 
+/// A sensor that restarts counts from 0 again: only the rows since then are on its clock. A
+/// row a little out of order is no restart.
+#[test]
+fn a_snapshot_narrows_to_the_rows_since_the_clock_restarted() {
+    let schema = schema(false);
+    let mut s = stream(Capacity::rows(100), false);
+    for (start, n) in [(100, 6), (103, 4), (0, 3), (3, 2)] {
+        s.append(batch(&schema, start, n)).unwrap();
+    }
+    let all = s.snapshot();
+    let since = all.since_restart("t", 5.0);
+    assert_eq!(values(&since), [0.0, 1.0, 2.0, 3.0, 4.0]);
+    assert_eq!((since.first_seq(), since.next_seq()), (10, all.next_seq()));
+    // 103 comes after 105: two seconds back, not a restart.
+    assert_eq!(values(&all.since_restart("t", 200.0)), values(&all));
+    assert_eq!(values(&all.since_restart("missing", 5.0)), values(&all));
+    // The newest rows, from the middle of a batch.
+    assert_eq!(values(&all.last(4)), [1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(values(&all.last(1_000)), values(&all));
+    assert_eq!(all.last(0).num_rows(), 0);
+    // And the rows before the restart, which ends in the middle of a batch or not.
+    let old = all.before(since.first_seq());
+    assert_eq!(
+        (old.first_seq(), old.next_seq(), old.num_rows()),
+        (0, 10, 10)
+    );
+    assert_eq!(values(&all.before(2)), [100.0, 101.0]);
+    assert_eq!(values(&since.before(11)), [0.0]);
+    assert_eq!(since.before(3).num_rows(), 0);
+    assert_eq!(values(&all.before(1_000)), values(&all));
+}
+
 #[test]
 fn a_snapshot_narrows_to_the_last_seconds() {
     let schema = schema(false);

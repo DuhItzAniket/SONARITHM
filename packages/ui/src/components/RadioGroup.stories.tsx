@@ -90,14 +90,20 @@ export const DisabledChoice: Story = {
   },
 };
 
+/** The files the two notes name (F-300). */
+const NAMES = { names: "rain.csv, wind.csv" };
+
 /** Each choice carries its own explanation, read with that choice (B05-T09). */
 export const DescribedChoices: Story = {
   render: () => (
     <RadioGroup label={t.format("ui-project-data")} defaultValue="embed">
-      <Radio value="embed" description={t.format("ui-project-embed-note")}>
+      <Radio
+        value="embed"
+        description={t.format("ui-project-embed-note", NAMES)}
+      >
         {t.format("ui-project-embed")}
       </Radio>
-      <Radio value="link" description={t.format("ui-project-link-note")}>
+      <Radio value="link" description={t.format("ui-project-link-note", NAMES)}>
         {t.format("ui-project-link")}
       </Radio>
     </RadioGroup>
@@ -108,7 +114,7 @@ export const DescribedChoices: Story = {
       name: t.format("ui-project-embed"),
     });
     await expect(embed).toHaveAccessibleDescription(
-      t.format("ui-project-embed-note"),
+      t.format("ui-project-embed-note", NAMES),
     );
     await userEvent.tab();
     await expect(embed).toHaveFocus();
@@ -118,7 +124,7 @@ export const DescribedChoices: Story = {
     });
     await expect(link).toBeChecked();
     await expect(link).toHaveAccessibleDescription(
-      t.format("ui-project-link-note"),
+      t.format("ui-project-link-note", NAMES),
     );
   },
 };

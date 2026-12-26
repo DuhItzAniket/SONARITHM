@@ -30,8 +30,8 @@ impl App {
     ///
     /// # Errors
     ///
-    /// `SNR-APP-094` when the change would leave no non-visual output, and the settings
-    /// store's errors when the choice cannot be saved.
+    /// `SNR-APP-094` when the change would leave no non-visual output. A choice that cannot
+    /// be saved applies for the session.
     pub(super) fn modality_toggle(&mut self, target: ToggleTarget) -> Result<Reply, IpcError> {
         let current = self.interaction();
         let [sonification, speech, braille, visual] = current.modalities;
@@ -108,7 +108,7 @@ impl App {
     ///
     /// # Errors
     ///
-    /// The settings store's errors when the settings cannot be saved.
+    /// The transport's errors, when its outputs cannot be configured.
     pub(super) fn choices_reset(&mut self) -> Result<Reply, IpcError> {
         self.apply_choices(UiChoices::default())?;
         let said = self.toggle_text("announce-choices-reset", &Args::new());
@@ -121,8 +121,7 @@ impl App {
     fn apply_choices(&mut self, choices: UiChoices) -> Result<(), IpcError> {
         let mut settings = self.settings.clone();
         settings.choices = choices;
-        self.store.save(&settings)?;
-        self.settings = settings;
+        self.change_settings(settings)?;
         self.session_prefs = crate::profile::choices_layer(&self.settings.choices);
         self.transport.configure(self.output_config())?;
         // B turns the braille line on or off at once, not at the next move (#513 review).

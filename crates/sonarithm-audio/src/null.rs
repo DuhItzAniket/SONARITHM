@@ -42,6 +42,9 @@ pub struct NullConfig {
     /// opening a stream): a slow driver, for the test that start-up never waits for one
     /// (B01-T07). Zero by default.
     pub driver_delay: Duration,
+    /// Once, before this block, the paced device stops for this long, as when the machine is
+    /// busy: for tests of what is played after that. None by default.
+    pub stall: Option<(u32, Duration)>,
 }
 
 impl NullConfig {
@@ -55,6 +58,7 @@ impl NullConfig {
             paced: true,
             capture: 0,
             driver_delay: Duration::ZERO,
+            stall: None,
         }
     }
 
@@ -230,6 +234,9 @@ fn run(
         }
         blocks = blocks.saturating_add(1);
         if device.paced {
+            if let Some((_, pause)) = device.stall.filter(|(block, _)| *block == blocks) {
+                std::thread::sleep(pause);
+            }
             let due = anchor + period * (blocks - anchored_at);
             let now = Instant::now();
             if let Some(wait) = due.checked_duration_since(now) {

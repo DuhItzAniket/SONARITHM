@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Plot } from "@sonarithm/viz";
-import type { PlotSeries } from "@sonarithm/viz";
+import { Plot, PlayheadClock } from "@sonarithm/viz";
+import type { PlayheadPath, PlotSeries } from "@sonarithm/viz";
+import { Profiler } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 // The `@sonarithm/viz` plot (B04-T01) in every theme: its series colours come from the
@@ -100,5 +101,62 @@ export const WithCursor: StoryObj<typeof meta> = {
     if (over === null) throw new Error("no plotting area");
     await userEvent.pointer({ keys: "[MouseLeft]", target: over });
     await expect(args.onPick).toHaveBeenCalledTimes(1);
+  },
+};
+
+const now = () => performance.now() / 1000;
+const headClock = new PlayheadClock();
+/** 40 s of Score in which the first half of the days takes the first second. */
+const HEAD_PATH: PlayheadPath = { t: [0, 1, 40], x: [1, 183, 365] };
+const onCommit = fn();
+
+/**
+ * The playhead (B04-T04): a solid line where the path puts the heard time, moved every frame
+ * without a React render while it plays, and still when it does not.
+ */
+export const WithPlayhead: StoryObj<typeof meta> = {
+  args: { playhead: { clock: headClock, latencyS: 0, path: HEAD_PATH } },
+  render: (args) => (
+    <Profiler id="plot" onRender={onCommit}>
+      <Plot {...args} />
+    </Profiler>
+  ),
+  play: async ({ canvasElement }) => {
+    const line = canvasElement.querySelector<HTMLElement>(
+      "[data-plot-playhead]",
+    );
+    const over = canvasElement.querySelector<HTMLElement>(".u-over");
+    const left = () =>
+      Number(/translateX\((.+)px\)/.exec(line?.style.transform ?? "")?.[1]);
+    // Paused after a second: in the middle of the days, not at a 40th of the width.
+    headClock.update({ positionS: 1, speed: 1, playing: false }, now());
+    await waitFor(async () => {
+      await expect(line).toBeVisible();
+      await expect(left() / (over?.clientWidth ?? 1)).toBeCloseTo(0.5, 2);
+    });
+    onCommit.mockClear();
+    headClock.update({ positionS: 0.1, speed: 1, playing: true }, now());
+    const places = new Set<number>();
+    for (let frame = 0; frame < 20; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      places.add(left());
+    }
+    await expect(places.size).toBeGreaterThan(8);
+    await expect(onCommit).not.toHaveBeenCalled();
+    headClock.update({ positionS: 0, speed: 1, playing: false }, now());
+  },
+};
+
+/** Nothing of these data is heard: no playhead, rather than a wrong one. */
+export const WithoutAPath: StoryObj<typeof meta> = {
+  args: {
+    playhead: { clock: headClock, latencyS: 0, path: { t: [], x: [] } },
+  },
+  play: async ({ canvasElement }) => {
+    headClock.update({ positionS: 2, speed: 1, playing: false }, now());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(
+      canvasElement.querySelector("[data-plot-playhead]"),
+    ).not.toBeVisible();
   },
 };

@@ -21,6 +21,8 @@ Many "chart images" are not really images. Office charts carry their values, web
 | Charts | PLOTSONA | C01–C02, D04 | §3 |
 | SQL | Later (`sqlx`, feature-gated) | post-1.0 | Read-only queries |
 
+**Commas in numbers (amended 2026-12-26; approved by the coordinator under the owner's delegation; F-254).** A `.` is the decimal sign, and a comma before three digits separates thousands. In a CSV file whose fields are not separated by commas, `1,234` can as well be a decimal number, so a column with such values is numbers only if it shows what its commas mean: one value such as `1,234,567`, `1,234.5` or `12.5` is enough. Otherwise the column stays text, with the warning `SNR-DATA-038`. The CSV option `decimalComma` settles it: `true` for a decimal sign, `false` for thousands ([ADR-0021](../decisions/0021-spec-v0.2.md), amendment 2026-12-26). Left out, nothing is settled. No value is better than one that is 1,000 times too large. The desktop app has no control for the option yet; it says which columns were kept as text and what to write in the file instead.
+
 All sources have **size and time budgets** (configurable). They report what they inferred as diagnostics, and run untrusted input through fuzzed parsers.
 
 ## 3. The "bring any chart" pipeline (PLOTSONA)

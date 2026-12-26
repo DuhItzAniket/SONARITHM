@@ -25,7 +25,7 @@
 //! | `osc` | on | OSC 1.0 over UDP, on a local port |
 //! | `serial` | off | Serial ports, one message per line |
 //! | `mqtt` | off | MQTT 3.1.1 topics, without TLS |
-//! | (always) | — | `tail`: lines appended to a file |
+//! | (always) | — | `tail`: lines appended to a file, CSV with the file's own columns |
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -35,6 +35,7 @@ pub mod decode;
 mod endpoint;
 mod rows;
 pub mod schema;
+pub mod tail;
 mod transports;
 
 pub use connection::{
@@ -43,7 +44,7 @@ pub use connection::{
 pub use endpoint::{Consent, DEFAULT_BAUD, Endpoint};
 pub use rows::RowBuffer;
 pub use schema::{FieldKind, MessageSchema};
-pub use sonarithm_data::{Capacity, StreamTable};
+pub use sonarithm_data::{Capacity, CsvOptions, StreamTable};
 
 /// Why a stream could not be set up or decoded.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

@@ -99,3 +99,30 @@ fn a11y_15_the_sonification_volume_is_gain_in_the_graph() {
     let ratio = sum_b / sum_a;
     assert!((ratio - 0.1).abs() < 0.005, "volume ratio {ratio}");
 }
+
+/// A11Y-15, F-310: a graph given its volume before it plays has it from the first frame, and a
+/// change after that still glides (HS-01).
+#[test]
+fn a11y_15_a_new_graph_starts_at_its_volume_and_glides_after() {
+    let quiet = Db(-60.0);
+    let mut graph = graph();
+    graph.set_initial_level(GainTarget::Master, quiet);
+    graph.apply(Command::Play);
+    let start = run(&mut graph, 20);
+    assert!(start[..4].iter().any(|peak| *peak > 0.0), "it sounds");
+    // The start-up ramp holds the first 100 ms at least 16 dB further down, so several voices
+    // together stay below the volume.
+    assert!(
+        start.iter().all(|peak| *peak <= 1e-3),
+        "louder than -60 dB: {start:?}"
+    );
+
+    // Past the ramp, a change of volume takes 10 ms: its first frames are still quiet.
+    run(&mut graph, 100);
+    graph.apply(Command::SetGain(GainTarget::Master, Db(-20.0)));
+    let mut out = vec![0.0; 2 * (graph.latency() + 24)];
+    graph.process(&mut out);
+    let early = out.iter().fold(0.0_f32, |peak, s| peak.max(s.abs()));
+    let later = run(&mut graph, 20).into_iter().fold(0.0_f32, f32::max);
+    assert!(early < later / 4.0, "{early} then {later}: no glide");
+}
