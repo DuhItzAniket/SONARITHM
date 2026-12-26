@@ -732,6 +732,7 @@ impl App {
                 if let Some(unsaved) = restore {
                     self.project.unsaved = unsaved;
                 }
+                self.autosave_without_closed();
                 Ok(reply)
             }
             Request::DatasetList => Ok(self.datasets()),
@@ -821,6 +822,9 @@ impl App {
         }
     }
 
+    /// Closes the dataset `id`. Nothing of it stays in the project: a chart's corrections,
+    /// which a reopened project keeps as a member, go too, and so do their edits in the
+    /// history, which could restore nothing (F-303). Closing is not undoable (OD-32).
     fn dataset_close(&mut self, id: &str) -> Result<Reply, IpcError> {
         let number = self
             .datasets
@@ -835,6 +839,10 @@ impl App {
             self.tiles
                 .retain_generation(table.id(), sonarithm_core::Generation(u64::MAX));
         }
+        self.project.reserved.remove(&corrections::member(id));
+        self.history.forget(
+            |state| matches!(state, Snapshot::Corrections { dataset, .. } if *dataset == number),
+        );
         Ok(self.datasets())
     }
 

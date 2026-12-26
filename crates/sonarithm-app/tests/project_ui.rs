@@ -682,3 +682,133 @@ fn b05_t09_a_held_autosave_cannot_be_taken_by_another_copy() {
     held.discard();
     assert!(one.earlier().is_empty(), "nothing is offered");
 }
+
+/// A CSV file with `rows` rows, told from others by how many it has.
+fn rows_csv(dir: &Path, name: &str, rows: u32) -> PathBuf {
+    let path = dir.join(name);
+    let mut text = "day,temp\n".to_owned();
+    for day in 1..=rows {
+        text.push_str(&format!("{day},{}\n", day * 2));
+    }
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+/// A spec that plays dataset `id`.
+fn plays(id: &str) -> String {
+    json!({
+        "specVersion": "0.1",
+        "data": { "source": { "kind": "dataset", "id": id } },
+        "substrate": { "time": { "field": "day" } },
+        "tracks": [{ "id": "t", "mark": "tone", "channels": { "pitch": { "field": "temp" } } }]
+    })
+    .to_string()
+}
+
+/// Each open dataset's ID and rows.
+fn open_data(copy: &mut Running) -> Vec<(String, u64)> {
+    copy.ok("dataset_list", Value::Null)["datasets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|dataset| {
+            (
+                dataset["id"].as_str().unwrap().to_owned(),
+                dataset["rows"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// F-302: closing leaves a gap in the IDs. After the project is opened again, a new file must
+/// not take the ID of another, whose data it would replace in the sound and in the file.
+#[test]
+fn f_302_a_new_file_never_takes_the_id_of_another() {
+    let dir = TempDir::new("ui-ids");
+    let mut copy = Running::start(dir.path());
+    copy.open(&rows_csv(dir.path(), "a.csv", 2));
+    copy.open(&rows_csv(dir.path(), "b.csv", 3));
+    copy.ok("spec_set", json!({ "text": plays("d2") }));
+    copy.ok("dataset_close", json!({ "id": "d1" }));
+    let file = dir.path().join("p.sonarithm");
+    copy.save_as(&file, true);
+
+    copy.ok("project_open", json!({ "path": file }));
+    let before = copy.ok("compile", Value::Null);
+    assert_eq!(before["ok"], true, "{before}");
+    let opened = copy.open(&rows_csv(dir.path(), "c.csv", 5));
+    assert_eq!(opened["id"], "d3", "{opened}");
+    let after = copy.ok("compile", Value::Null);
+    assert_eq!(
+        after["score"], before["score"],
+        "the spec still plays b.csv"
+    );
+
+    // Both are in the file, each with its own data.
+    copy.save().unwrap();
+    copy.ok("project_open", json!({ "path": file }));
+    assert_eq!(
+        open_data(&mut copy),
+        [("d2".to_owned(), 3), ("d3".to_owned(), 5)]
+    );
+}
+
+/// F-302: the spec of a project whose data was closed never plays another file instead.
+#[test]
+fn f_302_a_new_file_never_plays_in_place_of_closed_data() {
+    let dir = TempDir::new("ui-ids-spec");
+    let mut copy = Running::start(dir.path());
+    copy.open(&rows_csv(dir.path(), "a.csv", 2));
+    copy.ok("spec_set", json!({ "text": plays("d1") }));
+    copy.ok("dataset_close", json!({ "id": "d1" }));
+    let file = dir.path().join("p.sonarithm");
+    copy.save_as(&file, true);
+    copy.ok("project_open", json!({ "path": file }));
+    let opened = copy.open(&rows_csv(dir.path(), "b.csv", 3));
+    assert_eq!(opened["id"], "d2", "{opened}");
+    assert_eq!(copy.ok("compile", Value::Null)["ok"], false);
+}
+
+/// RFC-0002 §15: a crash does not bring back a file the user closed. The gap is an hour, so
+/// the autosave without it does not wait for the timer, and the older ones are gone.
+#[test]
+fn f_300_a_closed_dataset_is_in_no_autosave() {
+    let dir = TempDir::new("ui-closed");
+    let mut copy = Running::start(dir.path());
+    copy.open(&rows_csv(dir.path(), "private.csv", 2));
+    copy.open(&rows_csv(dir.path(), "b.csv", 3));
+    for name in ["first", "second"] {
+        copy.set_spec(name);
+        assert!(copy.app.autosave_now());
+    }
+    assert!(on_disk(dir.path()) >= 2);
+    copy.ok("dataset_close", json!({ "id": "d1" }));
+    assert!(wait_for(Duration::from_secs(10), || on_disk(dir.path()) == 1));
+    copy.crash();
+
+    let mut next = Running::start(dir.path());
+    let id = next.offered()[0]["id"].clone();
+    let recovered = next.recover(&id);
+    let names: Vec<&Value> = recovered["datasets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|dataset| &dataset["name"])
+        .collect();
+    assert_eq!(names, ["b.csv"]);
+    assert_eq!(next.spec(), spec("second"), "the rest of the work is there");
+}
+
+/// Without a spec there can be no new autosave, so the old ones go.
+#[test]
+fn f_300_closed_data_stays_in_no_autosave_without_a_spec_either() {
+    let dir = TempDir::new("ui-closed-no-spec");
+    let mut copy = Running::start(dir.path());
+    copy.open(&rows_csv(dir.path(), "private.csv", 2));
+    copy.set_spec("first");
+    assert!(copy.app.autosave_now());
+    copy.ok("history_undo", Value::Null);
+    assert_eq!(copy.spec(), Value::Null);
+    copy.ok("dataset_close", json!({ "id": "d1" }));
+    assert_eq!(on_disk(dir.path()), 0);
+}

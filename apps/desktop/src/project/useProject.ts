@@ -31,7 +31,11 @@ import { outcomeSpeech } from "./speech.ts";
  */
 const OFFER_AFTER_MS = 1000;
 
-const NOTHING: FlowSnapshot = { project: null, prompt: null };
+const NOTHING: FlowSnapshot = {
+  project: null,
+  prompt: null,
+  saved: new Set(),
+};
 const noop = () => () => undefined;
 /** Until the first effect connects the flow to the view. */
 const SILENT: FlowEvents = {

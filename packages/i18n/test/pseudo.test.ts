@@ -75,6 +75,10 @@ function sampleArgs(style: string): MessageArgs {
     ticks: "yes",
     reference: "yes",
     name: "11",
+    // The open data (B05-T09): a list of file names.
+    names: "29",
+    current: "yes",
+    saved: "yes",
     state: "on",
     side: "above",
     stream: "13",

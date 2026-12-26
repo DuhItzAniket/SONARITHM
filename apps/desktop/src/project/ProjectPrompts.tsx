@@ -1,24 +1,67 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { ProjectFlow } from "./flow.ts";
-import type { FlowSnapshot } from "./flow.ts";
-import { DataChoiceDialog } from "./DataChoice.tsx";
+import type { ProjectDatasetInfo } from "@sonarithm/ipc";
+
 import { useLocalizer } from "../i18n.ts";
-import { dataChoice, projectName } from "./model.ts";
+import { dataChoice, newData } from "./data.ts";
+import { DataChoiceDialog } from "./DataChoice.tsx";
+import type { FlowSnapshot, ProjectFlow } from "./flow.ts";
+import { focusIfLost } from "./focus.ts";
+import { projectName } from "./model.ts";
+import { CloseDataDialog, UnusedData } from "./OpenData.tsx";
 import { SaveAsDialog } from "./SaveAsDialog.tsx";
 import { UnsavedDialog } from "./UnsavedDialog.tsx";
+import type { OpenData } from "./useOpenData.ts";
 
-/** The questions of the project flow, one at a time (B05-T09). */
+/** In a save dialog: the next Close button, else the choice about the data, else a button. */
+function nextControl(): HTMLElement | null {
+  for (const wanted of ["[data-closes]", "input:checked", "button"]) {
+    const found = document.querySelector<HTMLElement>(
+      `[role="dialog"] ${wanted}`,
+    );
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/**
+ * The questions of the project flow, one at a time (B05-T09). Those that save name the
+ * data that goes into the file or is linked, and offer to close what the spec does not
+ * read (F-300, F-301).
+ */
 export function ProjectPrompts({
   flow,
   project,
   prompt,
-}: FlowSnapshot & { readonly flow: ProjectFlow | null }) {
+  saved,
+  data,
+}: FlowSnapshot & {
+  readonly flow: ProjectFlow | null;
+  readonly data: OpenData;
+}) {
   const t = useLocalizer();
   if (flow === null) return null;
   const name = projectName(t, project);
-  const choice = dataChoice(project);
+  const all = project?.datasets ?? [];
+  const added = newData(project, saved);
+  const choose = (datasets: readonly ProjectDatasetInfo[]) =>
+    dataChoice(t, data.labels, datasets, data.unused);
+  const leaveOut = (unused: readonly ProjectDatasetInfo[]) => (
+    <>
+      <UnusedData
+        unused={unused}
+        labels={data.labels}
+        onClose={(id) => {
+          data.close(id, () => {
+            focusIfLost(nextControl);
+          });
+        }}
+      />
+      {/* Within the dialog it covers, so that one stays open under it. */}
+      <CloseDataDialog question={data.question} onAnswer={data.answer} />
+    </>
+  );
   return (
     <>
       <UnsavedDialog
@@ -35,7 +78,7 @@ export function ProjectPrompts({
             : null
         }
         suggested={name}
-        choice={choice}
+        choice={choose(all)}
         startsEmbedded={project?.embedsData ?? true}
         onAnswer={(request) => {
           flow.answerSaveAs(request);
@@ -43,15 +86,20 @@ export function ProjectPrompts({
         onReplace={(replace) => {
           flow.answerReplace(replace);
         }}
-      />
+      >
+        {leaveOut(data.unused)}
+      </SaveAsDialog>
       <DataChoiceDialog
         isOpen={prompt?.kind === "data"}
         name={project?.fileName ?? name}
-        choice={choice}
+        choice={choose(added)}
+        startsEmbedded={project?.embedsData ?? true}
         onAnswer={(embed) => {
           flow.answerData(embed);
         }}
-      />
+      >
+        {leaveOut(data.unused.filter(({ id }) => !saved.has(id)))}
+      </DataChoiceDialog>
     </>
   );
 }
