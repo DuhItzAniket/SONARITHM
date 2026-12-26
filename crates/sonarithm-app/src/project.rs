@@ -399,7 +399,13 @@ fn relative(from_dir: &Path, to: &Path) -> Option<String> {
 }
 
 /// `folder` in the canonical form links are computed in; as it is when it does not exist.
+/// An empty path, the parent of a bare file name, is the current folder.
 fn canonical_folder(folder: &Path) -> PathBuf {
+    let folder = if folder.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        folder
+    };
     std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
 }
 
@@ -1362,10 +1368,15 @@ fn resolve_link(folder: &Path, link: Option<&str>) -> Result<PathBuf, String> {
     if !is_relative_link(link) {
         return Err("has a link that is not relative".to_owned());
     }
-    let mut target = folder.to_path_buf();
-    for part in link.split('/') {
-        target.push(part);
+    // In a canonical folder each leading `..` is its parent, also when the folder is gone:
+    // work recovered from a crashed session links from that session's folder, which the
+    // recovery removes. Left to the OS, `gone/../data.csv` opens on Windows only.
+    let mut target = canonical_folder(folder);
+    let mut parts = link.split('/').peekable();
+    while parts.next_if_eq(&"..").is_some() {
+        target.pop();
     }
+    target.extend(parts);
     let extension = target
         .extension()
         .and_then(|e| e.to_str())
@@ -1608,6 +1619,31 @@ mod tests {
         // Never made into a path of its own.
         assert_eq!(link("/etc/a.csv", "/home/u"), None);
         assert_eq!(link("C:/a.csv", "/home/u"), None);
+    }
+
+    #[test]
+    fn b05_t09_a_link_is_followed_from_a_folder_that_is_gone() {
+        let dir = crate::testing::TempDir::new("link-from-gone");
+        let data = dir.path().join("a.csv");
+        std::fs::write(&data, "x\n1\n").unwrap();
+        let data = std::fs::canonicalize(data).unwrap();
+        let gone = canonical_folder(dir.path()).join("sessions").join("one");
+        assert_eq!(resolve_link(&gone, Some("../../a.csv")), Ok(data));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn b05_t09_a_link_is_followed_from_where_a_symlinked_folder_really_is() {
+        let dir = crate::testing::TempDir::new("link-from-symlink");
+        let real = dir.path().join("real").join("projects");
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::write(dir.path().join("real").join("a.csv"), "x\n1\n").unwrap();
+        // Beside the symbolic link, where reading `..` off its own path would lead.
+        std::fs::write(dir.path().join("a.csv"), "x\n2\n").unwrap();
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        let expected = std::fs::canonicalize(dir.path().join("real").join("a.csv")).unwrap();
+        assert_eq!(resolve_link(&alias, Some("../a.csv")), Ok(expected));
     }
 
     #[cfg(windows)]
