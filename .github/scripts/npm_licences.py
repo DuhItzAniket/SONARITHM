@@ -7,7 +7,8 @@
     python3 .github/scripts/npm_licences.py all.json prod.json
 
 A package in ``prod.json`` ships in the desktop app's bundle and must use a licence of
-SHIPPED; every other package is development-only tooling and may also use DEV_ONLY.
+SHIPPED; every other package is development-only tooling and may also use DEV_ONLY, and the
+licences DEV_ONLY_PACKAGES gives that one package.
 Licences are SPDX expressions: ``OR`` needs one allowed side, ``AND`` needs both. Exits 1
 and lists each package whose licence is not allowed. Standard library only.
 """
@@ -28,6 +29,11 @@ SHIPPED_EXTRA = ("OFL-1.1",)
 #: or the WASM build). `BlueOak-1.0.0` and `Python-2.0`: owner decision, 2026-11-26.
 #: `CC-BY-4.0`: data licences are allowed for build-time tools (caniuse-lite's data).
 DEV_ONLY = ("BlueOak-1.0.0", "Python-2.0", "CC-BY-4.0")
+
+#: Licences allowed for one named package only, and only while it is development-only.
+#: argparse 3 under `PSF-2.0` (through Stylelint's js-yaml): owner decision, 2026-12-26.
+#: Any other package under such a licence is a new owner decision.
+DEV_ONLY_PACKAGES = {"argparse": ("PSF-2.0",)}
 
 _TOKEN = re.compile(r"\(|\)|[^\s()]+")
 
@@ -119,7 +125,8 @@ def problems(all_report: dict, prod_report: dict, shipped_licences: set[str]) ->
     out = []
     for (name, version), licence in sorted(packages(all_report).items()):
         ships = (name, version) in production
-        if not allowed(licence, shipped_licences if ships else development):
+        own = DEV_ONLY_PACKAGES.get(name, ())
+        if not allowed(licence, shipped_licences if ships else development.union(own)):
             use = "shipped" if ships else "development-only"
             out.append(f"{name}@{version}: {licence} ({use})")
     return out

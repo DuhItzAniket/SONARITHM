@@ -341,7 +341,8 @@ jobs:
 
   # npm licences against the allowlist (supply-chain-and-licensing.md#npm-licence-checking):
   # shipped packages (`--prod`) against deny.toml's list and OFL-1.1, development-only ones
-  # also against BlueOak-1.0.0, Python-2.0 and CC-BY-4.0. `pnpm licenses list` reads the
+  # also against BlueOak-1.0.0, Python-2.0 and CC-BY-4.0, and argparse alone against
+  # PSF-2.0. `pnpm licenses list` reads the
   # installed packages, so install scripts are not needed.
   licenses-npm:
     needs: changes
