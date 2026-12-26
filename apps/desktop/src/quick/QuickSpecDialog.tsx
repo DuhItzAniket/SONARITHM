@@ -8,6 +8,7 @@ import { useId, useRef, useState } from "react";
 import type { Announcer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
 import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
+import { modeOf } from "../spec/mode.tsx";
 import type { FieldChoice } from "./FieldPickers.tsx";
 import { FieldPickers } from "./FieldPickers.tsx";
 import type { Choices } from "./model.ts";
@@ -120,13 +121,18 @@ function QuickForm({
 }) {
   const t = useLocalizer();
   const store = useSpecContext()?.store ?? null;
-  const replaces = useSpecSnapshot(store).text !== null;
+  const replaced = useSpecSnapshot(store).text;
+  // The app core's quick spec is an analysis spec, and it says the change once it is made
+  // (SDR-36); here it is said before.
+  const mode = modeOf(replaced);
+  const changesMode = mode !== null && mode !== "analysis";
   const [choice, setChoice] = useState<FieldChoice>({
     value: choices.value,
     along: choices.x,
   });
   const [failure, setFailure] = useState<string | null>(null);
   const summary = useId();
+  const modeNote = useId();
   // A press while the sound is being made does nothing; no button is disabled under the
   // focus.
   const busy = useRef(false);
@@ -189,9 +195,14 @@ function QuickForm({
           field: choice.value,
           x: choice.along ?? "",
           name: dataset.name,
-          replaces: replaces ? "yes" : "no",
+          replaces: replaced === null ? "no" : "yes",
         })}
       </p>
+      {changesMode && (
+        <p id={modeNote} className={styles.note}>
+          {t.format("ui-quick-mode", { mode })}
+        </p>
+      )}
       {failure !== null && (
         <p role="alert" className={styles.failure}>
           {failure}
@@ -201,7 +212,7 @@ function QuickForm({
         <Button onPress={close}>{t.format("ui-cancel")}</Button>
         <Button
           type="submit"
-          aria-describedby={summary}
+          aria-describedby={changesMode ? `${summary} ${modeNote}` : summary}
           // The fields hold a sensible choice already, so the focus starts on the button
           // that uses it (APG Dialog: the most likely action); the fields are before it.
           // eslint-disable-next-line jsx-a11y/no-autofocus -- see above

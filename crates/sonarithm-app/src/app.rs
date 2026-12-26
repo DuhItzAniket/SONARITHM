@@ -381,7 +381,9 @@ impl App {
             Request::ProfileExport { id, path } => self.profile_export(&id, &path),
             Request::ProfileFlipPolarity { field } => self.profile_flip_polarity(&field),
             Request::SettingsEffective => self.settings_effective(),
-            Request::SpecQuick { dataset, x, y } => self.spec_quick(&dataset, x, &y),
+            Request::SpecQuick { dataset, x, y } => {
+                self.edit(|app| app.spec_quick(&dataset, x, &y))
+            }
             request @ (Request::CorrectionsGet { .. }
             | Request::CorrectionsApply { .. }
             | Request::CorrectionsExport { .. }

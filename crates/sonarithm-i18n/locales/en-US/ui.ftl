@@ -262,6 +262,19 @@ ui-explorer-start = At the dataset
 ui-explorer-go-to = Go to an x value
 ui-explorer-go-to-value = X value
 ui-explorer-go-to-action = Go
+# On an x axis of dates or instants ($kind: `date` or `instant`), typed as a calendar has them.
+ui-explorer-date = Date
+ui-explorer-instant = Date and time
+ui-explorer-date-hint =
+    { $kind ->
+        [instant] Such as 2026-01-31 14:30. Without a time, midnight.
+       *[date] Such as 2026-01-31: the year, the month and the day.
+    }
+ui-explorer-date-invalid =
+    { $kind ->
+        [instant] This is not a date and time. Type it as 2026-01-31 14:30.
+       *[date] This is not a date. Type it as 2026-01-31.
+    }
 ui-explorer-find = Find a value
 ui-explorer-find-value = Value
 ui-explorer-find-action = Find
@@ -1004,6 +1017,12 @@ ui-quick-summary =
     { $replaces ->
         [yes] Plays { $field } along { $x }, from { $name }. This replaces the project's spec; Undo brings the old spec back.
        *[no] Plays { $field } along { $x }, from { $name }.
+    }
+# After the summary, when the spec that is replaced has another mode: $mode is that mode.
+ui-quick-mode =
+    { $mode ->
+        [presentation] This also changes the mode from Presentation to Analysis.
+       *[monitoring] This also changes the mode from Monitoring to Analysis.
     }
 ui-quick-make = Make the sound
 # $duration is the sound's length.

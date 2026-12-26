@@ -439,7 +439,8 @@ impl App {
     }
 
     /// A quick spec over an open dataset with the preferred marks (SDR-38), set as an
-    /// undoable edit.
+    /// undoable edit. It is always an analysis spec; the caller runs it as an edit, which
+    /// says the mode it replaced (SDR-36).
     pub(super) fn spec_quick(
         &mut self,
         dataset: &str,
@@ -495,9 +496,7 @@ impl App {
         value["tracks"][0]["id"] = serde_json::json!(sonarithm_spec::track_id(y));
         value["tracks"][0]["channels"]["pitch"]["field"] = serde_json::json!(y);
         let text = serde_json::to_string_pretty(&value).unwrap_or_default();
-        let reply = self.spec_set(text)?;
-        self.changed();
-        Ok(reply)
+        self.spec_set(text)
     }
 }
 
