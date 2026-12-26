@@ -235,7 +235,8 @@ test("t_18_find_a_functions_zeros_and_extrema_with_n_and_shift_n", async ({
   const polite = page.locator('[data-announcer] [aria-live="polite"]');
   const rows = points(page).getByRole("row");
   await page.keyboard.press("n");
-  await expect(polite).toHaveText("zero at x = -1");
+  // The function's summary may still wait; the move comes first then.
+  await expect(polite).toHaveText(/^zero at x = -1/);
   await expect(rows.nth(0)).toHaveAttribute("aria-current", "true");
   await page.keyboard.press("n");
   await expect(polite).toHaveText("local maximum at x = 0, y = 1");
@@ -297,7 +298,7 @@ test("c03_t08c_k_applies_to_the_audification_track_as_one_edit", async ({
   await page.keyboard.press("Enter");
   await expect(
     page.locator('[data-announcer] [aria-live="polite"]'),
-  ).toHaveText("Track a now plays at speed-up k 2,200.");
+  ).toContainText("Track a now plays at speed-up k 2,200.");
   const applied = await page.evaluate(() => {
     const mock = Reflect.get(window, "__SONARITHM_MOCK__") as {
       specText(): string | null;
@@ -332,11 +333,12 @@ test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", a
     .getByRole("button", { name: "Use the seismic speed-up (k = 2200)" })
     .press("Enter");
   await expect(k).toHaveValue("2,200");
-  // The committed k is summarised once, politely (#498 review).
+  // The committed k is summarised once, politely (#498 review). What was said just before
+  // may still be in the same announcement (F-233).
   await expect(
     page.locator('[data-announcer] [aria-live="polite"]'),
   ).toHaveText(
-    /^k 2,200: [\d.,]+ s, [\d.,]+ to [\d.,]+ Hz, audible [\d.,]+ to [\d.,]+ Hz$/,
+    /(^|\. )k 2,200: [\d.,]+ s, [\d.,]+ to [\d.,]+ Hz, audible [\d.,]+ to [\d.,]+ Hz$/,
   );
   await expect(
     inspector.getByText(/^Part of the band is outside 20 Hz to 20 kHz/),

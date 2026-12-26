@@ -210,7 +210,7 @@ Each output modality toggles independently and shares the one cursor (A11Y-10). 
 
 Turning speech off does not silence the screen reader; it stops SONARITHM sending announcements. Every toggle is announced with the mode-change earcon and written to the log: "Speech off" before speech goes quiet, "Speech on" after it returns.
 
-A toggle is an explicit choice, so it sits above the profile and the project and is saved with the user's settings (ADR-0017 "Modality toggles"); `mod.reset` returns to the profile's values. Speech, sonification and braille cannot all be off at once: the toggle that would do it is refused and the refusal is spoken (`SNR-APP-094`; INFER, OD-30). With speech off, errors and alarms are still spoken (INFER, OD-30).
+A toggle is an explicit choice, so it sits above the profile and the project and is saved with the user's settings (ADR-0017 "Modality toggles"); `mod.reset` returns to the profile's values. Speech, sonification and braille cannot all be off at once: the toggle that would do it is refused and the refusal is spoken (`SNR-APP-094`; INFER, OD-30). With speech off, errors and alarms are still spoken (INFER, OD-30). The same holds for the announcements the UI makes itself, such as "Spec applied": they go to the log only, except those that say that something was refused, failed or is missing.
 
 ### 5.6 Table view
 
@@ -227,7 +227,7 @@ The Table tab is a React Aria `Table` following the APG grid pattern (A11Y-03).
 | Primary+F | Search the table |
 | Go to row… (command palette) | Load the window that holds a row number and focus that row, in the same column |
 
-The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). The focused row is the shared cursor (A11Y-11): moving it moves the plot highlight and the explorer cursor, and plays the point cue if sonification is on. The move is not announced, because the screen reader reads the focused row (ADR-0017 "Cursor", INFER, OD-30). The cursor's row is shown selected, and the Status region's readout and breadcrumb follow it. A cursor moved elsewhere never moves the focus (B04-T06).
+The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). The focused row is the shared cursor (A11Y-11): moving it moves the plot highlight and the explorer cursor, and plays the point cue if sonification is on. The move is not announced, because the screen reader reads the focused row (ADR-0017 "Cursor", INFER, OD-30). The cursor's row is shown selected, and the Status region's readout and breadcrumb follow it. A cursor moved elsewhere never moves the focus (B04-T06). Moving within the focused row, or back to it, then makes that row the cursor again; a dialog giving the focus back to it does not, so "Next at this level" run twice from the palette goes two rows on (F-246).
 
 ### 5.7 Project tree
 
@@ -331,11 +331,20 @@ The Tab order is:
    - **Columns:** point (`Series 1#3`, the row header), series, x, value, provenance in the words speech uses, and lowest confidence.
    - **Sorting:** Enter on a header sorts; by provenance, the least certain points come first.
    - **The cursor:** the focused row is the shared cursor. Focusing it plays the point's cue, and the screen reader reads the row.
-3. **The selected point** (the cursor's): "New value", then **Correct value**, which says the point from the new reading ("Series 1#3: 50, edited"); and **Delete point**. After a delete the focus moves to the next point's row, or to the previous one when the deleted point was the last, and both are said: "Series 1#3 deleted. Series 1#4 selected."
+3. **The selected point** (the row last focused or the mark last clicked, or where the cursor was moved elsewhere since): "New value", then **Correct value**, which says the point from the new reading ("Series 1#3: 50, edited"); and **Delete point**. After a delete the focus moves to the next point's row, or to the previous one when the deleted point was the last, and both are said: "Series 1#3 deleted. Series 1#4 selected."
 4. **Add a point:** series (a select), x (a number as the locale writes it; anything else, such as a label, a date or "0x10", is text read in Rust), value, then **Add point**.
 5. **The correction file:** "Export to" (a full path), Include notes, Include the image (PNG only), **Export**; then "Import from", **Preview**, which says what the import would do, then **Import** or **Cancel**. An export over an existing file first asks in an alert dialog, "corrections.json already exists. Replace it?", with **Cancel** focused, so Enter keeps the file.
 
+The form, the selected row, the ring on the image and what is said always name the same point, and only that point is edited (F-246):
+
+- **At once:** the selection does not wait for the app core's report, and it is a point's ID, so an undo that numbers the rows anew keeps it.
+- **A dialog that closes** gives the focus back to its row, which the screen reader reads, so that row's point is selected again. The shared cursor stays where it was until the focus moves.
+- **A selected point that is gone** (an undo of its adding) is not replaced by another. The form says "+e1 is no longer in the chart. Select a point in the table.", keeps the focus, and a press edits nothing and says the same as an alert.
+- **A palette command** that would move the focus into the table leaves it alone once the person has moved it elsewhere.
+
 While a correction is under way, a press of any of its buttons does nothing: no button is disabled under the focus, and a second Delete never deletes another point. The points are read again after every change, here or elsewhere (undo, redo, an import), so a row never names a point that is gone; an edit made on a value that has since changed is refused (`SNR-APP-098`). Each correction is named in the undo history in the interface's language ("Correct Series 1#3 to 50").
+
+After a correction, an undo or redo, or an import, the applied spec is compiled again if it reads the chart, so **Play** gives the corrected values. If it was playing, it pauses at its position: "Playback paused to use the corrected values." While a live stream is monitored, the compile waits until that stops, which is said once: "Corrections are kept and will be heard after live monitoring stops." Nothing more is said when it succeeds. New warnings are said; a failure is said as an alert: "The corrections are kept, but the spec could not be compiled with them. Playback and exports still have the old values.", then its cause (ADR-0017 "Chart points and edits").
 
 A correction that does not apply, and any failure, is said once, as an alert. Points that could not be loaded say so, not that the dataset is not a chart. A reopened project shows its points read-only: the forms are not there until the chart file is opened again.
 
@@ -605,3 +614,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-11-26 | §5.9 as built (B05-T03): completion is Primary+I (Ctrl+Space breaks KB-04), opening only on request (INFER, OD-30); F8, Shift+F8, Primary+F and Shift+Alt+F are app commands in the `editor` scope; Tab leaves the editor (no Tab-indentation preference yet). An Alt chord on macOS keeps the letter key it was pressed on (Option+Shift+F types "Ï"). Approved by the coordinator. | B05 UI session |
 | 2026-11-01 | §5.5: the toggles' choices are saved over the profile, `mod.reset` added (palette only), the order of "Speech off" and "Speech on" fixed, the no-lockout rule added, and errors and alarms kept audible with speech off (both INFER, OD-30). Approved by the coordinator (B03-T09). | Lane U |
 | 2026-11-01 | KB-04's "no Alt+arrows" scoped to Windows and Linux: Alt+arrows are webview history in WebView2 and WebKitGTK only (WKWebView uses Cmd), and on macOS Option+arrows are Jump (KB-07). The keymap lint follows. Option+arrows with VoiceOver added to the B07 [CHECK] items. No default binding changed. Approved by the coordinator (B03-T09). | Lane U |
+| 2026-12-26 | §5.5: speech off also covers the announcements the UI makes itself, as the text already said; which of them count as errors is stated (INFER, OD-30). B05-T09, asked for by the coordinator. | B05 UI session |

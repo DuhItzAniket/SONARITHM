@@ -122,3 +122,15 @@ fn unmapped_constructs_are_reported_at_their_pointer() {
     }));
     assert!(diagnostics.iter().any(|d| d.code.as_str() == "SNR-ENG-081"));
 }
+
+/// Engines do not depend on the renderer (02 §3), so the importer repeats the preset names;
+/// this keeps the two lists the same.
+#[test]
+fn the_importer_knows_every_preset() {
+    let mut presets: Vec<&str> = sonarithm_render::Instrument::ALL
+        .iter()
+        .map(|instrument| instrument.name())
+        .collect();
+    presets.sort_unstable();
+    assert_eq!(presets, erie::PRESETS);
+}

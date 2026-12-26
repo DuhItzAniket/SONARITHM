@@ -13,12 +13,17 @@
 //! with no v0.1 equivalent is left out and reported as [`Outcome::Unmapped`], with its JSON
 //! pointer in the Erie spec (04 §9: importers never drop a construct silently).
 //!
+//! **Show the report.** No command, binding or app screen calls this importer yet. One that
+//! does must show the report's warnings to the user, not only log them: an instrument
+//! SONARITHM lacks is replaced by the mallet, and the report is the only place that says so
+//! (`SNR-ENG-080`).
+//!
 //! | Erie | SONARITHM v0.1 |
 //! |---|---|
 //! | `title`, `description` | `name`, `description` |
 //! | `data.values`, `data.url`, `data.name` + `datasets` | `data.source` `inline` or `file` (network URLs are not read, ADR-0012) |
 //! | `transform`: `filter`, `calculate`, `aggregate`, `bin` | `filter`, `derive`, `aggregate`, `bin`; expressions are translated from JavaScript (approximated) |
-//! | `tone.type`, `tone.continued` | `instrument`; `mark` `glide` (continued) or `tone` |
+//! | `tone.type`, `tone.continued` | `instrument` (a name SONARITHM lacks becomes `mallet`, reported as unmapped); `mark` `glide` (continued) or `tone` |
 //! | `time` (absolute with `length`, relative with `band`) | `substrate.time` field and pace |
 //! | `pitch`, `detune` | `pitch` (Hz ranges, note names converted; detune as cents) |
 //! | `duration`, `tapCount`, `tapSpeed` | `duration`, `taps` (1–8) |
@@ -283,15 +288,15 @@ fn unmapped_root(root: &Map<String, Value>, at: &Ptr, report: &mut ImportReport)
     for (key, note) in [
         (
             "sampling",
-            "sampled instruments arrive with AXONOTE (C04); the default instrument plays",
+            "the samples are not imported; the tone that names them says what plays instead",
         ),
         (
             "synth",
-            "synth definitions arrive with AXONOTE (C04); the default instrument plays",
+            "synth definitions are not imported; the tone that names one says what plays instead",
         ),
         (
             "wave",
-            "periodic-wave definitions arrive with AXONOTE (C04); the default instrument plays",
+            "periodic-wave definitions are not imported; the tone that names one says what plays instead",
         ),
         (
             "ordering",
@@ -423,6 +428,9 @@ struct Stream {
     time: Option<Time>,
     /// Field name → (type, label), from channel `type`s and `scale.title`s.
     fields: BTreeMap<String, Map<String, Value>>,
+    /// The instruments the Erie spec defines, in the stream or at its root, by name, with
+    /// what defines each.
+    defined: BTreeMap<String, &'static str>,
 }
 
 /// An Erie `time` channel.
@@ -453,6 +461,11 @@ impl Stream {
             track: Map::new(),
             time: None,
             fields: BTreeMap::new(),
+            defined: [root, Some(stream)]
+                .into_iter()
+                .flatten()
+                .flat_map(defined)
+                .collect(),
         };
         let name = stream
             .get("name")
@@ -493,23 +506,13 @@ impl Stream {
                 "continued" => {}
                 "type" => match value.as_str() {
                     Some(kind) => {
-                        let (instrument, exact) = instrument(kind);
-                        self.track
-                            .insert("instrument".to_owned(), json!(instrument));
-                        if !exact {
-                            report.approximated(
-                                &at.key("type"),
-                                "tone.type",
-                                format!(
-                                    "instrument `{kind}` is passed through by name; instruments beyond the oscillators arrive with AXONOTE (C04)"
-                                ),
-                            );
-                        }
+                        let name = self.instrument(kind, &at.key("type"), "tone.type", report);
+                        self.track.insert("instrument".to_owned(), json!(name));
                     }
                     None => report.unmapped(
                         &at.key("type"),
                         "tone.type",
-                        "an inline instrument definition arrives with AXONOTE (C04)",
+                        "an inline instrument definition is not imported; the default instrument, `mallet`, plays",
                     ),
                 },
                 "filter" => report.unmapped(
@@ -1174,9 +1177,44 @@ impl Stream {
         }
         Self::scale_rest(spec.get("scale"), &[], at, "timbre", report);
         if let Some(name) = spec.get("value").and_then(Value::as_str) {
-            channel.insert("value".to_owned(), json!(instrument(name).0));
+            let name = self.instrument(name, &at.key("value"), "encoding.timbre.value", report);
+            channel.insert("value".to_owned(), json!(name));
         }
         Value::Object(channel)
+    }
+
+    /// The SONARITHM instrument for Erie's `kind`: the preset that sounds the same, or one of
+    /// that name. Otherwise the mallet, written in the spec and reported as unmapped, so the
+    /// user is warned (`SNR-ENG-080`): a render refuses a name that does not exist
+    /// (`SNR-RENDER-001`). Samples, synths and waves the Erie spec defines are never imported,
+    /// which the entry says. Erie looks up its own names before them (its "Tone" page), so a
+    /// definition that shares an oscillator's name never plays there either.
+    fn instrument(
+        &self,
+        kind: &str,
+        at: &Ptr,
+        construct: &str,
+        report: &mut ImportReport,
+    ) -> &'static str {
+        let preset = preset(kind);
+        let oscillator = matches!(kind, "default" | "square" | "sawtooth" | "triangle");
+        let defined = self.defined.get(kind).filter(|_| !oscillator);
+        let note = match (preset, defined) {
+            (Some(_), None) => None,
+            (Some(name), Some(what)) => Some(format!(
+                "the {what} the Erie spec defines for `{kind}` were not imported; SONARITHM's own `{name}` plays"
+            )),
+            (None, None) => Some(format!(
+                "SONARITHM has no instrument `{kind}`; `{REPLACEMENT}` replaces it"
+            )),
+            (None, Some(what)) => Some(format!(
+                "SONARITHM has no instrument `{kind}`; `{REPLACEMENT}` replaces it. The {what} the Erie spec defines for it were not imported"
+            )),
+        };
+        if let Some(note) = note {
+            report.unmapped(at, construct, note);
+        }
+        preset.unwrap_or(REPLACEMENT)
     }
 }
 
@@ -1233,16 +1271,50 @@ const MIN_GAIN: f64 = 0.001;
 /// Spec v0.1 tap counts (RFC-0001 §6).
 const TAPS_RANGE: [f64; 2] = [1.0, 8.0];
 
-/// Erie's built-in instrument names to the render presets (`mallet`, `sine`, `square`,
-/// `triangle`, `saw`); `true` when the preset is the same sound. Other names pass through
-/// and render with the default preset until AXONOTE adds instruments (C04).
-fn instrument(kind: &str) -> (String, bool) {
+/// The built-in presets a spec may name. Engines never depend on the renderer (02 §3), so
+/// this repeats its list; `tests/erie_gallery.rs` keeps the two in step.
+pub const PRESETS: [&str; 8] = [
+    "clarinet-like",
+    "click",
+    "mallet",
+    "saw",
+    "sine",
+    "soft-pad",
+    "square",
+    "triangle",
+];
+
+/// What replaces an instrument SONARITHM does not have: the default preset (SDR-29).
+const REPLACEMENT: &str = "mallet";
+
+/// The preset for an Erie instrument name: Erie's own oscillators, then a preset of the same
+/// name. `None` when SONARITHM has no such instrument.
+fn preset(kind: &str) -> Option<&'static str> {
     match kind {
-        "default" | "sine" => ("sine".to_owned(), true),
-        "square" | "triangle" => (kind.to_owned(), true),
-        "sawtooth" => ("saw".to_owned(), true),
-        other => (other.to_owned(), false),
+        "default" => Some("sine"),
+        "sawtooth" => Some("saw"),
+        _ => PRESETS.into_iter().find(|preset| *preset == kind),
     }
+}
+
+/// The instruments `sampling`, `synth` and `wave` define: Erie writes each as a list of
+/// objects with a `name`.
+fn defined(stream: &Map<String, Value>) -> Vec<(String, &'static str)> {
+    [
+        ("sampling", "samples"),
+        ("synth", "synth settings"),
+        ("wave", "wave settings"),
+    ]
+    .into_iter()
+    .flat_map(|(key, what)| {
+        stream
+            .get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(move |entry| Some((entry.get("name")?.as_str()?.to_owned(), what)))
+    })
+    .collect()
 }
 
 /// A track ID from a stream name (`^[A-Za-z][A-Za-z0-9_-]{0,63}$`).

@@ -211,8 +211,12 @@ fn nfr_10_a_plan_swap_keeps_the_master_level() {
         level(&from_a_second(bed(), None, 1, Vec::new())),
         level(&from_a_second(bed(), None, 1, vec![bed()])),
     );
-    let change = 20.0 * (swapped / kept).log10();
-    assert!(change.abs() < 1.0, "the level moved by {change:.1} dB");
+    // Within 1 dB either way.
+    let ratio = swapped / kept;
+    assert!(
+        (0.89..1.12).contains(&ratio),
+        "the level changed by a factor of {ratio}"
+    );
 }
 
 /// F-263, F-262: the monitoring bed plays on through one live window after another, each
@@ -350,7 +354,12 @@ fn a_swap_into_a_stopped_transport_changes_nothing() {
     };
     let kept = play(false);
     assert!(kept.iter().any(|s| s.abs() > 1e-3), "the bed is audible");
-    assert!(play(true) == kept);
+    // The first sample that differs, not two long lists of samples.
+    let differs = play(true)
+        .iter()
+        .zip(&kept)
+        .position(|(a, b)| a.to_bits() != b.to_bits());
+    assert_eq!(differs, None);
 }
 
 #[test]

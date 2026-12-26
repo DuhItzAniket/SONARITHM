@@ -17,7 +17,9 @@ import styles from "./project.module.css";
 /**
  * Whether the data goes into the project file or is only linked, with what each means in
  * plain words, since it decides who can read the data (RFC-0002 §15). Data that came from
- * no file is saved either way, and this says so instead of promising a link.
+ * no file is saved either way, and this says so instead of promising a link. It is the
+ * first control of its dialog, so the focus starts on the chosen radio, where the arrows
+ * change the choice (F-236).
  */
 export function DataChoiceFields({
   choice,
@@ -29,6 +31,7 @@ export function DataChoiceFields({
   readonly onChange: (embed: boolean) => void;
 }) {
   const t = useLocalizer();
+  const [startsOn] = useState(embed);
   return (
     <>
       {choice.offered && (
@@ -39,10 +42,20 @@ export function DataChoiceFields({
             onChange(value === "embed");
           }}
         >
-          <Radio value="embed" description={t.format("ui-project-embed-note")}>
+          <Radio
+            value="embed"
+            description={t.format("ui-project-embed-note")}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+            autoFocus={startsOn}
+          >
             {t.format("ui-project-embed")}
           </Radio>
-          <Radio value="link" description={t.format("ui-project-link-note")}>
+          <Radio
+            value="link"
+            description={t.format("ui-project-link-note")}
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+            autoFocus={!startsOn}
+          >
             {t.format("ui-project-link")}
           </Radio>
         </RadioGroup>

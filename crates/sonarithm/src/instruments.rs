@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use sonarithm_axonote::soundfont::{KIND, SoundFontProvider};
+use sonarithm_axonote::soundfont::{KIND, SoundFontProvider, glide_refusal};
 use sonarithm_core::engine::{PreparedInstrument, VoiceProvider};
 use sonarithm_core::{Diagnostic, Diagnostics, Sha256Digest, SpecPointer};
 use sonarithm_export::InstrumentFile;
@@ -37,16 +37,28 @@ pub struct PreparedInstruments {
 }
 
 impl PreparedInstruments {
-    /// These instruments when every one was read: sound must never come from another
-    /// instrument than the spec names without the caller choosing that.
+    /// These instruments when every one was read and every other name in the Score is a
+    /// built-in preset: sound must never come from another instrument than the spec names
+    /// without the caller choosing that.
     ///
     /// # Errors
     ///
     /// [`Error::Instruments`] with one `SNR-RENDER-002` diagnostic per unresolved
     /// instrument of `compiled`, naming it and its relative path as the spec writes it.
+    /// Otherwise [`Error::UnknownInstruments`] with one `SNR-RENDER-001` diagnostic per
+    /// track and name that does not exist, with the closest names that do.
     pub fn require_resolved(self, compiled: &Compiled) -> Result<Self, Error> {
         if self.unresolved.is_empty() {
-            return Ok(self);
+            let unknown =
+                sonarithm_render::unknown_instruments(compiled.score(), &self.table.clone().into());
+            if unknown.is_empty() {
+                return Ok(self);
+            }
+            let mut diagnostics = Diagnostics::new();
+            for instrument in &unknown {
+                diagnostics.push(instrument.refusal());
+            }
+            return Err(Error::UnknownInstruments(diagnostics));
         }
         let mut diagnostics = Diagnostics::new();
         for info in compiled.instruments() {
@@ -67,6 +79,32 @@ impl PreparedInstruments {
             }
         }
         Err(Error::Instruments(diagnostics))
+    }
+}
+
+/// Refuses glides on the tracks a `SoundFont` plays: it cannot play them yet, and a plan
+/// plays them with the mallet. For renders only; live playback plays them that way, with
+/// the compile's warning (ADR-0014 amendment 2026-12-26).
+///
+/// # Errors
+///
+/// [`Error::InstrumentGlides`] with one `SNR-ENG-523` diagnostic per track.
+pub(crate) fn refuse_glides(compiled: &Compiled) -> Result<(), Error> {
+    let mut diagnostics = Diagnostics::new();
+    for track in &compiled.score().tracks {
+        let refusal = compiled
+            .instruments()
+            .iter()
+            .find(|info| info.kind == KIND && info.name == track.instrument.0)
+            .and_then(|info| glide_refusal(info, track));
+        if let Some(refusal) = refusal {
+            diagnostics.push(refusal);
+        }
+    }
+    if diagnostics.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::InstrumentGlides(diagnostics))
     }
 }
 

@@ -1046,9 +1046,21 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-264 · One outlier gives two change points
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new
+- **Statement:** on a rising 20-row series with one spike at row 12 (95, among values near 46), `changepoints` reports a change at row 8 and one at row 13. The level never shifts.
+- **Cause (read, not tested):** a segment has at least 5 rows (`MIN_SEGMENT`), so the spike and the four rows before it become a level of their own.
+- **Consequence:** with `changepoints` on, a lone outlier gets two false insights, each with a marker and a cue. `outliers` finds the same row correctly, once.
+- **Not measured:** how often this happens on GEN-011's spikes, or how large a spike must be.
+- **Evidence:** the `insights_changepoints` snapshot (`crates/engines/sonarithm-echometric/tests/insights.rs`), found while reviewing it
+- **Evidence level / confidence:** EV-D / Moderate: one constructed series
+- **Affects:** `detect/changepoints.rs`, ADR-0031
+- **Papers:** none
+
 ### F-263 · Every live window takes the whole mix 20 dB down for half a second, and restarts every sounding voice
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (render, live playback) · **Status:** new; found by reading, not yet reproduced by a run
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (render, live playback) · **Status:** triaged; confirmed by a run on 2026-12-26 at `dc94dfbc`, the commit before the fix: the mix fell by 17.2 dB between 40 and 100 ms after a swap, and the restarted bed differed from the unswapped one by 0.139 against a peak of 0.157. The level is fixed in this batch; the voices still restart
 - **Statement:** live playback swaps in a new graph about once a second, and the new graph does not continue the old one's sound.
   - **The level:** `Player::swap` builds the graph with the start-up ramp on, and `Graph::adopt` does not carry the old graph's ramp over. So the master starts again at −20 dB and rises for 500 ms at each window, data included.
   - **The voices:** the old graph fades out over 20 ms while each event sounding at the playhead starts again in the new one, with a 5 ms fade-in and from phase 0. A glide restarts, a mallet note is struck again, and an earcon plays again from its beginning.
@@ -1064,7 +1076,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-262 · The monitoring soundscape is silent in a real compile, because it is built before the Score has a duration
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** engineering (compiler) · **Status:** new; found by reading, not yet reproduced by a run
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** engineering (compiler) · **Status:** triaged; confirmed by a run on 2026-12-26 at `dc94dfbc`: a compiled Monitoring stream has a bed track with no glide. The fix waits for F-263's voice handover
 - **Statement:** the compiler runs the context providers before it sets `header.duration`, which is still 0. SONOTRACE's provider uses that duration as the session's length, so its bed gets no glide and every event earcon falls outside the session.
 - **Why the tests pass:** the unit tests and the `monitoring-soundscape` golden give the soundscape a duration themselves. No test compiles a Monitoring stream through the pipeline and looks for its tracks' events.
 - **Consequence for C05-T04:** the insight cues must not assume from the mode that a soundscape sounds. RFC-0009's §3 amendment reads the Score's own earcons instead.
@@ -1575,6 +1587,59 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** `apps/desktop/src/e2e/`; testing-strategy (what the mock host can and cannot show)
 - **Papers:** none yet
 
+### F-233 · One "latest wins" rule for all polite announcements lost results and warnings, not only stale cursor moves
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** accessibility · **Status:** new
+- **Statement:** The live-region announcer replaced any polite text that had waited less than 50 ms. That is right for cursor moves (A11Y-17), but the app core and the UI each announce their own part of one action, often within that time. On the real build, "Spec applied … with 1 warning" replaced the app core's sentence that a track plays the mallet. The browser tests hid the loss: with it fixed, one expected only "New project" where "first.sonarithm saved." had been lost, and others expected exactly one of two texts.
+- **Fix:** the announcer now follows the app core's queue policy (08 §4 "What waits"): only passing texts are replaced; messages that wait together are spoken as one text.
+- **Evidence:** `apps/desktop/test/announcer.test.ts`; `apps/desktop/e2e/frame.spec.ts` (`a11y_17_a_warning_the_app_core_says_is_heard_with_the_result_that_follows`), which fails with the old rule.
+- **Evidence level / confidence:** EV-B / Strong for what the live region is given; what screen readers speak of it is unchecked (HP-07)
+- **Later (2026-12-26):** the native route now asks for every message to be delivered (ADR-0025 amendment), unchecked with a screen reader. In self-voicing a move still cuts off a status that is being spoken, by decision; the text stays in the history (08 §4).
+- **Affects:** 08 §4; keyboard §9.1; B07 screen-reader checks
+- **Papers:** none yet
+
+### F-234 · "Speech off" silenced only half of the announcements, because each side muted its own and one side did not
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** accessibility · **Status:** resolved
+- **Statement:** keyboard §5.5 says that turning speech off stops SONARITHM sending announcements. The app core muted its own (B03-T09), but the UI's own, such as "Spec applied" and the palette's result count, were still given to the screen reader on both routes. The tests covered only announcements from the app core. It was found by reading the code for the self-voicing proposal. The same reading showed that the desktop app has no self-voicing at all, although a comment in `sonarithm-speech` says that the app enables it.
+- **Fix:** the UI's announcer follows the app core's effective speech setting (08 §4 "Speech off"). Polite messages that report a failure are now marked as errors, so they are not lost with speech off.
+- **Evidence:** `apps/desktop/e2e/announcer.spec.ts` (`b03_t09_speech_off_silences_the_uis_own_texts_on_the_*_route`), which failed on both routes before the fix; `apps/desktop/test/toggles.test.ts`.
+- **Evidence level / confidence:** EV-B / Strong for what the announcer is given; not checked with a screen reader (HP-07)
+- **Affects:** 08 §4; keyboard §5.5; OD-30; B07-T11
+- **Papers:** none yet
+
+### F-235 · Saving one preference undid others, because the dialog saved the copy of all settings it had read when it opened
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 (B01-T08, B03-T09 and B03-T10 code) · **Type:** accessibility · **Status:** resolved
+- **Statement:** `settings_set` replaces every setting. Every control of Preferences sent the copy read when the dialog opened, with its own change. Braille turned on in the same dialog, which goes through `modality_toggle`, was therefore turned off again by the next change of the volume, and the switch still showed it as on. Shift+B read the settings first, but a toggle pressed while it waited was undone too. No test changed two settings in one dialog.
+- **Fix:** one function in the UI writes the settings: it reads them, changes one value and saves, and the UI's commands that change settings run one after another. The protocol did not change. This relies on the UI being the only client that writes settings; a second one would need a request that changes a single setting.
+- **Evidence:** `apps/desktop/e2e/settings.spec.ts`: 12 tests, one for each saving control, the reported case and Shift+B; all failed before the fix. `apps/desktop/test/settings.test.ts` also checks that nothing else in the UI sends `settings_set`.
+- **Evidence level / confidence:** EV-B / Strong for the UI with the mock host; not run in the real app
+- **Affects:** 09 (Preferences); A11Y-10
+- **Papers:** none yet
+
+### F-236 · A run with a screen reader on the real window found UI faults that the browser tests had passed over, because none of them looked at size or at where the focus starts
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 (B01-T07, B02-T05, B02-T06, B03-T09 and B05-T03 code too) · **Type:** accessibility · **Status:** resolved
+- **Statement:** an agent worked through the project checklist with NVDA 2026.3.3 on a Windows build (9627a6ec), reading the speech as text. The project flow passed. Four faults were ours: (1) dialogs asked for up to 40 rem of content in a 32 rem box, so text and buttons such as Save and Relink were cut off sideways at every window size; (2) the start focus landed on the splitter at the edge of the Project region, taken for the region's first control; (3) a long line in the spec editor widened the whole Workspace, whose scrolling took the tabs out of view; (4) dialogs without an `autoFocus` put the focus on the dialog itself, so arrow keys read text instead of changing the choice.
+- **Fix:** a dialog is as wide as its content asks for up to the window, and long names break; the splitter is never a region's first control; only the editor scrolls in the Spec tab; every dialog with a control to use starts on it. The keyboard reference, which is only read, still starts at its top.
+- **Evidence:** `apps/desktop/e2e/dialogs.spec.ts` opens 24 dialogs and checks each at five window sizes down to 320 CSS px, at three sizes with the text at 200 %, and for its first focus; `workspace.spec.ts` (`b01_t07_the_start_focus_is_the_project_region_not_its_splitter`); `spec.spec.ts` (`b05_t03_a_long_spec_scrolls_only_the_editor_*`). In Chromium before the fixes, 17 of the 24 dialogs were cut off and 12 had no focused control; the other tests failed too. A test of the recovery offer had expected the start focus on the splitter, so it had kept the fault in place.
+- **Evidence level / confidence:** EV-B / Strong for layout and focus in Chromium and WebKit; the fixes have not been heard with NVDA yet
+- **Affects:** A11Y-25; KB-05; 09 "Focus on start"; design-language §11 (Dialog)
+- **Papers:** none yet
+
+### F-237 · NVDA reads an alert dialog twice, and one stray toolbar button after a dialog closes, by its own rules
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** accessibility · **Status:** recorded; no change on our side
+- **Statement:** in the run of F-236, NVDA 2026.3.3 read each alert dialog as a dialog with its text and then again as a page, and after some dialogs closed it said "Back 5 seconds, button" or "Forward 5 seconds" before the right place. NVDA's source accounts for both. For an `alertdialog` it collects the dialog's text as a description, which it does not do for `dialog`; it also gives every web dialog a browse-mode document of its own and reads it out when a control that keeps browse mode, such as Cancel, gets the focus. When the focus goes back to the page, it first says the line its browse cursor is on, before the focused control. While a modal is open React Aria makes the rest of the page `inert`, so that cursor's place is out of date and points at the start of the page, where the transport is.
+- **What our focus does:** a trace in Chromium shows the focus on the page itself for a moment after a dialog closes, 1 to about 50 ms, then on the right control, and never on a transport button. React Aria waits a frame because the page is `inert` until then.
+- **Not done:** dropping the `alertdialog` role would remove one reading and also what tells other screen readers that the question interrupts (APG Alert Dialog).
+- **Not explained:** a single "R" said before "Resize Project, separator". No text in the page is "R", and only the two splitters' names begin with it. The start focus is no longer there.
+- **Evidence:** NVDA source at tag release-2026.3.3: `NVDAObjects/IAccessible/ia2Web.py` (`findExtraOverlayClasses`), `NVDAObjects/behaviors.py` (`Dialog`, `WebDialog`), `browseMode.py` (`event_treeInterceptor_gainFocus`), `eventHandler.py` (`doPreGainFocus`); a focus trace of the app with the mock host
+- **Evidence level / confidence:** EV-C / Moderate: read from the source and consistent with what was heard, not proved with NVDA's log
+- **Affects:** HP-07; the known issues of v0.4.0
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)
@@ -1680,6 +1745,26 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `apps/desktop/src/commands/CommandPalette.tsx` (`RunWhenGone`); `e2e/palette-focus.spec.ts`, which now also holds Enter for 100 ms: 3 of 3 runs fail on the old code in Chromium, and 4 of 4 pass on the new code in Chromium and in WebKit; React Aria's `FocusScope`, `useSelectableCollection` and `useSelectableItem` sources.
 - **Evidence level / confidence:** EV-C / Strong for the cause in Chromium. That CI's Firefox failed for the same reason is inferred, since Firefox does not start on this PC: the symptom, the code path and the failure on an early round agree. CI's next Firefox run is the check.
 - **Affects:** B02-T07, #528
+- **Papers:** none
+
+### F-246 · The correction view could delete or correct another point than the one the person was on, because it took its target from a row number reported by the app core
+
+- **Date:** 2026-12-26 · **Phase:** C02-T11 (maintenance, #528) · **Type:** engineering (defect; accessibility, data integrity) · **Status:** resolved on `next-batch`; on `main` since #528, in no release
+- **Statement:** the Points tab kept no selection of its own. The form, the selected row and the edits all used the point on the row of the last `cursor` report. That row could be another point than the one the person had just heard, in four ways:
+  - **A late focus (the flaky test).** The palette's "Points" focuses a row some frames later, or once the points have loaded. If the person had moved to another row by then, it took the focus, and the cursor, back to the first row.
+  - **A report on its way.** Between focusing a row and the app core's report, Delete and Correct used the row before.
+  - **A row returned to.** The table remembered only the last row it had sent itself. After the cursor had moved elsewhere, moving within that row, or back to it, sent nothing: the screen reader read one point and the form held another. This needs no race. "Next at this level" run from the palette on the Points tab, then an arrow key within the row, does it every time.
+  - **Rows numbered anew.** The cursor is a row number. After Delete, then Undo from outside the table, the same number is the point that came back, not the one selected.
+- **The fix:** the view holds its own selection, by point ID. A focused row or a clicked mark is the selection at once; a cursor move made elsewhere replaces it only if the app core numbered that move (`seq`) after it. Reports with no origin, which follow the data, select nothing. A selected point that is gone is not replaced: a press edits nothing and says why. A command that would focus a row late gives up once the focus has moved on.
+- **Also:** the dataset table had the third fault, with no edit at stake: the cursor stayed on another row than the one being read. Both tables now share the code. Correcting it naively broke something else: a palette that closes focuses its row again, which would have pulled the cursor back between two runs of "Next at this level". A dialog giving the focus back is therefore not a cursor move.
+- **Evidence:** `apps/desktop/e2e/points.spec.ts` and `cursor.spec.ts`, tests named `f246`: one per cause, with the mock host's replies or the page's frames held back, not repeated. All eight fail on the old code. The two flaky tests, 40 runs each in WebKit with one worker: 4 of 80 failed before, 0 of 80 after (another session had counted 7 of 80).
+- **Lesson:** an edit should name its target by identity, from what the person was last told, never from a position reported back. The edit's guard (`was`, `SNR-APP-098`) could not catch this: the wrong point's value was read from the same wrong point.
+- **Follow-up (2026-12-26, branch `c02-cursor-after-edit`):** the app core also kept the cursor's row number through a correction, so the readout and the explorer could stand on a neighbouring point. It now follows the point by its ID, or goes to the neighbour the Points tab chooses. Two more places counted rows from before the correction: the compiled Score, whose rows a correction does not renumber until the next compile (so a row was looked up as its neighbour, with the neighbour's cue), and the table and the plot, which did not read a corrected chart again. Tests named `f246` in `crates/sonarithm-app/tests/cursor.rs`, `app/points.rs` and `points.spec.ts`. The Rust was written without compiling it; its first build and test run are the batch's.
+- **Then the compile (2026-12-26, same branch):** a correction did not compile, so Play gave the old value and nothing said so. The UI now compiles the applied spec again after a chart's corrections change (ADR-0017 "Chart points and edits"). Waiting for a burst of corrections to end brought a fault of its own: Play pressed within the wait would have started the old Score, and the compile would then have paused it. So Play runs the waiting compile first.
+- **Then what a compile interrupts (2026-12-26, same branch):** a compile pauses playback and ends live monitoring, and nothing said why. A pause is now said, once per burst. During monitoring the compile waits until it stops, which is said once. A compile that waits can outlive its project: the app core reports the end of the monitoring before the UI hears that another project was opened, so nothing compiles between asking for a project and having it. A test with a slow reply fails without that guard.
+- **Still open:** no control of the desktop UI starts live monitoring yet, so that rule is tested with the mock host only.
+- **Evidence level / confidence:** EV-C / Strong: every cause is reproduced and fixed under a test. That the late focus caused the flaky failures is inferred from the match (always the first point) and from their absence after the fix.
+- **Affects:** C02-T11, B04-T06, T-17; keyboard §5.6 and §5.12
 - **Papers:** none
 
 ### F-270 · The spec editor lost typed letters when React was slower than the typing

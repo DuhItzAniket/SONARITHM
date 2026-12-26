@@ -102,14 +102,16 @@ pub const SOUNDFONT_BUDGET: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
-/// A `SoundFont` track has glides, which `SoundFont` voices do not play yet (C04-T04).
+/// A `SoundFont` track has glides, which `SoundFont` voices do not play yet (C04-T04). A
+/// compile warns; a file render refuses it as an error (ADR-0014 amendment 2026-12-26).
 pub const SOUNDFONT_GLIDES: CodeInfo = CodeInfo {
     code: "SNR-ENG-523",
     severity: Severity::Warning,
-    summary: "Glides on a SoundFont track play the mallet preset",
-    help: "SoundFont voices play the track's notes; its glides play the mallet preset until \
-           SoundFont glides arrive. Use notes instead of glides on this track to hear the \
-           SoundFont throughout.",
+    summary: "A SoundFont track has glides, which a SoundFont cannot play yet",
+    help: "SoundFont voices play notes only. Live playback plays the track's glides with the \
+           mallet preset. A render to a file is refused with this code as an error, because \
+           a file never holds another instrument than the spec names. Use notes on this \
+           track (`\"mark\": \"tone\"`), or a built-in preset.",
     rules: &["SDR-29"],
     status: CodeStatus::Active,
 };

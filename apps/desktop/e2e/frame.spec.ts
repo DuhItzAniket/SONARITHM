@@ -172,3 +172,35 @@ test("b05_t03_what_only_a_compile_finds_stays_listed_and_the_list_leaves_room", 
     page.getByRole("grid", { name: "Diagnostics" }).getByRole("row").last(),
   ).toBeInViewport();
 });
+
+test("a11y_17_a_warning_the_app_core_says_is_heard_with_the_result_that_follows", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILE_NOTES__", 3);
+  });
+  await page.goto("/e2e.html");
+  await page.getByRole("tab", { name: "Spec" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("textbox", { name: "Spec (JSON)" }).focus();
+  await page.keyboard.insertText('{"specVersion":"0.4","tracks":[]}');
+  // Everything the polite region is given, as a screen reader gets it.
+  const polite = page.locator('[data-announcer] [aria-live="polite"]');
+  await polite.evaluate((region) => {
+    const heard: string[] = [];
+    Reflect.set(window, "__HEARD__", heard);
+    new MutationObserver(() => {
+      if (region.textContent !== "") heard.push(region.textContent);
+    }).observe(region, { childList: true, characterData: true, subtree: true });
+  });
+  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
+  await page.keyboard.press(mac ? "Meta+Enter" : "Control+Enter");
+  await expect(polite).toContainText("1 warning");
+  const heard = await page.evaluate(
+    () => Reflect.get(window, "__HEARD__") as string[],
+  );
+  // The app core's sentence and the UI's result are both heard, each once.
+  const times = (words: string) => heard.join("\n").split(words).length - 1;
+  expect(times("track t plays the mallet until then.")).toBe(1);
+  expect(times("Spec applied.")).toBe(1);
+});

@@ -266,3 +266,645 @@ test("c02_t11_the_points_palette_commands_move_the_focus_into_the_table", async 
     table.getByRole("rowheader", { name: "Series 1#2" }),
   ).toBeFocused();
 });
+
+/** The mock host's hooks to hold back its answers, as a busy app core would (F-246). */
+interface HoldMock {
+  hold(command: string): void;
+  release(command: string): void;
+  moveCursor(row: number, origin: "plot" | "nav"): unknown;
+}
+const hold = (page: Page, command: string) =>
+  page.evaluate((name) => {
+    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).hold(name);
+  }, command);
+const release = (page: Page, command: string) =>
+  page.evaluate((name) => {
+    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).release(name);
+  }, command);
+
+const points = (page: Page) =>
+  page.getByRole("grid", { name: "Points of Readings" });
+const header = (page: Page, id: string) =>
+  points(page).getByRole("rowheader", { name: id });
+const form = (page: Page) =>
+  page.getByRole("region", { name: "Selected point" });
+
+/** The form, the selected row and the overlay's ring all name point `id`, and no other. */
+async function expectChosen(page: Page, id: string): Promise<void> {
+  await expect(form(page)).toContainText(`${id}: `);
+  await expect(
+    points(page).getByRole("row", { selected: true }).getByRole("rowheader"),
+  ).toHaveText(id);
+  await expect(page.locator("[data-point][data-selected]")).toHaveAttribute(
+    "data-point",
+    id,
+  );
+}
+
+/** Opens the Points tab, its first row focused and the cursor there. */
+async function openPoints(page: Page): Promise<void> {
+  await run(page, "Points");
+  await expect(header(page, "Series 1#0")).toBeFocused();
+  await expectChosen(page, "Series 1#0");
+}
+
+async function press(page: Page, name: string): Promise<void> {
+  await page.getByRole("button", { name }).focus();
+  await page.keyboard.press("Enter");
+}
+
+test("c02_t11_f246_delete_and_correct_act_on_the_focused_point_before_the_cursor_reply", async ({
+  page,
+}) => {
+  await openPoints(page);
+  // The app core is slow to answer: the cursor it last reported is still the first point.
+  await hold(page, "cursor_set");
+  await header(page, "Series 1#3").focus();
+  await expectChosen(page, "Series 1#3");
+  await setField(page, "New value", "50");
+  await press(page, "Correct value");
+  await expect(polite(page)).toContainText("Series 1#3: 50, edited");
+  // By the arrows: the table renders only the rows in view, and the form is below it.
+  await header(page, "Series 1#3").focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(header(page, "Series 1#2")).toBeFocused();
+  await press(page, "Delete point");
+  await expect(polite(page)).toContainText(
+    "Series 1#2 deleted. Series 1#3 selected.",
+  );
+  await expect(header(page, "Series 1#0")).toHaveCount(1);
+  // The late replies change nothing: the point stays the one the focus is on.
+  await release(page, "cursor_set");
+  await expect.poll(() => cursorRowOf(page)).toBe(2);
+  await expectChosen(page, "Series 1#3");
+});
+
+const cursorRowOf = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        Reflect.get(window, "__SONARITHM_MOCK__") as {
+          cursor(): { row: number | null };
+        }
+      ).cursor().row,
+  );
+
+test("c02_t11_f246_a_late_points_command_never_takes_the_focus_from_another_row", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await page.keyboard.press(`${await primary(page)}+Shift+P`);
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await expect(palette).toBeVisible();
+  await page.keyboard.type("Points");
+  // Frames stop, so the command's move of the focus is still to come…
+  await page.evaluate(() => {
+    const real = window.requestAnimationFrame.bind(window);
+    const waiting: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (callback) => waiting.push(callback);
+    Reflect.set(window, "__releaseFrames", () => {
+      window.requestAnimationFrame = real;
+      for (const callback of waiting) real(callback);
+    });
+  });
+  await page.keyboard.press("Enter");
+  await expect(palette).toHaveCount(0);
+  // …when the person moves on to another row.
+  await header(page, "Series 1#2").focus();
+  await page.evaluate(async () => {
+    (Reflect.get(window, "__releaseFrames") as () => void)();
+    for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame);
+  });
+  await expect(header(page, "Series 1#2")).toBeFocused();
+  await expectChosen(page, "Series 1#2");
+  await press(page, "Delete point");
+  await expect(polite(page)).toContainText("Series 1#2 deleted.");
+});
+
+test("c02_t11_f246_points_that_load_late_never_take_the_focus_from_another_control", async ({
+  page,
+}) => {
+  await hold(page, "chart_points");
+  await run(page, "Points");
+  await expect(page.getByText("Loading points…")).toBeVisible();
+  const table = page.getByRole("tab", { name: "Table" });
+  await table.focus();
+  await release(page, "chart_points");
+  await expect(header(page, "Series 1#0")).toBeVisible();
+  await page.evaluate(async () => {
+    for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame);
+  });
+  await expect(points(page).locator(":focus")).toHaveCount(0);
+});
+
+test("c02_t11_f246_a_row_returned_to_after_the_cursor_moved_elsewhere_is_the_point_again", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await header(page, "Series 1#2").focus();
+  await expectChosen(page, "Series 1#2");
+  // The explorer's "Next", from the palette: the cursor goes on, the focus stays.
+  await run(page, "Next at this level");
+  await expectChosen(page, "Series 1#3");
+  await expect(header(page, "Series 1#2")).toBeFocused();
+  // Run again, it goes one further: the palette giving the focus back is not a move.
+  await run(page, "Next at this level");
+  await expectChosen(page, "Series 1#4");
+  // Another cell of the same row, which the screen reader reads: that row is the point.
+  await page.keyboard.press("ArrowRight");
+  await expectChosen(page, "Series 1#2");
+  await expect.poll(() => cursorRowOf(page)).toBe(2);
+
+  // And from outside the table, back to the row the cursor has left.
+  await page.getByRole("button", { name: "Delete point" }).focus();
+  await page.evaluate(() => {
+    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).moveCursor(
+      4,
+      "plot",
+    );
+  });
+  await expectChosen(page, "Series 1#4");
+  await header(page, "Series 1#2").focus();
+  await expectChosen(page, "Series 1#2");
+  await press(page, "Delete point");
+  await expect(polite(page)).toContainText(
+    "Series 1#2 deleted. Series 1#3 selected.",
+  );
+});
+
+test("c02_t11_f246_a_palette_closed_without_a_command_leaves_the_row_it_returns_to", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await header(page, "Series 1#2").focus();
+  await run(page, "Next at this level");
+  await expectChosen(page, "Series 1#3");
+  await page.keyboard.press(`${await primary(page)}+Shift+P`);
+  await expect(
+    page.getByRole("dialog", { name: "Command palette" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  // The screen reader reads the row the focus is back on, so that row is the point.
+  await expect(header(page, "Series 1#2")).toBeFocused();
+  await expectChosen(page, "Series 1#2");
+});
+
+test("c02_t11_f246_rows_numbered_anew_by_an_undo_keep_the_selected_point", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await header(page, "Series 1#2").focus();
+  await press(page, "Delete point");
+  await expect(header(page, "Series 1#3")).toBeFocused();
+  await expectChosen(page, "Series 1#3");
+  // The undo brings #2 back above it: the row number that was #3's is #2's again.
+  await page.getByRole("button", { name: "Delete point" }).focus();
+  await undoElsewhere(page);
+  await expect(page.getByText("6 of 6 points shown")).toBeVisible();
+  await expectChosen(page, "Series 1#3");
+  await press(page, "Delete point");
+  await expect(polite(page)).toContainText(
+    "Series 1#3 deleted. Series 1#4 selected.",
+  );
+  // The point that was brought back is still there, on the image too.
+  await expect(page.getByText("5 of 5 points shown")).toBeVisible();
+  await expect(page.locator('[data-point="Series 1#2"]')).toHaveCount(1);
+});
+
+test("c02_t11_f246_a_selected_point_that_is_gone_edits_no_other_point_and_says_so", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await setField(page, "x", "Jul");
+  await setField(page, "Value", "20");
+  await press(page, "Add point");
+  await header(page, "+e1").focus();
+  await expectChosen(page, "+e1");
+  const remove = page.getByRole("button", { name: "Delete point" });
+  await remove.focus();
+  await undoElsewhere(page);
+  const gone = "+e1 is no longer in the chart. Select a point in the table.";
+  await expect(form(page)).toContainText(gone);
+  // The focus stays where it was, and a press edits no other point: it says why.
+  await expect(remove).toBeFocused();
+  const edits = async () =>
+    (await commands(page)).filter((c) => c === "chart_point_edit").length;
+  const before = await edits();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: gone })).toHaveCount(
+    1,
+  );
+  await setField(page, "New value", "50");
+  await press(page, "Correct value");
+  expect(await edits()).toBe(before);
+  await expect(points(page).getByRole("row", { selected: true })).toHaveCount(
+    0,
+  );
+  // A row chosen again is a point to edit again.
+  await header(page, "Series 1#5").focus();
+  await expectChosen(page, "Series 1#5");
+});
+
+/** The Status region's readout: the cursor's row, as the app core reports it. */
+const readout = (page: Page) => page.locator("[data-cursor-readout] p");
+
+test("c02_t11_f246_the_readout_follows_the_point_through_a_delete_and_an_undo", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await header(page, "Series 1#1").focus();
+  await expect(readout(page)).toHaveText("Data row 2");
+  await press(page, "Delete point");
+  await expect(header(page, "Series 1#2")).toBeFocused();
+  await expectChosen(page, "Series 1#2");
+  await expect(readout(page)).toHaveText("Data row 2");
+  await page.getByRole("button", { name: "Delete point" }).focus();
+  await undoElsewhere(page);
+  await expect(readout(page)).toHaveText("Data row 3");
+  await expectChosen(page, "Series 1#2");
+  // The cursor followed its point; it did not move, so the delete is still the last thing said.
+  await expect(polite(page)).toHaveText(
+    "Series 1#1 deleted. Series 1#2 selected.",
+  );
+});
+
+test("c02_t11_f246_the_table_and_the_plot_read_the_rows_again_after_an_undo_elsewhere", async ({
+  page,
+}) => {
+  await openPoints(page);
+  await header(page, "Series 1#2").focus();
+  await press(page, "Delete point");
+  await expectChosen(page, "Series 1#3");
+  // The table shows the cursor's row: Series 1#3, whose value is 45.
+  await page.getByRole("tab", { name: "Table" }).click();
+  const rows = page.getByRole("grid", { name: "Rows of Readings" });
+  const cursorRow = rows.getByRole("row", { selected: true });
+  await expect(cursorRow.getByRole("rowheader")).toHaveText("3");
+  await expect(cursorRow).toContainText("45");
+  // The undo puts a row back above it: the row number changes, the point does not.
+  await undoElsewhere(page);
+  await expect(cursorRow.getByRole("rowheader")).toHaveText("4");
+  await expect(cursorRow).toContainText("45");
+  await expect(page.getByText("Rows 1 to 6 of 6")).toBeVisible();
+
+  // The plot asks for its rows again too.
+  await page.getByRole("tab", { name: "Plot" }).click();
+  await expect(page.locator("[data-plot-cursor]")).toHaveAttribute(
+    "data-cursor-x",
+    "0.3",
+  );
+  const tiles = () =>
+    page.evaluate(
+      () =>
+        (
+          Reflect.get(window, "__SONARITHM_MOCK__") as {
+            viewRanges(): unknown[];
+          }
+        ).viewRanges().length,
+    );
+  const before = await tiles();
+  await page.getByRole("tab", { name: "Points" }).click();
+  await header(page, "Series 1#0").focus();
+  await press(page, "Delete point");
+  await expectChosen(page, "Series 1#1");
+  await page.getByRole("tab", { name: "Plot" }).click();
+  await expect.poll(tiles).toBeGreaterThan(before);
+  const shown = await tiles();
+  await undoElsewhere(page);
+  await expect.poll(tiles).toBeGreaterThan(shown);
+  await expect(page.locator("[data-plot-cursor]")).toHaveAttribute(
+    "data-cursor-x",
+    "0.1",
+  );
+});
+
+// A correction compiles the applied spec again (F-246; ADR-0017 "Chart points and edits").
+
+/** A spec that reads the mock chart. */
+const CHART_SPEC = JSON.stringify(
+  {
+    specVersion: "0.4",
+    data: { source: { kind: "dataset", id: "mock-1" } },
+    tracks: [
+      {
+        id: "line",
+        mark: "glide",
+        channels: { pitch: { field: "temperature" } },
+      },
+    ],
+  },
+  null,
+  2,
+);
+
+/** Starts again with `text` as the session's spec and a Score of it loaded. */
+async function openWithSpec(page: Page, text = CHART_SPEC) {
+  await page.addInitScript((spec) => {
+    Reflect.set(window, "__SONARITHM_MOCK_SPEC__", spec);
+  }, text);
+  await page.reload();
+  await expect(
+    page.getByRole("application", { name: /^Chart explorer/ }),
+  ).toBeVisible();
+  await openPoints(page);
+  await page.evaluate(() => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        loadScore(durationS: number): void;
+      }
+    ).loadScore(4);
+  });
+}
+
+const compiles = async (page: Page) =>
+  (await commands(page)).filter((c) => c === "compile").length;
+const playedValues = (page: Page) =>
+  page.evaluate(() =>
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        playedValues(): (number | null)[] | null;
+      }
+    ).playedValues(),
+  );
+const status = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        Reflect.get(window, "__SONARITHM_MOCK__") as {
+          transport(): { status: string };
+        }
+      ).transport().status,
+  );
+/** Longer than corrections must rest before the compile. */
+const QUIET = 1_000;
+
+async function correct(page: Page, id: string, value: string) {
+  // Rows off the screen are not rendered, and the form may have scrolled the table away.
+  await points(page).evaluate((grid) => {
+    grid.scrollIntoView();
+  });
+  await header(page, id).focus();
+  await expectChosen(page, id);
+  await setField(page, "New value", value);
+  await press(page, "Correct value");
+  await expect(polite(page)).toContainText(`${id}: ${value}, edited`);
+}
+
+test("c02_t11_f246_play_right_after_a_correction_has_the_new_value_and_keeps_playing", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  await correct(page, "Series 1#3", "50");
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect.poll(() => playedValues(page)).toContain(50);
+  expect(await compiles(page)).toBe(1);
+  // No compile comes late and pauses what has just started.
+  await page.waitForTimeout(QUIET);
+  expect(await status(page)).toBe("playing");
+  expect(await compiles(page)).toBe(1);
+  // A success is not said: the correction is still the last thing said.
+  await expect(polite(page)).toHaveText("Series 1#3: 50, edited");
+});
+
+test("c02_t11_f246_stop_all_audio_wins_over_a_play_that_waits_for_the_compile", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  await correct(page, "Series 1#3", "50");
+  await page.evaluate(() => {
+    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).hold("compile");
+  });
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  // Play now waits for the held compile.
+  await page.waitForTimeout(200);
+  expect(await commands(page)).not.toContain("transport_play");
+  await run(page, "Stop all audio");
+  await expect.poll(() => commands(page)).toContain("stop_all");
+  await page.evaluate(() => {
+    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).release("compile");
+  });
+  await expect.poll(() => compiles(page)).toBe(1);
+  await page.waitForTimeout(300);
+  expect(await commands(page)).not.toContain("transport_play");
+  expect(await status(page)).not.toBe("playing");
+});
+
+test("c02_t11_f246_a_burst_of_undos_compiles_once", async ({ page }) => {
+  await openWithSpec(page);
+  await correct(page, "Series 1#1", "50");
+  await correct(page, "Series 1#2", "51");
+  await correct(page, "Series 1#3", "52");
+  await expect.poll(() => compiles(page)).toBeGreaterThan(0);
+  await page.waitForTimeout(QUIET);
+  const before = await compiles(page);
+  await undoElsewhere(page);
+  await undoElsewhere(page);
+  await undoElsewhere(page);
+  await expect.poll(() => compiles(page)).toBe(before + 1);
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(before + 1);
+});
+
+test("c02_t11_f246_the_compile_leaves_an_unapplied_draft_alone", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  await page.getByRole("tab", { name: "Spec" }).click();
+  const editor = page.getByRole("textbox", { name: "Spec (JSON)" });
+  await editor.focus();
+  await page.keyboard.press(`${await primary(page)}+End`);
+  await page.keyboard.type("draft");
+  await expect(editor).toContainText("draft");
+  const draft = await editor.textContent();
+  await page.getByRole("tab", { name: "Points" }).click();
+  await correct(page, "Series 1#3", "50");
+  await expect.poll(() => compiles(page)).toBe(1);
+  expect(await commands(page)).not.toContain("spec_set");
+  await page.getByRole("tab", { name: "Spec" }).click();
+  expect(await editor.textContent()).toBe(draft);
+  await expect(
+    page.getByRole("button", { name: "Load the current spec" }),
+  ).toHaveCount(0);
+});
+
+test("c02_t11_f246_a_compile_that_fails_is_said_and_listed_and_the_correction_stays", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  await page.evaluate(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILE_ERROR__", 1);
+  });
+  await correct(page, "Series 1#3", "50");
+  await expect(
+    page.locator('[data-announcer] [aria-live="assertive"]'),
+  ).toHaveText(
+    "The corrections are kept, but the spec could not be compiled with them. Playback and exports still have the old values. SNR-SPEC-032: The log scale has a value that is not above zero.",
+  );
+  await expect(
+    points(page).getByRole("row", { name: /Series 1#3/ }),
+  ).toContainText("50");
+  await page.getByRole("tab", { name: "Diagnostics" }).click();
+  await expect(page.getByText("SNR-SPEC-032").first()).toBeVisible();
+  // Play still works, with the values from before.
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect.poll(() => status(page)).toBe("playing");
+  expect(await playedValues(page)).not.toContain(50);
+});
+
+test("c02_t11_f246_a_spec_of_other_data_is_not_compiled_again", async ({
+  page,
+}) => {
+  await openWithSpec(page, CHART_SPEC.replace("mock-1", "d9"));
+  await correct(page, "Series 1#3", "50");
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(0);
+});
+
+const PAUSED = "Playback paused to use the corrected values.";
+const HELD =
+  "Corrections are kept and will be heard after live monitoring stops.";
+
+/** Starts or stops live monitoring, which no control of the UI does yet. */
+const monitor = (page: Page, on: boolean) =>
+  page.evaluate((live) => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        monitor(on: boolean): void;
+      }
+    ).monitor(live);
+  }, on);
+const live = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        Reflect.get(window, "__SONARITHM_MOCK__") as {
+          transport(): { live: boolean };
+        }
+      ).transport().live,
+  );
+
+/** Keeps every text the polite and the assertive region hold from now on. */
+async function listen(page: Page) {
+  await page.evaluate(() => {
+    const said: string[] = [];
+    Reflect.set(window, "__SAID__", said);
+    for (const region of document.querySelectorAll(
+      "[data-announcer] [aria-live]",
+    )) {
+      new MutationObserver(() => {
+        const text = region.textContent;
+        if (text !== "") {
+          said.push(`${region.getAttribute("aria-live") ?? ""}: ${text}`);
+        }
+      }).observe(region, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
+  });
+  return async (text: string) =>
+    (
+      await page.evaluate(() => Reflect.get(window, "__SAID__") as string[])
+    ).filter((said) => said.endsWith(text));
+}
+
+test("c02_t11_f246_a_correction_that_pauses_playback_says_so_once", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  const said = await listen(page);
+  // Nothing plays: nothing about playback is said.
+  await correct(page, "Series 1#1", "49");
+  await expect.poll(() => compiles(page)).toBe(1);
+  await page.waitForTimeout(200);
+  expect(await said(PAUSED)).toEqual([]);
+
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect.poll(() => status(page)).toBe("playing");
+  await undoElsewhere(page);
+  await undoElsewhere(page);
+  await expect(polite(page)).toHaveText(PAUSED);
+  expect(await status(page)).toBe("paused");
+  await page.waitForTimeout(QUIET);
+  expect(await said(PAUSED)).toEqual([`polite: ${PAUSED}`]);
+});
+
+test("c02_t11_f246_corrections_during_live_monitoring_wait_for_its_end", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  const said = await listen(page);
+  await monitor(page, true);
+  await correct(page, "Series 1#2", "51");
+  await expect(polite(page)).toHaveText(HELD);
+  await correct(page, "Series 1#3", "50");
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(0);
+  expect(await live(page)).toBe(true);
+  expect(await status(page)).toBe("playing");
+  expect(await said(HELD)).toEqual([`polite: ${HELD}`]);
+
+  await monitor(page, false);
+  await expect.poll(() => compiles(page)).toBe(1);
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(1);
+  expect(await said(HELD)).toHaveLength(1);
+  // The compile paused nothing: the monitoring had ended.
+  expect(await said(PAUSED)).toEqual([]);
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect.poll(() => playedValues(page)).toContain(50);
+});
+
+test("c02_t11_f246_another_project_opened_while_corrections_wait_is_not_compiled_for_them", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  await monitor(page, true);
+  await correct(page, "Series 1#3", "50");
+  await expect(polite(page)).toHaveText(HELD);
+  // The app core has the other project, and has ended the monitoring, long before it
+  // answers: longer than corrections rest.
+  await page.evaluate(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_OPEN_DELAY__", 2_000);
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        drop(paths: string[]): void;
+      }
+    ).drop(["C:/work/other.sonarithm"]);
+  });
+  await expect.poll(() => live(page)).toBe(false);
+  await page.waitForTimeout(1_500);
+  expect(await compiles(page)).toBe(0);
+  // Once it is here, only its own compile runs, as for any project opened.
+  await expect.poll(() => compiles(page)).toBe(1);
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(1);
+});
+
+test("c02_t11_f246_closing_the_window_while_corrections_wait_compiles_nothing", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  await monitor(page, true);
+  await correct(page, "Series 1#3", "50");
+  await expect(polite(page)).toHaveText(HELD);
+  await page.evaluate(() => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as { requestClose(): void }
+    ).requestClose();
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          Reflect.get(window, "__SONARITHM_MOCK__") as { closing(): string[] }
+        ).closing(),
+      ),
+    )
+    .toContain("close");
+  // The app core drops the live worker as it goes.
+  await monitor(page, false);
+  await page.waitForTimeout(QUIET);
+  expect(await compiles(page)).toBe(0);
+});

@@ -38,6 +38,7 @@ const SILENT: FlowEvents = {
   report: () => undefined,
   replaced: () => undefined,
   moved: () => undefined,
+  leaving: () => undefined,
 };
 
 /** The project as the views see it, and the flow that changes it. */
@@ -62,6 +63,7 @@ export function useProject({
   hasDraft,
   onReplaced,
   onMoved,
+  onLeaving,
   onOffersChanged,
 }: {
   readonly client: Client | null;
@@ -72,6 +74,8 @@ export function useProject({
   readonly onReplaced: (project: ProjectSummary) => void;
   /** The project has another file, perhaps in another folder. */
   readonly onMoved: () => void;
+  /** The session is about to be replaced or closed, or (`false`) that is over. */
+  readonly onLeaving: (on: boolean) => void;
   /** Offers were used or deleted, so the button that had the focus may have gone. */
   readonly onOffersChanged: () => void;
 }): ProjectView {
@@ -81,9 +85,11 @@ export function useProject({
   // The announcer changes with the client; an effect that runs once speaks with the latest.
   const speaker = useRef(announcer);
   const after = useRef(onOffersChanged);
+  const leaving = useRef(onLeaving);
   useEffect(() => {
     speaker.current = announcer;
     after.current = onOffersChanged;
+    leaving.current = onLeaving;
   });
 
   const readRecent = useCallback(() => {
@@ -122,6 +128,7 @@ export function useProject({
         },
         replaced: onReplaced,
         moved: onMoved,
+        leaving: onLeaving,
       },
       hasDraft,
     );
@@ -140,7 +147,16 @@ export function useProject({
         .mayClose(() => {
           void closeWindow("asking").catch(() => undefined);
         })
-        .then((may) => (may ? closeWindow("close") : undefined))
+        .then(async (may) => {
+          if (!may) return;
+          leaving.current(true);
+          try {
+            await closeWindow("close");
+          } catch {
+            // The window stays.
+            leaving.current(false);
+          }
+        })
         .catch(() => undefined);
     });
     projectPort(client)
@@ -171,6 +187,8 @@ export function useProject({
               count: { number: autosaves.length },
             }),
             assertive: false,
+            // SONARITHM did not close properly, and work may be lost.
+            error: true,
           });
         }, OFFER_AFTER_MS);
       },

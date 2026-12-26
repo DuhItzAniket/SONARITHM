@@ -69,6 +69,65 @@ impl Harness {
         self.ok(&json!({ "command": "cursor_set", "args": { "dataset": "d1", "row": row, "origin": origin } }))
     }
 
+    /// Opens the corpus Vega-Lite line chart (north, south, east; Jan…Dec) as `d1`.
+    fn open_chart(&mut self) -> Value {
+        let corpus = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../engines/sonarithm-plotsona/tests/corpus/chartjson/vl-line.json");
+        let chart = self.dir.path().join("rain.json");
+        std::fs::copy(corpus, &chart).unwrap();
+        self.ok(&json!({ "command": "dataset_open", "args": { "path": chart } }))
+    }
+
+    /// The chart's points now, in table order.
+    fn points(&mut self) -> Vec<Value> {
+        let page = self.ok(&json!({ "command": "chart_points", "args": {
+            "dataset": "d1", "offset": 0, "limit": 2_000 } }));
+        page["points"].as_array().unwrap().clone()
+    }
+
+    fn ids(&mut self) -> Vec<String> {
+        self.points()
+            .iter()
+            .map(|p| p["id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn row_of(&mut self, id: &str) -> u64 {
+        let at = self.ids().iter().position(|other| other == id);
+        u64::try_from(at.unwrap_or_else(|| panic!("no point {id}"))).unwrap()
+    }
+
+    /// Puts the cursor on point `id` as the Points view does, and gives the reply.
+    fn on_point(&mut self, id: &str) -> Value {
+        let row = self.row_of(id);
+        self.set(row, "table")
+    }
+
+    /// The ID of the point the cursor is on, by the row the app core reports.
+    fn point(&mut self) -> Option<String> {
+        let row = self.ok(&json!({ "command": "cursor_get" }))["row"].as_u64()?;
+        self.ids().get(usize::try_from(row).unwrap()).cloned()
+    }
+
+    /// A correction as the Points view makes it, with the value it shows.
+    fn correct(&mut self, mut edit: Value) {
+        if let Some(id) = edit["point"].as_str().map(str::to_owned) {
+            let row = usize::try_from(self.row_of(&id)).unwrap();
+            edit["was"] = self.points()[row]["y"].clone();
+        }
+        let reply = self.ok(&json!({ "command": "chart_point_edit", "args": {
+            "dataset": "d1", "edit": edit } }));
+        assert_eq!(reply["notApplied"], json!([]), "{reply}");
+    }
+
+    fn undo(&mut self) {
+        self.ok(&json!({ "command": "history_undo" }));
+    }
+
+    fn redo(&mut self) {
+        self.ok(&json!({ "command": "history_redo" }));
+    }
+
     /// The `cursor` events so far.
     fn cursors(&self) -> Vec<CursorState> {
         self.sink
@@ -235,4 +294,188 @@ fn b04_t06_corrections_and_undo_clamp_the_cursor() {
     h.ok(&json!({ "command": "history_undo" }));
     let clamped = h.last_cursor();
     assert_eq!(clamped.row, Some(rows - 2), "{clamped:?}");
+}
+
+/// F-246: the cursor stays on its point, by the point's ID, through every kind of correction,
+/// whatever row the point is on afterwards, and one event with no origin says the new row.
+#[test]
+fn f246_the_cursor_stays_on_its_point_through_every_correction() {
+    let mut h = Harness::new("cursor-follows-point");
+    h.open_chart();
+    let before = h.row_of("south#3");
+    h.on_point("south#3");
+    let stays = |h: &mut Harness, what: &str| {
+        assert_eq!(h.point().as_deref(), Some("south#3"), "{what}");
+    };
+
+    // An edit of the point itself, and of another.
+    h.correct(json!({ "op": "move", "point": "south#3", "y": 50.0 }));
+    stays(&mut h, "its own value changed");
+    h.correct(json!({ "op": "move", "point": "north#2", "y": 51.0 }));
+    stays(&mut h, "another value changed");
+
+    // A delete above it: one row less, one event.
+    let events = h.cursors().len();
+    h.correct(json!({ "op": "delete", "point": "north#0" }));
+    stays(&mut h, "a point above it deleted");
+    assert_eq!(h.row_of("south#3"), before - 1);
+    assert_eq!(h.cursors().len(), events + 1);
+    let moved = h.last_cursor();
+    assert_eq!(moved.row, Some(before - 1), "{moved:?}");
+    assert_eq!(moved.origin, None, "the app core moved it, nobody else");
+
+    h.undo();
+    stays(&mut h, "the delete undone");
+    assert_eq!(h.last_cursor().row, Some(before));
+    h.redo();
+    stays(&mut h, "the delete redone");
+    assert_eq!(h.last_cursor().row, Some(before - 1));
+
+    // A point added above it (north is the first series), undone and redone.
+    h.correct(json!({ "op": "add", "series": "north", "x": "Dec", "y": 1.0 }));
+    stays(&mut h, "a point added above it");
+    assert_eq!(h.row_of("south#3"), before);
+    h.undo();
+    stays(&mut h, "the add undone");
+    h.redo();
+    stays(&mut h, "the add redone");
+}
+
+/// F-246: an import keeps the cursor on its point too, and so does its undo; a preview moves
+/// nothing.
+#[test]
+fn f246_an_import_keeps_the_cursor_on_its_point() {
+    let mut other = Harness::new("cursor-import-from");
+    other.open_chart();
+    other.correct(json!({ "op": "delete", "point": "north#0" }));
+    other.correct(json!({ "op": "delete", "point": "north#1" }));
+    let file = other.dir.path().join("corrections.json");
+    other
+        .ok(&json!({ "command": "corrections_export", "args": { "dataset": "d1", "path": file } }));
+
+    let mut h = Harness::new("cursor-import");
+    h.open_chart();
+    let copied = h.dir.path().join("corrections.json");
+    std::fs::copy(&file, &copied).unwrap();
+    let before = h.row_of("south#3");
+    h.on_point("south#3");
+    let import = |confirm: bool| {
+        json!({ "command": "corrections_import", "args": {
+            "dataset": "d1", "path": copied, "confirm": confirm } })
+    };
+    let events = h.cursors().len();
+    h.ok(&import(false));
+    assert_eq!(h.cursors().len(), events, "a preview changes nothing");
+    h.ok(&import(true));
+    assert_eq!(h.point().as_deref(), Some("south#3"));
+    assert_eq!(h.last_cursor().row, Some(before - 2));
+    h.undo();
+    assert_eq!(h.point().as_deref(), Some("south#3"));
+    assert_eq!(h.last_cursor().row, Some(before));
+}
+
+/// F-246: a point that is gone gives way to the next one in the table, which now has its row
+/// number, so the event must come although the row is the same; to the previous one when it
+/// was the last. Undoing the delete does not take the cursor back.
+#[test]
+fn f246_the_neighbour_takes_the_cursor_of_a_point_that_is_gone() {
+    let mut h = Harness::new("cursor-neighbour");
+    h.open_chart();
+    let row = h.row_of("south#3");
+    h.on_point("south#3");
+    let events = h.cursors().len();
+    h.correct(json!({ "op": "delete", "point": "south#3" }));
+    assert_eq!(h.point().as_deref(), Some("south#4"));
+    assert_eq!(
+        h.cursors().len(),
+        events + 1,
+        "told, on the same row number"
+    );
+    let moved = h.last_cursor();
+    assert_eq!((moved.row, moved.origin), (Some(row), None), "{moved:?}");
+    h.undo();
+    assert_eq!(h.point().as_deref(), Some("south#4"));
+    assert_eq!(h.last_cursor().row, Some(row + 1));
+
+    // The table's last point: the one before it.
+    let ids = h.ids();
+    let (last, before) = (ids[ids.len() - 1].clone(), ids[ids.len() - 2].clone());
+    h.on_point(&last);
+    h.correct(json!({ "op": "delete", "point": last }));
+    assert_eq!(h.point(), Some(before));
+
+    // An added point taken away by an undo: its neighbour, as after a delete.
+    h.correct(json!({ "op": "add", "series": "north", "x": "Dec", "y": 1.0 }));
+    let ids = h.ids();
+    let at = ids.iter().position(|id| id.starts_with("+e")).unwrap();
+    let (added, next) = (ids[at].clone(), ids[at + 1].clone());
+    h.on_point(&added);
+    h.undo();
+    assert_eq!(h.point(), Some(next));
+}
+
+/// F-246: a correction does not compile, so the explorer still walks the Score of the old
+/// rows. The node, its path and its cue are the point's all the same, and the row an explorer
+/// move reports is the point's row now. A point deleted since has no row, and one added since
+/// has no node, never a neighbour's.
+#[test]
+fn f246_the_explorer_and_the_rows_name_one_point_before_the_next_compile() {
+    let mut h = Harness::new("cursor-scored-rows");
+    let opened = h.open_chart();
+    h.ok(&json!({ "command": "spec_set", "args": { "text": opened["chartSpec"] } }));
+    let report = h.ok(&json!({ "command": "compile" }));
+    assert_eq!(report["ok"], true, "{report}");
+    let fourth = h.on_point("south#4");
+    let third = h.on_point("south#3");
+    assert!(third["node"].is_u64() && fourth["node"].is_u64(), "{third}");
+    assert_ne!(third["node"], fourth["node"]);
+
+    h.correct(json!({ "op": "delete", "point": "north#0" }));
+    let after = h.ok(&json!({ "command": "cursor_get" }));
+    assert_eq!(after["node"], third["node"], "{after}");
+    assert_eq!(after["path"], third["path"], "{after}");
+    // A row chosen now is looked up as the point it is, not as the row number it has.
+    let chosen = h.on_point("south#4");
+    assert_eq!(chosen["node"], fourth["node"], "{chosen}");
+    assert_eq!(chosen["path"], fourth["path"], "{chosen}");
+    // And the explorer's own move reports the row the point is on now.
+    h.on_point("south#3");
+    let next = json!({ "command": "nav_move", "args": { "verb": { "verb": "next" } } });
+    let moved = h.ok(&next);
+    assert_eq!(moved["cursor"]["node"], fourth["node"], "{moved}");
+    assert_eq!(moved["cursor"]["row"], h.row_of("south#4"), "{moved}");
+
+    // Deleted since the compile: the Score still has the point, the table does not.
+    h.on_point("south#3");
+    h.correct(json!({ "op": "delete", "point": "south#4" }));
+    let moved = h.ok(&next);
+    assert_eq!(moved["cursor"]["node"], fourth["node"], "{moved}");
+    assert_eq!(moved["cursor"]["row"], Value::Null, "{moved}");
+
+    // Added since the compile: in the table, not yet in the Score; a compile places it.
+    h.correct(json!({ "op": "add", "series": "south", "x": "Dec", "y": 1.0 }));
+    let added = h.ids().into_iter().find(|id| id.starts_with("+e")).unwrap();
+    let chosen = h.on_point(&added);
+    assert_eq!(chosen["node"], Value::Null, "{chosen}");
+    h.ok(&json!({ "command": "compile" }));
+    assert_eq!(h.point(), Some(added));
+    assert!(h.last_cursor().node.is_some());
+}
+
+/// F-246: the view that made the correction says it; the cursor following says nothing more.
+#[test]
+fn f246_the_cursor_following_a_correction_is_not_spoken() {
+    let mut h = Harness::new("cursor-follows-quietly");
+    h.open_chart();
+    // The extraction summary is said once at the open (C01-T13).
+    let start = Instant::now();
+    while h.announcements() < 1 {
+        assert!(start.elapsed() < Duration::from_secs(5), "no summary");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    h.on_point("south#3");
+    h.correct(json!({ "op": "delete", "point": "south#3" }));
+    h.undo();
+    std::thread::sleep(sonarithm_app::testing::cue_hold() + Duration::from_millis(200));
+    assert_eq!(h.announcements(), 1);
 }

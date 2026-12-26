@@ -261,8 +261,9 @@ test("a_change_outside_the_editor_shows_in_it_and_keeps_unapplied_edits", async 
   // The button is gone, so the focus moves to the editor rather than the page, and the
   // load is one edit there: Undo brings the unapplied edits back (#505 review).
   await expect(editor(page)).toBeFocused();
+  // Said last; what was said just before may still be in the same announcement (F-233).
   await expect(polite(page)).toHaveText(
-    "Loaded the current spec. Undo in the editor brings your edits back.",
+    /Loaded the current spec\. Undo in the editor brings your edits back\.$/,
   );
   await page.keyboard.press(`${await textPrimary(page)}+z`);
   await expect(editor(page)).toHaveText(edited ?? "");
@@ -517,3 +518,61 @@ test("a_part_that_fails_to_load_says_so_in_its_tab", async ({ page }) => {
     "The spec editor is not available: it could not load. Close SONARITHM and start it again to retry.",
   );
 });
+
+/** Where the tabs, the heading's region and the editor are, and what has scrolled. */
+const layout = (page: Page) =>
+  page.evaluate(() => {
+    const main = document.querySelector("main");
+    const tab = main?.querySelector('[role="tab"]')?.getBoundingClientRect();
+    const box = main?.getBoundingClientRect();
+    const scroller = main?.querySelector(".cm-scroller");
+    return {
+      workspaceScrolls:
+        main === null ||
+        main.scrollWidth > main.clientWidth ||
+        main.scrollHeight > main.clientHeight ||
+        main.scrollLeft !== 0 ||
+        main.scrollTop !== 0,
+      tabInView:
+        tab !== undefined &&
+        box !== undefined &&
+        tab.left >= box.left &&
+        tab.top >= box.top,
+      editorScrolledRight: (scroller?.scrollLeft ?? 0) > 0,
+      editorScrolledDown: (scroller?.scrollTop ?? 0) > 0,
+    };
+  });
+
+for (const size of [
+  { width: 1457, height: 860 },
+  { width: 1100, height: 800 },
+  { width: 800, height: 700 },
+]) {
+  test(`b05_t03_a_long_spec_scrolls_only_the_editor_at_${String(size.width)}_px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await openSpecTab(page);
+    await editor(page).focus();
+    // One long line, as minified JSON is; the caret ends at its end.
+    await page.keyboard.insertText(`{"title": "${"rainfall ".repeat(80)}"}`);
+    await expect
+      .poll(() => layout(page))
+      .toEqual({
+        workspaceScrolls: false,
+        tabInView: true,
+        editorScrolledRight: true,
+        editorScrolledDown: false,
+      });
+    // Then more lines than fit.
+    await page.keyboard.insertText("\n".repeat(120));
+    await expect
+      .poll(() => layout(page))
+      .toEqual({
+        workspaceScrolls: false,
+        tabInView: true,
+        editorScrolledRight: false,
+        editorScrolledDown: true,
+      });
+  });
+}

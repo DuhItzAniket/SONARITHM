@@ -19,7 +19,9 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 use sonarithm_core::{Db, Frames, Score};
 use sonarithm_dsp::meter::{LoudnessMeter, MeterError};
-use sonarithm_render::{Bus, OfflineRender, PlanConfig, PlanError, RenderPlan};
+use sonarithm_render::{
+    Bus, OfflineRender, PlanConfig, PlanError, RenderPlan, UnknownInstrument, unknown_instruments,
+};
 
 use crate::audio::{AudioFormat, AudioReport, ExportError, write_audio_observed};
 use crate::cues::{cues, webvtt};
@@ -119,6 +121,10 @@ pub enum ExportFailure {
     /// The Score could not be planned.
     #[error("the Score cannot be rendered")]
     Plan(#[from] PlanError),
+    /// The Score names instruments that do not exist (`SNR-RENDER-001`). A file never plays
+    /// another instrument in their place (ADR-0014 amendment 2026-12-26).
+    #[error("{}", each(.0))]
+    UnknownInstruments(Vec<UnknownInstrument>),
     /// The Score has no canonical form, so it has no hash.
     #[error("the Score has no canonical form")]
     Canonical(#[from] sonarithm_core::score::canonical::CanonicalError),
@@ -136,13 +142,19 @@ pub enum ExportFailure {
     Manifest(#[from] serde_json::Error),
 }
 
+/// Every unknown instrument's sentence, one after another.
+fn each(unknown: &[UnknownInstrument]) -> String {
+    let sentences: Vec<String> = unknown.iter().map(ToString::to_string).collect();
+    sentences.join(" ")
+}
+
 /// What an export wrote.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Exported {
     /// The manifest, as written next to the audio.
     pub manifest: RenderManifest,
-    /// Diagnostics from planning, such as unknown instruments.
+    /// Diagnostics from planning.
     pub diagnostics: sonarithm_core::Diagnostics,
 }
 
@@ -155,7 +167,9 @@ pub struct Exported {
 ///
 /// # Errors
 ///
-/// [`ExportFailure`] if the Score cannot be planned or hashed, or a file cannot be written.
+/// [`ExportFailure`] if the Score cannot be planned or hashed, or a file cannot be written;
+/// [`ExportFailure::UnknownInstruments`], with nothing written, if it names an instrument
+/// that does not exist.
 pub fn export(
     score: &Score,
     options: &ExportOptions,
@@ -164,6 +178,10 @@ pub fn export(
     stem: &str,
 ) -> Result<Exported, ExportFailure> {
     let stem = file_name(stem);
+    let unknown = unknown_instruments(score, &options.plan.instruments);
+    if !unknown.is_empty() {
+        return Err(ExportFailure::UnknownInstruments(unknown));
+    }
     let planned = RenderPlan::build(score, &options.plan)?;
     let plan = planned.plan;
     let gain = match options.normalization {

@@ -112,7 +112,7 @@ pub(crate) fn ipc_subscribe(
 
 /// The native announcer route (B03-T04): the UI's announcer chose it; the host only makes
 /// the platform call. Synchronous, so Tauri runs it on the window's thread, as UI
-/// Automation expects.
+/// Automation expects. `passing` marks a text that the next command makes stale (08 §4).
 #[tauri::command]
 #[expect(
     clippy::needless_pass_by_value,
@@ -122,8 +122,9 @@ pub(crate) fn announce_native(
     window: tauri::WebviewWindow,
     text: String,
     assertive: bool,
+    passing: bool,
 ) -> Result<(), String> {
-    crate::platform::announce(&window, &text, assertive)
+    crate::platform::announce(&window, &text, assertive, passing)
 }
 
 /// Ends a subscription; unknown IDs are ignored.

@@ -95,6 +95,11 @@ export interface FlowEvents {
   replaced(project: ProjectSummary): void;
   /** The project was saved as another file, so what is read from its folder may differ. */
   moved(): void;
+  /**
+   * The session is about to be replaced or closed (`true`), or that is over, done or not
+   * (`false`). In between, the app core's session may already be the next one.
+   */
+  leaving(on: boolean): void;
 }
 
 export interface FlowSnapshot {
@@ -279,8 +284,10 @@ export class ProjectFlow {
       try {
         // The app core reads the whole project before it replaces the session, so a
         // project that cannot be opened leaves everything as it was.
+        this.events.leaving(true);
         project = await run();
       } catch (error) {
+        this.events.leaving(false);
         const cause = messageOf(error);
         if (failed === undefined) {
           this.events.report({
@@ -294,6 +301,7 @@ export class ProjectFlow {
       }
       this.update({ project });
       this.events.replaced(project);
+      this.events.leaving(false);
       this.events.report({ kind, project });
       return true;
     });

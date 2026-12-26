@@ -14,8 +14,10 @@
 mod build;
 #[cfg(test)]
 mod tests;
+mod unknown;
 
 pub use build::{MAX_TRACK_POLYPHONY, PlanError, Planned, earcon_duration};
+pub use unknown::{UnknownInstrument, unknown_instruments};
 
 use std::collections::BTreeMap;
 use std::fmt;

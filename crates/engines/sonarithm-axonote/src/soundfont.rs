@@ -8,8 +8,8 @@
 //!   becomes an [`InstrumentInfo`] (validation already warns about an absolute `path`,
 //!   RFC-0004 §10, so it is not repeated here). A track that plays it may have at most
 //!   [`POLYPHONY`] notes sounding at once (`SNR-ENG-520`), and its glides play the mallet
-//!   preset (`SNR-ENG-523`). Nothing here reaches the Score, so Score hashes never depend
-//!   on a `SoundFont` (ADR-0013).
+//!   preset live (`SNR-ENG-523`) and are refused in a file ([`glide_refusal`]). Nothing
+//!   here reaches the Score, so Score hashes never depend on a `SoundFont` (ADR-0013).
 //! - **Prepare** (`prepare`): the bytes the host read are untrusted input (12 §6). They pass
 //!   a structure check (the private `scan` module) under the [`Budgets`] before
 //!   rustysynth parses them (`SNR-ENG-521`, `SNR-ENG-522`), and the bank and program must
@@ -37,7 +37,7 @@ use std::sync::Arc;
 
 use rustysynth::SoundFont;
 use sonarithm_core::codes::CodeInfo;
-use sonarithm_core::diagnostic::{Diagnostic, SpecPointer};
+use sonarithm_core::diagnostic::{Diagnostic, Severity, SpecPointer};
 use sonarithm_core::engine::{
     CompileContext, CompileError, InstrumentInfo, InstrumentVoices, PrepareError,
     PreparedInstrument, SpecFragment, VoiceProvider,
@@ -159,6 +159,33 @@ fn pointer(info: &InstrumentInfo) -> SpecPointer {
     SpecPointer::root().key("instruments").key(&info.name)
 }
 
+/// Whether `track` has glides, which `SoundFont` voices do not play yet.
+fn has_glides(track: &ScoreTrack) -> bool {
+    track
+        .events
+        .iter()
+        .any(|event| matches!(event, ScoreEvent::Glide(_)))
+}
+
+/// The error a file render reports when `track`, played by the `SoundFont` instrument
+/// `info`, has glides: `SNR-ENG-523`, which a compile only warns with. `None` when it has
+/// none. A file never holds another instrument than its spec names (ADR-0014 amendment
+/// 2026-12-26), and a plan plays these glides with the mallet.
+#[must_use]
+pub fn glide_refusal(info: &InstrumentInfo, track: &ScoreTrack) -> Option<Diagnostic> {
+    has_glides(track).then(|| {
+        Diagnostic::new(
+            &codes::SOUNDFONT_GLIDES,
+            format!(
+                "Track `{}` has glides, which its SoundFont instrument `{}` cannot play. Use notes instead of glides on this track, or a built-in preset.",
+                track.id, info.name
+            ),
+        )
+        .with_severity(Severity::Error)
+        .at(pointer(info))
+    })
+}
+
 impl VoiceProvider for SoundFontProvider {
     fn check(
         &self,
@@ -187,7 +214,8 @@ impl VoiceProvider for SoundFontProvider {
 
     /// Fails with `SNR-ENG-520` when more than [`POLYPHONY`] notes sound at once (SDR-10:
     /// every note keeps its own channel, so none is dropped or stolen), and reports
-    /// `SNR-ENG-523` once when the track has glides (SDR-29: they play the mallet).
+    /// `SNR-ENG-523` once when the track has glides (SDR-29: they play the mallet live,
+    /// and [`glide_refusal`] refuses them in a file).
     fn check_track(
         &self,
         info: &InstrumentInfo,
@@ -195,16 +223,12 @@ impl VoiceProvider for SoundFontProvider {
         track_index: usize,
         cx: &mut CompileContext,
     ) -> Result<(), CompileError> {
-        let glides = track
-            .events
-            .iter()
-            .any(|event| matches!(event, ScoreEvent::Glide(_)));
-        if glides {
+        if has_glides(track) {
             cx.report(
                 Diagnostic::new(
                     &codes::SOUNDFONT_GLIDES,
                     format!(
-                        "Track `{}` plays the SoundFont instrument `{}`; its glides play the mallet preset until SoundFont glides arrive.",
+                        "Track `{}` plays the SoundFont instrument `{}`; its glides play the mallet preset live, and a file render is refused. Use notes instead of glides on this track, or a built-in preset.",
                         track.id, info.name
                     ),
                 )

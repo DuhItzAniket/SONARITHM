@@ -6,10 +6,18 @@ import { readView } from "@sonarithm/ipc";
 import type { DataSort } from "@sonarithm/ui";
 import { DataTable } from "@sonarithm/ui";
 import type { KeyboardEvent } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useCommand, useCommands } from "../commands/context.tsx";
+import { FocusReturn } from "../cursor/moves.ts";
+import { useCursorMoves } from "../cursor/useCursorMoves.ts";
 import { useLocalizer } from "../i18n.ts";
 import { GoToRow } from "./GoToRow.tsx";
 import type { TableWindow } from "./paging.ts";
@@ -122,16 +130,30 @@ export function DatasetTable({
   const container = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<FocusTarget | null>(null);
   const lastColumn = useRef(1);
+  // The window and the order last asked for: a dataset whose rows changed under the table (a
+  // chart's correction undone) is read again there, not from its start (F-246).
+  const asked = useRef<{
+    readonly dataset: string;
+    readonly start: number;
+    readonly order: DataSort | null;
+  } | null>(null);
   // Each load has a number, so a slow reply never replaces a newer one.
   const loadId = useRef(0);
-  // The dataset row last sent as the cursor, so focus inside one row sends it once.
-  const sentRow = useRef<number | null>(null);
+  // Where the cursor is, so focus inside its row sends nothing, while a row returned to after
+  // the cursor moved elsewhere sends it again (F-246).
+  const { row: cursorAt, move: moveCursor } = useCursorMoves(
+    client,
+    dataset.id,
+    cursor,
+  );
+  const [focusReturn] = useState(() => new FocusReturn());
   // Whether the keyboard focus is in the grid: the cursor's window waits until it leaves.
   const [focusInside, setFocusInside] = useState(false);
 
   const load = useCallback(
     async (start: number, order: DataSort | null): Promise<TableWindow> => {
       const id = ++loadId.current;
+      asked.current = { dataset: dataset.id, start, order };
       const buffer = await client.binary({
         command: "table_page",
         args: {
@@ -157,8 +179,13 @@ export function DatasetTable({
   );
 
   useEffect(() => {
-    void load(0, null).catch(() => undefined);
-  }, [load]);
+    const last = asked.current;
+    const same = last?.dataset === dataset.id ? last : null;
+    void load(
+      Math.min(same?.start ?? 0, lastWindowStart(dataset.rows)),
+      same?.order ?? null,
+    ).catch(() => undefined);
+  }, [load, dataset]);
 
   /** Loads the window starting at `start`, says its range, and focuses `target` in it. */
   const moveTo = useCallback(
@@ -311,8 +338,9 @@ export function DatasetTable({
   }, [window, selectedPosition, cursor?.seq, cursor?.origin, focusInside]);
 
   // Sends the focused row as the cursor (origin `table`) whenever the focus lands on
-  // another row: the focus moves, the cursor follows (keyboard §5.6).
-  useEffect(() => {
+  // another row: the focus moves, the cursor follows (keyboard §5.6). A dialog giving the
+  // focus back is not a move. A layout effect, so the listener knows the newest cursor.
+  useLayoutEffect(() => {
     const element = container.current;
     if (element === null || window === null) {
       return;
@@ -320,18 +348,16 @@ export function DatasetTable({
     const onFocusIn = () => {
       const cell = focusedCell(element);
       const row = cell === null ? undefined : window.datasetRows[cell.row];
-      if (row === undefined || row === sentRow.current) {
+      if (row === undefined) {
         return;
       }
-      sentRow.current = row;
-      void client
-        .call({
-          command: "cursor_set",
-          args: { dataset: dataset.id, row, origin: "table" },
-        })
-        .catch(() => undefined);
+      const givenBack = focusReturn.came(row);
+      if (!givenBack && cursorAt() !== row) {
+        void moveCursor(row, "table");
+      }
     };
     const onFocusOut = (event: FocusEvent) => {
+      focusReturn.left(event.relatedTarget);
       if (
         !(event.relatedTarget instanceof Node) ||
         !element.contains(event.relatedTarget)
@@ -349,7 +375,7 @@ export function DatasetTable({
       element.removeEventListener("focusin", onFocusEnter);
       element.removeEventListener("focusout", onFocusOut);
     };
-  }, [client, dataset.id, window]);
+  }, [cursorAt, moveCursor, focusReturn, window]);
 
   useCommand("table.goToRow", () => {
     setGoToOpen(true);

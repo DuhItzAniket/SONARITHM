@@ -930,10 +930,22 @@ impl App {
                 let (excluded, series) = (self.excluded_tracks(), self.nav_series_track());
                 let (instruments, notices) = self.prepare_instruments(&compiled);
                 self.instruments = instruments;
-                self.say_instrument_notices(&notices);
+                // Glides on a SoundFont track also play the mallet live (`SNR-ENG-523`). The
+                // compile's own warning is in the report already, so it is only said.
+                let glides = report
+                    .diagnostics
+                    .iter()
+                    .filter(|d| d.code == sonarithm::SOUNDFONT_GLIDES.code)
+                    .cloned();
+                let said: Vec<DiagnosticInfo> = notices.iter().cloned().chain(glides).collect();
+                self.say_instrument_notices(&said);
                 report.diagnostics.extend(notices);
                 report.counts = count(&report.diagnostics);
                 self.compiled = Some(compiled);
+                // The rows the Score's points are on, for charts corrected after this (F-246).
+                for chart in self.datasets.values_mut().filter_map(|o| o.chart.as_mut()) {
+                    chart.scored = Some(Arc::clone(&chart.points));
+                }
                 self.renumber_nav(&excluded, series.as_ref());
                 self.load_playback();
                 Ok(Reply::Compile(report))
@@ -964,7 +976,8 @@ impl App {
 
     /// The instruments `compiled` names, prepared for live playback (C04-T04), on this
     /// thread as the compile itself runs, never on the audio thread; and a warning for each
-    /// one not prepared, naming its tracks (never a folder). Their tracks play the mallet.
+    /// one not prepared, naming its tracks (never a folder), and for each name that does not
+    /// exist. Their tracks play the mallet.
     fn prepare_instruments(
         &self,
         compiled: &Compiled,
@@ -995,7 +1008,8 @@ impl App {
                 }
             };
         let dir = self.instrument_dir();
-        match sonarithm::prepare_instruments_in(compiled, dir.as_deref()) {
+        let (table, mut notices) = match sonarithm::prepare_instruments_in(compiled, dir.as_deref())
+        {
             Ok(prepared) => {
                 let notices = prepared
                     .unresolved
@@ -1025,7 +1039,23 @@ impl App {
                     ),
                 )],
             ),
+        };
+        // A name that does not exist (`SNR-RENDER-001`). One the spec defines but that was not
+        // read is already in the notices above.
+        let defined = |name: &str| compiled.instruments().iter().any(|info| info.name == name);
+        let unknown =
+            sonarithm_render::unknown_instruments(compiled.score(), &table.clone().into());
+        for instrument in unknown
+            .iter()
+            .filter(|instrument| instrument.track_only || !defined(&instrument.name))
+        {
+            notices.push(warning(
+                &sonarithm_render::codes::UNKNOWN_INSTRUMENT,
+                None,
+                format!("{instrument} The mallet plays instead, and an export is refused."),
+            ));
         }
+        (table, notices)
     }
 
     /// Says the instrument warnings once: again only when they change, not on every
@@ -1094,6 +1124,17 @@ impl App {
                         "Save the project, then export: its SoundFonts are read from the \
                          project's folder. Nothing was written."
                             .to_owned()
+                    } else if matches!(
+                        err,
+                        sonarithm::Error::UnknownInstruments(_)
+                            | sonarithm::Error::InstrumentGlides(_)
+                    ) {
+                        let reasons: Vec<String> = err
+                            .diagnostics()
+                            .iter()
+                            .map(|diagnostic| diagnostic.message.clone())
+                            .collect();
+                        format!("{} Nothing was written.", reasons.join(" "))
                     } else {
                         scrub(&format!("The export failed: {err}."), &folder)
                     };

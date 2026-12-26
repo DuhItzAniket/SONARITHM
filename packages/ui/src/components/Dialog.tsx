@@ -50,7 +50,7 @@ export function ModalDialog({
       {...(isOpen === undefined ? {} : { isOpen })}
       {...(onOpenChange === undefined ? {} : { onOpenChange })}
     >
-      <Modal>
+      <Modal className={cx(overlays.modal)}>
         <AriaDialog role={role} className={cx(overlays.dialog)}>
           {({ close }) => (
             <>

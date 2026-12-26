@@ -72,7 +72,8 @@ impl RenderPlan {
     /// A track's instrument resolves in this order (C04-T04): the configuration's prepared
     /// instruments ([`PlanConfig::instruments`], which hide a preset of the same name), then
     /// a built-in preset, then the mallet with `SNR-RENDER-001`. A note's `timbre.preset`
-    /// names a built-in preset only.
+    /// names a built-in preset only. A caller that writes a file refuses such a Score first
+    /// ([`unknown_instruments`](super::unknown_instruments)).
     ///
     /// # Errors
     ///

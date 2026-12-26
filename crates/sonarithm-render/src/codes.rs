@@ -13,7 +13,9 @@ pub const UNKNOWN_INSTRUMENT: CodeInfo = CodeInfo {
     severity: Severity::Warning,
     summary: "Unknown instrument preset",
     help: "Use one of the presets mallet, sine, square, triangle, saw, clarinet-like or \
-           soft-pad. Until then the mallet preset, the default timbre, plays instead.",
+           soft-pad, or a name the spec defines in `instruments`. A render refuses an unknown \
+           name and writes nothing; live playback in the app plays the mallet, the default \
+           timbre, and says so.",
     rules: &["SDR-29"],
     status: CodeStatus::Active,
 };

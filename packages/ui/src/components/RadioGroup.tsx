@@ -63,6 +63,8 @@ export interface RadioProps {
   readonly description?: string;
   /** Whether the choice cannot be made now; say why in the group's description. */
   readonly isDisabled?: boolean;
+  /** Focuses the radio when it appears, as the first control of a dialog. */
+  readonly autoFocus?: boolean;
 }
 
 /** One choice of a {@link RadioGroup} (React Aria `RadioField` and `RadioButton`). */
@@ -71,9 +73,11 @@ export function Radio({
   children,
   description,
   isDisabled = false,
+  autoFocus = false,
 }: RadioProps) {
   return (
-    <RadioField value={value} isDisabled={isDisabled}>
+    // eslint-disable-next-line jsx-a11y/no-autofocus -- the caller's choice
+    <RadioField value={value} isDisabled={isDisabled} autoFocus={autoFocus}>
       <RadioButton className={cx(styles.radio)}>
         <span className={cx(styles.dot)} aria-hidden="true" />
         {children}

@@ -76,6 +76,15 @@ impl Harness {
             .collect()
     }
 
+    /// Waits up to 3 s for `text` to have been announced `times` times, and no more.
+    fn wait_until_said(&self, text: &str, times: usize) {
+        let start = std::time::Instant::now();
+        while self.said(text) < times && start.elapsed().as_secs() < 3 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(self.said(text), times, "{text}");
+    }
+
     /// The announcements so far that mention `text`.
     fn said(&self, text: &str) -> usize {
         self.sink
@@ -226,4 +235,146 @@ fn c04_t04_an_unsaved_session_exports_no_file_without_its_soundfont() {
     let done = finished(&mut h);
     assert_eq!(done["state"], "finished", "{done}");
     assert!(wav.is_file());
+}
+
+/// ADR-0014 amendment (2026-12-26): live playback of a misspelled preset plays the mallet
+/// and says so, once, with the closest name; an export is refused and writes nothing.
+#[test]
+fn c04_t04_a_misspelled_preset_is_said_live_and_refused_in_an_export() {
+    let mut h = Harness::new("instruments-misspelled");
+    let spec = json!({
+        "specVersion": "0.1",
+        "data": { "source": { "kind": "inline", "values": [
+            { "t": 0, "v": 1.0 }, { "t": 1, "v": 2.0 }
+        ] } },
+        "substrate": { "time": { "field": "t" } },
+        "tracks": [ { "id": "melody", "mark": "tone", "instrument": "sqaure",
+            "channels": { "pitch": { "field": "v" } } } ]
+    });
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec.to_string() } }));
+    let report = h.ok(&json!({ "command": "compile" }));
+    assert_eq!(report["ok"], true, "{report}");
+    let warning = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["code"] == "SNR-RENDER-001")
+        .unwrap_or_else(|| panic!("no SNR-RENDER-001: {report}"))
+        .clone();
+    assert_eq!(warning["severity"], "warning");
+    let message = warning["message"].as_str().unwrap();
+    for part in [
+        "`melody`",
+        "`sqaure`",
+        "`square`",
+        "The mallet plays instead",
+    ] {
+        assert!(message.contains(part), "{part}: {message}");
+    }
+    let start = std::time::Instant::now();
+    while h.said("The mallet plays instead") == 0 && start.elapsed().as_secs() < 3 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(h.said("The mallet plays instead"), 1);
+    h.ok(&json!({ "command": "compile" }));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(h.said("The mallet plays instead"), 1, "not repeated");
+    h.ok(&json!({ "command": "transport_play" }));
+
+    let wav = h.dir.path().join("song.wav");
+    let job = h.ok(&json!({ "command": "export_render", "args": { "options": { "path": wav } } }));
+    assert!(h.app.wait_for_jobs(std::time::Duration::from_secs(60)));
+    let done = h.ok(&json!({ "command": "job_status", "args": { "id": job["id"] } }));
+    assert_eq!(done["state"], "failed", "{done}");
+    assert!(done.to_string().contains("`square`"), "{done}");
+    assert!(done.to_string().contains("Nothing was written."), "{done}");
+    assert!(!wav.exists());
+}
+
+/// ADR-0014 amendment (2026-12-26), SDR-29: live playback plays a `SoundFont` track's
+/// glides with the mallet and says so once; an export is refused and writes nothing.
+#[test]
+fn sdr_29_soundfont_glides_are_said_live_and_refused_in_an_export() {
+    let mut h = Harness::new("instruments-glides");
+    write_sf2(h.dir.path(), "sine.sf2");
+    // Absolute, so the SoundFont itself is read and only the glides are in question.
+    let font = h.dir.path().join("sine.sf2");
+    let spec = json!({
+        "specVersion": "0.2",
+        "mode": "presentation",
+        "data": { "source": { "kind": "inline", "values": [
+            { "t": 0, "v": 1.0 }, { "t": 1, "v": 2.0 }, { "t": 2, "v": 1.5 }
+        ] } },
+        "substrate": { "time": { "field": "t" } },
+        "instruments": { "sine": { "kind": "soundfont", "path": font } },
+        "tracks": [ { "id": "line", "mark": "glide", "instrument": "sine",
+            "channels": { "pitch": { "field": "v" } } } ]
+    });
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec.to_string() } }));
+    let report = h.ok(&json!({ "command": "compile" }));
+    assert_eq!(report["ok"], true, "{report}");
+    let found = Harness::codes(&report);
+    assert_eq!(
+        found.iter().filter(|code| *code == "SNR-ENG-523").count(),
+        1,
+        "{report}"
+    );
+    let start = std::time::Instant::now();
+    while h.said("play the mallet preset live") == 0 && start.elapsed().as_secs() < 3 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(h.said("play the mallet preset live"), 1);
+    h.ok(&json!({ "command": "transport_play" }));
+
+    let wav = h.dir.path().join("song.wav");
+    let job = h.ok(&json!({ "command": "export_render", "args": { "options": { "path": wav } } }));
+    assert!(h.app.wait_for_jobs(std::time::Duration::from_secs(60)));
+    let done = h.ok(&json!({ "command": "job_status", "args": { "id": job["id"] } }));
+    assert_eq!(done["state"], "failed", "{done}");
+    assert!(done.to_string().contains("`line`"), "{done}");
+    assert!(done.to_string().contains("Nothing was written."), "{done}");
+    assert!(!wav.exists());
+}
+
+/// Saving a project compiles again (B05-T09), and only then is its `SoundFont` read: the
+/// warning about its glides is still said, without the one that asked for the save.
+#[test]
+fn sdr_29_soundfont_glides_are_said_again_once_the_project_is_saved() {
+    let mut h = Harness::new("instruments-glides-saved");
+    write_sf2(h.dir.path(), "sine.sf2");
+    let spec = json!({
+        "specVersion": "0.2",
+        "mode": "presentation",
+        "data": { "source": { "kind": "inline", "values": [
+            { "t": 0, "v": 1.0 }, { "t": 1, "v": 2.0 }, { "t": 2, "v": 1.5 }
+        ] } },
+        "substrate": { "time": { "field": "t" } },
+        "instruments": { "sine": { "kind": "soundfont", "path": "sine.sf2" } },
+        "tracks": [ { "id": "line", "mark": "glide", "instrument": "sine",
+            "channels": { "pitch": { "field": "v" } } } ]
+    });
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec.to_string() } }));
+    let report = h.ok(&json!({ "command": "compile" }));
+    let found = Harness::codes(&report);
+    for code in ["SNR-APP-099", "SNR-ENG-523"] {
+        assert!(found.iter().any(|c| c == code), "{code}: {report}");
+    }
+    h.wait_until_said("Save the project to play its SoundFonts", 1);
+    h.wait_until_said("play the mallet preset live", 1);
+
+    let path = h.dir.path().join("song.sonarithm");
+    h.ok(&json!({ "command": "project_save_as",
+        "args": { "path": path, "embedData": true } }));
+    let report = h.ok(&json!({ "command": "compile" }));
+    let found = Harness::codes(&report);
+    assert!(!found.iter().any(|c| c == "SNR-APP-099"), "{report}");
+    assert!(found.iter().any(|c| c == "SNR-ENG-523"), "{report}");
+    h.wait_until_said("play the mallet preset live", 2);
+    assert_eq!(h.said("Save the project to play its SoundFonts"), 1);
+
+    // The same project opened again is a new session: its warning is said, not taken as
+    // heard.
+    h.ok(&json!({ "command": "project_open", "args": { "path": path } }));
+    h.ok(&json!({ "command": "compile" }));
+    h.wait_until_said("play the mallet preset live", 3);
 }

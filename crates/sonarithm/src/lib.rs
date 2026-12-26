@@ -86,6 +86,9 @@ pub use quick::{QUICK_DATASET, Quick};
 pub use render::{
     AudioFormat, Normalization, RenderManifest, RenderOptions, Rendered, WavEncoding,
 };
+/// The code of glides on a `SoundFont` track (`SNR-ENG-523`), for hosts that play live: a
+/// compile warns with it, and a render refuses with it.
+pub use sonarithm_axonote::codes::SOUNDFONT_GLIDES;
 pub use sonarithm_curvasona::FunctionSpec;
 /// The audification speed-up calculator (SDR-31): k, the duration T/k and the audible band
 /// of a series, and the seismic preset.

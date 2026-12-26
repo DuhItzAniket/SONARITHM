@@ -75,7 +75,9 @@
 }
 
 .workspace {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-inline-size: 0;
   padding: var(--space-3);
   overflow: auto;

@@ -79,7 +79,14 @@ function SaveAsForm({
     >
       {/* The choice decides who can read the data, so it comes first. */}
       <DataChoiceFields choice={choice} embed={embed} onChange={setEmbed} />
-      <Button onPress={choose}>{t.format("ui-project-choose")}</Button>
+      <Button
+        // The first control when there is no choice about the data.
+        // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+        autoFocus={!choice.offered}
+        onPress={choose}
+      >
+        {t.format("ui-project-choose")}
+      </Button>
       <TextField
         label={t.format("ui-project-path")}
         description={t.format("ui-project-path-hint")}

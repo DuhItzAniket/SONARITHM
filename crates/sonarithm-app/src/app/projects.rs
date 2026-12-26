@@ -257,6 +257,8 @@ impl App {
         self.tiles = sonarithm_data::TileCache::new(crate::views::TILE_CACHE);
         self.compiled = None;
         self.instruments = crate::transport::Instruments::new();
+        // Another project's instrument warnings are said even if they read the same.
+        self.instrument_notice.clear();
         self.transport
             .load(None, Vec::new(), crate::transport::Instruments::new());
         self.history = History::default();

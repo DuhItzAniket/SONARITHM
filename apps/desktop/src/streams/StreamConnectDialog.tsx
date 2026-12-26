@@ -120,6 +120,9 @@ export function StreamConnectDialog({
           >
             <Select
               label={t.format("ui-stream-transport")}
+              // Focus starts on the first control (APG Dialog).
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+              autoFocus
               value={transport}
               onChange={(key) => {
                 if (key !== null) {

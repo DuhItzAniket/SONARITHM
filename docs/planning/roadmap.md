@@ -179,7 +179,7 @@ The chart is the baseline v1 and is re-baselined at Gate A. Stage A's code was c
 | B04 | 8 | T03 | ≈ 2 | Gate U; HP-02, HP-03 (real webviews) |
 | B05 | 8 | T01, T04 | ≈ 2–3 | Gate U; HP-14; the project-format RFC |
 | B06 | 7 | all but T06 | ≈ 2 | Gate U for T06 only |
-| B07 | 10 | none | ≈ 2–3 | HP-06 ([#187](https://github.com/DuhItzAniket/SONARITHM/issues/187)), HP-09 (co-design route), HP-10 (matrix), HP-12 (signing), HP-13 (JOSS), HP-14, HP-15, HP-17 |
+| B07 | 11 | none | ≈ 2–3 | HP-06 ([#187](https://github.com/DuhItzAniket/SONARITHM/issues/187)), HP-09 (co-design route), HP-10 (matrix), HP-12 (signing), HP-13 (JOSS), HP-14, HP-15, HP-17 |
 | **Total** | **67** | **23** | **≈ 15–19 session-days**, about two calendar weeks with two sessions and the dependency chain | — |
 
 **What sets Gate B's date: the human-paced items, not the engineering.**
@@ -275,10 +275,10 @@ Gate B's date stays TODO(verify) until HP-09's lead time is known. The HP items 
 | C01 | 13 | T01–T12 | ≈ 3–4 session-days | Gate U (T13); HP-22; RFC-0004 accepted by the coordinator |
 | C02 | 11 | T01–T06, T08, T09 | ≈ 3 | Gate U (T10, T11); HP-22; RFC-0005. T07 deferred to D04 (OD-23, 2026-11-28) |
 | C03 | 9 | T01–T07 | ≈ 2 | Gate U (T08, T09); HP-19 (teacher pilot, C03 exit); HP-21 |
-| C04 | 10 | T01–T04, T06–T08 | ≈ 2 | HP-18 (OD-21, T05; OD-22); HP-20 (DAW check, C04 exit); Gate U (T09); HP-21 |
+| C04 | 11 | T01–T04, T06–T08, T11 | ≈ 2 | HP-18 (OD-21, T05; OD-22); HP-20 (DAW check, C04 exit); Gate U (T09); HP-21 |
 | C05 | 14 | T01–T10, T13, T14 | ≈ 3 | Gate U (T11); HP-27 (P05, T12) |
 | C06 | 13 | T04, T05 | ≈ 3–4 (agent parts of all 13) | Gate U; HP-05, HP-06 (budgets); HP-23 (signing, updater keys); HP-24 (co-design round 2); HP-25 (security review); HP-26 (matrix); HP-28 (`v1.0.0`); HP-29 (Gate C) |
-| **Total** | **70** | **48** | **≈ 16–18 session-days**, of which Lane R is about 12–14 | — |
+| **Total** | **71** | **49** | **≈ 16–18 session-days**, of which Lane R is about 12–14 | — |
 
 **Calendar.** With one build-heavy session at a time, Lane R is about three weeks of daily sessions, or less once two can run; TODO(verify) against the next phase review. Lane U follows Gate U and the Stage B screens it extends.
 

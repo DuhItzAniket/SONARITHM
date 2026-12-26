@@ -49,6 +49,9 @@ export function PickDialog({
             <ActionList
               label={title}
               items={items}
+              // The dialog exists to pick a row; focus starts on the first (APG Dialog).
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+              autoFocus
               onAction={(id) => {
                 onClose();
                 onPick(id);
@@ -56,7 +59,13 @@ export function PickDialog({
             />
           )}
           <DialogActions>
-            <Button onPress={onClose}>{t.format("ui-cancel")}</Button>
+            <Button
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- nothing to pick
+              autoFocus={items.length === 0}
+              onPress={onClose}
+            >
+              {t.format("ui-cancel")}
+            </Button>
           </DialogActions>
         </div>
       )}

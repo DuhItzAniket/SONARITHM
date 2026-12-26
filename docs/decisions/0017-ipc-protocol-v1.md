@@ -112,8 +112,11 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-06 | `NavQuery` gains `mean`, `median`, `mode`, `standardDeviation`, `sum` and `count` (C05-T06): ECHOMETRIC's statistics over the cursor's series, worded by AUDAXIS as a response announcement; the reply is unchanged. Approved by the coordinator under the owner's delegation, 2026-12-06; additive |
 | 2026-12-10 | No protocol change (C04-T04 app transport): `compile` prepares the spec's instruments, and its report may carry `SNR-APP-099` (a SoundFont not read in an unsaved session, naming its tracks) or `SNR-APP-100` (one that could not be prepared). Where the files are read from is in §7. Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | No protocol change: an export from an unsaved session whose spec names a SoundFont by a relative path fails (`EXPORT_FAILED`, asking the user to save the project first) instead of writing a file played by the mallet (§7; ADR-0014 amendment 2026-12-26). Approved by the coordinator under the owner's delegation |
+| 2026-12-26 | No protocol change: `compile`'s report may carry `SNR-RENDER-001` as a warning (a track names an instrument that does not exist, so live playback plays the mallet), said once; an export of that Score fails (`EXPORT_FAILED`) and writes nothing. Approved by the coordinator under the owner's delegation |
+| 2026-12-26 | No protocol change: an export of a Score with glides on a SoundFont track fails (`EXPORT_FAILED`) and writes nothing. The `SNR-ENG-523` warning, already in `compile`'s report, is now also said once. Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | Project state, saving and closing (B05-T09): `project_get`, `project_data_choice` and the events `project_changed` and `close_requested` added; `ProjectSummary` gains `unsavedWork`, `embedsData` and `needsDataChoice`, `ProjectDatasetInfo` gains `canLink`, `project_save_as` gains `overwrite`; `SNR-APP-101`; the host command `close_window`; `project_save` keeps each dataset's storage. Approved by the coordinator under the owner's delegation, 2026-12-26; additive |
 | 2026-12-26 | No protocol change: filters will also take out the excluded series' markers and insight cues ("Filters and playback"; [RFC-0009](../rfcs/0009-echometric-insights-in-the-score.md) §3, task C05-T14, not implemented yet). Approved by the coordinator under the owner's delegation |
+| 2026-12-26 | No protocol change: after `project_save_as`, `ProjectSummary.name` follows the new file when it was "Untitled" or the old file's name (RFC-0002 §15). Approved by the coordinator under the owner's delegation |
 
 #### Cursor
 
@@ -136,10 +139,12 @@ The app core computes it on the control thread when it builds the anchor, never 
 **The data changes under it.** After every command, Rust checks the cursor against the open datasets:
 
 * a closed dataset, or a project opened or started (which replaces every dataset, even one with the same ID), clears it;
-* a dataset that lost rows (corrections, undo) clamps it to its last row;
+* a chart's corrections (an edit, an undo or redo, an import) keep it on its point, by the point's stable ID, whatever row that is now. A point that is gone gives way to the next point in the table that is left, else to the previous one, else to no cursor;
 * a compile that makes its row a point adds `node`, `x` and the path.
 
-Each change sends a `cursor` event with `origin: null`. A `cursor` event never moves the keyboard focus (B04-T06).
+Each change sends a `cursor` event with `origin: null`; so does a move to a neighbour that now has the same row number. It is not announced: the view that made the correction says the result. A `cursor` event never moves the keyboard focus (B04-T06).
+
+**Between a correction and the next compile (2026-12-26, F-246).** A correction does not compile, so the navigation tree still counts the rows of the Score before it. Rust matches the two by the point's ID: `node`, `x`, `path` and the cue are those of the point on `row`. A point added since the compile has no `node`. An explorer move onto a point deleted since gives a `row` of `null`, and a braille routing key onto one leaves the cursor where it is. Until the compile, playback and announcements give the values from before the correction. The UI compiles soon after every correction (Chart points and edits, below), so this lasts only until then, or for as long as that compile fails. This clarifies behaviour; no message changes.
 
 #### Functions
 
@@ -375,6 +380,17 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 * **Export and import** are `corrections_export` and `corrections_import`, as before; their paths are typed and checked like every typed path, and errors name the file alone (rule 9).
   * **Never replaced unasked** (amended after the cross-lane review of C02-T11, additive): `corrections_export` gains `overwrite` (default `true`, so existing callers keep their behaviour). The UI sends `false`; an existing file is then refused with `SNR-APP-023` ("corrections.json already exists.") and left as it was. The UI asks in an alert dialog, "corrections.json already exists. Replace it?", with Cancel as the default, as the audio export asks (ADR-0033 amendment), and sends `true` only on Replace.
 
+**A correction compiles the applied spec again (decided by the coordinator under the owner's delegation, 2026-12-26; F-246).** Otherwise Play gives the old value and nothing says so. The app core does not compile by itself: at `corrections_changed` the UI sends `compile`, if the session's spec reads that dataset (`data.source` is `{ "kind": "dataset", "id": … }`). No command or event is added.
+
+* **The applied spec,** never the spec editor's unapplied draft, which stays as it is.
+* **Once per burst:** the compile waits until corrections have rested for 600 ms, longer than the usual half second before a held key repeats. Two of these compiles never overlap, and a result that something newer has replaced is neither shown nor said.
+* **Play does not wait out the 600 ms:** it runs the waiting compile at once and starts after it, with the corrected values. "Stop all audio" in between wins: playback then does not start (A11Y-15).
+* **Playback** pauses and keeps its position, as after any compile. When it was playing, the UI says so politely, once: "Playback paused to use the corrected values."
+* **During live monitoring** (`live` in the `TransportState`) the compile waits, because it would end the monitoring. The UI says politely, once until the compile runs: "Corrections are kept and will be heard after live monitoring stops." One compile follows when it stops, however many corrections there were; Play resumes the monitoring and does not run the compile.
+* **Another project, or closing:** from the moment the UI asks for another project or closes the window, nothing is compiled for a correction, because the app core's session may already be the next one. A project that opened drops the waiting compile; one that could not be opened leaves it.
+* **What else is said:** nothing when it succeeds. New warnings (by code and place, against the last compile that made a Score) are said politely. A failure is said assertively, with its first cause and that playback and exports still have the old values. Both are in the Diagnostics tab when the editor holds the applied text.
+* **A spec that no longer fits the data** fails to compile; the correction stays.
+
 **Not here.** An overlay for vector charts (SVG, PDF, Office) would draw the file itself in the webview; that needs its own review (CSP, scripts in SVG) and is a plan follow-up of C02-T11. Retyping a point (`retype`) and edits of several points at once are not commands yet.
 
 #### Opening files
@@ -412,7 +428,7 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 
 * `project_save` keeps every dataset stored as it is, also in a project that has both kinds (RFC-0002 §15). Before, it linked everything that came from a file, so Save after "include the data" silently rewrote the file without the data.
 * `project_save` never copies or links data that the user was not asked about: with `needsDataChoice` it fails with `SNR-APP-101` and writes nothing. The UI asks the Save as dialog's question once, then sends `project_data_choice { embedData }`, which records the answer for the project and replies `project`, and saves again. The user is not asked where to save, because the project has a file.
-* `project_save_as { path, embedData, overwrite }`: `embedData` applies to every dataset; with none, no choice is recorded. `overwrite` defaults to `true`, as in Export overwrite. With `false` and a file already at the path, it fails with `SNR-APP-023`, naming the file alone, and writes nothing. The refusal is made by the write itself, which creates the file only if there is none, so a file that appears between the question and the write is not replaced either. A save that fails leaves the project's name, file and choice as they were.
+* `project_save_as { path, embedData, overwrite }`: `embedData` applies to every dataset; with none, no choice is recorded. `overwrite` defaults to `true`, as in Export overwrite. With `false` and a file already at the path, it fails with `SNR-APP-023`, naming the file alone, and writes nothing. The refusal is made by the write itself, which creates the file only if there is none, so a file that appears between the question and the write is not replaced either. A save that succeeds gives the project the new file's name if its name was "Untitled" or the old file's; any other name is kept (RFC-0002 §15). A save that fails leaves the project's name, file and choice as they were.
 
 **Recovery.** `project_recovery` lists the work of earlier sessions that did not end cleanly, one entry for each, newest first, and never this session's or that of another running copy of the app (RFC-0002 §15). `project_recover { id }` opens it as an unsaved project; `project_discard_recovery` deletes all that it lists. A save and a clean exit leave them alone.
 

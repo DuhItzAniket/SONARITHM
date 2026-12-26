@@ -76,7 +76,7 @@ spec:
         }
       },
       "id": "y",
-      "instrument": "piano",
+      "instrument": "mallet",
       "mark": "tone"
     }
   ],
@@ -96,7 +96,7 @@ spec:
 report:
 - unmapped config.speechRate at /config/speechRate: player configuration (speech, scale announcements, time units) has no v0.1 equivalent; the spoken legend follows SDR-18
 - unmapped tone.filter at /tone/filter: audio filters on tones have no v0.1 equivalent
-- approximated tone.type at /tone/type: instrument `piano` is passed through by name; instruments beyond the oscillators arrive with AXONOTE (C04)
+- unmapped tone.type at /tone/type: SONARITHM has no instrument `piano`; `mallet` replaces it
 - unmapped encoding.panAzimuth at /encoding/panAzimuth: 3D spatial positions arrive with spatial audio (D03); v0.1 has stereo pan only
 - unmapped encoding.pitch.roundToNote at /encoding/pitch/roundToNote: Analysis mode keeps pitch continuous (SDR-10); quantization arrives with AXONOTE in Presentation mode (C04)
 - unmapped encoding.repeat at /encoding/repeat: data-driven repetition over categories has no v0.1 equivalent; split the data into one track per category with `filter`

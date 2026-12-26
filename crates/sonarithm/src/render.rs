@@ -129,7 +129,7 @@ pub struct Rendered {
     pub stems: Vec<PathBuf>,
     /// The manifest as written.
     pub manifest: RenderManifest,
-    /// Render diagnostics, such as an unknown instrument replaced by the default.
+    /// Render diagnostics.
     pub diagnostics: Diagnostics,
 }
 
@@ -173,6 +173,7 @@ fn settings(
     let base = options.instrument_dir.as_deref().or(compiled.base_dir());
     // Refused, never replaced: a file must not sound of an instrument its spec does not
     // name (C04-T04, ADR-0014 amendment 2026-12-26).
+    crate::instruments::refuse_glides(compiled)?;
     let instruments =
         crate::instruments::prepare_instruments_in(compiled, base)?.require_resolved(compiled)?;
     export.plan = PlanConfig::new(rate).with_instruments(instruments.table);
@@ -260,7 +261,9 @@ impl Sonarithm {
     ///
     /// [`Error::Render`] when the path has no supported extension or a file cannot be
     /// written; [`Error::Instruments`] when an instrument's path is relative and neither the
-    /// spec nor the options give a folder to read it from. Nothing is written then.
+    /// spec nor the options give a folder to read it from; [`Error::UnknownInstruments`] when
+    /// a track names an instrument that does not exist; [`Error::InstrumentGlides`] when a
+    /// track played by a `SoundFont` has glides. Nothing is written then.
     pub fn render_to_file(
         &self,
         compiled: &Compiled,
@@ -314,7 +317,8 @@ impl Sonarithm {
     /// # Errors
     ///
     /// [`Error::Render`] when the Score cannot be planned or measured, and
-    /// [`Error::Instruments`] as [`Sonarithm::render_to_file`].
+    /// [`Error::Instruments`], [`Error::UnknownInstruments`] and
+    /// [`Error::InstrumentGlides`] as [`Sonarithm::render_to_file`].
     pub fn render_wav(
         &self,
         compiled: &Compiled,

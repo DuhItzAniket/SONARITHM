@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { Client, DatasetSummary, IpcTransport } from "@sonarithm/ipc";
+import type {
+  Client,
+  DatasetSummary,
+  EffectiveSetting,
+  IpcTransport,
+} from "@sonarithm/ipc";
 import { connect } from "@sonarithm/ipc";
 import { Tab, TabList, TabPanel, Tabs } from "@sonarithm/ui";
 import type { Key } from "react-aria-components";
@@ -10,6 +15,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -32,7 +38,7 @@ import { TransportBar } from "../transport/TransportBar.tsx";
 import { CursorReadout } from "../cursor/CursorReadout.tsx";
 import { BrailleField } from "../braille/BrailleField.tsx";
 import { Explorer } from "../explorer/Explorer.tsx";
-import { brailleOn, visualOn } from "../explorer/effective.ts";
+import { brailleOn, speechOn, visualOn } from "../explorer/effective.ts";
 import { ExplorerCommands } from "../explorer/ExplorerCommands.tsx";
 import { FunctionCommands } from "../function/FunctionCommands.tsx";
 import { FunctionInspector } from "../function/FunctionInspector.tsx";
@@ -49,6 +55,11 @@ import { dropped, fileName, isImage, isProject } from "../open/model.ts";
 import { EditorBridge, SpecContext } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
+import {
+  readsDataset,
+  recompileSpeech,
+  specRecompiler,
+} from "../spec/recompile.ts";
 import { SpecStore } from "../spec/store.ts";
 import { FileMenu } from "../project/FileMenu.tsx";
 import { keepFocusOn } from "../project/focus.ts";
@@ -117,7 +128,16 @@ export function App({
       });
     }
   }, [client, gpuFallback, announcer, t]);
-  const transportView = useTransport(client);
+  // Play waits for a compile of corrected data (F-246), unless all audio was stopped
+  // meanwhile (A11Y-15).
+  const recompiler = useRef<ReturnType<typeof specRecompiler> | null>(null);
+  const stops = useRef(0);
+  const beforePlay = useCallback(async () => {
+    const before = stops.current;
+    await recompiler.current?.settle();
+    return stops.current === before;
+  }, []);
+  const transportView = useTransport(client, beforePlay);
   const registry = useCommands();
   useKeymap(registry);
   // The user's keys and the single-key switch (B03-T09; keyboard §13).
@@ -139,6 +159,7 @@ export function App({
   // Stop all audio from any scope, even in a dialog (A11Y-15, T-13): sonification,
   // earcons and self-voicing, through the app core's `stop_all` (B01-T08).
   useCommand("transport.stopAll", () => {
+    stops.current += 1;
     void client?.call({ command: "stop_all" }).catch(() => undefined);
   });
   // The dataset the Table tab shows: the first open one, until the project tree chooses
@@ -162,6 +183,26 @@ export function App({
       live = false;
     };
   }, [client, session]);
+  // A correction, its undo or an import changes a chart's rows: its new summary makes the
+  // plot and the table read them again, so the cursor's row is the same point in each view
+  // (F-246).
+  useEffect(() => {
+    if (client === null) return;
+    return client.subscribe("app", (event) => {
+      if (event.event !== "corrections_changed") return;
+      client.call({ command: "dataset_list" }).then(
+        (reply) => {
+          setDataset(
+            (shown) =>
+              reply.datasets.find(
+                (d) => d.id === shown?.id && d.id === event.dataset,
+              ) ?? shown,
+          );
+        },
+        () => undefined,
+      );
+    });
+  }, [client]);
   // The fields the inspector offers for a channel (B05-T02).
   const dataFields = useMemo(
     () => dataset?.fields.map((field) => field.name) ?? [],
@@ -173,6 +214,16 @@ export function App({
   const [visual, setVisual] = useState(true);
   // Braille output (B, B03-T10): the braille field says when it is off.
   const [braille, setBraille] = useState(false);
+  // The toggles as the app core has them, at the start and after each change. The UI's own
+  // announcements follow speech (T) as the app core's do.
+  const showEffective = useCallback(
+    (settings: readonly EffectiveSetting[]) => {
+      setVisual(visualOn(settings));
+      setBraille(brailleOn(settings));
+      announcer.setSpeech(speechOn(settings));
+    },
+    [announcer],
+  );
   useEffect(() => {
     if (client === null) {
       return;
@@ -180,18 +231,17 @@ export function App({
     let live = true;
     client.call({ command: "settings_effective" }).then(
       (reply) => {
-        if (live) {
-          setVisual(visualOn(reply.settings));
-          setBraille(brailleOn(reply.settings));
-        }
+        if (live) showEffective(reply.settings);
       },
-      () => undefined,
+      () => {
+        if (live) announcer.setSpeech(null);
+      },
     );
     return () => {
       live = false;
     };
     // A project's profile changes the settings in effect.
-  }, [client, session]);
+  }, [client, session, announcer, showEffective]);
   // The chart explorer (B03-T09): its commands are the app's, so the palette reaches them
   // from any tab; "Go to the chart explorer" selects the Plot tab, then focuses it.
   const explorer = useRef<HTMLDivElement>(null);
@@ -235,6 +285,53 @@ export function App({
   useEffect(() => {
     void spec?.store.refresh().catch(() => undefined);
   }, [spec]);
+  // A chart's corrections changed (an edit, an undo or redo, an import): the applied spec is
+  // compiled again if it reads that dataset, so Play gives the corrected values; never the
+  // editor's unapplied draft. Nothing is said when it succeeds (F-246).
+  const playback = useRef(transportView.state);
+  useLayoutEffect(() => {
+    playback.current = transportView.state;
+  });
+  const leaving = useRef(false);
+  useEffect(() => {
+    if (client === null || spec === null) return;
+    const { store } = spec;
+    const own = specRecompiler(
+      store,
+      {
+        playing: () => playback.current?.status === "playing",
+        monitoring: () => playback.current?.live === true,
+        leaving: () => leaving.current,
+      },
+      (news) => {
+        const said = recompileSpeech(
+          t,
+          news,
+          playback.current?.loaded === true,
+        );
+        if (said !== null) announcer.announce(said);
+      },
+    );
+    recompiler.current = own;
+    const unsubscribe = client.subscribe("app", (event) => {
+      if (
+        event.event === "corrections_changed" &&
+        readsDataset(store.snapshot().text, event.dataset)
+      ) {
+        own.request();
+      }
+    });
+    return () => {
+      unsubscribe();
+      own.cancel();
+      recompiler.current = null;
+    };
+  }, [client, spec, announcer, t]);
+  // A compile that waited for live monitoring to end goes on now.
+  const monitoring = transportView.state?.live === true;
+  useEffect(() => {
+    if (!monitoring) recompiler.current?.resume();
+  }, [monitoring]);
   const showSpec = () => {
     flushSync(() => {
       setWorkspaceTab("spec");
@@ -311,9 +408,14 @@ export function App({
         void spec.store.recompile().catch(() => undefined);
       }
     },
+    onLeaving: (on) => {
+      leaving.current = on;
+      if (!on) recompiler.current?.resume();
+    },
     hasDraft: () =>
       spec?.bridge.hasUnapplied(spec.store.snapshot().text) ?? false,
     onReplaced: (next) => {
+      recompiler.current?.cancel();
       setSession((count) => count + 1);
       setDataset(null);
       setWorkspaceTab((tab) => (tab === "points" ? "plot" : tab));
@@ -402,8 +504,7 @@ export function App({
       const drop = dropped(event.paths);
       if (drop === null) return;
       const name = fileName(drop.path);
-      // Assertive: the other files were left out, and the chart's summary (polite) that
-      // follows must not replace this before it is heard.
+      // Assertive: the other files were left out.
       if (drop.more) {
         say(t.format("ui-open-one-at-a-time", { name }), true);
       }
@@ -518,7 +619,12 @@ export function App({
           </ProjectPanel>
         }
         workspace={
-          <Tabs selectedKey={workspaceTab} onSelectionChange={setWorkspaceTab}>
+          <Tabs
+            selectedKey={workspaceTab}
+            onSelectionChange={setWorkspaceTab}
+            // The editor scrolls, not the workspace, so the tabs stay in view (F-236).
+            fill={workspaceTab === "spec"}
+          >
             <TabList label={t.format("ui-region-workspace")}>
               <Tab id="plot">{t.format("ui-tab-plot")}</Tab>
               <Tab id="table">{t.format("ui-tab-table")}</Tab>
@@ -676,10 +782,7 @@ export function App({
       <ExplorerCommands
         client={client}
         announcer={announcer}
-        onEffective={(settings) => {
-          setVisual(visualOn(settings));
-          setBraille(brailleOn(settings));
-        }}
+        onEffective={showEffective}
         onQueryMenu={openQueryMenu}
       />
       <SpecCommands announcer={announcer} showSpec={showSpec} />
@@ -755,10 +858,7 @@ export function App({
           setAutoComplete(settings.editor.autoComplete);
         }}
         braille={braille}
-        onEffective={(settings) => {
-          setVisual(visualOn(settings));
-          setBraille(brailleOn(settings));
-        }}
+        onEffective={showEffective}
       />
       {client !== null && (
         <ChartImageDialog

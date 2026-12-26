@@ -1,0 +1,30 @@
+{
+  "description": "Insight cues (C05-T04, RFC-0009 §3): two mallet series, each with ECHOMETRIC's extrema and outliers, and an E-LANDMARK earcon at each insight (up to four a second). A turn and the outlier on the same row share one earcon. Compiled with NUMISONA, ECHOMETRIC and AUDAXIS. One earcon for every insight type and the 150 ms merge window are proposals until the listening check (HP-21).",
+  "source": {
+    "kind": "score"
+  },
+  "sampleRate": 48000,
+  "blockSize": 256,
+  "tolerances": {
+    "nullResidualDbfs": -90.0,
+    "lufsDelta": 0.1,
+    "centroidRelative": 0.01
+  },
+  "reference": {
+    "platform": "windows-x86_64",
+    "sha256": "sha256:0c2c22faf7a55380efb08b2cd3baaa89f90ddf0a1003bc9a6746932b05cfbaa7",
+    "frames": 240000,
+    "integratedLufs": -13.014,
+    "truePeakDbtp": -5.037,
+    "peakDbfs": -5.037,
+    "rmsDbfs": -16.999,
+    "centroidHz": [
+      1759.7,
+      1846.7,
+      1908.7,
+      1843.1,
+      1569.2
+    ]
+  },
+  "reason": "C05-T04 adds the insight cues case (new; no previous reference)"
+}

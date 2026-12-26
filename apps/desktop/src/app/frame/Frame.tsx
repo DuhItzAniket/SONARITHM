@@ -40,9 +40,13 @@ export interface FrameProps {
 
 type Side = "project" | "inspector";
 
-/** Elements that take focus with Tab, for landing in a region the first time. */
+/**
+ * Controls that take focus with Tab, for landing in a region the first time. The splitter
+ * at a region's edge belongs to the frame, not to the region, so it is never the first
+ * (F-236).
+ */
 const TABBABLE =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"], [role="separator"])';
 
 /**
  * Focuses `remembered` if it is still inside `element` and shown, otherwise the first shown

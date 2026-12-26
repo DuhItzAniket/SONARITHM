@@ -28,6 +28,8 @@ export interface ActionListProps {
    * selection of its own.
    */
   readonly current?: Key | null;
+  /** Focuses the first row when the list appears, as the first control of a dialog. */
+  readonly autoFocus?: boolean;
 }
 
 /**
@@ -41,6 +43,7 @@ export function ActionList({
   items,
   onAction,
   current = null,
+  autoFocus = false,
 }: ActionListProps) {
   return (
     <GridList
@@ -50,6 +53,8 @@ export function ActionList({
       // rows must render again when it changes, or the mark stays on the old row.
       dependencies={[current]}
       selectionMode="none"
+      // eslint-disable-next-line jsx-a11y/no-autofocus -- the caller's choice
+      autoFocus={autoFocus ? "first" : false}
       onAction={onAction}
       className={cx(list.list)}
     >
