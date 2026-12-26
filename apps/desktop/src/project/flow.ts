@@ -329,7 +329,7 @@ export class ProjectFlow {
     if (!unsaved && !draft) return true;
     const about: Unsaved = !unsaved
       ? "draftOnly"
-      : project !== null && project.activeSpec === null
+      : project?.activeSpec === null
         ? "noSpec"
         : "changes";
     const answer = await this.ask<UnsavedAnswer>({

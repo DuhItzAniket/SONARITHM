@@ -380,7 +380,7 @@ jobs:
         shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
     permissions:
       contents: read
     # In three shards, 1011 E2E tests took 10, 12 and 18 minutes (run 51988818704). From the

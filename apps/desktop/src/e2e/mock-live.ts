@@ -175,8 +175,7 @@ export function mockLive(session: LiveSession): MockLive {
   const plays = (stream: StreamInfo, text: string | null) => {
     const source = streamSource(text);
     return (
-      source !== null &&
-      source.transport === stream.transport &&
+      source?.transport === stream.transport &&
       source[keyOf(stream.transport)] === stream.target &&
       (source.topic ?? null) === stream.topic
     );

@@ -40,10 +40,7 @@ export default function DiagnosticsPanel({
   // Only diagnostics of the text in the editor (or, before it loads, the session's): an
   // older check's offsets would point into text that is gone.
   const current = draft ?? snapshot.text ?? "";
-  const checked =
-    snapshot.checked !== null && snapshot.checked.text === current
-      ? snapshot.checked
-      : null;
+  const checked = snapshot.checked?.text === current ? snapshot.checked : null;
   const placed = useMemo(
     () => (checked === null ? [] : place(checked)),
     [checked],
