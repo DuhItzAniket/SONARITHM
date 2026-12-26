@@ -436,6 +436,13 @@ pub(crate) struct LiveStart {
     pub(crate) play: bool,
 }
 
+/// Whether filters were on when listening started, which lifts them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Filters {
+    None,
+    Lifted,
+}
+
 /// Listening to a live stream ("Listen live", ADR-0017).
 #[derive(Clone, Debug)]
 struct Listening {
@@ -448,6 +455,8 @@ struct Listening {
     starting: Option<u64>,
     /// "Listening live" was said.
     said: bool,
+    /// Said with "Listening live", so nobody looks for a filter that is gone.
+    filters: Filters,
     /// The stream has had no new data for a while, and that was said.
     quiet: bool,
     /// The last problem with a window, so each is said once.
@@ -721,6 +730,11 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
 
     /// Starts listening: nothing sounds until the first window has come.
     fn start_listening(&mut self, start: LiveStart) {
+        let filters = if self.model.excluded_tracks.is_empty() {
+            Filters::None
+        } else {
+            Filters::Lifted
+        };
         self.unload();
         if start.play {
             self.model.status = PlaybackStatus::Playing;
@@ -739,6 +753,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             waiting: true,
             starting: None,
             said: false,
+            filters,
             quiet: false,
             problem: None,
         });
@@ -775,7 +790,14 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             live.said = true;
             live.starting = Some(now + START_LIMIT_MS);
             let name = self.streams.name(&live.stream);
-            let args = Args::new().text("stream", name).number("seconds", LAG);
+            let lifted = match live.filters {
+                Filters::Lifted => "yes",
+                Filters::None => "no",
+            };
+            let args = Args::new()
+                .text("stream", name)
+                .number("seconds", LAG)
+                .text("lifted", lifted);
             self.say("stream-live-started", &args, Class::Status);
             return;
         }
@@ -1594,6 +1616,7 @@ mod tests {
             waiting: false,
             starting: None,
             said: true,
+            filters: Filters::None,
             quiet: false,
             problem: None,
         }

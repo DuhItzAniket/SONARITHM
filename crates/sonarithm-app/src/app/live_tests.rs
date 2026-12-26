@@ -538,10 +538,20 @@ fn listen_live_an_old_filter_does_not_silence_a_stream() {
     }
     assert_eq!(live.state()["excludedTracks"], json!(["temp"]));
     live.stream_spec();
-    let state = live.start(false);
+    let state = live.start(true);
     assert_eq!(state["excludedTracks"], json!([]), "{state}");
     live.rows(0, 60, f64::from);
     live.window();
+    // And the listener learns that the filter is off.
+    live.wait("nothing says that the filter is off", |live| {
+        live.said()
+            .contains(&(
+                "Listening live to live.ndjson, about 2 seconds behind. Filters are off."
+                    .to_owned(),
+                true,
+            ))
+            .then_some(())
+    });
 }
 
 /// PLOTSONA's and B05's reviews: while listening, the old Score gives no tone, the explorer
@@ -665,10 +675,12 @@ fn listen_live_says_what_happens() {
     });
     live.rows(0, 60, f64::from);
     live.wait("the start is not said", |live| {
-        (said(
-            live,
-            "Listening live to live.ndjson, about 2 seconds behind",
-        ) == 1)
+        // No filter was on, so nothing is said about filters.
+        live.said()
+            .contains(&(
+                "Listening live to live.ndjson, about 2 seconds behind.".to_owned(),
+                true,
+            ))
             .then_some(())
     });
     let state = live.state();
