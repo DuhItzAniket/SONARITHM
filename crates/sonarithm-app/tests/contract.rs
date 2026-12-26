@@ -251,6 +251,8 @@ fn every_command_answers_with_its_declared_reply_kind() {
                 "range": null, "pxWidth": 8, "method": "m4" } }),
         json!({ "command": "table_page", "args": { "dataset": id, "offset": 0, "limit": 2,
                 "sort": null } }),
+        json!({ "command": "playhead_map", "args": { "dataset": id, "x": "day", "y": "temp",
+                "range": null, "pxWidth": 8 } }),
     ] {
         let parsed: Request = serde_json::from_value(request).unwrap();
         let command = parsed.name();

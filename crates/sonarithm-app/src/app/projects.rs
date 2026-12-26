@@ -251,6 +251,7 @@ impl App {
         self.autosaves.discard();
         // Live playback ends with the project it played; its worker holds the old data.
         self.live = None;
+        self.live_heard = false;
         self.datasets.clear();
         // A row of the old data means nothing in the new (B04-T06).
         self.clear_cursor();

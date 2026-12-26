@@ -261,7 +261,7 @@ impl App {
     }
 
     /// Loads the playback Score into the transport, with the tracks it leaves out.
-    pub(super) fn load_playback(&self) {
+    pub(super) fn load_playback(&mut self) {
         let excluded = self
             .excluded_tracks()
             .iter()
@@ -269,6 +269,7 @@ impl App {
             .collect();
         self.transport
             .load(self.playback_score(), excluded, self.instruments.clone());
+        self.live_heard = false;
     }
 
     /// The compiled Score's tracks of the series the filters took out, in track order.
