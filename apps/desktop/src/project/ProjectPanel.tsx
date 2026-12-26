@@ -8,6 +8,7 @@ import { useId, useState } from "react";
 
 import { useLocalizer } from "../i18n.ts";
 import {
+  plainMessage,
   projectName,
   projectNotes,
   unavailable,
@@ -177,7 +178,7 @@ export function ProjectPanel({
           <ul className={styles.list}>
             {notes.map(({ code, message }) => (
               <li key={`${code} ${message}`} className={styles.text}>
-                {message}
+                {plainMessage(message)}
               </li>
             ))}
           </ul>

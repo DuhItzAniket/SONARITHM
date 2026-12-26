@@ -3,7 +3,7 @@
 
 import type { Settings } from "@sonarithm/ipc";
 import { Button, DialogActions, ModalDialog, Switch } from "@sonarithm/ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { Chord } from "../commands/chords.ts";
 import { chordOf, displayChord } from "../commands/chords.ts";
@@ -167,6 +167,13 @@ function KeyRecorder({
   const t = useLocalizer();
   const registry = useCommands();
   const [recorded, setRecorded] = useState<Recorded | null>(null);
+  // The dialog exists to record keys, so the focus starts where they are pressed. An
+  // `autoFocus` here loses to the focus scope of Preferences, which is open under it.
+  const field = useRef<HTMLInputElement>(null);
+  const open = spec !== null;
+  useEffect(() => {
+    if (open) field.current?.focus();
+  }, [open]);
   const name = spec === null ? "" : t.format(spec.name);
   const verdict = (() => {
     if (recorded === null) return t.format("ui-keys-press");
@@ -202,6 +209,7 @@ function KeyRecorder({
           <input
             className={styles.recorder}
             readOnly
+            ref={field}
             aria-label={t.format("ui-keys-recorder")}
             aria-describedby="key-recorder-verdict"
             value={

@@ -5,7 +5,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  min-inline-size: 22rem;
+  inline-size: 30rem;
+  max-inline-size: 100%;
 }
 
 .row {

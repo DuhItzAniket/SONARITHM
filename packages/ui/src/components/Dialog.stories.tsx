@@ -70,3 +70,45 @@ export const Confirmation: StoryObj<typeof meta> = {
     await waitFor(() => expect(trigger).toHaveFocus());
   },
 };
+
+function LongNameConfirmation() {
+  return (
+    <DialogTrigger>
+      <Button>{t.format("ui-close-window")}</Button>
+      <ModalDialog title={t.format("ui-discard-title")} role="alertdialog">
+        {(close) => (
+          <>
+            <p>
+              {t.format("ui-discard-body", {
+                name: "rainfall_station_7_".repeat(12),
+              })}
+            </p>
+            <DialogActions>
+              <Button onPress={close}>{t.format("ui-cancel")}</Button>
+              <Button onPress={close}>{t.format("ui-discard")}</Button>
+            </DialogActions>
+          </>
+        )}
+      </ModalDialog>
+    </DialogTrigger>
+  );
+}
+
+/**
+ * A name with no spaces breaks inside the dialog: nothing scrolls sideways or is cut off
+ * (WCAG 1.4.10).
+ */
+export const LongName: StoryObj<typeof meta> = {
+  render: () => <LongNameConfirmation />,
+  play: async () => {
+    await userEvent.tab();
+    await userEvent.keyboard("{Enter}");
+    const dialog = await within(document.body).findByRole("alertdialog", {
+      name: t.format("ui-discard-title"),
+    });
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    await expect(dialog.getBoundingClientRect().right).toBeLessThanOrEqual(
+      window.innerWidth,
+    );
+  },
+};

@@ -13,6 +13,7 @@ import type { Outcome, ProjectPort } from "../src/project/flow.ts";
 import { ProjectFlow } from "../src/project/flow.ts";
 import {
   dataChoice,
+  plainMessage,
   projectNotes,
   recentEntries,
   saveTarget,
@@ -614,6 +615,14 @@ test("a note about unavailable data goes once it is relinked", () => {
     );
   assert.deepEqual(codes(false), ["SNR-APP-034", "SNR-APP-035"]);
   assert.deepEqual(codes(true), ["SNR-APP-035"]);
+});
+
+test("b05_t09 a note names a file without the app core's backticks", () => {
+  assert.equal(
+    plainMessage("The linked data `a b.csv` has changed. See `c.csv`."),
+    "The linked data a b.csv has changed. See c.csv.",
+  );
+  assert.equal(plainMessage("One ` alone stays."), "One ` alone stays.");
 });
 
 test("c04_t04 only a save as another file moves the project", async () => {

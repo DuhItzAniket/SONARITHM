@@ -116,6 +116,9 @@ export function ExportDialog({
         <div className={styles.form}>
           <Select
             label={t.format("ui-export-format")}
+            // Focus starts on the first control (APG Dialog).
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+            autoFocus
             value={context?.options.format ?? "wav"}
             isDisabled={busy}
             onChange={(key: Key | null) => {

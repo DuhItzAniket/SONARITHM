@@ -154,6 +154,11 @@ export function projectNotes(
   );
 }
 
+/** A message without the backticks the app core marks names with, which only code needs. */
+export function plainMessage(message: string): string {
+  return message.replace(/`([^`]*)`/g, "$1");
+}
+
 /** What Save as and Save may ask about the project's data. */
 export interface DataChoice {
   /** Whether there is a choice: some of the data came from a file. */

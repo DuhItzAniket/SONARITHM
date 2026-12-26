@@ -17,7 +17,7 @@ import {
   Slider,
   Switch,
 } from "@sonarithm/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { displayChord } from "../commands/chords.ts";
 import { useCommands } from "../commands/context.tsx";
@@ -99,6 +99,18 @@ export function Preferences({
       live = false;
     };
   }, [isOpen, client]);
+
+  // The first control is disabled until the settings are read, so it cannot take the focus
+  // when the dialog opens: it takes it then, unless the user has moved on (F-236).
+  const first = useRef<HTMLElement>(null);
+  const ready = isOpen && settings !== null;
+  useEffect(() => {
+    if (!ready) return;
+    const dialog = first.current?.closest('[role="dialog"]');
+    if (dialog !== undefined && dialog === document.activeElement) {
+      first.current?.querySelector("button")?.focus();
+    }
+  }, [ready]);
 
   const selectDevice = (key: string) => {
     if (client === null) {
@@ -203,6 +215,7 @@ export function Preferences({
       {(close) => (
         <>
           <section
+            ref={first}
             aria-labelledby="preferences-audio"
             className={styles.section}
           >

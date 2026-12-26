@@ -90,14 +90,25 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
+  padding: var(--space-3);
   background: var(--surface-0);
 }
 
+/* A dialog is as wide as its content asks for, up to the window. Content asks with
+   `inline-size` and `max-inline-size: 100%`, never with a `min-inline-size` in rem or vw,
+   which a narrower dialog would cut off (WCAG 1.4.10, F-236). */
+.modal {
+  min-inline-size: 0;
+  max-inline-size: min(43rem, 100%);
+}
+
 .dialog {
-  max-inline-size: 32rem;
+  /* A name with no spaces, such as a file's, breaks rather than widen the dialog. */
+  overflow-wrap: anywhere;
   /* A long dialog (Preferences with its keyboard table, B03-T09) scrolls inside the window
      instead of running off it (WCAG 1.4.10); its controls stay reachable by Tab. */
-  max-block-size: calc(100dvh - 2 * var(--space-5));
+  max-block-size: calc(100dvh - 2 * var(--space-3));
   overflow-y: auto;
   padding: var(--space-5);
   outline: none;
@@ -112,6 +123,7 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   justify-content: flex-end;
   margin-block-start: var(--space-4);
