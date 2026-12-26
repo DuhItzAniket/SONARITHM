@@ -184,6 +184,55 @@ fn a11y_28_quick_spec_on_a_function_has_its_critical_points() {
     assert_eq!(moved["earcon"], "E-LANDMARK", "{moved}");
     let x = moved["cursor"]["x"].as_f64().unwrap();
     assert!((x + 3f64.sqrt()).abs() < 1e-9, "N lands on a zero: {moved}");
+    // The value there is a zero, said and shown without a sign.
+    let start = std::time::Instant::now();
+    let zero = loop {
+        if let Some(text) = h.announcements().into_iter().find(|t| t.contains("-1.732")) {
+            break text;
+        }
+        assert!(start.elapsed().as_secs() < 5, "{:?}", h.announcements());
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    assert!(!zero.split(". ").any(|part| part == "-0"), "{zero}");
+    assert!(zero.split(". ").any(|part| part == "0"), "{zero}");
+}
+
+/// The explorer calls the whole dataset by its own name: the file's, without its folder, or
+/// the function's expression. Before, every quick spec was called "quick".
+#[test]
+fn quick_spec_is_named_after_its_data() {
+    let mut h = Harness::new("quick-title");
+    let csv = h.dir.path().join("sensor.csv");
+    std::fs::write(&csv, "day,temp\n1,8.5\n2,9.25\n3,7\n").unwrap();
+    h.ok(&json!({ "command": "dataset_open", "args": { "path": csv } }));
+    h.ok(&cubic());
+    for (dataset, x, y, name) in [
+        ("d1", "day", "temp", "sensor.csv"),
+        ("d2", "x", "y", "f(x) = x^3 - 3*x"),
+    ] {
+        let quick = h.ok(&json!({ "command": "spec_quick",
+            "args": { "dataset": dataset, "x": x, "y": y } }));
+        let text: Value = serde_json::from_str(quick["text"].as_str().unwrap()).unwrap();
+        assert_eq!(text["name"], name);
+        h.ok(&json!({ "command": "compile" }));
+        let root = h.ok(&json!({ "command": "nav_move",
+            "args": { "verb": { "verb": "landmark", "landmark": "dataset" } } }));
+        let path = root["cursor"]["path"].as_array().unwrap();
+        assert_eq!(path[0]["level"], "dataset", "{root}");
+        let start = std::time::Instant::now();
+        while !h.announcements().iter().any(|said| said.contains(name)) {
+            assert!(start.elapsed().as_secs() < 5, "{:?}", h.announcements());
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    let folder = h
+        .dir
+        .path()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    assert!(!h.announcements().iter().any(|said| said.contains(&folder)));
 }
 
 /// "Choose what to hear" on columns named as people name them, with spaces, units, digits and

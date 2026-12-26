@@ -5,7 +5,7 @@
 
 use std::str::FromStr;
 
-use fixed_decimal::{Decimal, FloatPrecision, SignedRoundingMode, UnsignedRoundingMode};
+use fixed_decimal::{Decimal, FloatPrecision, Sign, SignedRoundingMode, UnsignedRoundingMode};
 use fluent_bundle::FluentValue;
 use icu_decimal::DecimalFormatter;
 use icu_decimal::options::{DecimalFormatterOptions, GroupingStrategy};
@@ -24,6 +24,10 @@ const DEFAULT_MAX_FRACTION: i16 = 3;
 ///
 /// The value starts from its shortest round-trip digits, as V8 and ICU do, so `1.005` with
 /// two fraction digits is `1.01` on both sides.
+///
+/// A zero has no sign, also one that a small negative number rounds to: `-0.0004` with three
+/// digits is `0`, not `-0`. That is `Intl.NumberFormat`'s `signDisplay: "negative"`, which the
+/// UI's localizer sets. "Minus zero" means nothing to a listener.
 pub(crate) fn decimal(value: f64, options: NumberOptions) -> Option<Decimal> {
     if !value.is_finite() {
         return None;
@@ -39,6 +43,9 @@ pub(crate) fn decimal(value: f64, options: NumberOptions) -> Option<Decimal> {
         -max_fraction,
         SignedRoundingMode::Unsigned(UnsignedRoundingMode::HalfExpand),
     );
+    if decimal.absolute.is_zero() {
+        decimal.sign = Sign::None;
+    }
     decimal.absolute.trim_end();
     decimal.absolute.pad_end(-min_fraction);
     if let Some(min_integer) = options.min_integer {

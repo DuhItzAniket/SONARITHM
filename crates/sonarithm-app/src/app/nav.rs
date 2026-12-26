@@ -600,7 +600,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use serde_json::{Value, json};
-    use sonarithm_core::{Score, ScoreEvent, TrackId};
+    use sonarithm_core::{Score, ScoreEvent, TrackId, TrackRole};
 
     use crate::ipc::Event;
     use crate::testing::TempDir;
@@ -961,6 +961,70 @@ mod tests {
             ]
         );
         assert!(alarms.iter().all(|info| info.assertive), "{alarms:?}");
+    }
+
+    /// 04 §6.3's example and C03-T07's decision (one glide of `FUNCTION_DURATION_S` along x,
+    /// with the critical points as earcons): "Choose what to hear" on a function plays the
+    /// same sounds at the same times as `Function::spec`, which the command line and Python
+    /// use. Before, it played each of 1,000 samples as a tone, for over five minutes.
+    #[test]
+    fn a_functions_quick_spec_plays_as_the_facades_function_spec() {
+        let sounds = |score: &Score| -> Vec<(String, Vec<Value>)> {
+            score
+                .tracks
+                .iter()
+                // The legend says the title, which the app takes from the dataset.
+                .filter(|track| track.role != TrackRole::Speech)
+                .map(|track| {
+                    let events = track.events.iter().map(|event| match event {
+                        ScoreEvent::Glide(glide) => json!(
+                            glide
+                                .curve
+                                .iter()
+                                .map(|p| (p.t.0, p.pitch.0))
+                                .collect::<Vec<_>>()
+                        ),
+                        ScoreEvent::Earcon(earcon) => json!([earcon.t.0, earcon.kind]),
+                        other => json!(other),
+                    });
+                    (format!("{:?}", track.role), events.collect())
+                })
+                .collect()
+        };
+        for (expr, domain) in [("x^3 - 3*x", [-3.0, 3.0]), ("1/x", [-2.0, 5.0])] {
+            let dir = TempDir::new("nav-function");
+            let config = AppConfig::new(dir.path().join("config")).with_audio(AudioOutput::null());
+            let mut app = App::new(config, Arc::new(CollectingSink::new())).unwrap();
+            for request in [
+                json!({ "command": "function_open", "args": { "expr": expr, "domain": domain } }),
+                json!({ "command": "spec_quick", "args": { "dataset": "d1", "x": "x", "y": "y" } }),
+                json!({ "command": "compile" }),
+            ] {
+                send(&mut app, &request);
+            }
+            let played = app.compiled.as_ref().unwrap().score();
+            let source = sonarithm::FunctionSpec::new(expr, domain);
+            let spec = sonarithm::read_function(&source).unwrap().spec();
+            // With the app's engines: the command line and Python have no reference tone.
+            let facade = sonarithm::Sonarithm::builder()
+                .with_default_engines()
+                .with_navigation()
+                .build()
+                .unwrap()
+                .compile(&spec)
+                .unwrap();
+            let differ = sounds(played)
+                .into_iter()
+                .zip(sounds(facade.score()))
+                .position(|(played, facade)| played != facade);
+            assert_eq!(differ, None, "{expr}: the track that differs");
+            assert_eq!(played.tracks.len(), facade.score().tracks.len());
+            let duration = played.header.duration.0;
+            assert!(
+                (duration - sonarithm::FUNCTION_DURATION_S).abs() < 0.5,
+                "{expr}: {duration} s"
+            );
+        }
     }
 
     /// Serialized bytes, for a bit-for-bit comparison (`serde_json` writes every `f64` so that

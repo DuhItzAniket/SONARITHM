@@ -85,6 +85,9 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- "Choose what to hear" on a function plays it as one glide of 8 seconds along x, with its critical points as earcons, as the command line and Python do. Before, each of its 1,000 samples was a tone, for over five minutes.
+- A zero is said, shown and sent to braille without a sign: "0", never "-0", also when a small negative number rounds to it.
+- The explorer calls the whole dataset by its file's name, or a function by its expression, instead of "quick".
 - A quick spec plays a column of any name, such as `Temp (°C)`, `co2 ppm`, `2nd` or `温度`: in "Choose what to hear", the command line, Python and the Rust API. Before, it failed with `SNR-SPEC-012`, because the track was given the column's name as its ID. The explorer, the text description and the messages say the column's own name.
 - Rust API: in a Monitoring Score of a live stream, a configured alarm now sounds on a glide or an audification too. Before, only a series of notes sounded one (F-265).
 - The play key, Ctrl+Shift+Space (Cmd+Shift+Space on macOS), now plays and pauses while a button has the focus. Before, the button took it and nothing happened.

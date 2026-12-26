@@ -134,7 +134,8 @@ function toFluent(name: string, arg: MessageArg): FluentVariable {
   if (!Number.isFinite(arg.number)) {
     throw new LocalizationError(`argument \`${name}\` is not a finite number`);
   }
-  const options: Intl.NumberFormatOptions = {};
+  // A zero has no sign, also one that a small negative number rounds to (as in Rust).
+  const options: Intl.NumberFormatOptions = { signDisplay: "negative" };
   if (arg.minimumFractionDigits !== undefined) {
     options.minimumFractionDigits = arg.minimumFractionDigits;
   }
