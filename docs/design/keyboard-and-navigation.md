@@ -524,7 +524,7 @@ The announcer delivers through the user's screen reader by default (A11Y-19), us
 
 1. **Cue, then speech.** On each step the point cue starts first (key press to cue onset within the 50 ms p95 budget, [architecture §7](../architecture/01-overview.md)), and the announcement follows the cue. They are sequenced, not overlapped (A11Y-20; [architecture §6.2](../architecture/01-overview.md)).
 2. **Key repeat.** While an arrow key auto-repeats, only cues play; the position is announced when the key is released (proposal).
-3. **During playback** the cursor follows the playhead silently. Landmarks crossed during playback play the landmark earcon and are logged, not spoken. On pause, the current value is announced (A11Y-09).
+3. **During playback** the cursor follows the playhead silently. Landmarks crossed during playback play the landmark earcon and are logged, not spoken. On pause, the current value is announced (A11Y-09). Status and stream messages wait for the pause, or until nothing sounds: a live stream that waits for its first data, or has run dry (INFER, 2026-12-26). Errors and alarms never wait.
 4. **Responses during playback.** A user command that speaks (W, R, Q) pauses playback by default; "duck instead of pause" is a preference. When ducking, sonification sits about 20 dB below speech (A11Y-20).
 5. **Self-voicing.** With optional self-voicing, SONARITHM controls both streams and enforces the same order directly.
 
@@ -650,3 +650,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-26 | §5.5: speech off also covers the announcements the UI makes itself, as the text already said; which of them count as errors is stated (INFER, OD-30). B05-T09, asked for by the coordinator. | B05 UI session |
 | 2026-12-26 | §9.1: when a live stream's alarms are spoken, and what happens while a condition stays on (INFER). §15: the open question about a spoken reminder. Approved by the coordinator. | ECHOMETRIC lane |
 | 2026-12-26 | §5.15 added: choosing what to hear, and what Play and the explorer say before there is a sound; §3 and §5.13 follow. Asked for by the coordinator (F-291). | Lane U session |
+| 2026-12-26 | §9.2 item 3: status and stream messages may be spoken whenever nothing sounds, also while a live stream waits or has run dry (INFER). Approved by the coordinator. | ECHOMETRIC lane |
