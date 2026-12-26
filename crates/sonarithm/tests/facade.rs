@@ -703,3 +703,34 @@ fn quantization_and_the_lint_pass_both_report_and_lint_comes_last() {
     let engines = compiled.summary().engines;
     assert!(engines.contains_key("axonote") && !engines.contains_key("echometric"));
 }
+
+/// A quick start on a CSV whose columns are named as people name them: the track's ID is made
+/// valid, and what is said and shown keeps the column's own name.
+#[test]
+fn quick_plays_a_column_of_any_name() {
+    for (y, id) in [
+        ("Temp (°C)", "Temp-C"),
+        ("co2 ppm", "co2-ppm"),
+        ("2nd", "track-2nd"),
+        ("温度", "track"),
+    ] {
+        let csv = format!("Day no.,{y}\n1,2\n2,3\n3,5\n");
+        let options = ReadOptions::default();
+        let loaded = sonarithm::read_bytes(csv.as_bytes(), Format::Csv, "t.csv", &options).unwrap();
+        let compiled = Sonarithm::builder()
+            .with_default_engines()
+            .with_navigation()
+            .build()
+            .unwrap()
+            .quick()
+            .data(loaded.bundle)
+            .x("Day no.")
+            .y(y)
+            .compile()
+            .unwrap_or_else(|err| panic!("{y}: {err}"));
+        assert_eq!(compiled.score().tracks[0].id.as_str(), id);
+        let tree = compiled.nav().unwrap();
+        let series = tree.series().next().unwrap();
+        assert_eq!(tree.node(series).unwrap().label.as_deref(), Some(y));
+    }
+}

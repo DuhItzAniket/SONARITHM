@@ -180,6 +180,34 @@ fn track_ids(spec: &Spec, out: &mut Diagnostics) -> BTreeSet<String> {
     seen
 }
 
+/// A track ID for a track named after `name`, such as the field it plays: `name` itself when
+/// it is a valid ID, else the letters and digits of it, with `-` for the rest (RFC-0001
+/// Q18). A CSV column is often called `Temp (°C)` or `2nd`, which no track may be.
+///
+/// Two names can give the same ID, so a spec with several tracks must still check that they
+/// are unique.
+#[must_use]
+pub fn track_id(name: &str) -> String {
+    if valid_id(name) {
+        return name.to_owned();
+    }
+    let words: Vec<&str> = name
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let mut id = words.join("-");
+    if !id.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        id = if id.is_empty() {
+            "track".to_owned()
+        } else {
+            format!("track-{id}")
+        };
+    }
+    // Only ASCII is left, so every byte is a character.
+    id.truncate(64);
+    id
+}
+
 /// `^[A-Za-z][A-Za-z0-9_-]{0,63}$` (RFC-0001 Q18).
 fn valid_id(id: &str) -> bool {
     let mut chars = id.chars();

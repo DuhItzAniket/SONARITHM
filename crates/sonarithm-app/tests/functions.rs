@@ -186,6 +186,22 @@ fn a11y_28_quick_spec_on_a_function_has_its_critical_points() {
     assert!((x + 3f64.sqrt()).abs() < 1e-9, "N lands on a zero: {moved}");
 }
 
+/// "Choose what to hear" on a column named as people name them, with a space and a unit: it
+/// compiles, plays, and the explorer says the column's own name.
+#[test]
+fn quick_spec_plays_a_column_of_any_name() {
+    let mut h = Harness::new("quick-names");
+    let csv = h.dir.path().join("sensor.csv");
+    std::fs::write(&csv, "Day no.,Temp (°C)\n1,8.5\n2,9.25\n3,7\n").unwrap();
+    h.ok(&json!({ "command": "dataset_open", "args": { "path": csv } }));
+    h.ok(&json!({ "command": "spec_quick",
+        "args": { "dataset": "d1", "x": "Day no.", "y": "Temp (°C)" } }));
+    let report = h.ok(&json!({ "command": "compile" }));
+    assert_eq!(report["ok"], true, "{report}");
+    let moved = h.ok(&json!({ "command": "nav_move", "args": { "verb": { "verb": "into" } } }));
+    assert!(moved.to_string().contains("Temp (°C)"), "{moved}");
+}
+
 #[test]
 fn a_function_that_cannot_be_sampled_is_an_error_with_its_code() {
     let mut h = Harness::new("function-bad");

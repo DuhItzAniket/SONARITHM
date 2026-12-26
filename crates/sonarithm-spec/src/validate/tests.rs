@@ -865,3 +865,30 @@ fn snr_spec_048_an_alarm_that_can_never_sound_warns() {
     let medium = r#"{ "detector": "outliers", "salience": "medium" }"#;
     assert_eq!(silent(&spec("monitoring", "", medium)), []);
 }
+
+#[test]
+fn a_track_id_can_be_made_from_any_name() {
+    for (name, id) in [
+        ("temp", "temp"),
+        ("co2_ppm-1", "co2_ppm-1"),
+        ("Temp (°C)", "Temp-C"),
+        ("co2 ppm", "co2-ppm"),
+        ("2nd", "track-2nd"),
+        ("_hidden", "track-_hidden"),
+        ("温度", "track"),
+        ("", "track"),
+        ("echometric.insights", "echometric-insights"),
+    ] {
+        assert_eq!(track_id(name), id, "{name}");
+    }
+}
+
+proptest::proptest! {
+    /// Whatever the name, the ID is valid, and a valid ID stays as it is.
+    #[test]
+    fn a_made_track_id_is_always_valid(name in ".{0,120}") {
+        let id = track_id(&name);
+        proptest::prop_assert!(valid_id(&id), "{name:?} gave {id:?}");
+        proptest::prop_assert_eq!(track_id(&id), id);
+    }
+}
