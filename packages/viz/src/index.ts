@@ -25,11 +25,17 @@ export {
 export {
   Plot,
   type PlotCursor,
+  type PlotPlayhead,
   type PlotProps,
   type PlotRange,
   type PlotSeries,
   type PlotSummary,
 } from "./Plot.tsx";
 export { Playhead, type PlayheadProps } from "./Playhead.tsx";
-export { type PlayheadAnchor, PlayheadClock } from "./playhead.ts";
+export {
+  type PlayheadAnchor,
+  PlayheadClock,
+  type PlayheadPath,
+  placeOnPath,
+} from "./playhead.ts";
 export { DASHES, dashFor, seriesToken } from "./series.ts";

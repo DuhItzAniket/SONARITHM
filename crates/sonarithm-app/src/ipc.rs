@@ -729,7 +729,8 @@ pub enum Request {
         y: String,
         /// The x range drawn; by default all of x.
         range: Option<ViewRange>,
-        /// The plot's width in device pixels: at most two points are kept per pixel column.
+        /// The plot's width in device pixels: at most two points are kept per visit to a pixel
+        /// column.
         px_width: u32,
     },
 }

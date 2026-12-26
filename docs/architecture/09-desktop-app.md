@@ -131,6 +131,7 @@ The UI calls an `IpcTransport` interface (`invoke`, `subscribe`, `binary`). The 
 - `useTransport` runs one machine per connection: it asks for `transport_state` once, then follows the `clock` channel.
 - The top bar's `TransportBar` has Play/Pause, Stop and Loop: one Tab stop with arrows inside. The buttons are disabled until a Score is loaded. Stop stays enabled while one is loaded, so pressing it never drops the focus.
 - Play/Pause, Stop and Loop are commands (`transport.playPause`, `transport.stop` with Escape in the explorer, and `transport.loop`, unbound), so the palette reaches them.
+- **The playhead in the plot.** The app keeps one `PlayheadClock` from the start, so a plot opened while playback is paused knows where it stopped. `DatasetPlot` asks `playhead_map` again after each compile, and when the data, the range, the width or what is heard change; a new Score is never shown with the last one's times. The line is moved in `@sonarithm/viz` outside React, is not announced, and is hidden with the visual modality (V).
 - Seek and speed are intents of the machine. Speed has a menu in the toolbar and the commands of keyboard §5.3; the machine reports each answer (`sped`), so a refusal is said too.
 
 **As built (B04-T02): the dense layer.**

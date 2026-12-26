@@ -52,7 +52,12 @@ import { Inspector } from "../inspector/Inspector.tsx";
 import { ExportDialog } from "../export/ExportDialog.tsx";
 import { OpenFileDialog } from "../open/OpenFileDialog.tsx";
 import { dropped, fileName, isImage, isProject } from "../open/model.ts";
-import { EditorBridge, SpecContext, useSpecText } from "../spec/context.ts";
+import {
+  EditorBridge,
+  SpecContext,
+  useScores,
+  useSpecText,
+} from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
 import {
@@ -76,6 +81,7 @@ import { RelinkDialog, useRelink } from "../project/Relink.tsx";
 import { useProject } from "../project/useProject.ts";
 import { PointsView } from "../points/PointsView.tsx";
 import { SUMMARY_CODE } from "../points/model.ts";
+import { usePlayheadClock } from "../transport/playhead.ts";
 import { useTransport } from "../transport/useTransport.ts";
 import styles from "./App.module.css";
 import { ChunkBoundary } from "./ChunkBoundary.tsx";
@@ -146,6 +152,7 @@ export function App({
     return stops.current === before;
   }, []);
   const transportView = useTransport(client, beforePlay);
+  const playhead = usePlayheadClock(client, transportView.state);
   const registry = useCommands();
   useKeymap(registry);
   // The user's keys and the single-key switch (B03-T09; keyboard §13).
@@ -346,6 +353,15 @@ export function App({
   }, [monitoring]);
   // What stands between the data shown and its sound: Play and the explorer say it.
   const specText = useSpecText(spec?.store ?? null);
+  // What is heard, by name: when it changes, the plot's playhead asks again which x value
+  // plays when (B04-T04).
+  const scores = useScores(spec?.store ?? null);
+  const heard = JSON.stringify([
+    scores,
+    transportView.state?.loaded ?? false,
+    transportView.state?.live ?? false,
+    transportView.state?.excludedTracks ?? [],
+  ]);
   const nothing = nothingYet(dataset, specText, transportView.state?.loaded);
   // A key the explorer cannot act on yet says why, with speech off too; the next press
   // replaces it.
@@ -714,6 +730,8 @@ export function App({
                     cursor={cursor}
                     highlight={visual}
                     announcer={announcer}
+                    playhead={playhead}
+                    heard={heard}
                   />
                 </>
               ) : (

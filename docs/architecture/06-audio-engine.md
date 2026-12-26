@@ -210,7 +210,8 @@ The **Score IR is the strict artifact** (byte-identical). Audio is compared with
 **As built (B04-T04, UI side).**
 
 - `@sonarithm/viz`'s `PlayheadClock` extrapolates the heard position from anchors received on the UI's own clock. While the status and speed stay the same, every anchor describes the same line, so it keeps the line that predicts furthest: the least-delayed anchor's (a minimum-delay filter against IPC jitter). An anchor more than 50 ms of position behind the line is a jump (a seek) and starts a new one.
-- The heard position is the engine's position minus the output latency times the speed.
+- The heard position is the engine's position minus the output latency times the speed. With a loop it goes round with it, so the end is still shown while the engine is already back at the start.
+- **In a plot** the x axis is data, not time, so the line stands at the x value that `playhead_map` gives for the heard time ([ADR-0017 §6](../decisions/0017-ipc-protocol-v1.md)). Without an answer there is no line. Frames are asked for only while playback moves.
 - `Playhead` moves a 2 px line with a CSS transform every animation frame, through refs: no React render and no redraw of the data.
 - **Tests:** a drift test with seeded 0–8 ms delays (within one frame over a minute, at speeds 1 and 2), the latency correction, and a story whose React Profiler counts no commit while the playhead moves for 30 frames.
 - **Latency source.** Each anchor carries `outputLatencyS` (ADR-0017 "Clock anchors", approved 2026-10-30). In order of precedence it is the device's calibrated latency (ADR-0016; `audio.calibratedLatencyS` in the settings, by device ID, set in Preferences), then the backend's reported latency, then `null`, which means no correction. The desktop app's `usePlayheadClock` feeds the clock from the `clock` channel.

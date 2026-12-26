@@ -37,6 +37,8 @@ export interface SpecSnapshot {
    * shows the new project's spec, since the user has already answered for the draft.
    */
   readonly session: number;
+  /** Counts the Scores made: a new one plays the data at other times (B04-T04). */
+  readonly scores: number;
   /** The latest diagnostics: live validation, an apply or a compile. */
   readonly checked: Checked | null;
   /** Whether a newer text is being validated. */
@@ -103,6 +105,7 @@ const EMPTY: SpecSnapshot = {
   revision: 0,
   applied: null,
   session: 0,
+  scores: 0,
   checked: null,
   checking: false,
   effective: null,
@@ -205,6 +208,7 @@ export class SpecStore {
     const ticket = ++this.compileTicket;
     const { revision } = this.state;
     const report = await this.client.call({ command: "compile" });
+    if (report.ok) this.update({ scores: this.state.scores + 1 });
     if (ticket !== this.compileTicket) return report;
     if (report.ok) this.made = report;
     if (revision !== this.state.revision) return report;
