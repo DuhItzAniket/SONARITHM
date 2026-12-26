@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use arrow_array::{Array, Float64Array};
 use sonarithm_stream::{
-    Capacity, Connection, ConnectionState, Consent, Endpoint, Options, connect,
+    Capacity, Connection, ConnectionState, ConnectionStatus, Consent, Endpoint, Options, connect,
 };
 
 /// Waits until `done` holds for the connection's table, at most 10 s.
@@ -265,10 +265,7 @@ fn temp_file(name: &str, text: impl AsRef<[u8]>) -> TempFile {
 }
 
 fn append(path: &std::path::Path, text: impl AsRef<[u8]>) {
-    let mut writer = std::fs::OpenOptions::new()
-        .append(true)
-        .open(path)
-        .unwrap();
+    let mut writer = std::fs::OpenOptions::new().append(true).open(path).unwrap();
     writer.write_all(text.as_ref()).unwrap();
     writer.flush().unwrap();
 }
@@ -302,6 +299,161 @@ fn f_253_an_empty_cell_moves_no_other_value() {
         snapshot.batches()[0].column(index).is_null(0)
     });
     assert_eq!(missing, Some(true));
+}
+
+/// The field names of the connection's table, in order.
+fn fields(connection: &Connection) -> Vec<String> {
+    connection
+        .read(|table| {
+            let schema = table.schema();
+            schema.fields().iter().map(|f| f.name().clone()).collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Waits until the connection's status says what is expected, at most 10 s.
+fn wait_status(connection: &Connection, done: impl Fn(&ConnectionStatus) -> bool) -> bool {
+    let start = Instant::now();
+    while !done(&connection.status()) {
+        if start.elapsed() > Duration::from_secs(10) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+/// The rows read to learn the columns reach nothing but the layout: not the stream table,
+/// and not the counts either.
+#[test]
+fn a_followed_csv_has_its_columns_and_none_of_its_old_rows() {
+    let old: String = (0..500).map(|t| format!("{t},north,20\n")).collect();
+    let file = temp_file("old-rows", format!("t,station,temp\n{old}"));
+    let mut connection = follow(&file.0);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        connection.read(sonarithm_stream::StreamTable::next_seq),
+        None
+    );
+    assert_eq!(connection.status().received, 0);
+    append(&file.0, "500,south,-3.5\n");
+    assert_eq!(wait_rows(&connection, 1), 1);
+    connection.stop();
+    assert_eq!(fields(&connection), ["t", "station", "temp"]);
+    assert_eq!(values(&connection, "t"), [500.0]);
+    assert_eq!(values(&connection, "temp"), [-3.5]);
+    let status = connection.status();
+    assert_eq!(
+        (status.received, status.invalid, status.repaired),
+        (1, 0, 0)
+    );
+}
+
+/// A saved spec finds its field again: the header is looked for on every connection.
+#[test]
+fn a_second_connection_finds_the_same_names() {
+    let file = temp_file("twice", "t,temp\n1,20\n");
+    for t in 2..4 {
+        let mut connection = follow(&file.0);
+        append(&file.0, format!("{t},21\n"));
+        assert_eq!(wait_rows(&connection, 1), 1);
+        connection.stop();
+        assert_eq!(fields(&connection), ["t", "temp"]);
+        assert_eq!(values(&connection, "t"), [f64::from(t)]);
+    }
+}
+
+#[test]
+fn unreadable_and_changed_lines_are_counted_apart() {
+    let file = temp_file("counts", "t,place,temp\n1,a,20\n");
+    let mut connection = follow(&file.0);
+    append(&file.0, b"2,Caf\xe9,21\n3,b,broken\n4,c,22\n");
+    assert_eq!(wait_rows(&connection, 2), 2);
+    connection.stop();
+    assert_eq!(values(&connection, "t"), [3.0, 4.0]);
+    let status = connection.status();
+    assert_eq!(
+        (status.received, status.invalid, status.repaired),
+        (3, 1, 1)
+    );
+    assert_eq!(status.state, ConnectionState::Stopped);
+}
+
+/// Truncated and written again, shorter and longer than what was read before.
+#[test]
+fn a_truncated_file_is_read_from_its_start() {
+    let file = temp_file("truncated", "t,temp\n1,20\n2,21\n3,22\n");
+    let mut connection = follow(&file.0);
+    append(&file.0, "4,23\n");
+    assert_eq!(wait_rows(&connection, 1), 1);
+    std::fs::write(&file.0, "t,temp\n5,24\n").unwrap();
+    assert_eq!(wait_rows(&connection, 2), 2);
+    let longer: String = (6..40).map(|t| format!("{t},25\n")).collect();
+    std::fs::write(&file.0, format!("t,temp\n{longer}")).unwrap();
+    assert_eq!(wait_rows(&connection, 36), 36);
+    connection.stop();
+    let expected: Vec<f64> = (4..40).map(f64::from).collect();
+    assert_eq!(values(&connection, "t"), expected);
+    assert_eq!(connection.status().invalid, 0);
+    assert!(!connection.status().columns_changed);
+}
+
+/// A log that is renamed and started anew, longer than the old one and with other columns.
+/// The old file is read to its end first.
+#[test]
+fn a_replaced_file_is_followed_and_its_new_columns_are_told() {
+    let file = temp_file("replaced", "t,temp\n1,20\n");
+    let old = TempFile(file.0.with_extension("old"));
+    let mut connection = follow(&file.0);
+    append(&file.0, "2,21\n3,2");
+    assert_eq!(wait_rows(&connection, 1), 1);
+    std::fs::rename(&file.0, &old.0).unwrap();
+    append(&old.0, "2\n4,2");
+    std::fs::write(&file.0, "humidity,temp,t\n55,24,5\n56,25,6\n57,26,7\n").unwrap();
+    assert_eq!(wait_rows(&connection, 5), 5);
+    assert!(wait_status(&connection, |status| status.columns_changed));
+    connection.stop();
+    assert_eq!(fields(&connection), ["t", "temp"]);
+    assert_eq!(values(&connection, "t"), [2.0, 3.0, 5.0, 6.0, 7.0]);
+    assert_eq!(values(&connection, "temp"), [21.0, 22.0, 24.0, 25.0, 26.0]);
+    // The half line the old file ended in.
+    assert_eq!(connection.status().invalid, 1);
+}
+
+/// More than one read takes (1 MiB), so the rows come in several.
+#[test]
+fn a_large_new_file_stays_within_the_capacity() {
+    let file = temp_file("large", "");
+    let mut connection = follow(&file.0);
+    let rows: String = (0..60_000)
+        .map(|t| format!("{t},1.00000000000000000000\n"))
+        .collect();
+    assert!(rows.len() > sonarithm_stream::decode::MAX_MESSAGE);
+    std::fs::write(&file.0, rows).unwrap();
+    assert_eq!(wait_rows(&connection, 60_000), 60_000);
+    connection.stop();
+    assert_eq!(
+        connection.read(sonarithm_stream::StreamTable::len),
+        Some(100)
+    );
+    assert_eq!(connection.status().invalid, 0);
+}
+
+#[test]
+fn utf_16_text_is_refused_in_words() {
+    let file = temp_file("utf-16", b"\xff\xfet\0,\0v\0\n\0");
+    let mut connection = connect(
+        Consent::user_approved(Endpoint::Tail {
+            path: file.0.clone(),
+        }),
+        Options::new(Capacity::rows(10)),
+    )
+    .unwrap();
+    assert!(wait_status(&connection, |status| status
+        .last_error
+        .as_ref()
+        .is_some_and(|error| error.contains("UTF-16"))));
+    connection.stop();
 }
 
 #[test]
