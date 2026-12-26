@@ -120,6 +120,17 @@ ui-table-no = no
 # Said after a sort; $field is the column header.
 ui-table-sorted-ascending = Sorted by { $field }, ascending
 ui-table-sorted-descending = Sorted by { $field }, descending
+# The rows asked for could not be read; the table stays where it is. $row is the row the
+# person is on. May be followed by one of the ui-table-unread-* reasons.
+ui-table-rows-unread-on-row = Rows { $from } to { $to } could not be read. You are still on row { $row }.
+# The same when the person is on no row: on a column header, or elsewhere.
+ui-table-rows-unread = Rows { $from } to { $to } could not be read.
+# No rows at all could be read, so there is no table to show; with ui-table-try-again.
+ui-table-unread = The table could not be read.
+ui-table-try-again = Try again
+ui-table-unread-closed = The dataset is no longer open.
+ui-table-unread-provenance = The columns that say where the values came from are not valid.
+ui-table-unread-column = The column the rows are sorted by cannot be used.
 ui-go-to-row = Go to row
 ui-go-to-row-number = Row number
 ui-go-to-row-action = Go

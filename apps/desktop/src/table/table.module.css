@@ -14,3 +14,11 @@
   font-size: var(--type-13-size);
   line-height: var(--type-13-line);
 }
+
+/* Rows that could not be read, said in words too. */
+.failure {
+  margin: 0;
+  color: var(--signal-error);
+  font-size: var(--type-13-size);
+  line-height: var(--type-13-line);
+}

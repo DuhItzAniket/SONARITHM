@@ -83,6 +83,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 ### Fixed
 
 - Hiding a live stream's notices now keeps them in the announcement log, as documented. Before, they were lost.
+- The Table tab says when rows cannot be read, with speech off too, and which row you are still on; pressing the key again tries again. If the table cannot be read at all, a Try again button is there. A sort that fails no longer shows as done.
 - Rust API: a Monitoring Score compiled from a live stream (`Sonarithm::compile_stream`) now has its background bed and its event and alarm earcons. They were left out of every compiled Score (F-262). You cannot hear them in the desktop app yet: it has no control that starts live monitoring.
 - Audio engine: replacing the Score while it plays, as live playback of a stream does about once a second, no longer drops the level by 20 dB and swells back. The old and new Scores crossfade, and stay within the −1 dBTP limit together. A sound that both hold goes on instead of starting again (F-263). The desktop app has no control that starts live playback yet.
 - In the Table tab, Ctrl+Home and Ctrl+End (Cmd on macOS) always reach the first and last cell of the whole table. Before, Home right after End could leave the focus on row 1,000, and the first of the two won when the second was pressed while rows were loading. Arrow and page keys pressed meanwhile now start from the cell the jump goes to, and a jump no longer takes the focus back if you have left the table (F-247).

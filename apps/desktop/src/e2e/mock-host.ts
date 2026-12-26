@@ -1557,8 +1557,8 @@ let nextId = 1;
 // Commands a test holds back (`hold`): each request waits until the test releases it, as an
 // app core that is busy answers late. Held requests are answered in the order they came.
 const held = new Map<string, { until: Promise<void>; open: () => void }>();
-// Binary commands whose next request fails (`failNext`).
-const failing = new Set<string>();
+// Binary commands whose next requests fail (`fail`), with the error's code.
+const failing = new Map<string, { code: string; times: number }>();
 
 mockIPC(async (command, payload) => {
   const args = (payload ?? {}) as {
@@ -1585,18 +1585,22 @@ mockIPC(async (command, payload) => {
     case "close_window":
       closing.push(String(Reflect.get(args, "step")));
       return null;
-    case "ipc_binary":
+    case "ipc_binary": {
       if (args.request === undefined) return null;
       await held.get(args.request.command)?.until;
-      if (failing.delete(args.request.command)) {
+      const fault = failing.get(args.request.command);
+      if (fault !== undefined && fault.times > 0) {
+        fault.times -= 1;
         throw new IpcFailure({
-          code: "SNR-APP-050",
-          message: "The rows could not be read.",
+          code: fault.code,
+          // What a system's message can hold, and the UI must never show (AGENTS rule 9).
+          message: "C:/private/readings.csv cannot be read.",
           hint: null,
           pointer: null,
         });
       }
       return host.binary(args.request);
+    }
     case "ipc_subscribe": {
       const id = nextId++;
       if (args.channel !== undefined && args.onEvent !== undefined) {
@@ -1679,9 +1683,9 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     held.get(command)?.open();
     held.delete(command);
   },
-  /** Makes the next `command` for rows fail, as when the app core cannot read them. */
-  failNext(command: string) {
-    failing.add(command);
+  /** Makes the next `times` requests of `command` for rows fail with `code`. */
+  fail(command: string, times = 1, code = "SNR-DATA-001") {
+    failing.set(command, { code, times });
   },
   /** Drops files on the window, as the host forwards a native drop (C01-T13). */
   drop(paths: string[]) {
