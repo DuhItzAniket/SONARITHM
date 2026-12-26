@@ -97,10 +97,6 @@ const NO_READER: Readonly<Record<string, Unreached>> = {
     "B01-T08",
     "Settings that were lost or replaced by the defaults, and keys that were refused, are never reported. Those of the start are sent before the page listens, so a reader alone does not show them.",
   ),
-  live_notice: deliberate(
-    "B06-T06",
-    "The app core says it as an error, once for each problem, with speech off too.",
-  ),
   meters: gap(
     "B01-T04",
     "The output level and limiting are not shown, so nobody can see that sound is going out.",

@@ -440,6 +440,8 @@ While listening: **Play** and **Pause** act on the live sound, before its first 
 
 **Silence and a lost connection** do not end the listening. The stream's status says "No new data." or "Lost, trying again", and the app core announces both.
 
+**Notices about the live sound** (`live_notice`) are shown below the status of the stream that is heard, as text with their code: "Notice: SNR-SPEC-049: This live spec has no window, …". The last one stays until the next one or the end of the listening. A window that cannot be played (`SNR-APP-074`) is said by the app core, as an error; any other notice is said by the page, politely and once. No button is described by the notice, so a screen reader does not read it again each time.
+
 **Opening a project that plays a stream** never connects (ADR-0012). It says what to do, in one message with "live opened.": "It plays the live stream ws://localhost:8080. To hear it, use "Connect to a live stream…" in the command palette." A file is saved by its name alone, so its message asks for the full path again. A stream that is still connected is named with "Listen live" instead. Play's description says that the project plays a live stream. Save as and the unsaved-changes question say: "Data from the live stream … is not saved, only where it comes from."
 
 **With several streams,** `stream.listen` ends the one that is heard, else it goes to the Streams tab; `stream.setUp` asks which. With none, both open the connect dialog.

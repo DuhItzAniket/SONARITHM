@@ -85,13 +85,19 @@ const STREAMS = [
   ["live", { transport: "websocket", url: "ws://localhost:8080" }],
 ] as const;
 /** `pace`: without it new rows have no fixed place, so the app core refuses to play it live. */
-const streamSpec = (source: object, pace: boolean) =>
+const streamSpec = (source: object, pace: boolean, window: boolean) =>
   JSON.stringify(
     {
       specVersion: "0.4",
       name: "mine",
       mode: "monitoring",
-      data: { source: { kind: "stream", ...source, window: { s: 30 } } },
+      data: {
+        source: {
+          kind: "stream",
+          ...source,
+          ...(window ? { window: { s: 30 } } : {}),
+        },
+      },
       substrate: {
         time: { field: "t", ...(pace ? { pace: { secondsPerUnit: 1 } } : {}) },
       },
@@ -234,7 +240,11 @@ export function mockProject(session: MockSession): MockProject {
       spec:
         plays === undefined
           ? SPEC
-          : streamSpec(plays, !opened.includes("no-pace")),
+          : streamSpec(
+              plays,
+              !opened.includes("no-pace"),
+              !opened.includes("no-window"),
+            ),
       data: lost || plays !== undefined ? null : data("temps.csv"),
     });
     if (lost) {

@@ -17,6 +17,7 @@
 - When listening cannot start, or is cancelled while it starts, the setup is undone, and the old spec and sound are back (Lane U's review). A compile for corrections that was due then is asked for again.
 - A project that plays a stream says what to do when it is opened, and can keep its sound settings for a stream with another address. Save as and the unsaved-changes question say that received data is not saved.
 - The tests of corrections while listening (`points.spec.ts`) now listen as a person does. That showed that a correction only has a sound to wait for after Undo has brought the chart's spec back, as PLOTSONA's review said.
+- The app core's notices about the live sound (`live_notice`) are shown beside the stream that is heard. The event names no stream and can come before `live_start` has answered, so the UI keeps what comes from the moment it sends that command.
 - The mock host's streams are in `mock-live.ts`. Tests can only do what happens outside the app: rows come, or stop coming, a connection is lost. What is loaded and heard follows from the commands the UI sends.
 
 ## Problems and how they were solved

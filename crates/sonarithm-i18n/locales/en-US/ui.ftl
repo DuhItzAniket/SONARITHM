@@ -974,6 +974,8 @@ ui-stream-status =
         [paused] waiting
        *[hidden] logged only
     }. { $received } received, { $invalid } dropped.
+# Beside the stream that is heard, about its sound: $detail is the app core's code and message.
+ui-stream-notice = Notice: { $detail }
 ui-stream-listen = Listen live
 # The description of "Listen live" while the project's spec does not play that stream.
 ui-stream-listen-setup = Asks what to hear first.

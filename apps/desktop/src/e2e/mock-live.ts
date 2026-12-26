@@ -22,6 +22,8 @@ export interface LiveSession {
   /** Sets the spec as one undoable edit, its mode unsaid (`spec_live`). */
   setSpec(text: string): { text: string | null; undoToken: number | null };
   say(text: string, assertive?: boolean, kind?: "status" | "stream"): void;
+  /** Sends `live_notice`. */
+  notice(code: string, message: string): void;
 }
 
 type Row = Readonly<Record<string, unknown>>;
@@ -34,7 +36,10 @@ export interface LiveWorld {
   readonly silence: (id: string, on: boolean) => void;
   /** The connection is lost and tried again, or is back. */
   readonly lose: (id: string, on: boolean) => void;
-  /** A window of the heard stream does not compile, for this reason, a sentence. */
+  /**
+   * A window of the heard stream does not compile, for this reason, a sentence. The app core
+   * sends that each time and says it once for each reason.
+   */
   readonly breakWindow: (reason: string) => void;
 }
 
@@ -190,6 +195,8 @@ export function mockLive(session: LiveSession): MockLive {
   };
   /** Whether "Listening live…" has been said for the stream that is heard. */
   let begun = false;
+  /** Why windows could not be played, as said since listening began. */
+  const problems = new Set<string>();
   /** The sound starts with the first window, once its words have been said. */
   const start = () => {
     const stream = heard();
@@ -345,8 +352,8 @@ export function mockLive(session: LiveSession): MockLive {
         transport: stream.transport,
         [keyOf(stream.transport)]: stream.target,
         ...(stream.topic === null ? {} : { topic: stream.topic }),
-        window: { s: WINDOW_S },
       };
+      const window = { s: WINDOW_S };
       const { sound } = args;
       if (sound === null) {
         const old = session.spec();
@@ -360,7 +367,16 @@ export function mockLive(session: LiveSession): MockLive {
         return {
           reply: "spec" as const,
           ...session.setSpec(
-            JSON.stringify({ ...spec, data: { source } }, null, 2),
+            JSON.stringify(
+              {
+                ...spec,
+                data: {
+                  source: { ...source, window: streamSource(old)?.window },
+                },
+              },
+              null,
+              2,
+            ),
           ),
         };
       }
@@ -376,7 +392,7 @@ export function mockLive(session: LiveSession): MockLive {
           specVersion: "0.1",
           name: "live",
           mode: "monitoring",
-          data: { source },
+          data: { source: { ...source, window } },
           substrate: {
             time:
               sound.time === null
@@ -417,6 +433,7 @@ export function mockLive(session: LiveSession): MockLive {
       }
       session.unload();
       begun = false;
+      problems.clear();
       session.change({
         ...ended,
         live: true,
@@ -426,6 +443,13 @@ export function mockLive(session: LiveSession): MockLive {
         loopRange: null,
         status: args.play ? "playing" : "stopped",
       });
+      // Sent before the reply, once for a listening, and not said by the app core.
+      if (streamSource(session.spec())?.window === undefined) {
+        session.notice(
+          "SNR-SPEC-049",
+          "This live spec has no window, so the newest 30 seconds of sound are used. Write `data.source.window` to choose.",
+        );
+      }
       if ((feeds.get(stream.id)?.rows.length ?? 0) === 0) {
         session.say(`Waiting for data from ${stream.target}.`);
       } else {
@@ -479,6 +503,10 @@ export function mockLive(session: LiveSession): MockLive {
       );
     },
     breakWindow: (reason) => {
+      if (heard() === undefined) return;
+      session.notice("SNR-APP-074", `A live window did not compile: ${reason}`);
+      if (problems.has(reason)) return;
+      problems.add(reason);
       session.say(
         `Live sound: ${reason} Playing what came before.`,
         true,

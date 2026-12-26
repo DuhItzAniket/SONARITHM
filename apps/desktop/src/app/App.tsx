@@ -50,6 +50,7 @@ import { LiveNote } from "../streams/LiveNote.tsx";
 import { newStream, streamRead } from "../streams/model.ts";
 import { listenButtonId, StreamsPanel } from "../streams/StreamsPanel.tsx";
 import { useListening } from "../streams/useListening.ts";
+import { useLiveNotice } from "../streams/useLiveNotice.ts";
 import { useStreams } from "../streams/useStreams.ts";
 import { DatasetTable } from "../table/DatasetTable.tsx";
 import { Inspector } from "../inspector/Inspector.tsx";
@@ -675,6 +676,7 @@ export function App({
   // Live streams (B06-T06): the connect dialog asks before anything opens (ADR-0012).
   const streams = useStreams(client, specText);
   const [statusTab, setStatusTab] = useState<Key>("announcements");
+  const liveNotices = useLiveNotice({ client, announcer, live: monitoring });
   const listening = useListening({
     client,
     announcer,
@@ -685,6 +687,7 @@ export function App({
     onRestored: () => {
       silent.current();
     },
+    starting: liveNotices.starting,
   });
   const listenButton = (id: string) => () =>
     document.getElementById(listenButtonId(id));
@@ -957,6 +960,7 @@ export function App({
                   client={client}
                   streams={streams.streams}
                   transport={transportView.state}
+                  notice={liveNotices.notice}
                   onListen={listening.toggle}
                   onChange={streams.set}
                   announcer={announcer}

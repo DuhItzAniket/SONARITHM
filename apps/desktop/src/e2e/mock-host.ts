@@ -783,6 +783,12 @@ const live = mockLive({
   spec: () => spec.text(),
   setSpec: (text) => spec.set(text),
   say,
+  notice: (code, message) => {
+    emit({
+      event: "live_notice",
+      error: { code, message, hint: null, pointer: null },
+    });
+  },
 });
 /**
  * Refuses as the app core does while no Score is compiled (SNR-APP-004). While a stream is

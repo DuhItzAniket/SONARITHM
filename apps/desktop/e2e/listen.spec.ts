@@ -15,6 +15,7 @@ interface Mock {
   arrive(id: string, rows: Record<string, unknown>[], overS: number): void;
   silence(id: string, on: boolean): void;
   lose(id: string, on: boolean): void;
+  breakWindow(reason: string): void;
   hold(command: string): void;
   release(command: string): void;
 }
@@ -727,4 +728,111 @@ test("listen_live_the_explorer_and_the_export_say_why_they_do_nothing", async ({
   await expect(dialog).toContainText(
     "Export not started: The sound of a live stream cannot be exported. Stop listening live first.",
   );
+});
+
+const NO_WINDOW =
+  "This live spec has no window, so the newest 30 seconds of sound are used. Write data.source.window to choose.";
+
+test("listen_live_a_spec_without_a_window_is_said_once_and_shown_beside_its_stream", async ({
+  page,
+  browserName,
+}) => {
+  await openProject(page, "C:/work/live-no-window.sonarithm");
+  await connect(page, "ws://localhost:9000");
+  await connect(page, URL);
+  await expect(listenLive(page)).toBeFocused();
+  await mock(page, "arrive", "s2", rows(), 9);
+  await page.keyboard.press("Enter");
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
+  const shown = `Notice: SNR-SPEC-049: ${NO_WINDOW}`;
+  await expect(stream(page)).toContainText(shown);
+  // Beside the stream that is heard, and no other.
+  await expect(stream(page, "ws://localhost:9000")).not.toContainText("Notice");
+  // No button is described by it: it has been said, and stays as text.
+  await expect(listenLive(page)).toHaveAccessibleDescription("");
+  await expectNoSeriousViolations(page, browserName);
+  // More rows change nothing; it was said once, politely, without the code.
+  await mock(page, "arrive", "s2", rows(), 18);
+  await page.getByRole("tab", { name: "Announcements" }).press("Enter");
+  const log = page.locator('[role="log"][aria-label="Announcements"]');
+  await expect(log.getByText(NO_WINDOW)).toHaveCount(1);
+  await expect(log).not.toContainText("SNR-SPEC-049");
+  await expect(
+    page.locator('[data-announcer] [aria-live="assertive"]'),
+  ).toHaveText("");
+  await page.getByRole("tab", { name: "Streams" }).press("Enter");
+  await expect(stream(page)).toContainText(shown);
+  // It goes with the listening, and comes again with the next.
+  await listenLive(page).press("Enter");
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(stream(page)).not.toContainText("Notice");
+  await page.keyboard.press("Enter");
+  await expect(stream(page)).toContainText(shown);
+});
+
+test("listen_live_a_window_that_fails_is_said_by_the_app_core_alone", async ({
+  page,
+}) => {
+  await openProject(page, "C:/work/live-no-window.sonarithm");
+  await connect(page, URL);
+  await expect(listenLive(page)).toBeFocused();
+  await mock(page, "arrive", "s1", rows(), 9);
+  await page.keyboard.press("Enter");
+  await expect(stream(page)).toContainText("SNR-SPEC-049");
+  const reason = "The data has no field “load”.";
+  await mock(page, "breakWindow", reason);
+  // The newest notice replaces the one before.
+  await expect(stream(page)).toContainText(
+    `Notice: SNR-APP-074: A live window did not compile: ${reason}`,
+  );
+  await expect(stream(page)).not.toContainText("SNR-SPEC-049");
+  await mock(page, "breakWindow", reason);
+  await page.getByRole("tab", { name: "Announcements" }).press("Enter");
+  const log = page.locator('[role="log"][aria-label="Announcements"]');
+  await expect(log.getByText(reason)).toHaveCount(1);
+  await expect(log).toContainText(`Live sound: ${reason}`);
+  await expect(log).not.toContainText("did not compile");
+});
+
+test("listen_live_with_speech_off_a_notice_is_only_logged_and_shown", async ({
+  page,
+}) => {
+  await openProject(page, "C:/work/live-no-window.sonarithm");
+  await run(page, "speech on or off");
+  await expect(polite(page)).toContainText("Speech off");
+  await connect(page, URL);
+  await expect(listenLive(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(stream(page)).toContainText("SNR-SPEC-049");
+  await expect(polite(page)).not.toContainText("window");
+  await page.getByRole("tab", { name: "Announcements" }).press("Enter");
+  await expect(
+    page.locator('[role="log"][aria-label="Announcements"]'),
+  ).toContainText(NO_WINDOW);
+});
+
+test("listen_live_another_stream_starts_without_the_last_ones_notice", async ({
+  page,
+}) => {
+  await openProject(page, "C:/work/live-no-window.sonarithm");
+  await connect(page, URL);
+  await expect(listenLive(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(stream(page)).toContainText("SNR-SPEC-049");
+  const other = "ws://localhost:9000";
+  await connect(page, other);
+  await expect(listenLive(page, other)).toBeFocused();
+  await mock(page, "arrive", "s2", rows(), 9);
+  await page.keyboard.press("Enter");
+  await setup(page, other)
+    .getByRole("radio", { name: "Keep this project's sound settings" })
+    .focus();
+  await page.keyboard.press("ArrowDown");
+  // The setup writes a window, so there is nothing to report.
+  await setup(page, other)
+    .getByRole("button", { name: "Listen live" })
+    .press("Enter");
+  await expect(listenLive(page, other)).toHaveAttribute("aria-pressed", "true");
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByText("SNR-SPEC-049")).toHaveCount(0);
 });

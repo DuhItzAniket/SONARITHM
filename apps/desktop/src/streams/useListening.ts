@@ -10,6 +10,7 @@ import type { SpecStore } from "../spec/store.ts";
 import type { TransportView } from "../transport/useTransport.ts";
 import type { Begin, SetupRequest } from "./ListenDialog.tsx";
 import { streamName, streamRead } from "./model.ts";
+import type { LiveNotices } from "./useLiveNotice.ts";
 
 /** Listening to a live stream: what the Streams tab and the palette do. */
 export interface Listening {
@@ -42,6 +43,7 @@ export function useListening({
   beforePlay,
   dropCompile,
   onRestored,
+  starting,
 }: {
   readonly client: Client | null;
   readonly announcer: Announcer;
@@ -53,6 +55,8 @@ export function useListening({
   readonly dropCompile: () => () => void;
   /** The old spec is back, because listening did not start after all. */
   readonly onRestored: () => void;
+  /** Says that listening begins; what it returns takes whether it did. */
+  readonly starting: LiveNotices["starting"];
 }): Listening {
   const t = useLocalizer();
   const [request, setRequest] = useState<SetupRequest | null>(null);
@@ -61,12 +65,19 @@ export function useListening({
   /** `false` when all audio was stopped before it began. */
   const listen = async (stream: StreamInfo): Promise<boolean> => {
     if (client === null || !(await beforePlay())) return false;
-    transport.take(
-      await client.call({
-        command: "live_start",
-        args: { stream: stream.id, play: true },
-      }),
-    );
+    const started = starting();
+    try {
+      transport.take(
+        await client.call({
+          command: "live_start",
+          args: { stream: stream.id, play: true },
+        }),
+      );
+    } catch (error) {
+      started(false);
+      throw error;
+    }
+    started(true);
     return true;
   };
   const end = async () => {

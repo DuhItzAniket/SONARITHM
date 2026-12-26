@@ -48,6 +48,19 @@
   line-height: var(--type-13-line);
 }
 
+/* What the app core reports of the live sound: words with a marker, never colour alone
+   (DL-X08). */
+.notice {
+  flex: 1 1 100%;
+  margin: 0;
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--focus-ring-width) solid var(--signal-warning);
+  overflow-wrap: anywhere;
+  color: var(--text-1);
+  font-size: var(--type-13-size);
+  line-height: var(--type-13-line);
+}
+
 /* The setup of listening ("Listen live"). */
 .form {
   display: flex;
