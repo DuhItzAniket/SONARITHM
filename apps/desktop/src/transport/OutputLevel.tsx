@@ -71,7 +71,8 @@ export function LevelCommand({
         assertive: false,
         // Why nothing is heard is said with speech off too, as an unavailable Play is.
         error: answer.reading.kind !== "level",
-        live: "output-level",
+        // The next question makes it stale while it waits; the history keeps each answer.
+        passing: true,
       });
     };
     if (client === null || !asksVolume(answer)) {

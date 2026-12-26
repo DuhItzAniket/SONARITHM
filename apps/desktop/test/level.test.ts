@@ -153,6 +153,17 @@ test("f_239 a louder note is shown by its peak, not by its attack", () => {
   assert.equal(p.shown, "-10 decibels");
 });
 
+test("f_239 the attack of a note after silence is put right at once", () => {
+  const p = new Player();
+  p.set(PLAYING);
+  p.play(1, both(-10));
+  p.play(3, [0, 0]);
+  assert.equal(p.shown, "Silent");
+  p.play(1 / 30, both(-36));
+  p.play(0.3, both(-10));
+  assert.equal(p.shown, "-10 decibels");
+});
+
 test("f_239 between two notes the answer is still the note's level", () => {
   const p = new Player();
   p.set(PLAYING);
@@ -223,6 +234,18 @@ test("f_239 a last frame empties the bar and says nothing about the state", () =
   assert.equal(p.clock.barAt(p.now), 0);
 });
 
+test("f_239 a last frame before the anchor that says paused is not silence", () => {
+  const p = new Player();
+  p.set(PLAYING);
+  p.play(3, both(-14));
+  const seen: string[] = [];
+  p.clock.subscribe(() => seen.push(p.shown));
+  p.frame({ last: true });
+  p.clock.tick(p.now);
+  p.set(PAUSED);
+  assert.deepEqual(seen, ["Not playing"]);
+});
+
 test("f_239 no frames, or frames of a device that stalled, are no level", () => {
   const p = new Player();
   p.set(PLAYING);
@@ -259,7 +282,7 @@ test("f_239 a page that was held up does not say that the output is gone", () =>
   p.play(3, both(-14));
   p.now += 5;
   p.clock.tick(p.now);
-  assert.notEqual(p.shown, "No reading");
+  assert.equal(p.shown, "-14 decibels");
   p.wait(1.25);
   assert.equal(p.shown, "No reading");
 });
@@ -301,6 +324,29 @@ test("hs_02 limiting is marked while it lasts and stays marked until another sou
   p.set(PAUSED);
   p.set(PLAYING);
   assert.equal(p.shown, "Starting");
+});
+
+test("hs_02 a lower volume clears the mark though the limiter lets go a little later", () => {
+  const p = new Player();
+  p.set(PLAYING);
+  p.play(3, both(-1.2), { limiting: true });
+  p.clock.volumeChanged(p.now);
+  p.play(0.6, both(-3), { limiting: true });
+  p.play(20, both(-7));
+  assert.equal(p.shown, "-7 decibels");
+  // A volume that is still too high is marked again.
+  p.play(3, both(-1.2), { limiting: true });
+  p.clock.volumeChanged(p.now);
+  p.play(1.5, both(-1.2), { limiting: true });
+  assert.match(p.shown, /limiting$/);
+});
+
+test("hs_02 a stalled device does not go on limiting", () => {
+  const p = new Player();
+  p.set(PLAYING);
+  p.play(3, both(-1.2), { limiting: true });
+  p.play(5, both(-1.2), { limiting: true, moves: false });
+  assert.equal(p.shown, "No reading, limited earlier");
 });
 
 test("hs_02 another score, another stream or another volume clears the mark", () => {

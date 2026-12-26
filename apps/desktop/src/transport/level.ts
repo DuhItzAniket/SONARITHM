@@ -43,6 +43,12 @@ const SETTLE_S = 0.6;
 /** After this long without a frame, or with a playhead that stands still, nothing is known. */
 const LOST_S = 1;
 
+/**
+ * How long the limiter may need to let go after the volume was lowered: its release, from
+ * several dB down, and one meter window.
+ */
+const LET_GO_S = 1;
+
 /** A longer time between two looks means that the page was held up, not the output. */
 const HELD_UP_S = 0.75;
 
@@ -148,6 +154,8 @@ export class LevelClock {
   #moved = 0;
   #looked = 0;
   #limited: number | null = null;
+  /** When the volume changed, until the limiting of the old volume has ended. */
+  #lettingGo: number | null = null;
   /** The next playback is another sound, so the mark goes when it starts. */
   #another = false;
   #bar = { db: Number.NEGATIVE_INFINITY, at: 0 };
@@ -176,13 +184,14 @@ export class LevelClock {
   /** Takes a frame that came at `now`. */
   frame({ peak, limiting, last, positionS }: MeterFrame, now: number): void {
     if (last) {
-      // It empties the meter and says no more than that: it can come after the anchor of a
-      // stream that has just begun to wait.
+      // It empties the bar and says no more than that: it can come after the anchor of a
+      // stream that has just begun to wait, or before the one that says "paused".
       this.#samples = [];
       this.#bar = { db: Number.NEGATIVE_INFINITY, at: now };
     } else {
       this.#lastFrame = now;
-      if (positionS !== this.#position) this.#moved = now;
+      const moves = positionS !== this.#position;
+      if (moves) this.#moved = now;
       this.#position = positionS;
       this.#samples.push({ at: now, peak });
       const loudest = Math.max(...peak);
@@ -190,10 +199,17 @@ export class LevelClock {
         this.#firstHeard ??= now;
         this.#lastHeard = now;
       }
-      if (limiting) this.#limited = now;
+      if (
+        !limiting ||
+        (this.#lettingGo !== null && now - this.#lettingGo >= LET_GO_S)
+      ) {
+        this.#lettingGo = null;
+      }
+      // A device that has stalled repeats its last window, and so its limiting.
+      if (limiting && moves && this.#lettingGo === null) this.#limited = now;
       this.#bar = { db: Math.max(this.#fallen(now), toDb(loudest)), at: now };
+      this.#look(now);
     }
-    this.#look(now);
     for (const bar of this.#bars) bar();
   }
 
@@ -216,6 +232,7 @@ export class LevelClock {
   /** The volume has changed: whether that sound is limited shows from now on. */
   volumeChanged(now: number): void {
     this.#limited = null;
+    this.#lettingGo = now;
     this.#look(now);
   }
 
@@ -289,6 +306,10 @@ export class LevelClock {
       this.#firstHeard !== null && now - this.#firstHeard >= SETTLE_S;
     if (!settled && now - this.#since < WINDOW_S) return { kind: "starting" };
     if (this.#lost(now)) return { kind: "none" };
+    // Without a frame nothing is known yet, which is not silence.
+    if (!this.#samples.some(({ at }) => at > now - WINDOW_S)) {
+      return this.#shown.reading;
+    }
     const peak = Math.max(...this.#peaks(now));
     if (peak < SILENT) {
       return { kind: liveStream !== null && quiet ? "no-data" : "silent" };
@@ -342,7 +363,10 @@ export class LevelClock {
         reading.db === before.db);
     if (same && mark === this.#shown.mark) return;
     if (!same) {
-      this.#numberAt = now;
+      // The first number after silence can be the attack of a note too, so it may be put
+      // right once; one after "Starting" has settled.
+      const settled = before.kind === "level" || before.kind === "starting";
+      this.#numberAt = settled ? now : now - WINDOW_S;
       this.#differs = null;
     }
     this.#shown = { reading: same ? before : reading, mark };

@@ -17,6 +17,7 @@ interface Frame {
 interface Host {
   loadScore(durationS: number): void;
   meter(frame: Frame & { seq: number; positionS: number }): void;
+  emit(event: unknown): void;
 }
 
 const NOTE: Frame = { peak: [0.2, 0.1] };
@@ -27,6 +28,9 @@ const meter = (page: Page) =>
     .getByRole("contentinfo")
     .getByRole("meter", { name: "Output level", exact: true });
 const log = (page: Page) => page.getByRole("log").getByRole("listitem");
+/** What a screen reader is given to say; the log beside it holds more than that. */
+const polite = (page: Page) =>
+  page.locator('[data-announcer] [aria-live="polite"]');
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -87,7 +91,7 @@ async function command(page: Page, typed: string, name: string): Promise<void> {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
   await page.keyboard.press(`${mac ? "Meta" : "Control"}+Shift+P`);
   await page.getByRole("searchbox").fill(typed);
-  await expect(page.getByRole("menuitem", { name })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name, exact: true })).toBeVisible();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -141,7 +145,9 @@ test("f_239_no_frame_is_ever_announced_and_each_question_gets_one_answer", async
   const said: string[] = [];
   await page.exposeFunction("__said", (text: string) => said.push(text));
   await page.evaluate(() => {
-    for (const region of document.querySelectorAll("[aria-live]")) {
+    for (const region of document.querySelectorAll(
+      "[data-announcer] [aria-live]",
+    )) {
       new MutationObserver(() => {
         const text = region.textContent.trim();
         if (text !== "") {
@@ -179,9 +185,9 @@ test("f_239_no_frame_is_ever_announced_and_each_question_gets_one_answer", async
   );
   await ask(page);
   const answer = /sending sound.*, peak -14 decibels\. The output was limited/;
+  await expect(polite(page)).toHaveText(answer);
   await expect(log(page).filter({ hasText: answer })).toHaveCount(1);
-  await expect.poll(about).toHaveLength(1);
-  expect(about()[0]).toMatch(answer);
+  expect(about()).toHaveLength(1);
   // It plays on: the question is about the sound that plays (keyboard §9.2 item 4).
   await expect(
     page.getByRole("button", { name: "Pause", exact: true }),
@@ -189,10 +195,11 @@ test("f_239_no_frame_is_ever_announced_and_each_question_gets_one_answer", async
 
   await pause(page);
   await ask(page);
-  await expect.poll(() => about().at(-1)).toBe("Not playing.");
+  await expect(polite(page)).toHaveText("Not playing.");
+  await expect.poll(about).toHaveLength(2);
 });
 
-test("f_239_sonification_off_shows_at_once_and_is_said_with_speech_off", async ({
+test("f_239_sonification_off_shows_at_once_not_with_the_next_anchor", async ({
   page,
 }) => {
   await play(page, NOTE);
@@ -204,11 +211,30 @@ test("f_239_sonification_off_shows_at_once_and_is_said_with_speech_off", async (
     "Sonification is off",
   );
   await expect.poll(() => bar(page)).toBe(0);
-  const why = /^Playing, but sonification is off\./;
-  await ask(page);
-  await expect(log(page).filter({ hasText: why })).toHaveCount(1);
   await command(page, "sonification", "Sonification on or off");
   await expect(meter(page)).toHaveAttribute("aria-valuetext", "-14 decibels");
+});
+
+test("f_239_with_speech_off_only_why_nothing_is_heard_is_said", async ({
+  page,
+}) => {
+  await play(page, NOTE);
+  // One of speech, sonification and braille stays on.
+  await command(page, "braille on", "Braille on or off");
+  await command(page, "sonification", "Sonification on or off");
+  await command(page, "speech on", "Speech on or off");
+  await ask(page);
+  await expect(polite(page)).toHaveText(
+    /^Playing, but sonification is off\. "Sonification on or off" in the command palette/,
+  );
+  await command(page, "sonification", "Sonification on or off");
+  await expect(meter(page)).toHaveAttribute("aria-valuetext", "-14 decibels");
+  await ask(page);
+  const level = /peak -14 decibels/;
+  await expect(log(page).filter({ hasText: level })).toHaveCount(1);
+  // Longer than the announcer takes to give it to the screen reader.
+  await page.waitForTimeout(300);
+  await expect(polite(page)).not.toHaveText(level);
 });
 
 test("hs_02_limiting_is_a_word_and_a_shape_that_lasts_until_new_sound", async ({
@@ -296,7 +322,11 @@ for (const size of ["100%", "200%"]) {
       }
     };
     await page.setViewportSize({ width: 1280, height: 800 });
-    await play(page, HELD_DOWN);
+    // First without a mark: it must not take a place of its own when it comes.
+    await play(page, NOTE);
+    await expect(meter(page)).toHaveAttribute("aria-valuetext", /decibels$/);
+    await check();
+    await send(page, HELD_DOWN);
     await expect(meter(page)).toHaveAttribute("aria-valuetext", /limiting$/);
     await check();
     await send(page, NOTE);
@@ -354,4 +384,51 @@ test("a11y_25_forced_colours_keep_the_bar_apart_from_its_track", async ({
   expect(colours.fill).not.toBe(colours.track);
   expect(colours.outline).toBe(colours.fill);
   expect(colours.icon).toBe(colours.fill);
+});
+
+test("a11y_05_the_line_that_stays_in_view_never_covers_the_focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.evaluate(() => {
+    const host = Reflect.get(window, "__SONARITHM_MOCK__") as Host;
+    for (let seq = 1; seq <= 60; seq += 1) {
+      host.emit({
+        event: "announcement",
+        class: "navigation",
+        interrupt: false,
+        node: null,
+        assertive: false,
+        selfVoiced: false,
+        muted: true,
+        seq,
+        speech: `Row ${String(seq)}`,
+        display: `Row ${String(seq)}`,
+      });
+    }
+  });
+  await expect(log(page)).toHaveCount(60);
+  const region = page.getByRole("contentinfo");
+  const tab = region.getByRole("tab", { name: "Announcements" });
+  await tab.focus();
+  const covered = () =>
+    tab.evaluate((element) => {
+      const line = document.querySelector('[role="meter"]')?.parentElement;
+      if (!line) throw new Error("no line");
+      return (
+        element.getBoundingClientRect().top <
+        line.getBoundingClientRect().bottom
+      );
+    });
+  // From each place the region can be scrolled to, back to the tab by keyboard.
+  for (const top of [10, 25, 40, 60, 400]) {
+    await page.keyboard.press("Tab");
+    await region.evaluate((element, y) => {
+      element.scrollTop = y;
+    }, top);
+    expect(await region.evaluate((element) => element.scrollTop)).toBe(top);
+    await page.keyboard.press("Shift+Tab");
+    await expect(tab).toBeFocused();
+    expect(await covered(), String(top)).toBe(false);
+  }
 });
