@@ -486,6 +486,17 @@ mod tests {
         );
     }
 
+    /// jiff before 0.2.39 accepted a timestamp past its range here, and printing it could panic.
+    #[test]
+    fn a_timestamp_past_the_calendar_has_no_text() {
+        assert_eq!(timestamp_text(i64::MAX, TimeUnit::Second), None);
+        assert_eq!(timestamp_text(i64::MIN, TimeUnit::Millisecond), None);
+        assert_eq!(
+            timestamp_text(0, TimeUnit::Second).as_deref(),
+            Some("1970-01-01T00:00:00Z")
+        );
+    }
+
     #[test]
     fn sorted_pages_put_missing_values_last() {
         let sort = PageSort {
