@@ -293,7 +293,7 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 * **Cancel** and Escape close the dialog, send nothing and announce nothing more. Focus returns to the action.
 * A refused check shows its `IpcError` message in the Status region, like other dataset errors, and opens no dialog.
 
-**Undo.** `dataset_relink` is not on the history, as `dataset_open` and `dataset_close` are not: undo and redo restore the spec and corrections only (OD-32, decided 2026-11-26; RFC-0008 §11). The safety net is that the reply's `project` has `unsaved: true`, so closing the project without saving reverts the relink, and the dialog and the announcement say so. If dataset changes join the history later, relinking joins it too.
+**Undo.** `dataset_relink` is not on the history, as `dataset_open` and `dataset_close` are not: undo and redo restore the spec and corrections only (OD-32, decided 2026-11-26; RFC-0008 §11). The safety net is that the reply's `project` has `unsaved: true`, so closing the project without saving reverts the relink, and the dialog and the announcement say so. If dataset changes join the history later, relinking joins it too. Closing a chart takes its corrections' edits out of the history, since there is nothing left to restore; the other edits keep their order (F-303).
 
 #### Raster calibration
 

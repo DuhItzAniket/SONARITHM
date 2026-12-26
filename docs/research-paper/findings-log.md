@@ -1951,7 +1951,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
   - **What happened.** The session keeps every opened dataset, and a save with "Include the data" copies all of them into the project file. The workspace shows one dataset at a time. No view listed the others or could close them, and the save dialogs said "the data" without naming it. Someone who opened a private file, then another, and shared the project would have shared both unknowingly.
   - **Why no test saw it.** `dataset_close` has a sender (the chart image dialog), so the reachability test (F-239) passed. A sender in one place does not mean a user can reach the action where they need it. The gap was found by asking what a user cannot do, not by asking which commands are unused.
 - **The fix:** the Project region lists every open dataset with Show and Close. Save as names each file, and the ones the spec does not use, which can be closed there
-- **What stays:** autosaves of the running session, in the app's own data folder, keep a closed dataset until the next save or a clean exit. They are never part of a shared file
+- **Autosaves:** a close also writes a new autosave at once and deletes the session's older ones, so a crash does not bring back a file that was closed on purpose (RFC-0002 §15)
 - **Evidence:** `apps/desktop/e2e/open-data.spec.ts`, `apps/desktop/test/open-data.test.ts` (`f_300_*`)
 - **Evidence level / confidence:** EV-C / Strong for the cause (code read); the wording is not yet checked with screen-reader users
 - **Affects:** B05-T09; keyboard §5.7 and §5.14
@@ -1969,25 +1969,27 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-302 · After a dataset is closed and the project reopened, a newly opened file can take the ID of another
 
-- **Date:** 2026-12-26 · **Phase:** B05-T04 · **Type:** engineering (data integrity) · **Status:** open; needs a change in the app core
+- **Date:** 2026-12-26 · **Phase:** B05-T04 · **Type:** engineering (data integrity) · **Status:** fixed in code; TODO(verify): not compiled yet
 - **Statement:**
   - **The cause.** `load_project` keeps each dataset's ID from the file but counts the next one from the number of datasets (`next_dataset`, `crates/sonarithm-app/src/app/projects.rs`). A project that holds only `d2`, because `d1` was closed, reopens with 2 as the next number, so the next file opened is `d2` as well.
   - **The effect.** `open_datasets` maps IDs to data, and the later file replaces the earlier: the project's spec plays the new file's data. A save writes both to `data/d2.parquet`, so the earlier data is lost.
   - **Reach.** It needs a gap in the IDs. Until now only a cancelled chart read left one; Close makes gaps common.
-- **The proposed fix:** the next number is above every number in an ID `d<n>` of the project, unavailable and unknown entries included. The test: open two files, close the first, save, reopen, open a third; its ID is new, and the spec still plays the second
-- **Evidence:** code read; not reproduced (no Rust build in this session)
-- **Evidence level / confidence:** EV-C / Moderate until the test is written
-- **Affects:** B05-T04, B05-T09; must be fixed before the list ships
+  - **A second way in.** The IDs a spec names count too. A project whose only file was closed had no datasets, so the next file opened became `d1`, and the spec played it in place of the closed one.
+- **The fix:** the next number is above every number in use, in the IDs of the project's datasets (unavailable and unknown ones included), of those its specs read, and of its corrections. Numbers of 2^31 and more are not counted, so a crafted project cannot use up the 32-bit table IDs
+- **Not fixed:** a project file that already holds two datasets with one ID is still opened. No released build can have written one
+- **Evidence:** `f_302_*` in `crates/sonarithm-app/tests/project_ui.rs` and `src/app/projects.rs`
+- **Evidence level / confidence:** EV-C / Moderate: the cause is from reading the code, and the tests have not run
+- **Affects:** B05-T04, B05-T09; RFC-0002 §15
 - **Papers:** none
 
 ### F-303 · Closing a chart leaves its corrections in the project file, and Undo then claims to change it
 
-- **Date:** 2026-12-26 · **Phase:** C02-T06 · **Type:** engineering (privacy, wrong announcement) · **Status:** open; needs a change in the app core
+- **Date:** 2026-12-26 · **Phase:** C02-T06 · **Type:** engineering (privacy, wrong announcement) · **Status:** fixed in code; TODO(verify): not compiled yet
 - **Statement:**
   - **Corrections stay.** `dataset_close` removes the dataset but not its member `annotations/corrections-<id>.json` in `project.reserved`. For a chart that came with an opened project, the next save writes the corrections and the calibration again, though the chart is gone.
   - **Undo.** The history keeps the closed chart's corrections. `history_undo` finds no dataset for them, changes nothing, and still replies with the edit's label, so the UI says that a correction was undone.
-- **The proposed fix:** `dataset_close` removes the member and the history entries of that dataset
-- **Evidence:** code read (`corrections_into`, `restore_corrections`, `step`); not reproduced
-- **Evidence level / confidence:** EV-C / Moderate until tests are written
+- **The fix:** `dataset_close` removes the member and that dataset's edits from both the undo and the redo stack. Each edit holds the whole state before and after it, so the others stay right in their order
+- **Evidence:** `f_303_*` in `crates/sonarithm-app/tests/corrections.rs` and `src/history.rs`
+- **Evidence level / confidence:** EV-C / Moderate: the cause is from reading the code, and the tests have not run
 - **Affects:** C02-T06, B05-T09
 - **Papers:** none

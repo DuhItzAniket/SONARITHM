@@ -72,6 +72,16 @@ impl<S: Clone> History<S> {
         Some(edit)
     }
 
+    /// Forgets every edit with a state that is `gone`, on both stacks. The others keep their
+    /// order: each edit holds the whole state before and after it, so none depends on one of
+    /// another kind between them.
+    pub(crate) fn forget(&mut self, gone: impl Fn(&S) -> bool) {
+        self.undo
+            .retain(|edit| !gone(&edit.before) && !gone(&edit.after));
+        self.redo
+            .retain(|edit| !gone(&edit.before) && !gone(&edit.after));
+    }
+
     /// Whether an undo is possible.
     #[must_use]
     pub(crate) fn can_undo(&self) -> bool {
@@ -113,6 +123,28 @@ mod tests {
             undone += 1;
         }
         assert_eq!(undone, DEPTH);
+    }
+
+    /// F-303: edits of one kind go from the middle of both stacks, and the rest still undo
+    /// and redo in order.
+    #[test]
+    fn f_303_forgotten_edits_leave_the_others_in_order() {
+        // A state is what it belongs to and its value, as the spec's and a chart's are.
+        let mut history = History::default();
+        history.record("spec", ("spec", 0), ("spec", 1));
+        history.record("chart", ("d1", 0), ("d1", 1));
+        history.record("other", ("d2", 0), ("d2", 1));
+        history.record("spec", ("spec", 1), ("spec", 2));
+        history.record("chart", ("d1", 1), ("d1", 2));
+        // One of the chart's edits is on the redo stack, and one is on the undo stack.
+        assert_eq!(history.undo().map(|e| e.before), Some(("d1", 1)));
+        history.forget(|(owner, _)| *owner == "d1");
+        assert!(!history.can_redo());
+        let undone: Vec<_> = std::iter::from_fn(|| history.undo().map(|e| e.before)).collect();
+        assert_eq!(undone, [("spec", 1), ("d2", 0), ("spec", 0)]);
+        assert!(!history.can_undo());
+        let redone: Vec<_> = std::iter::from_fn(|| history.redo().map(|e| e.after)).collect();
+        assert_eq!(redone, [("spec", 1), ("d2", 1), ("spec", 2)]);
     }
 
     proptest! {
