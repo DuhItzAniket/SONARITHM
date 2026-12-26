@@ -1408,7 +1408,8 @@ endS: number, };
 
 /**
  * Where a seek may go while playback is live (B06-T06): the band behind the newest data
- * that the transport keeps the playhead in. A seek outside it is moved back to it.
+ * that the transport keeps the playhead in. A seek outside it is moved back to it. While the
+ * playhead catches up from further behind, the band starts at the playhead.
  */
 export type LiveBand = { 
 /**
@@ -1438,7 +1439,9 @@ positionS: number,
  */
 durationS: number, 
 /**
- * The speed.
+ * The speed. While live, the app core changes it by itself for a short time to stay near
+ * the newest data without leaving any out: 1.5 while the playhead is more than 4 s
+ * behind, 0.5 while it is nearly at the end (proposals).
  */
 speed: number, 
 /**

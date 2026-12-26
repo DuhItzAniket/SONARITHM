@@ -2521,7 +2521,8 @@ pub enum PlaybackStatus {
 }
 
 /// Where a seek may go while playback is live (B06-T06): the band behind the newest data
-/// that the transport keeps the playhead in. A seek outside it is moved back to it.
+/// that the transport keeps the playhead in. A seek outside it is moved back to it. While the
+/// playhead catches up from further behind, the band starts at the playhead.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveBand {
@@ -2557,7 +2558,9 @@ pub struct TransportState {
     pub position_s: f64,
     /// The Score's duration in seconds; 0 before a compile.
     pub duration_s: f64,
-    /// The speed.
+    /// The speed. While live, the app core changes it by itself for a short time to stay near
+    /// the newest data without leaving any out: 1.5 while the playhead is more than 4 s
+    /// behind, 0.5 while it is nearly at the end (proposals).
     pub speed: f64,
     /// The loop, if any.
     pub loop_range: Option<LoopSpan>,

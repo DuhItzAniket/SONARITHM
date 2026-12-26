@@ -93,6 +93,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- Live sound no longer leaves data out when the computer is busy for a few seconds or a sensor sends its values in bursts. It plays a little faster until it has caught up. Before, about two seconds could be skipped without a word.
 - Sound starts at the volume that is set. Before, the first hundredth of a second after the audio device opened could be much louder, and could be heard with sonification off.
 - A CSV file or spreadsheet without a header keeps its first row when that row has a decimal above whole numbers, such as `3.5` above `4` (F-256). Before, the row was taken for column names. A header made of decimals above whole numbers is now read as data; set `header` if you read the file through the Rust API.
 - Every question of the explorer's query menu is answered at every level of the chart, and one without an answer says why. Before, "Maximum" on the dataset could end in silence.

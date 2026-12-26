@@ -16,7 +16,8 @@
 //!
 //! In live mode (B06-T07) the Scores come from the live worker ([`LiveFeed`]): each is
 //! swapped in while playing, the playhead is kept within a band behind the newest data
-//! ([`crate::live::LAG`]), and playback does not stop at a Score's end.
+//! ([`crate::live::LAG`]) without leaving a row out ([`Control::follow`]), and playback does
+//! not stop at a Score's end.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -30,7 +31,8 @@ use sonarithm_audio::{
     StreamConfig,
 };
 use sonarithm_core::engine::PreparedInstrument;
-use sonarithm_core::{Db, Frames, SampleRate, Score, Seconds};
+use sonarithm_core::score::TrackRole;
+use sonarithm_core::{Db, Frames, SampleRate, Score, ScoreEvent, ScoreTrack, Seconds};
 use sonarithm_i18n::{Args, Localizer};
 use sonarithm_render::graph::Cue;
 use sonarithm_render::graph::SPEED_RANGE;
@@ -84,6 +86,25 @@ impl Pacer {
         self.last = Some(now);
     }
 }
+
+/// How fast the playhead goes while it is more than `2 × LAG` behind a live stream's newest
+/// data, until it is [`LAG`] behind again. It never leaves rows out to catch up (F-313). A
+/// proposal (INFER), like every live default.
+const CATCH_UP: f64 = 1.5;
+
+/// …and how fast while it is nearly at the end of the data, until it is [`LAG`] behind again,
+/// so that nothing is played twice (INFER).
+const HOLD_BACK: f64 = 0.5;
+
+/// While it is behind, the playhead passes over a silence of more than this many seconds.
+const SILENCE_S: f64 = 0.25;
+
+/// Times closer than this are the same row's: a window's place on the timeline is computed anew.
+const SAME_ROW_S: f64 = 1e-6;
+
+/// How many blocks a seek after a live swap can take: the swaps before it wait for each
+/// other's crossfade, 22 ms each, and until then the engine reports the old Score's end.
+const LIVE_SEEK_BLOCKS: u64 = 12;
 
 /// How long a request waits for the control thread. Opening a device can take a while.
 const REPLY_LIMIT: Duration = Duration::from_secs(10);
@@ -193,8 +214,26 @@ enum Message {
     Live(Option<LiveStart>, Reply<TransportState>),
     LiveScore(u64, Arc<Score>, Vec<LiveAlarm>, u64),
     LiveFailed(u64, String),
+    /// What the engine has played of a live stream ([`Heard`]).
+    #[cfg(test)]
+    Heard(Reply<Vec<Heard>>),
+    /// The control thread does nothing for this long, as on a busy machine.
+    #[cfg(test)]
+    Stall(Duration),
     Unplug,
     Shutdown,
+}
+
+/// A data event that the engine's playhead passed (tests): from the engine's own position, so
+/// it does not depend on when a test looks.
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Heard {
+    pub(crate) track: String,
+    /// Where it starts on the timeline, in seconds.
+    pub(crate) at: f64,
+    /// The pitch of a note in cents; 0 for anything else.
+    pub(crate) cents: f64,
 }
 
 /// The handle the app keeps; the thread stops when it is dropped.
@@ -351,6 +390,18 @@ impl Transport {
         self.ask(Message::Loaded).ok().flatten()
     }
 
+    /// What the engine has played since listening started, in order.
+    #[cfg(test)]
+    pub(crate) fn heard(&self) -> Vec<Heard> {
+        self.ask(Message::Heard).unwrap_or_default()
+    }
+
+    /// Stops the control thread for `pause`.
+    #[cfg(test)]
+    pub(crate) fn stall(&self, pause: Duration) {
+        let _ = self.sender.send(Message::Stall(pause));
+    }
+
     /// Makes the null device disappear, as an unplugged headset does (tests).
     pub(crate) fn unplug(&self) {
         let _ = self.sender.send(Message::Unplug);
@@ -400,6 +451,70 @@ impl Drop for Transport {
             let _ = thread.join();
         }
     }
+}
+
+/// When the rows of a data track sound: its notes, and the points of its glides.
+fn onsets(track: &ScoreTrack) -> impl DoubleEndedIterator<Item = f64> {
+    track.events.iter().flat_map(|event| {
+        let points: &[_] = match event {
+            ScoreEvent::Glide(glide) => &glide.curve,
+            _ => &[],
+        };
+        let start = points.is_empty().then(|| event.start().0);
+        start
+            .into_iter()
+            .chain(points.iter().map(|point| point.t.0))
+    })
+}
+
+/// Where the first row of `now` is that came too late: it is not in `before`, the window until
+/// now, and the playhead at `position` has passed its time already. The last sound before a
+/// gap rings on, so it can reach beyond the time of the next row.
+fn came_late(before: &Score, now: &Score, position: f64) -> Option<f64> {
+    now.tracks
+        .iter()
+        .filter(|track| track.role == TrackRole::Data)
+        .filter_map(|track| {
+            let old = before.tracks.iter().find(|old| old.id == track.id)?;
+            let last = onsets(old).next_back()?;
+            // From the end, because only the newest rows can be new.
+            onsets(track)
+                .rev()
+                .take_while(|at| *at > last + SAME_ROW_S)
+                .last()
+        })
+        .filter(|at| *at < position)
+        .min_by(f64::total_cmp)
+}
+
+/// Where the first sound of `score`'s data at or after `position` is that has not been heard
+/// yet: `position` itself while a note sounds. The ticks and tones of the context are no data.
+fn unheard(score: &Score, position: f64) -> Option<f64> {
+    score
+        .tracks
+        .iter()
+        .filter(|track| !matches!(track.role, TrackRole::Context | TrackRole::Speech))
+        .filter_map(|track| {
+            let next = track
+                .events
+                .partition_point(|event| event.start().0 < position);
+            let sounding = match next.checked_sub(1).and_then(|last| track.events.get(last)) {
+                Some(ScoreEvent::Note(note))
+                    // A long note has been heard after a while.
+                    if note.t.0 + note.dur.0.min(LAG) > position =>
+                {
+                    Some(position)
+                }
+                Some(ScoreEvent::Glide(glide)) => glide
+                    .curve
+                    .iter()
+                    .map(|point| point.t.0)
+                    .find(|at| *at >= position),
+                _ => None,
+            };
+            sounding.or_else(|| track.events.get(next).map(|event| event.start().0))
+        })
+        .min_by(f64::total_cmp)
 }
 
 fn unplug_null(backend: &mut NullBackend) {
@@ -469,6 +584,12 @@ struct Control<B: AudioBackend, F: Fn() -> B> {
     config: OutputConfig,
     sink: Arc<dyn EventSink>,
     score: Option<Arc<Score>>,
+    /// The newest live window whose Score is still to be swapped in, because two swaps were
+    /// waiting. The next window can be a long way off, as with one row a minute.
+    refused: Option<Arc<Score>>,
+    /// What the engine has played, and up to where (tests).
+    #[cfg(test)]
+    heard: (f64, Vec<Heard>),
     /// The loaded Score's prepared instruments (C04-T04).
     instruments: Instruments,
     player: Option<Player<B>>,
@@ -521,6 +642,9 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             config,
             sink,
             score: None,
+            refused: None,
+            #[cfg(test)]
+            heard: (0.0, Vec::new()),
             instruments: Instruments::new(),
             player: None,
             rate: SampleRate::HZ_48000,
@@ -593,6 +717,12 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             Message::Loaded(reply) => {
                 let _ = reply.send(Ok(self.score.clone()));
             }
+            #[cfg(test)]
+            Message::Heard(reply) => {
+                let _ = reply.send(Ok(self.heard.1.clone()));
+            }
+            #[cfg(test)]
+            Message::Stall(pause) => std::thread::sleep(pause),
             Message::Act(action, reply) => {
                 let result = self.act(action);
                 if action != Action::State && result.is_ok() {
@@ -717,6 +847,11 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     fn unload(&mut self) {
         self.close();
         self.score = None;
+        self.refused = None;
+        #[cfg(test)]
+        {
+            self.heard = (0.0, Vec::new());
+        }
         self.instruments = Instruments::new();
         self.alarms.clear();
         self.model.status = PlaybackStatus::Stopped;
@@ -1104,6 +1239,10 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         if let Some(frame) = Seconds(seconds).to_frames(self.rate) {
             self.send(Command::Seek(frame));
             self.mark_stale();
+            #[cfg(test)]
+            {
+                self.heard.0 = seconds;
+            }
         }
     }
 
@@ -1206,8 +1345,12 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     }
 
     fn mark_stale(&mut self) {
+        self.mark_stale_for(2);
+    }
+
+    fn mark_stale_for(&mut self, blocks: u64) {
         if let Some(player) = &mut self.player {
-            self.stale_until = player.state().blocks + 2;
+            self.stale_until = player.state().blocks + blocks;
         }
     }
 
@@ -1222,12 +1365,47 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         let engine = player.state();
         if engine.blocks >= self.stale_until && engine.blocks > 0 {
             self.model.position_s = position(engine.graph.position, self.rate);
+            #[cfg(test)]
+            self.note_heard();
+        }
+    }
+
+    /// Notes the data events between the last position noted and this one.
+    #[cfg(test)]
+    fn note_heard(&mut self) {
+        let (from, to) = (self.heard.0, self.model.position_s);
+        let Some(score) = self.score.as_ref().filter(|_| to > from) else {
+            return;
+        };
+        self.heard.0 = to;
+        for track in score.tracks.iter().filter(|t| t.role == TrackRole::Data) {
+            for event in &track.events {
+                let at = event.start().0;
+                if (from..to).contains(&at) {
+                    self.heard.1.push(Heard {
+                        track: track.id.to_string(),
+                        at,
+                        cents: match event {
+                            ScoreEvent::Note(note) => note.pitch.0,
+                            _ => 0.0,
+                        },
+                    });
+                }
+            }
         }
     }
 
     /// The control tick: services the player, follows the playhead, stops at the end and
     /// sends periodic clock anchors.
     fn service(&mut self) {
+        if self.model.live.is_some() {
+            if let Some(score) = self.refused.take() {
+                self.live_score(score);
+            }
+            if self.model.status != PlaybackStatus::Playing {
+                self.live_speed(1.0);
+            }
+        }
         let Some(player) = &mut self.player else {
             return;
         };
@@ -1292,6 +1470,9 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             });
             self.anchor();
             return;
+        }
+        if live && !self.waiting() {
+            self.follow(false);
         }
         if self.anchors.due(Instant::now()) {
             self.anchor();
@@ -1363,64 +1544,117 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     }
 
     /// In live mode, the band behind the newest data the playhead is kept in, from
-    /// `2 × LAG` to `LAG / 4` before the end; `None` outside live mode. Reported in
+    /// `2 × LAG` to `LAG / 4` before the end, and from the playhead on while it is further
+    /// behind, so that a seek back never goes forward; `None` outside live mode. Reported in
     /// `TransportState.liveBand`, so a seek can stay inside it (B06-T06).
     fn live_band(&self) -> Option<LiveBand> {
         self.model.live.as_ref()?;
         self.score.as_ref()?;
         let duration = self.duration();
         Some(LiveBand {
-            start_s: (duration - 2.0 * LAG).max(0.0),
+            start_s: (duration - 2.0 * LAG).min(self.model.position_s).max(0.0),
             end_s: (duration - LAG / 4.0).max(0.0),
         })
     }
 
     /// In live mode, where the playhead belongs when `position` has left the band behind
     /// the newest data, from `2 × LAG` to `LAG / 4` before the end: `LAG` before the end.
-    /// `None` inside the band or outside live mode.
+    /// `None` inside the band or outside live mode. Only for Play: what came while the
+    /// listener had paused is not played.
     fn live_target(&self, position: f64) -> Option<f64> {
         self.model.live.as_ref()?;
         let duration = self.duration();
         let target = (duration - LAG).max(0.0);
-        let band = self.live_band()?;
-        let band = band.start_s..=band.end_s;
+        let band = duration - 2.0 * LAG..=duration - LAG / 4.0;
         (!band.contains(&position)).then_some(target)
     }
 
+    /// While a live stream plays, keeps the playhead near [`LAG`] behind the newest data, and
+    /// plays every row once. Too far behind, as after a burst of rows or a stall of the
+    /// machine, it passes over what is silent and plays the rest faster; nearly at the end it
+    /// plays slower, which only a new window (`window`) starts: a stream that ends or pauses
+    /// is not drawn out. Rows are lost only when they have left the window before their turn.
+    fn follow(&mut self, window: bool) {
+        let behind = |control: &Self| control.duration() - control.model.position_s;
+        if behind(self) > 2.0 * LAG {
+            let edge = self.duration() - LAG;
+            let from = self.model.position_s;
+            let next = self.score.as_ref().and_then(|score| unheard(score, from));
+            let target = next.map_or(edge, |next| next.min(edge));
+            if target - from > SILENCE_S {
+                self.go_to(target);
+            }
+        }
+        let behind = behind(self);
+        let speed = self.model.speed;
+        if behind > 2.0 * LAG {
+            self.live_speed(CATCH_UP);
+        } else if window && behind < LAG / 4.0 {
+            self.live_speed(HOLD_BACK);
+        } else if (speed > 1.0 && behind <= LAG)
+            || (speed < 1.0 && (behind >= LAG || behind <= 0.0))
+        {
+            self.live_speed(1.0);
+        }
+    }
+
+    /// Moves the playhead of a live stream, whose newest window may still have to be swapped in.
+    fn go_to(&mut self, seconds: f64) {
+        self.seek_engine(seconds);
+        self.mark_stale_for(LIVE_SEEK_BLOCKS);
+        self.model.position_s = seconds;
+        self.anchor();
+    }
+
+    /// Plays the live stream at `speed`, and tells the page, whose playhead follows it.
+    fn live_speed(&mut self, speed: f64) {
+        if (self.model.speed - speed).abs() > f64::EPSILON {
+            self.send(Command::SetSpeed(speed));
+            self.model.speed = speed;
+            self.anchor();
+        }
+    }
+
     /// Takes the newest live window's Score: swapped in while the device is open, kept for
-    /// `play` otherwise. While playing, the playhead moves only when it has left the band
-    /// behind the newest data; a transport that is not playing waits at the live edge.
+    /// `play` otherwise. While playing, [`Self::follow`] says where the playhead goes; a
+    /// transport that is not playing waits at the live edge.
     fn live_score(&mut self, score: Arc<Score>) {
         if let Some(player) = &mut self.player {
             match player.swap(Score::clone(&score)) {
                 Ok(()) => {}
-                // The next window comes within a second.
-                Err(sonarithm_audio::PlayerError::SwapBusy) => return,
+                // Tried again in the next step, unless a newer window has come.
+                Err(sonarithm_audio::PlayerError::SwapBusy) => {
+                    self.refused = Some(score);
+                    return;
+                }
                 Err(err) => {
                     self.live_problem(err.to_string(), "A live window could not be planned");
                     return;
                 }
             }
         }
-        self.score = Some(score);
+        self.refused = None;
+        self.refresh();
+        let before = self.score.replace(Arc::clone(&score));
         if let Some(live) = self.model.live.as_mut() {
             live.problem = None;
         }
-        self.refresh();
         // The first sound finds its own place.
-        let target = if self.model.status == PlaybackStatus::Playing && !self.waiting() {
-            self.live_target(self.model.position_s)
-        } else {
-            Some((self.duration() - LAG).max(0.0))
-        };
-        if let Some(target) = target {
-            self.seek_engine(target);
-            self.model.position_s = target;
-            if self.model.status == PlaybackStatus::Stopped && target > 0.0 {
-                self.model.status = PlaybackStatus::Paused;
+        if self.model.status == PlaybackStatus::Playing && !self.waiting() {
+            let at = self.model.position_s;
+            if let Some(late) = before.and_then(|before| came_late(&before, &score, at)) {
+                self.go_to(late);
             }
-            self.anchor();
+            self.follow(true);
+            return;
         }
+        let target = (self.duration() - LAG).max(0.0);
+        self.seek_engine(target);
+        self.model.position_s = target;
+        if self.model.status == PlaybackStatus::Stopped && target > 0.0 {
+            self.model.status = PlaybackStatus::Paused;
+        }
+        self.anchor();
     }
 
     /// Whether something sounds now. A live stream does not while its first window is on its

@@ -23,7 +23,7 @@ use sonarithm::{Compiled, Datasets, Snapshot, Sonarithm, Spec};
 use sonarithm_audaxis::announce::{Composer, Settings};
 use sonarithm_core::diagnostic::{Diagnostic, SpecPointer};
 use sonarithm_core::engine::Budget;
-use sonarithm_core::{Score, Seconds};
+use sonarithm_core::{Score, ScoreEvent, Seconds};
 use sonarithm_i18n::Localizer;
 use sonarithm_render::EarconSound;
 use sonarithm_spec::codes::DEFAULT_LIVE_WINDOW;
@@ -48,6 +48,11 @@ pub(crate) const LAG: f64 = 2.0;
 /// again; less is a row that came out of order. Seconds of sound, so that a time field may
 /// count in any unit. A proposal, like [`LAG`].
 const RESTART_BACK: f64 = 5.0;
+
+/// How long rows from before a restart are kept on the timeline, in Score seconds: until the
+/// playhead has passed them, also while it catches up ([`LAG`] is where it belongs). It is
+/// never further behind than a window is long, or rows would have left the window.
+const KEPT_S: f64 = DEFAULT_LIVE_WINDOW_S as f64 + 3.0 * LAG;
 
 /// Room in the longest Score for the last sound of a window, which starts at its newest row
 /// and lasts longer.
@@ -361,9 +366,7 @@ impl Run {
                 unheard.put_before(&mut score);
             }
             self.unheard = Some(Unheard {
-                // The playhead is at most `2 * LAG` behind the newest data, and windows come
-                // a period apart.
-                until: self.end + 3.0 * LAG,
+                until: self.end + KEPT_S,
                 score: score.clone(),
             });
             self.feed.score(score, alarms, first_row);
@@ -471,13 +474,20 @@ struct Unheard {
 
 impl Unheard {
     /// Puts its events before those of `score`, for playback: the rows they name are those of
-    /// their own window.
+    /// their own window. Only the newest ones, so that a clock that starts again every few
+    /// seconds does not gather them for ever.
     fn put_before(&self, score: &mut Score) {
+        let from = score.header.duration.0 - KEPT_S;
+        let kept = |event: &&ScoreEvent| event.start().0 >= from;
         for old in &self.score.tracks {
             if let Some(track) = score.tracks.iter_mut().find(|track| track.id == old.id) {
-                track.events.splice(0..0, old.events.iter().cloned());
+                track
+                    .events
+                    .splice(0..0, old.events.iter().filter(kept).cloned());
             } else {
-                score.tracks.push(old.clone());
+                let mut old = old.clone();
+                old.events.retain(|event| kept(&event));
+                score.tracks.push(old);
             }
         }
         score
