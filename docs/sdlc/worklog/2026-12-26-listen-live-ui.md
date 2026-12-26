@@ -17,6 +17,7 @@
 - When listening cannot start, or is cancelled while it starts, the setup is undone, and the old spec and sound are back (Lane U's review). A compile for corrections that was due then is asked for again.
 - A project that plays a stream says what to do when it is opened, and can keep its sound settings for a stream with another address. Save as and the unsaved-changes question say that received data is not saved.
 - The tests of corrections while listening (`points.spec.ts`) now listen as a person does. That showed that a correction only has a sound to wait for after Undo has brought the chart's spec back, as PLOTSONA's review said.
+- "Choose what to hear" says before it is used that it ends the listening, since the app core does that for any other spec. When no sound can be made then, the alert says that the live stream is no longer heard, not that nothing was changed (Lane U).
 - The mock host's streams are in `mock-live.ts`. Tests can only do what happens outside the app: rows come, or stop coming, a connection is lost. What is loaded and heard follows from the commands the UI sends.
 
 ## Problems and how they were solved
@@ -39,5 +40,4 @@
 - `loadScore()` in the mock host still loads a Score that no command made; the transport, scrub and points tests use it.
 - One script for the mock host and the real app core, so that the two cannot drift apart, is not written.
 - Undoing a failed setup changes the mode back, so the app core also says "Analysis mode." after the alert.
-- "Choose what to hear" while a stream is heard ends the listening without saying so before. The Lane U session changes its dialog.
 - Not heard with a screen reader. No run of the real app.

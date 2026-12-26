@@ -996,6 +996,8 @@ export function App({
       />
       <QuickSpecDialog
         dataset={dataset}
+        client={client}
+        listening={monitoring}
         announcer={announcer}
         isOpen={quickOpen}
         onClose={() => {

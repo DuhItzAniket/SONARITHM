@@ -8,6 +8,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { expectNoSeriousViolations } from "./axe.ts";
+import { startListening } from "./live.ts";
 
 const TITLE = "Choose what to hear";
 const NEXT_STEP = 'To hear it, use "Choose what to hear" in the File menu.';
@@ -437,3 +438,71 @@ for (const [place, open] of [
     await expect(page.getByRole("button", { name: "Pause" })).toBeFocused();
   });
 }
+
+const ENDS = "You will stop hearing the live stream.";
+const live = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        Reflect.get(window, "__SONARITHM_MOCK__") as {
+          transport(): { live: boolean };
+        }
+      ).transport().live,
+  );
+
+test("listen_live_choosing_another_sound_says_first_that_it_ends_the_listening", async ({
+  page,
+}) => {
+  await start(page);
+  await openFile(page, "C:/data/temps.csv");
+  await run(page, TITLE);
+  await expect(make(page)).toBeFocused();
+  await expect(make(page)).not.toHaveAccessibleDescription(
+    new RegExp(ENDS, "u"),
+  );
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await startListening(page);
+  await run(page, TITLE);
+  await expect(make(page)).toBeFocused();
+  await expect(make(page)).toHaveAccessibleDescription(
+    `Plays temperature along time, from temps.csv. This replaces the project's spec; Undo brings the old spec back. ${ENDS}`,
+  );
+  // Only the choice ends it, not the dialog.
+  expect(await live(page)).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(polite(page)).toContainText("Ready to play: temperature");
+  expect(await live(page)).toBe(false);
+});
+
+test("listen_live_a_choice_that_fails_says_that_the_listening_has_ended", async ({
+  page,
+  browserName,
+}) => {
+  await start(page);
+  await openFile(page, "C:/data/temps.csv");
+  await startListening(page);
+  const before = await specText(page);
+  await page.evaluate(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILE_ERROR__", 1);
+  });
+  await run(page, TITLE);
+  await expect(make(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  const alert = dialog(page).getByRole("alert");
+  await expect(alert).toHaveText(
+    "The sound could not be made, and you no longer hear the live stream. The spec was not changed. The log scale has a value that is not above zero.",
+  );
+  await expect(make(page)).toBeFocused();
+  // There is no listening left to end.
+  await expect(make(page)).not.toHaveAccessibleDescription(
+    new RegExp(ENDS, "u"),
+  );
+  expect(await specText(page)).toBe(before);
+  expect(await live(page)).toBe(false);
+  await expectNoSeriousViolations(page, browserName);
+  // Another try fails as it does without a stream.
+  await page.keyboard.press("Enter");
+  await expect(alert).toContainText("nothing was changed");
+});
