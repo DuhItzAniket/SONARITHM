@@ -85,6 +85,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- When "Choose what to hear" cannot make a sound, it stays open, says why in words and leaves the project as it was. Before, it closed and an error code was all there was.
 - Rust API: in a Monitoring Score of a live stream, a configured alarm now sounds on a glide or an audification too. Before, only a series of notes sounded one (F-265).
 - The play key, Ctrl+Shift+Space (Cmd+Shift+Space on macOS), now plays and pauses while a button has the focus. Before, the button took it and nothing happened.
 - Hiding a live stream's notices now keeps them in the announcement log, as documented. Before, they were lost.

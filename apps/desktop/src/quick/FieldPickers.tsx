@@ -61,8 +61,9 @@ export function FieldPickers({
   const options = (fields: readonly PickableField[]) =>
     fields.map(({ name, unit }) => (
       <Option key={keyOf(name)} id={keyOf(name)}>
-        {unit === null
-          ? name
+        {unit === null || name.includes(unit)
+          ? // "Temp (°C)" names its unit already.
+            name
           : t.format("ui-quick-field-unit", { field: name, unit })}
       </Option>
     ));
