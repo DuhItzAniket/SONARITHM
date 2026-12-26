@@ -1640,6 +1640,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** HP-07; the known issues of v0.4.0
 - **Papers:** none yet
 
+### F-238 · Speech off did not reach a status text that a screen reader reads by itself, because it was a description and not an announcement
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 (B05-T03 and B03-T09 code) · **Type:** accessibility · **Status:** resolved for the spec editor
+- **Statement:** in a second run by an agent with NVDA 2026.3.3 (Windows build of 93411dec), the fixes of F-236 were heard to work, and speech off silenced the announcements. NVDA still read "Checking the spec." and "28 notes." after each edit in the spec editor. No announcement carries that text: it is the editor's `aria-describedby`, and NVDA reads the focused control's description again when it changes. Whatever a control is described by is therefore speech that no announcer setting controls.
+- **Fix:** with speech off the line is no longer the editor's description, and an error that F8 or the Diagnostics tab goes to is said, which speech off had silenced too. Whether to say "1 error" while typing was decided against, INFER (OD-30; keyboard §5.9).
+- **Left:** the expression field of New function is described by "Reads as: …" or its problem, which also change after a pause in typing, with speech on or off.
+- **Evidence:** `apps/desktop/e2e/announcer.spec.ts` (`b03_t09_speech_off_silences_the_uis_own_texts_on_the_*_route`), which failed on both routes before the fix
+- **Evidence level / confidence:** EV-B / Strong for what the page gives a screen reader; the fix has not been heard with NVDA yet
+- **Affects:** 08 §4; keyboard §5.5 and §5.9; OD-30; A11Y-17
+- **Papers:** none yet
+
 ### F-240 · Fingerprint scheme 2 moved every fingerprint record once and raised every compiled Score to IR version 3, and changed no audio
 
 - **Date:** 2026-11-26 · **Phase:** maintenance (A04 and B05 code) · **Type:** engineering (determinism, compatibility) · **Status:** recorded (RFC-0008)
