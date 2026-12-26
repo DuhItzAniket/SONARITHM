@@ -115,6 +115,8 @@ function sampleArgs(style: string): MessageArgs {
     other: "21",
     // Applying k to a track (C03-T08c): the track id is data.
     track: "31",
+    // The data table (B04-T05): the row a person is still on.
+    row: { number: 3 },
     // The spec editor (B05-T03).
     errors: { number: 2 },
     warnings: { number: 1 },
