@@ -213,10 +213,8 @@ impl Lines {
             sample.extend_from_slice(line);
         }
         let lines = sample.split_inclusive(|byte| *byte == b'\n').count();
-        let waited = now
-            || lines >= LEARN_LINES
-            || sample.len() >= LEARN_BYTES
-            || learning.since.is_some_and(|at| at.elapsed() >= LEARN_FOR);
+        let full = lines >= LEARN_LINES || sample.len() >= LEARN_BYTES;
+        let waited = now || full || learning.since.is_some_and(|at| at.elapsed() >= LEARN_FOR);
         let mode = if is_plain(&sample) {
             Mode::Plain
         } else {
@@ -224,7 +222,15 @@ impl Lines {
                 Ok(Some(layout)) if layout.is_settled() || (waited && layout.is_header_known()) => {
                     Mode::Csv(Box::new(self.adopt(layout)))
                 }
-                Ok(_) => return,
+                Ok(_) => {
+                    // So many lines and not two records: the first one has a quote that is
+                    // never closed. It goes, and the rest is looked at again.
+                    if full {
+                        self.forget_first();
+                        self.learn(now);
+                    }
+                    return;
+                }
                 // More fields than a table may have: these lines cannot be a table's.
                 Err(_) => {
                     self.out.unreadable += count(&learning.held);
@@ -248,6 +254,19 @@ impl Lines {
             .count();
         for line in learning.held.into_iter().skip(title.saturating_sub(seeded)) {
             self.line(line);
+        }
+    }
+
+    /// Takes the first line out of what the columns are learned from, or all the lines from
+    /// before following started.
+    fn forget_first(&mut self) {
+        if let Mode::Learning(learning) = &mut self.mode {
+            if !learning.seed.is_empty() {
+                learning.seed.clear();
+            } else if !learning.held.is_empty() {
+                learning.held.remove(0);
+                self.out.unreadable += 1;
+            }
         }
     }
 
@@ -479,11 +498,9 @@ impl Tail {
             .iter()
             .rposition(|byte| *byte == b'\n')
             .map_or(0, |at| at + 1);
-        if line == 0 && base > 0 {
-            // Half of a line longer than any that can be read: it is counted, not read.
-            self.lines.skipping = true;
-            self.lines.out.unreadable += 1;
-        }
+        // Half of a line longer than any that can be read: it is counted, not read.
+        self.lines.skipping = line == 0 && base > 0;
+        self.lines.out.unreadable += u64::from(self.lines.skipping);
         let kept = if self.lines.skipping {
             last.len()
         } else {
@@ -802,6 +819,18 @@ mod tests {
         }
         let received = lines.take();
         assert_eq!(received.messages.len(), OPEN_LINES);
+        assert_eq!(received.unreadable, 1);
+    }
+
+    #[test]
+    fn a_lost_quote_in_the_first_line_does_not_hold_the_rows_for_ever() {
+        let mut lines = lines("");
+        lines.push(b"\"lost,1\n");
+        for t in 0..LEARN_LINES {
+            lines.push(format!("{t},2\n").as_bytes());
+        }
+        let received = lines.take();
+        assert_eq!(received.messages.len(), LEARN_LINES);
         assert_eq!(received.unreadable, 1);
     }
 
