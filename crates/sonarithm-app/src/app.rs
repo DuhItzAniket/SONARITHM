@@ -340,6 +340,10 @@ impl App {
         reply
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per command, almost all of a single line"
+    )]
     fn run(&mut self, request: Request) -> Result<Reply, IpcError> {
         match request {
             Request::Hello { protocol } => hello(protocol),
