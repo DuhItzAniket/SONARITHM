@@ -24,7 +24,7 @@
 | Problem | Cause | Resolution |
 |---|---|---|
 | "Stop all audio" showed its effect late | the UI ignored the state in its reply and waited for the clock | it takes the reply |
-| The focus did not always reach the new stream's button after Connect | the UI waited 150 ms, and on a slow render the closing dialog gave the focus back later than that | it waits until the dialog has gone, and leaves the focus alone if the person has pressed a key meanwhile |
+| The focus did not always reach the new stream's button after Connect | the UI waited 150 ms, and the closing dialog can give the focus back later than that. Counting frames after the dialog had gone was a guess too: WebKit gave it back 40 to 80 ms after | it waits for the focus to be given back, which is an event, and leaves it alone if the person has pressed a key meanwhile |
 | The focus jumped from the chart explorer back to the stream's button, now and then | a key pressed after the dialog had gone but before the next frame did not cancel the waiting focus, which then outlived the next dialog too | a key or a press looks at the page itself, and another dialog ends the wait |
 | Closing the consent prompt gave the focus to "Select an item" for a moment | the dialog went back to its first form while it closed | it starts afresh when it opens |
 | The test that CodeMirror loads on demand failed each time | browsers keep 250 resource entries, and the development server had loaded 244 before the editor | the test asks for a larger buffer |
