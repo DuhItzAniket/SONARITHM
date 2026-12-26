@@ -87,6 +87,9 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- Every question of the explorer's query menu is answered at every level of the chart, and one without an answer says why. Before, "Maximum" on the dataset could end in silence.
+- Dates are shown as dates in the explorer's position, on the plot's axis and in its shown range, and "Go to x" takes a date such as 2026-01-31. Before, 1 January 2026 was "20454". Years are written "1980", not "1,980".
+- "Choose what to hear" now says that it changes the mode, before and after, when it replaces a spec in Presentation or Monitoring mode. Before, the mode went back to Analysis without a word.
 - "Choose what to hear" on a function plays it as one glide of 8 seconds along x, with its critical points as earcons, as the command line and Python do. Before, each of its 1,000 samples was a tone, for over five minutes.
 - A zero is said, shown and sent to braille without a sign: "0", never "-0", also when a small negative number rounds to it.
 - The explorer calls the whole dataset by its file's name, or a function by its expression, instead of "quick".

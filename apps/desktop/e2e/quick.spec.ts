@@ -310,6 +310,29 @@ test("replacing_a_spec_is_stated_first_and_is_one_undo", async ({ page }) => {
   await expect.poll(() => specText(page)).toBe(before);
 });
 
+test("sdr_36_a_changed_mode_is_stated_before_and_said_after", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: 50 });
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILED__", true);
+  });
+  await page.goto("/e2e.html");
+  await expect(explorer(page)).toBeVisible();
+  await run(page, "Presentation mode");
+  await expect(page.getByTestId("mode-status")).toHaveText(/Presentation/);
+  await run(page, TITLE);
+  await expect(make(page)).toHaveAccessibleDescription(
+    "Plays temperature along time, from Readings. This replaces the project's spec; Undo brings the old spec back. This also changes the mode from Presentation to Analysis.",
+  );
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByTestId("mode-status")).toHaveText(/Analysis/);
+  const log = page.getByRole("log", { name: "Announcements" });
+  await expect(log).toContainText("Analysis mode.");
+  await expect(log).toContainText("Ready to play: temperature");
+});
+
 test("b03_t09_with_speech_off_the_result_is_only_logged_but_a_failure_is_said", async ({
   page,
 }) => {

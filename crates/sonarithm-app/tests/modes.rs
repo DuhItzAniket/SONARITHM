@@ -178,3 +178,36 @@ fn sdr_36_presentation_claims_quantized_pitch_only_when_the_spec_asks_for_it() {
         "Presentation mode. Pitch is quantized to a scale; values are approximate."
     );
 }
+
+/// `spec_quick` writes an analysis spec, so replacing a presentation one changes the mode:
+/// it is said, as for any other edit, and Undo says the old one again.
+#[test]
+fn sdr_36_a_quick_spec_says_the_mode_it_changes() {
+    let mut h = Harness::new("mode-quick-spec");
+    h.open();
+    let quick = json!({ "command": "spec_quick",
+        "args": { "dataset": "d1", "x": "day", "y": "temp" } });
+    std::thread::sleep(Duration::from_millis(100));
+    let before = h.announcements(0).len();
+    // From analysis to analysis there is nothing to say.
+    h.ok(&quick);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(h.announcements(0).len(), before);
+
+    h.set_mode("presentation");
+    assert_eq!(
+        h.announcements(before + 1)[before].speech,
+        "Presentation mode."
+    );
+    h.ok(&quick);
+    assert_eq!(
+        h.announcements(before + 2)[before + 1].speech,
+        "Analysis mode."
+    );
+    assert_eq!(h.spec_mode(), Value::Null);
+    h.ok(&json!({ "command": "history_undo" }));
+    assert_eq!(
+        h.announcements(before + 3)[before + 2].speech,
+        "Presentation mode."
+    );
+}

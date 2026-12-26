@@ -31,11 +31,21 @@ export interface PlotSeries {
   readonly values: ArrayLike<number | null>;
 }
 
+/** How the x axis is marked when plain numbers would not say what they are, as for dates. */
+export interface PlotTicks {
+  /** The steps between marks to choose from, ascending; uPlot's own when left out. */
+  readonly steps?: readonly number[];
+  /** The text of each mark, for marks `step` apart. */
+  readonly text: (values: readonly number[], step: number) => readonly string[];
+}
+
 /** Props for {@link Plot}. */
 export interface PlotProps {
   readonly summary: PlotSummary;
   /** The x values, ascending. */
   readonly x: ArrayLike<number>;
+  /** The x axis's marks; `null` or none for numbers. Keep the object between renders. */
+  readonly xTicks?: PlotTicks | null;
   /** Up to eight series; more wrap the palette, so use small multiples instead (§6). */
   readonly series: readonly PlotSeries[];
   /** The plot area's height in CSS pixels; the width follows the container. */
@@ -131,6 +141,7 @@ function useThemeVersion(): number {
 export function Plot({
   summary,
   x,
+  xTicks = null,
   series,
   height,
   cursor,
@@ -200,7 +211,22 @@ export function Plot({
       // No uPlot cursor: no hover readout (DL-X11). Clicks and drags are handled below.
       cursor: { show: false },
       scales: { x: { time: false } },
-      axes: [axis, axis],
+      axes: [
+        xTicks === null
+          ? axis
+          : {
+              ...axis,
+              // Room for a date with its year beside the next one.
+              space: 90,
+              ...(xTicks.steps === undefined
+                ? {}
+                : { incrs: [...xTicks.steps] }),
+              values: (_plot, splits, _axis, _space, step) => [
+                ...xTicks.text(splits, step),
+              ],
+            },
+        axis,
+      ],
       series: [
         {},
         ...series.map((s, i) => ({
@@ -300,7 +326,7 @@ export function Plot({
       plotRef.current = null;
       plot.destroy();
     };
-  }, [x, series, height, theme]);
+  }, [x, xTicks, series, height, theme]);
 
   // A cursor move repositions the crosshair without rebuilding or redrawing the plot.
   useEffect(() => {

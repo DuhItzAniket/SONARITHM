@@ -1498,7 +1498,7 @@ pub struct CursorPathItem {
     /// The level.
     pub level: PathLevel,
     /// A data name, shown as it is: the dataset's file name, a series' track or field, a
-    /// segment's span or a point's x.
+    /// segment's span or a point's x. Dates and instants are worded as in announcements.
     pub label: String,
 }
 

@@ -42,6 +42,7 @@ import { brailleOn, speechOn, visualOn } from "../explorer/effective.ts";
 import { ExplorerCommands } from "../explorer/ExplorerCommands.tsx";
 import { FunctionCommands } from "../function/FunctionCommands.tsx";
 import { FunctionInspector } from "../function/FunctionInspector.tsx";
+import { explorerX } from "../plot/calendar.ts";
 import { DatasetPlot } from "../plot/DatasetPlot.tsx";
 import { useCursor } from "../cursor/useCursor.ts";
 import { StreamConnectDialog } from "../streams/StreamConnectDialog.tsx";
@@ -369,6 +370,11 @@ export function App({
     transportView.state?.excludedTracks ?? [],
   ]);
   const nothing = nothingYet(dataset, specText, transportView.state?.loaded);
+  // What the explorer's x values are, so that a date is typed as a date.
+  const explored = useMemo(
+    () => explorerX(specText, dataset?.fields ?? []),
+    [specText, dataset],
+  );
   // A key the explorer cannot act on yet says why, with speech off too; the next press
   // replaces it.
   const exploreRefused = (error: unknown) => {
@@ -747,6 +753,7 @@ export function App({
                     dataset={dataset}
                     cursor={cursor}
                     surface={explorer}
+                    x={explored}
                     nothing={
                       nothing === null
                         ? null
@@ -902,6 +909,7 @@ export function App({
         onEffective={showEffective}
         onQueryMenu={openQueryMenu}
         onRefused={exploreRefused}
+        x={explored}
       />
       <SpecCommands announcer={announcer} showSpec={showSpec} />
       <ModeCommands announcer={announcer} />

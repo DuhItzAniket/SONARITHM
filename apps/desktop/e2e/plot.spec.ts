@@ -111,3 +111,73 @@ test("a11y_26_wcag_2_5_8_every_target_is_at_least_24_px", async ({ page }) => {
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(24);
   }
 });
+
+test.describe("over dates", () => {
+  /** Opens `days.csv`: a temperature for each of 12 days from 1 January 2026. */
+  const openDays = async (page: Page) => {
+    await page.keyboard.press(`${await primary(page)}+O`);
+    const open = page.getByRole("dialog", {
+      name: "Open a project, data or chart file",
+    });
+    await expect(open.getByRole("textbox", { name: "File" })).toBeFocused();
+    await page.keyboard.type("C:/data/days.csv");
+    await page.keyboard.press("Enter");
+    await expect(open).toHaveCount(0);
+    await expect(range(page)).toHaveText(
+      "Showing day from January 1, 2026 to January 12, 2026",
+    );
+  };
+
+  test("keyboard_6_the_range_is_shown_and_said_as_dates", async ({ page }) => {
+    await openDays(page);
+    await toolbar(page).getByRole("button", { name: "Zoom in" }).focus();
+    await page.keyboard.press("Enter");
+    const zoomed = "Showing day from January 3, 2026 to January 9, 2026";
+    await expect(range(page)).toHaveText(zoomed);
+    await expect(
+      page.locator('[data-announcer] [aria-live="polite"]'),
+    ).toContainText(zoomed);
+  });
+
+  test("keyboard_4_2_a_date_is_typed_to_go_to_it", async ({ page }) => {
+    await openDays(page);
+    const run = async (name: string) => {
+      await page.keyboard.press(`${await primary(page)}+Shift+P`);
+      await expect(
+        page.getByRole("dialog", { name: "Command palette" }),
+      ).toBeVisible();
+      await page.keyboard.type(name);
+      await page.keyboard.press("Enter");
+    };
+    await run("Choose what to hear");
+    await expect(
+      page.getByRole("button", { name: "Make the sound" }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    const explorer = page.getByRole("application", { name: /days\.csv/ });
+    await expect(explorer).toHaveAccessibleDescription(/^Arrow keys/);
+    await explorer.focus();
+    await page.keyboard.press("g");
+    const dialog = page.getByRole("dialog", { name: "Go to an x value" });
+    const date = dialog.getByRole("textbox", { name: "Date" });
+    await expect(date).toBeFocused();
+    await expect(date).toHaveAccessibleDescription(/2026-01-31/);
+    // Not a date: the field says so, and nothing moves.
+    await page.keyboard.type("20460");
+    await page.keyboard.press("Enter");
+    await expect(date).toHaveAttribute("aria-invalid", "true");
+    await expect(date).toHaveAccessibleDescription(/This is not a date/);
+    await expect(date).toBeFocused();
+    expect(await seriousViolations(page)).toEqual([]);
+    await date.selectText();
+    await page.keyboard.type("2026-01-07");
+    await page.keyboard.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    const verbs = await page.evaluate(() =>
+      (
+        Reflect.get(window, "__SONARITHM_MOCK__") as { navVerbs(): string[] }
+      ).navVerbs(),
+    );
+    expect(verbs.at(-1)).toBe('{"verb":"goTo","x":{"number":20460}}');
+  });
+});

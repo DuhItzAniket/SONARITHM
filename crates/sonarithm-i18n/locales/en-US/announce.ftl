@@ -155,6 +155,7 @@ announce-invalid =
         [no-insights] No insights
         [not-found] Not found
         [no-landmark] No such landmark
+        [all-excluded] Every series is filtered out
        *[other] Not available
     }
 announce-invalid-verbose =
@@ -165,6 +166,7 @@ announce-invalid-verbose =
         [no-insights] Not available: this series has no insights
         [not-found] Not available: no point matches
         [no-landmark] Not available: this chart has no such landmark
+        [all-excluded] Not available: every series is filtered out
        *[other] Not available here
     }
 

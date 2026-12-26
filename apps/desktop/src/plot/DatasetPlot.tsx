@@ -14,6 +14,8 @@ import { useLocalizer } from "../i18n.ts";
 import { headingOf } from "../table/paging.ts";
 import type { PlayheadSource } from "../transport/playhead.ts";
 import { axesOf, nearest } from "./axes.ts";
+import type { XKind } from "./calendar.ts";
+import { parseX, ticksOf, xKindOf, xText } from "./calendar.ts";
 import { usePlayheadPath } from "./usePlayheadPath.ts";
 import type { Range } from "./zoom.ts";
 import { isFull, pan, zoom } from "./zoom.ts";
@@ -82,6 +84,12 @@ export function DatasetPlot({
 }) {
   const t = useLocalizer();
   const axes = useMemo(() => axesOf(dataset), [dataset]);
+  // Dates, instants and years are worded as such, never as the numbers they are kept as.
+  const xKind = useMemo<XKind>(
+    () => (axes === null ? { kind: "number" } : xKindOf(axes.x)),
+    [axes],
+  );
+  const ticks = useMemo(() => ticksOf(t.locale, xKind), [t, xKind]);
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [tile, setTile] = useState<Tile | null>(null);
@@ -176,10 +184,12 @@ export function DatasetPlot({
         (buffer) => {
           if (!live) return;
           const view = readView(buffer);
-          const x = valueAt(
-            view.columns.find((c) => c.name === axes.x.name),
-            0,
-          );
+          const column = view.columns.find((c) => c.name === axes.x.name);
+          // The table writes a date as text; the plot has it as a number.
+          const x =
+            column?.dataType === "utf8"
+              ? parseX(xKind, column.values[0] ?? "")
+              : valueAt(column, 0);
           const y = valueAt(
             view.columns.find((c) => c.name === axes.y.name),
             0,
@@ -193,7 +203,7 @@ export function DatasetPlot({
     return () => {
       live = false;
     };
-  }, [client, dataset, axes, cursorRow, index, tile, fetched]);
+  }, [client, dataset, axes, xKind, cursorRow, index, tile, fetched]);
 
   const wanted = useMemo(
     () =>
@@ -237,8 +247,8 @@ export function DatasetPlot({
     announcer.announce({
       text: t.format("ui-plot-range", {
         field: headingOf(t, axes.x),
-        from: { number: next.min, maximumFractionDigits: 3 },
-        to: { number: next.max, maximumFractionDigits: 3 },
+        from: xText(t, xKind, next.min),
+        to: xText(t, xKind, next.max),
       }),
       assertive: false,
       // Each zoom or pan step replaces the last in the history (keyboard §9.1).
@@ -306,8 +316,8 @@ export function DatasetPlot({
           <p className={styles.status} data-plot-range="">
             {t.format("ui-plot-range", {
               field: headingOf(t, axes.x),
-              from: { number: shown.min, maximumFractionDigits: 3 },
-              to: { number: shown.max, maximumFractionDigits: 3 },
+              from: xText(t, xKind, shown.min),
+              to: xText(t, xKind, shown.max),
             })}
           </p>
         )}
@@ -327,6 +337,7 @@ export function DatasetPlot({
             }),
           }}
           x={tile.x}
+          xTicks={ticks}
           series={series}
           height={HEIGHT}
           cursor={highlight ? point : null}
