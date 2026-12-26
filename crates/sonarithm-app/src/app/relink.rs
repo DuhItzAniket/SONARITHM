@@ -142,15 +142,20 @@ impl App {
     }
 }
 
-/// Why `dataset` could not be verified: saved before RFC-0008, read as another table from
-/// the same file, or its file changed.
+/// Why `dataset` was not available, from what is in its file now (RFC-0008 §6, §13, §14).
 fn reason(dataset: &ProjectDataset, read: &Relink) -> RelinkReason {
     if dataset.fingerprint_scheme == sonarithm_core::score::FINGERPRINT_SCHEME_1 {
         RelinkReason::OlderBuild
-    } else if dataset.file.as_ref() == Some(&read.file) && dataset.fingerprint != read.fingerprint {
+    } else if dataset.file.as_ref() != Some(&read.file) {
+        RelinkReason::Changed
+    } else if dataset.fingerprint_scheme == sonarithm_data::FINGERPRINT_SCHEME
+        && dataset.fingerprint != read.fingerprint
+    {
         RelinkReason::ReadDifferently
     } else {
-        RelinkReason::Changed
+        // Under another scheme the fingerprints cannot be compared, and the file's size and
+        // hash vouch for it, as when a project is opened.
+        RelinkReason::Unchanged
     }
 }
 

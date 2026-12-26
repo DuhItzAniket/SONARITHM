@@ -649,7 +649,7 @@ test("rfc_0008_unchanged_linked_data_that_is_read_differently_is_not_called_chan
   browserName,
 }) => {
   await page.addInitScript(() => {
-    Reflect.set(window, "__SONARITHM_MOCK_READ_DIFFERENTLY__", true);
+    Reflect.set(window, "__SONARITHM_MOCK_RELINK_REASON__", "readDifferently");
   });
   await start(page);
   await openFile(page, "C:/work/unavailable.sonarithm");
@@ -672,4 +672,35 @@ test("rfc_0008_unchanged_linked_data_that_is_read_differently_is_not_called_chan
   await page.keyboard.press("Enter");
   await expect(relink).toHaveCount(0);
   await expect(region(page)).toContainText("Unsaved changes");
+});
+
+test("rfc_0008_a_missing_file_that_is_back_unchanged_is_said_to_be_so", async ({
+  page,
+  browserName,
+}) => {
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_RELINK_REASON__", "unchanged");
+  });
+  await start(page);
+  await openFile(page, "C:/work/unavailable.sonarithm");
+  await expect(region(page)).toContainText(
+    "The linked data sensor.csv is missing, so it is unavailable.",
+  );
+  const relink = region(page).getByRole("button", {
+    name: "Check and relink this file",
+  });
+  await relink.focus();
+  await page.keyboard.press("Enter");
+  const ask = question(page, "Relink sensor.csv?");
+  // Nothing in the question suggests that the data is other than it was.
+  await expect(ask.locator("p")).toHaveText([
+    "This file is back, and it has not changed since the project was saved. It has 3 rows.",
+    "If you relink it, SONARITHM uses the file again. Save the project to keep the link, or close it without saving to undo.",
+  ]);
+  await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await expectNoSeriousViolations(page, browserName);
+  await ask.getByRole("button", { name: "Relink" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(relink).toHaveCount(0);
+  await expect(region(page)).not.toContainText("is missing");
 });

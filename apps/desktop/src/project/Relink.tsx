@@ -15,11 +15,12 @@ import { useLocalizer } from "../i18n.ts";
 import type { SaveFailure } from "./flow.ts";
 import styles from "./project.module.css";
 
-/** The dialog's first sentence, by why the data could not be verified (RFC-0008 §12, §13). */
+/** The dialog's first sentence, by why the data could not be verified (RFC-0008 §12 to §14). */
 const LEAD = {
   olderBuild: "ui-relink-older",
   changed: "ui-relink-changed",
   readDifferently: "ui-relink-read-differently",
+  unchanged: "ui-relink-unchanged",
 } as const satisfies Record<RelinkReason, string>;
 
 /** What `dataset_relink_check` found, and the dataset it was asked about. */
@@ -128,14 +129,24 @@ export function RelinkDialog({ relinking }: { readonly relinking: Relinking }) {
           <div className={styles.form}>
             <p className={styles.text}>
               {t.format(LEAD[check.reason])}{" "}
-              {t.format("ui-relink-rows", {
-                rows: { number: check.rows },
-                total: { number: check.recordedRows },
-              })}
+              {check.reason === "unchanged"
+                ? t.format("ui-relink-rows-same", {
+                    rows: { number: check.rows },
+                  })
+                : t.format("ui-relink-rows", {
+                    rows: { number: check.rows },
+                    total: { number: check.recordedRows },
+                  })}
               {check.rows !== check.recordedRows &&
                 ` ${t.format("ui-relink-rows-differ")}`}
             </p>
-            <p className={styles.text}>{t.format("ui-relink-effect")}</p>
+            <p className={styles.text}>
+              {t.format(
+                check.reason === "unchanged"
+                  ? "ui-relink-effect-unchanged"
+                  : "ui-relink-effect",
+              )}
+            </p>
             {failure !== null && (
               <p key={failure.key} role="alert" className={styles.failure}>
                 {failure.text}

@@ -276,6 +276,16 @@ A linked file can match its recorded size and SHA-256 and still give another tab
 
 **The dialog.** `dataset_relink_check` answers `readDifferently` when the file matches its recorded size and SHA-256 but gives another table. `{lead}` is then: "This file has not changed since the project was saved, but this version of SONARITHM reads it differently." The rest of the description does not change.
 
+### 14. Amendment 4 (2026-12-26): a file that is back
+
+| Date | Change | Approved by |
+|---|---|---|
+| 2026-12-26 | `dataset_relink_check` gains the reason `unchanged`, and the dialog a description for it | Coordinator, under the owner's delegation of contract approvals; additive |
+
+A linked file can be missing, or impossible to read, when the project is opened, and be back later as it was. The check then answered `changed`, which was false. It now answers `unchanged` when the file matches its recorded size and SHA-256 and gives the same table. The user asked for the check, so the dialog still asks, but nothing in it speaks of a change in the data:
+
+- "This file is back, and it has not changed since the project was saved. It has {rows} rows. If you relink it, SONARITHM uses the file again. Save the project to keep the link, or close it without saving to undo."
+
 ## Resolved questions
 
 Decided by the coordinator on 2026-11-26, under the owner's delegation:

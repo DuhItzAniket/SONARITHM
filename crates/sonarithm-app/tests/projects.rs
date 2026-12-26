@@ -1128,6 +1128,46 @@ fn a_linked_file_that_is_read_differently_is_not_reported_as_changed() {
     assert_eq!(check(&mut app)["reason"], "changed");
 }
 
+/// RFC-0008 §14: a linked file that was missing when the project was opened, and is back as
+/// it was, is not reported as changed.
+#[test]
+fn rfc_0008_a_missing_file_that_is_back_unchanged_is_reported_as_unchanged() {
+    let dir = TempDir::new("linked-back");
+    let mut app = session(dir.path());
+    let path = dir.path().join("p.sonarithm");
+    ok(
+        &mut app,
+        &json!({ "command": "project_save_as", "args": { "path": path, "embedData": false } }),
+    );
+    let (file, away) = (dir.path().join("temps.csv"), dir.path().join("away.csv"));
+    std::fs::rename(&file, &away).unwrap();
+    let mut app = self::app(dir.path());
+    let opened = ok(
+        &mut app,
+        &json!({ "command": "project_open", "args": { "path": path } }),
+    );
+    assert_eq!(listed(&opened, "d1")["available"], false, "{opened}");
+    assert_eq!(
+        opened["diagnostics"][0]["message"],
+        "The linked data `temps.csv` is missing, so it is unavailable."
+    );
+    std::fs::rename(&away, &file).unwrap();
+    let check = ok(
+        &mut app,
+        &json!({ "command": "dataset_relink_check", "args": { "id": "d1" } }),
+    );
+    assert_eq!(check["reason"], "unchanged");
+    assert_eq!(check["rows"], check["recordedRows"]);
+    // Nothing is used until the user confirms.
+    let project = ok(&mut app, &json!({ "command": "project_get" }));
+    assert_eq!(listed(&project, "d1")["available"], false, "{project}");
+    let relinked = ok(
+        &mut app,
+        &json!({ "command": "dataset_relink", "args": { "id": "d1" } }),
+    );
+    assert_eq!(listed(&relinked["project"], "d1")["available"], true);
+}
+
 /// F-254: embedded data keeps the columns it was saved with. It is never read from a CSV
 /// file again, whatever this version makes of that file.
 #[test]

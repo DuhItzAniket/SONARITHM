@@ -2100,7 +2100,7 @@ available: boolean, };
 /**
  * Why a linked dataset could not be verified against its project (RFC-0008 §6).
  */
-export type RelinkReason = "olderBuild" | "changed" | "readDifferently";
+export type RelinkReason = "olderBuild" | "changed" | "readDifferently" | "unchanged";
 
 /**
  * A raster calibration as the dialog enters it (C02-T10): the spec's
