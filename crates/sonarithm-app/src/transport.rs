@@ -1442,17 +1442,34 @@ mod tests {
     fn sdr_35_a_window_that_cannot_be_swapped_in_still_alarms() {
         let (mut control, sink) = monitoring();
         control.open().unwrap();
-        let score = || Arc::new(sonarithm_render::fixtures::benchmark_score(8.0, 1));
-        for row in 5..10 {
+        // Windows come faster than two swaps can wait, so some Scores are refused.
+        // Without tracks, so that planning one takes no time.
+        let mut empty = Score::clone(control.score.as_ref().unwrap());
+        empty.tracks.clear();
+        let mut refused = 0;
+        for row in 5..45 {
+            let score = Arc::new(empty.clone());
             let alarms = vec![alarm(&format!("condition {row}"), row)];
-            control.handle(Message::LiveScore(1, score(), alarms, u64::from(row)));
+            control.handle(Message::LiveScore(
+                1,
+                Arc::clone(&score),
+                alarms,
+                row.into(),
+            ));
+            let playing = control.score.as_ref().unwrap();
+            refused += u32::from(!Arc::ptr_eq(playing, &score));
         }
+        assert!((1..40).contains(&refused), "{refused} of 40 were refused");
+        let failed = |event: &Event| matches!(event, Event::LiveNotice { .. });
+        assert!(
+            !sink.events().iter().any(failed),
+            "every Score can be planned"
+        );
         control.model.status = PlaybackStatus::Playing;
-        control.model.position_s = 4.0;
         control.alarms.due(Some(4.0));
-        control.model.position_s = 20.0;
+        control.model.position_s = 50.0;
         control.speak();
-        assert_eq!(said(&sink).len(), 5, "{:?}", said(&sink));
+        assert_eq!(said(&sink).len(), 40, "{:?}", said(&sink));
     }
 
     /// A speech engine that refuses every text until `works` is set.
