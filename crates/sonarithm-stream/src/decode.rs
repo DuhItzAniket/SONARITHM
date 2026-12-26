@@ -220,6 +220,28 @@ mod tests {
         assert!(line("1e999").is_err());
     }
 
+    /// F-253: only a comma, a semicolon or a tab makes an empty cell; spaces never do.
+    #[test]
+    fn f_253_an_empty_cell_keeps_its_place() {
+        assert_eq!(
+            Value::Object(line("1,,3").unwrap()),
+            json!({ "v0": 1.0, "v1": null, "v2": 3.0 })
+        );
+        assert_eq!(
+            Value::Object(line("1; ;3\t\t5").unwrap()),
+            json!({ "v0": 1.0, "v1": null, "v2": 3.0, "v3": null, "v4": 5.0 })
+        );
+        assert_eq!(
+            Value::Object(line("1  3").unwrap()),
+            json!({ "v0": 1.0, "v1": 3.0 })
+        );
+        assert_eq!(
+            Value::Object(line(" 1 , 3 \r\n").unwrap()),
+            json!({ "v0": 1.0, "v1": 3.0 })
+        );
+        assert!(line(",,").is_err(), "a line without any value");
+    }
+
     #[cfg(feature = "osc")]
     #[test]
     fn osc_bundles_flatten_in_order() {

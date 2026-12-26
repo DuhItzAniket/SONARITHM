@@ -1840,6 +1840,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong for what changed; Moderate for the cause (inferred from the before and after, not from cargo's source)
 - **Affects:** ADR-0034; supply-chain-and-licensing (lockfile policy)
 
+### F-253 · A followed file could give wrong values: a half-written line was read from its middle, and an empty cell moved the values after it
+
+- **Date:** 2026-12-26 · **Phase:** B06 (B06-T02's file tail and serial adapters) · **Type:** engineering (data integrity) · **Status:** fixed in the code; the tests have not been run yet
+- **Statement:** two faults in `sonarithm-stream` changed values without any sign. (1) Following starts at the end of the file. If the file ended in half a line, such as `4,4` of `4,40`, the rest of that line was read as a row of its own: `v0 = 0`. (2) Empty cells were dropped before the columns were counted, so `1,,3` gave `v0 = 1`, `v1 = 3`, and the third column's value was heard and shown as the second's. A serial port had the second fault too.
+- **Also found, without wrong values:** a line that is not UTF-8 made the reader reconnect at the same place for ever; a truncated file was not noticed, and its new lines were skipped after a reconnect; a line that could not be read was not counted; the header was never used, so columns were called `v0`, `v1`, …; and `v10` came before `v2`.
+- **How it was found:** by reading the code, by Lane U (the names, the empty cell and the order) and by maintenance (the rest), while preparing "Listen live". The existing tests used whole lines without empty cells.
+- **The fix:** a followed file starts at its last complete line, an empty cell between two delimiters is a missing value in its own column, and followed CSV files are read by the file importer's rules ([07](../architecture/07-engines.md)).
+- **Evidence:** `crates/sonarithm-stream/tests/adapters.rs::f_253_a_line_half_written_at_the_start_is_read_whole`, `…::f_253_an_empty_cell_moves_no_other_value`; `src/decode.rs::f_253_an_empty_cell_keeps_its_place`, written before the fix
+- **Evidence level / confidence:** EV-C / Moderate (read from the code; to become Strong when the tests have failed on the old code and passed on the new)
+- **Affects:** B06-T02, FR-005, AGENTS.md rule 7; any live sound from a followed file or a serial port
+
 ### F-290 · A function opened in the desktop app had no critical-point insights, because Quick spec never asked for them
 
 - **Date:** 2026-12-06 · **Phase:** C03 (C03-T08c) · **Type:** engineering (integration gap) · **Status:** resolved in the app core; people could not reach it until F-291

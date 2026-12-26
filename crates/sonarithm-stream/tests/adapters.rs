@@ -236,6 +236,74 @@ impl Drop for TempFile {
     }
 }
 
+/// Follows `path` until the reader has reached its end.
+fn follow(path: &std::path::Path) -> Connection {
+    let endpoint = Endpoint::Tail {
+        path: path.to_owned(),
+    };
+    let connection = connect(
+        Consent::user_approved(endpoint),
+        Options::new(Capacity::rows(100)),
+    )
+    .unwrap();
+    let start = Instant::now();
+    while connection.status().state != ConnectionState::Connected
+        && start.elapsed() < Duration::from_secs(5)
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    connection
+}
+
+/// A temporary file named after the test, holding `text`.
+fn temp_file(name: &str, text: impl AsRef<[u8]>) -> TempFile {
+    let file = TempFile(
+        std::env::temp_dir().join(format!("sonarithm-stream-{name}-{}", std::process::id())),
+    );
+    std::fs::write(&file.0, text).unwrap();
+    file
+}
+
+fn append(path: &std::path::Path, text: impl AsRef<[u8]>) {
+    let mut writer = std::fs::OpenOptions::new()
+        .append(true)
+        .open(path)
+        .unwrap();
+    writer.write_all(text.as_ref()).unwrap();
+    writer.flush().unwrap();
+}
+
+/// F-253: a line half written when following starts is read from its beginning once it is
+/// finished, never from its middle ("40" from "4,40").
+#[test]
+fn f_253_a_line_half_written_at_the_start_is_read_whole() {
+    let file = temp_file("half-line", "1,10\n4,4");
+    let mut connection = follow(&file.0);
+    append(&file.0, "0\n5,50\n");
+    assert_eq!(wait_rows(&connection, 2), 2);
+    connection.stop();
+    assert_eq!(values(&connection, "v0"), [4.0, 5.0]);
+    assert_eq!(values(&connection, "v1"), [40.0, 50.0]);
+}
+
+/// F-253: an empty cell is a missing value of its own column, so the values after it do
+/// not move into another one.
+#[test]
+fn f_253_an_empty_cell_moves_no_other_value() {
+    let file = temp_file("empty-cell", "1,10,100\n");
+    let mut connection = follow(&file.0);
+    append(&file.0, "2,,200\n");
+    assert_eq!(wait_rows(&connection, 1), 1);
+    connection.stop();
+    assert_eq!(values(&connection, "v2"), [200.0]);
+    let missing = connection.read(|table| {
+        let snapshot = table.snapshot();
+        let index = snapshot.schema().index_of("v1").unwrap();
+        snapshot.batches()[0].column(index).is_null(0)
+    });
+    assert_eq!(missing, Some(true));
+}
+
 #[test]
 fn a_followed_file_streams_lines_appended_after_it_started() {
     let file = TempFile(
