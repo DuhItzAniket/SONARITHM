@@ -195,6 +195,46 @@ fn file_sources_read_relative_to_the_base_directory() {
     );
 }
 
+/// The options of a `file` source reach the CSV reader (04 §3), and a wrong one is an error
+/// at its place.
+#[test]
+fn f_255_the_options_of_a_csv_source_are_used() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("compiler-options");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("comma.csv"), "x;y\n1;1,234\n2;2,5\n").unwrap();
+    let platform = Platform::with_base_dir(&dir);
+    let source = |options: &str| {
+        format!(r#"{{ "kind": "file", "path": "comma.csv", "options": {options} }}"#)
+    };
+    let compiled = compile(
+        &platform,
+        &spec(&source(r#"{ "decimalComma": true }"#), "[]"),
+    )
+    .unwrap();
+    let expected = sonarithm_data::read_bytes(
+        b"x;y\n1;1.234\n2;2.5\n",
+        sonarithm_data::Format::Csv,
+        "comma.csv",
+        &sonarithm_data::ReadOptions::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        compiled.score.header.data_fingerprint,
+        sonarithm_data::bundle_fingerprint(&expected.bundle).unwrap(),
+        "1,234 is 1.234"
+    );
+    let wrong = source(r#"{ "decimalcomma": true }"#);
+    let Err(Failure::Invalid(diagnostics)) = compile(&platform, &spec(&wrong, "[]")) else {
+        panic!("expected an error")
+    };
+    let error = diagnostics.iter().find(|d| d.is_error()).unwrap();
+    assert_eq!(error.code.as_str(), "SNR-DATA-006");
+    assert_eq!(
+        error.location.as_ref().unwrap().as_str(),
+        "/data/source/options"
+    );
+}
+
 #[test]
 fn dataset_sources_read_what_the_host_provides() {
     let loaded = sonarithm_data::read_bytes(

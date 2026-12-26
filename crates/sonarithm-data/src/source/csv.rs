@@ -531,6 +531,19 @@ mod tests {
     }
 
     #[test]
+    fn f_254_a_comma_that_may_be_a_decimal_point_gives_no_number() {
+        for (format, delimiter) in [(Format::Csv, ";"), (Format::Csv, "|"), (Format::Tsv, "\t")] {
+            let text = "t;temp\n1;1,234\n2;950\n".replace(';', delimiter);
+            let options = ReadOptions::default();
+            let loaded = read_bytes(text.as_bytes(), format, "t.csv", &options).unwrap();
+            let table = loaded.bundle.primary().unwrap();
+            let temp = table.column("temp").unwrap();
+            assert_eq!(temp.data_type(), &DataType::Utf8, "{text}");
+            assert_eq!(temp.as_string::<i32>().value(0), "1,234");
+        }
+    }
+
+    #[test]
     fn headerless_numeric_files_are_detected() {
         let (table, _) = read("1,2\n3,4\n");
         let names: Vec<_> = table

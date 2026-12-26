@@ -513,6 +513,18 @@ mod tests {
     }
 
     #[test]
+    fn f_254_a_comma_that_may_be_a_decimal_point_gives_no_number() {
+        let layout = learn("t;temp\n1;1,234\n");
+        assert_eq!(columns(&layout)[1], ("temp", CsvKind::Text));
+        // The sample had no comma, so a later one cannot be told either.
+        let layout = learn("t;temp\n1;950\n");
+        let CsvLine::Row { values, .. } = layout.read(b"2;1,234\n") else {
+            panic!("a row");
+        };
+        assert_eq!(values, [CsvValue::Number(2.0), CsvValue::Missing]);
+    }
+
+    #[test]
     fn a_header_that_keeps_half_its_names_replaces_the_old_one() {
         let layout = learn("t,temp,note\n1,20,a\n");
         let next = match layout.read(b"note,t,humidity\n") {
