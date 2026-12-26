@@ -135,6 +135,16 @@ fn a_snapshot_narrows_to_the_rows_since_the_clock_restarted() {
     assert_eq!(values(&all.last(4)), [1.0, 2.0, 3.0, 4.0]);
     assert_eq!(values(&all.last(1_000)), values(&all));
     assert_eq!(all.last(0).num_rows(), 0);
+    // And the rows before the restart, which ends in the middle of a batch or not.
+    let old = all.before(since.first_seq());
+    assert_eq!(
+        (old.first_seq(), old.next_seq(), old.num_rows()),
+        (0, 10, 10)
+    );
+    assert_eq!(values(&all.before(2)), [100.0, 101.0]);
+    assert_eq!(values(&since.before(11)), [0.0]);
+    assert_eq!(since.before(3).num_rows(), 0);
+    assert_eq!(values(&all.before(1_000)), values(&all));
 }
 
 #[test]

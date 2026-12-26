@@ -518,9 +518,10 @@ fn listen_live_x_a_time_that_starts_again_plays_on() {
         end < before + 4.0,
         "{end} s after {before} s: no gap for the lost clock"
     );
-    // Only the new rows are in it, from 0 to 29.
+    // Until it has been heard, the last window from before is there too: the rows of 30 units
+    // of time, from 129 to 159.
     let score = live.loaded().unwrap();
-    assert_eq!(notes(&score).len(), 30);
+    assert_eq!(notes(&score).len(), 31 + 30);
 }
 
 /// PLOTSONA's review: a filter set on an earlier Score does not leave a stream's track of
@@ -747,4 +748,143 @@ fn listen_live_with_speech_off_only_a_failure_is_spoken() {
         .iter()
         .find(|(text, _)| text.starts_with("Waiting for data"));
     assert_eq!(waiting.map(|(_, spoken)| *spoken), Some(false), "{said:?}");
+}
+
+/// A sensor that writes five rows a second for `seconds` and restarts its clock halfway:
+/// each row's `temp` is its number, so each row has a pitch of its own.
+fn sensor(file: PathBuf, seconds: u32) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut out = std::fs::OpenOptions::new().append(true).open(file).unwrap();
+        let (begin, rows) = (Instant::now(), seconds * 5);
+        for row in 0..rows {
+            let due = begin + Duration::from_millis(200) * row;
+            std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            let t = f64::from(row % (rows / 2)) / 5.0;
+            writeln!(out, "{}", json!({ "t": t, "temp": row })).unwrap();
+        }
+    })
+}
+
+/// T-14 and F-266 along the app's own path, from the consent to the stop: a growing file is
+/// followed, set up with the suggested sound and listened to while its sensor restarts.
+/// Every row from the first one heard on is heard, once and in order; then the stream is
+/// paused and hidden, and says and plays nothing more.
+fn follow_a_sensor(label: &str, seconds: u32) {
+    let mut live = Live::new(label);
+    // The pitch of each row, from a table of all of them.
+    let rows = seconds * 5;
+    let table: Vec<String> = (0..rows).map(|row| row.to_string()).collect();
+    let csv = live.dir.path().join("all.csv");
+    std::fs::write(&csv, format!("temp\n{}\n", table.join("\n"))).unwrap();
+    live.ok(&json!({ "command": "dataset_open", "args": { "path": csv } }));
+    let feed = sensor(live.file.clone(), seconds);
+    let mut sound = live.wait("no sound is suggested", |live| {
+        let info = live.ok(&json!({ "command": "stream_fields", "args": { "id": "s1" } }));
+        (!info["suggested"].is_null()).then(|| info["suggested"].clone())
+    });
+    assert_eq!((&sound["y"], &sound["time"]), (&json!("temp"), &json!("t")));
+    // The listener knows the sensor's range.
+    sound["domain"] = json!([0, rows]);
+    let written = json!({ "command": "spec_live", "args": { "stream": "s1", "sound": sound } });
+    live.ok(&written);
+    let mut all: Value =
+        serde_json::from_str(live.command("spec_get")["text"].as_str().unwrap()).unwrap();
+    all["data"]["source"] = json!({ "kind": "dataset", "id": "d1" });
+    all["substrate"] = json!({ "time": { "pace": { "pointsPerSecond": 5 } } });
+    live.ok(&json!({ "command": "spec_set", "args": { "text": all.to_string() } }));
+    assert_eq!(live.command("compile")["ok"], true);
+    let pitches: Vec<f64> = notes(&live.loaded().unwrap())
+        .iter()
+        .map(|note| note.1)
+        .collect();
+    assert_eq!(pitches.len(), rows as usize);
+    let row_of = |hz: f64| -> usize {
+        let row = pitches.partition_point(|pitch| *pitch < hz - 1e-6);
+        assert!(
+            (pitches[row] - hz).abs() < 1e-6,
+            "{hz} Hz is no row's pitch"
+        );
+        row
+    };
+    live.ok(&written);
+    live.start(true);
+
+    // The rows the playhead has passed, in the order in which each was first heard.
+    let mut heard: Vec<usize> = Vec::new();
+    let mut before: Option<(Instant, f64)> = None;
+    let begin = Instant::now();
+    while !feed.is_finished() || begin.elapsed() < Duration::from_secs(4) {
+        let (state, now) = (live.state(), Instant::now());
+        assert_eq!(
+            (&state["live"], &state["status"]),
+            (&json!(true), &json!("playing"))
+        );
+        if let (Some(score), false) = (live.loaded(), state["liveWaiting"] == true) {
+            let at = state["positionS"].as_f64().unwrap();
+            if let Some((then, was)) = before {
+                let off = (at - was - (now - then).as_secs_f64()).abs();
+                assert!(off < 0.25, "the playhead went from {was} to {at}");
+            }
+            before = Some((now, at));
+            for event in score.tracks.iter().flat_map(|track| &track.events) {
+                let ScoreEvent::Note(note) = event else {
+                    continue;
+                };
+                if note.t.0 <= at && at < note.t.0 + note.dur.0 {
+                    let row = row_of(note.pitch.0);
+                    if !heard.contains(&row) {
+                        heard.push(row);
+                    }
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    feed.join().unwrap();
+    let expected: Vec<usize> = (heard[0]..=*heard.last().unwrap()).collect();
+    let missed: Vec<&usize> = expected.iter().filter(|row| !heard.contains(row)).collect();
+    assert!(missed.is_empty(), "never heard: {missed:?} of {expected:?}");
+    assert_eq!(heard, expected, "in order");
+    // The restart is in it, and at most about four seconds of rows are still to come.
+    assert!(heard[0] < pitches.len() / 2, "{heard:?}");
+    assert!(heard.last().unwrap() + 25 > pitches.len(), "{heard:?}");
+    let events = live.sink.events();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::LiveNotice { .. }))
+    );
+
+    // The rest of T-14: paused and hidden, more rows change nothing and nothing is spoken.
+    live.ok(&json!({ "command": "stream_set",
+        "args": { "id": "s1", "paused": true, "hidden": true } }));
+    std::thread::sleep(Duration::from_millis(1_500));
+    let (end, spoken) = (live.state()["durationS"].clone(), live.said());
+    live.rows(0, 20, f64::from);
+    std::thread::sleep(Duration::from_secs(11));
+    assert_eq!(
+        live.state()["durationS"],
+        end,
+        "no row is taken while paused"
+    );
+    let new: Vec<_> = live
+        .said()
+        .into_iter()
+        .skip(spoken.len())
+        .filter(|(_, spoken)| *spoken)
+        .collect();
+    assert!(new.is_empty(), "{new:?}");
+    assert_eq!(live.command("live_stop")["live"], false);
+}
+
+#[test]
+fn t_14_a_sensor_that_restarts_is_heard_row_by_row() {
+    follow_a_sensor("live-sensor", 20);
+}
+
+/// The same for a minute, with the restart after 30 seconds.
+#[test]
+#[ignore = "takes over a minute; run it with --run-ignored all"]
+fn t_14_a_sensor_is_followed_for_a_minute() {
+    follow_a_sensor("live-sensor-minute", 60);
 }

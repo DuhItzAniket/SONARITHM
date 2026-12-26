@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use sonarithm::{Compiled, Datasets, Snapshot, Sonarithm, Spec};
 use sonarithm_audaxis::announce::{Composer, Settings};
-use sonarithm_core::Seconds;
+use sonarithm_core::{Score, Seconds};
 use sonarithm_i18n::Localizer;
 use sonarithm_render::EarconSound;
 use sonarithm_spec::{Pace, Source};
@@ -208,6 +208,8 @@ impl LiveWorker {
             reader,
             feed,
             clock: None,
+            started_again: 0,
+            unheard: None,
             end: 0.0,
             seen: None,
             last_error: None,
@@ -254,6 +256,11 @@ struct Run {
     feed: LiveFeed,
     /// Where the stream's own clock is on the timeline.
     clock: Option<Clock>,
+    /// The row at which the stream's clock last started again, or 0.
+    started_again: u64,
+    /// The last window from before that. Playback runs behind the newest data, so its end is
+    /// still to be heard when the clock starts again.
+    unheard: Option<Unheard>,
     /// Where the last window ended on the timeline, in Score seconds.
     end: f64,
     /// One past the newest row compiled.
@@ -270,8 +277,53 @@ impl Run {
         if snapshot.num_rows() == 0 || self.seen == Some(snapshot.next_seq()) {
             return;
         }
+        let first = self.seen.is_none();
         self.seen = Some(snapshot.next_seq());
-        let window = self.plan.window(&snapshot);
+        let again = self.plan.clock_start(&snapshot);
+        if again > self.started_again {
+            self.started_again = again;
+            // The first window starts wherever the stream is.
+            if !first {
+                self.start_again(&snapshot.before(again));
+            }
+        }
+        if let Some(mut score) = self.compile(&snapshot) {
+            if let Some(unheard) = &self.unheard {
+                if score.0.header.duration.0 > unheard.until {
+                    self.unheard = None;
+                } else {
+                    unheard.put_before(&mut score.0);
+                }
+            }
+            self.feed.score(score.0, score.1, score.2);
+        }
+    }
+
+    /// The stream's clock has started again after the rows `old`: compiles their last window,
+    /// which can have rows that no window had yet, and keeps it until it has been heard. The
+    /// new clock goes on where it ends.
+    fn start_again(&mut self, old: &Snapshot) {
+        if let Some((mut score, alarms, first_row)) = self.compile(old) {
+            if let Some(unheard) = &self.unheard {
+                unheard.put_before(&mut score);
+            }
+            self.unheard = Some(Unheard {
+                // The playhead is at most `2 * LAG` behind the newest data, and windows come
+                // a period apart.
+                until: self.end + 3.0 * LAG,
+                score: score.clone(),
+            });
+            self.feed.score(score, alarms, first_row);
+        }
+        if matches!(self.plan.timing, Timing::PerUnit { .. }) {
+            self.clock = None;
+        }
+    }
+
+    /// The newest window of `rows` as a Score on the stream's timeline, with its alarms and
+    /// its first row; `None`, and the reason is said, when it does not compile.
+    fn compile(&mut self, rows: &Snapshot) -> Option<(Score, Vec<LiveAlarm>, u64)> {
+        let window = self.plan.window(rows);
         let offset = self.offset(&window);
         match self
             .snr
@@ -282,8 +334,8 @@ impl Run {
                 let mut score = compiled.into_score();
                 score.offset(Seconds(offset));
                 self.end = score.header.duration.0;
-                self.feed.score(score, alarms, window.first_seq());
                 self.last_error = None;
+                Some((score, alarms, window.first_seq()))
             }
             Err(err) => {
                 let error = crate::app::first_error(&err);
@@ -291,6 +343,7 @@ impl Run {
                     self.last_error = Some(error.message.clone());
                     self.feed.failed(error.message);
                 }
+                None
             }
         }
     }
@@ -324,27 +377,14 @@ impl Run {
             .collect()
     }
 
-    /// Where `window` starts on the stream's timeline, in Score seconds. When the stream's
-    /// clock has started again, the window goes after everything before it.
+    /// Where `window` starts on the stream's timeline, in Score seconds. A clock that has just
+    /// started, or started again, goes on after everything before it.
     fn offset(&mut self, window: &Snapshot) -> f64 {
         let (here, scale) = match &self.plan.timing {
             Timing::PerUnit { field, seconds } => {
-                let Some((earliest, newest)) = window.time_span(field) else {
-                    return 0.0;
+                let Some((earliest, _)) = window.time_span(field) else {
+                    return self.end;
                 };
-                let clock = self.clock.get_or_insert(Clock {
-                    start: earliest,
-                    at: 0.0,
-                    newest,
-                });
-                if newest < clock.newest - RESTART_BACK {
-                    *clock = Clock {
-                        start: earliest,
-                        at: self.end,
-                        newest,
-                    };
-                }
-                clock.newest = clock.newest.max(newest);
                 (earliest, *seconds)
             }
             #[expect(
@@ -355,8 +395,7 @@ impl Run {
         };
         let clock = self.clock.get_or_insert(Clock {
             start: here,
-            at: 0.0,
-            newest: here,
+            at: self.end,
         });
         clock.at + (here - clock.start).max(0.0) * scale
     }
@@ -368,11 +407,42 @@ struct Clock {
     start: f64,
     /// Where that is on the timeline, in Score seconds.
     at: f64,
-    /// The latest value seen since.
-    newest: f64,
+}
+
+/// A window from before the stream's clock started again, on the stream's timeline.
+struct Unheard {
+    score: Score,
+    /// A timeline that is longer than this has it behind the playhead.
+    until: f64,
+}
+
+impl Unheard {
+    /// Puts its events before those of `score`, for playback: the rows they name are those of
+    /// their own window.
+    fn put_before(&self, score: &mut Score) {
+        for old in &self.score.tracks {
+            if let Some(track) = score.tracks.iter_mut().find(|track| track.id == old.id) {
+                track.events.splice(0..0, old.events.iter().cloned());
+            } else {
+                score.tracks.push(old.clone());
+            }
+        }
+        score
+            .markers
+            .splice(0..0, self.score.markers.iter().cloned());
+    }
 }
 
 impl LivePlan {
+    /// The row of `rows` at which the stream's clock last started again; 0 when it did not.
+    fn clock_start(&self, rows: &Snapshot) -> u64 {
+        let Some(field) = &self.time else {
+            return 0;
+        };
+        let first = rows.since_restart(field, RESTART_BACK).first_seq();
+        if first > rows.first_seq() { first } else { 0 }
+    }
+
     /// The rows of `rows` that the next window compiles.
     pub(crate) fn window(&self, rows: &Snapshot) -> Snapshot {
         // Only rows on the clock the newest ones have: older rows of a restarted sensor have

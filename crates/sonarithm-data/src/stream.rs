@@ -455,6 +455,29 @@ impl Snapshot {
         self.last(self.rows - from)
     }
 
+    /// The rows before row `seq` of the stream.
+    #[must_use]
+    pub fn before(&self, seq: u64) -> Self {
+        let rows = seq.saturating_sub(self.first).min(self.rows);
+        let mut left = usize::try_from(rows).unwrap_or(usize::MAX);
+        let mut batches = Vec::with_capacity(self.batches.len());
+        for batch in &self.batches {
+            let kept = left.min(batch.num_rows());
+            left -= kept;
+            if kept > 0 {
+                batches.push(batch.slice(0, kept));
+            }
+        }
+        Self {
+            schema: Arc::clone(&self.schema),
+            name: self.name.clone(),
+            first: self.first,
+            rows,
+            skipped: self.skipped,
+            batches,
+        }
+    }
+
     /// The newest `rows` rows, or every row when there are fewer.
     #[must_use]
     pub fn last(&self, rows: u64) -> Self {
