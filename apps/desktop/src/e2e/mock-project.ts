@@ -163,7 +163,14 @@ export function mockProject(session: MockSession): MockProject {
     id: "d1",
     name: dataName,
     rows: 3,
-    fields: [],
+    fields: ["time", "temperature"].map((fieldName) => ({
+      name: fieldName,
+      dataType: "Float64",
+      fieldType: fieldName === "time" ? "temporal" : "quantitative",
+      role: null,
+      unit: null,
+      concept: null,
+    })),
     diagnostics: [],
     chartSpec: null,
   });

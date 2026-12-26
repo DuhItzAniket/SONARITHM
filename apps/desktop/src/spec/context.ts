@@ -130,6 +130,14 @@ const NO_SPEC: SpecSnapshot = {
 };
 const noop = () => () => undefined;
 
+/** Only the session's spec text, for a view that need not follow checks and compiles. */
+export function useSpecText(store: SpecStore | null): string | null {
+  return useSyncExternalStore(
+    store?.subscribe ?? noop,
+    () => store?.snapshot().text ?? null,
+  );
+}
+
 /** The session's spec as the store last saw it, re-rendering on every change. */
 export function useSpecSnapshot(store: SpecStore | null): SpecSnapshot {
   return useSyncExternalStore(

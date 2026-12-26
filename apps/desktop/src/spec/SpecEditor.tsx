@@ -266,11 +266,20 @@ export default function SpecEditor({
   return (
     <div className={styles.spec}>
       {draft.trim() === "" && applyKey !== undefined && (
-        <p className={styles.hint}>
-          {t.format("ui-spec-empty-hint", {
-            key: displayChord(applyKey, registry.platform),
-          })}
-        </p>
+        <div className={styles.start}>
+          <p className={styles.hint}>
+            {t.format("ui-spec-empty-hint", {
+              key: displayChord(applyKey, registry.platform),
+            })}
+          </p>
+          <Button
+            onPress={() => {
+              registry.run("data.quickSpec");
+            }}
+          >
+            {t.format("command-data-quick-spec")}
+          </Button>
+        </div>
       )}
       <p id="spec-summary" className={styles.summary}>
         {summary}

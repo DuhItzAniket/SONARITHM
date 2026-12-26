@@ -22,7 +22,11 @@ export interface MockExport {
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
-export function mockExport(emit: (event: Event) => void): MockExport {
+export function mockExport(
+  emit: (event: Event) => void,
+  /** Whether a Score is compiled: without one there is nothing to export. */
+  loaded: () => boolean,
+): MockExport {
   let nextId = 1;
   const cancelled = new Set<number>();
   const mode = (): unknown => Reflect.get(window, "__SONARITHM_MOCK_EXPORT__");
@@ -68,6 +72,14 @@ export function mockExport(emit: (event: Event) => void): MockExport {
     handlers: {
       export_render: (request) => {
         const { path } = request.args.options;
+        if (!loaded()) {
+          throw new IpcFailure({
+            code: "SNR-APP-004",
+            message: "There is no compiled Score to export.",
+            hint: null,
+            pointer: null,
+          });
+        }
         if (!/\.(wav|flac)$/i.test(path)) {
           throw new IpcFailure({
             code: "SNR-APP-021",

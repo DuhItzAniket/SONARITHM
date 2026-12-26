@@ -35,11 +35,7 @@
 }
 
 .note,
-.empty {
+.none {
   margin: 0;
   color: var(--text-2);
-}
-
-.empty {
-  padding: var(--space-2);
 }

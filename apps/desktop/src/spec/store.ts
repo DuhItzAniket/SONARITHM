@@ -237,6 +237,28 @@ export class SpecStore {
     return this.setAndCompile(text, onSet);
   }
 
+  /**
+   * The app core's spec for one value of an open dataset along another field (`spec_quick`,
+   * one undoable edit), then compiled, as {@link apply} does with a text.
+   */
+  async quick(choice: {
+    readonly dataset: string;
+    readonly x: string;
+    readonly y: string;
+  }): Promise<ApplyOutcome> {
+    let text: string | null;
+    try {
+      ({ text } = await this.client.call({
+        command: "spec_quick",
+        args: { ...choice },
+      }));
+      this.setText(text);
+    } catch (error) {
+      return { kind: "notApplied", error: ipcError(error) };
+    }
+    return this.compileSet(text ?? "");
+  }
+
   private async setAndCompile(
     text: string,
     /** The spec editor's, for its own Apply; `null` for a change made elsewhere. */
@@ -253,6 +275,11 @@ export class SpecStore {
     } catch (error) {
       return { kind: "notApplied", error: ipcError(error) };
     }
+    return this.compileSet(text);
+  }
+
+  /** Compiles the spec just set, which is `text`. */
+  private async compileSet(text: string): Promise<ApplyOutcome> {
     try {
       return { kind: "applied", report: await this.compile(text) };
     } catch (error) {

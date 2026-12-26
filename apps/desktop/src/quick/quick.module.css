@@ -1,0 +1,23 @@
+/* SPDX-FileCopyrightText: 2026 SONARITHM contributors */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+
+/* "Choose what to hear". A failure is text with a sign, never colour alone (DL-X08). */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.note,
+.failure {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--type-13-size);
+  line-height: var(--type-13-line);
+}
+
+.failure::before {
+  content: "\26A0\FE0E\00A0";
+  color: var(--signal-error);
+}

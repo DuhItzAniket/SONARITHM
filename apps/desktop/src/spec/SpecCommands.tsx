@@ -1,44 +1,17 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { CompileReport } from "@sonarithm/ipc";
-import type { Localizer } from "@sonarithm/i18n";
-
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useCommand } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import { useSpecContext } from "./context.ts";
 import type { PlacedDiagnostic } from "./speech.ts";
-import { diagnosticSpeech, historySpeech, stepDiagnostic } from "./speech.ts";
-import type { ApplyOutcome } from "./store.ts";
-
-/** What Apply says: applied and compiled, applied with errors, or not applied. */
-export function applySpeech(t: Localizer, outcome: ApplyOutcome): string {
-  if (outcome.kind === "notApplied") {
-    return t.format("ui-spec-not-applied", { cause: outcome.error.message });
-  }
-  if (outcome.kind === "appliedNotCompiled") {
-    return t.format("ui-spec-applied-compile-failed", {
-      cause: outcome.error.message,
-    });
-  }
-  const report: CompileReport = outcome.report;
-  if (report.ok && report.score !== null) {
-    return t.format("ui-spec-applied", {
-      count: { number: report.score.tracks.length },
-      duration: t.format("unit-second", {
-        style: "verbose",
-        value: { number: report.score.durationS, maximumFractionDigits: 1 },
-      }),
-      warnings: { number: report.counts.warnings },
-    });
-  }
-  const first = report.diagnostics.find((d) => d.severity === "error");
-  return t.format("ui-spec-applied-not-compiled", {
-    errors: { number: report.counts.errors },
-    detail: first === undefined ? "" : `${first.code}: ${first.message}`,
-  });
-}
+import {
+  applySpeech,
+  diagnosticSpeech,
+  historySpeech,
+  stepDiagnostic,
+} from "./speech.ts";
 
 /**
  * The spec editor's commands (B05-T03; keyboard-and-navigation §5.9), registered for the

@@ -146,6 +146,8 @@ fn sample_args(style: UnitStyle) -> Args {
         // A network file's host is data; a failed control names its action (B06-T06 review).
         .text("host", "30")
         .text("action", "pause")
+        // Choose what to hear: whether it replaces a spec.
+        .text("replaces", "yes")
 }
 
 #[test]
