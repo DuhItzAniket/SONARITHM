@@ -169,7 +169,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 0,
         "table": 0
       },
-      "t": 0.0
+      "t": 0.0,
+      "track": "temp"
     },
     {
       "kind": "insight",
@@ -180,7 +181,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 0,
         "table": 0
       },
-      "t": 0.0
+      "t": 0.0,
+      "track": "humidity"
     },
     {
       "kind": "insight",
@@ -191,7 +193,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 2,
         "table": 0
       },
-      "t": 0.5
+      "t": 0.5,
+      "track": "temp"
     },
     {
       "kind": "insight",
@@ -202,7 +205,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 3,
         "table": 0
       },
-      "t": 0.75
+      "t": 0.75,
+      "track": "temp"
     },
     {
       "kind": "insight",
@@ -213,7 +217,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 5,
         "table": 0
       },
-      "t": 1.25
+      "t": 1.25,
+      "track": "temp"
     },
     {
       "kind": "insight",
@@ -224,7 +229,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 6,
         "table": 0
       },
-      "t": 1.5
+      "t": 1.5,
+      "track": "temp"
     },
     {
       "kind": "insight",
@@ -235,7 +241,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 8,
         "table": 0
       },
-      "t": 2.0
+      "t": 2.0,
+      "track": "temp"
     },
     {
       "kind": "insight",
@@ -246,7 +253,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 9,
         "table": 0
       },
-      "t": 2.25
+      "t": 2.25,
+      "track": "temp"
     },
     {
       "kind": "insight",
@@ -257,7 +265,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 11,
         "table": 0
       },
-      "t": 2.75
+      "t": 2.75,
+      "track": "temp"
     },
     {
       "kind": "insight",
@@ -268,7 +277,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 12,
         "table": 0
       },
-      "t": 3.0
+      "t": 3.0,
+      "track": "humidity"
     },
     {
       "kind": "insight",
@@ -279,7 +289,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 12,
         "table": 0
       },
-      "t": 3.0
+      "t": 3.0,
+      "track": "temp"
     },
     {
       "kind": "insight",
@@ -290,7 +301,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 13,
         "table": 0
       },
-      "t": 3.25
+      "t": 3.25,
+      "track": "humidity"
     },
     {
       "kind": "insight",
@@ -301,7 +313,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 14,
         "table": 0
       },
-      "t": 3.5
+      "t": 3.5,
+      "track": "temp"
     },
     {
       "kind": "insight",
@@ -312,7 +325,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 15,
         "table": 0
       },
-      "t": 3.75
+      "t": 3.75,
+      "track": "temp"
     },
     {
       "kind": "insight",
@@ -323,7 +337,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 17,
         "table": 0
       },
-      "t": 4.25
+      "t": 4.25,
+      "track": "temp"
     },
     {
       "kind": "insight",
@@ -334,7 +349,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 18,
         "table": 0
       },
-      "t": 4.5
+      "t": 4.5,
+      "track": "temp"
     }
   ]
 }

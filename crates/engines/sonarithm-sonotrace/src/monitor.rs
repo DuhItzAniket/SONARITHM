@@ -16,12 +16,17 @@
 //! - **Comfort** (§11, SDR-39). The share of the session the bed spends bright is reported
 //!   as an experimental `Info` diagnostic: SDR-39 is an inference, not a validated budget.
 //!
+//! - **A series taken out** (RFC-0009 §3, C05-T14). Playback without a series also leaves out
+//!   its `E-STREAM` earcons ([`mute_series`]). A configured alarm still sounds, because the
+//!   user asked for it, and [`alarm_log`] names its series. The bed does not change.
+//!
 //! Detector events are the compile's annotations (ECHOMETRIC's detectors from C05, or any
 //! analyzer), placed at the time of the data note of their first row. The bed's design is
 //! provisional: §10.7 makes the default soundscape a B06 deliverable evaluated with users
 //! before it becomes a default, so every value below is a proposal.
 
 use std::borrow::Borrow;
+use std::collections::BTreeSet;
 
 use sonarithm_core::diagnostic::Diagnostic;
 use sonarithm_core::engine::{
@@ -33,6 +38,7 @@ use sonarithm_core::{
     ScoreEvent, ScoreTrack, Seconds, TrackId,
 };
 use sonarithm_data::DataBundle;
+use sonarithm_spec::Spec;
 use sonarithm_spec::sections::{Detector, Salience};
 
 use crate::codes;
@@ -49,6 +55,8 @@ pub const RISE: Seconds = Seconds(0.25);
 pub const SETTLE: Seconds = Seconds(2.0);
 /// The built-in bed's instrument until B06's evaluation chooses a soundscape (§10.7).
 pub const BED_INSTRUMENT: &str = "triangle";
+/// The ID of the track that holds the events' earcons.
+pub const EVENTS_TRACK: &str = "monitor-events";
 /// The one soundscape this build has.
 pub const DEFAULT_SOUNDSCAPE: &str = "default";
 /// Brightness above which the bed counts as bright for the comfort report (SDR-39, INFER).
@@ -67,6 +75,10 @@ pub struct MonitorEvent {
     /// The event's first row, which its earcon carries. It links the earcon to the
     /// insight's marker, whose label is the text equivalent (A11Y-08, A11Y-24).
     pub src: Option<RowRef>,
+    /// What happened: the annotation's label, such as `outlier`.
+    pub label: String,
+    /// The data track whose series it is about, when the detector read one.
+    pub track: Option<TrackId>,
 }
 
 impl MonitorEvent {
@@ -78,6 +90,8 @@ impl MonitorEvent {
             salience,
             alarm,
             src: None,
+            label: String::new(),
+            track: None,
         }
     }
 
@@ -85,6 +99,14 @@ impl MonitorEvent {
     #[must_use]
     pub const fn at_row(mut self, row: RowRef) -> Self {
         self.src = Some(row);
+        self
+    }
+
+    /// The same event, named `label` and about the series of `track`.
+    #[must_use]
+    pub fn about(mut self, label: impl Into<String>, track: Option<TrackId>) -> Self {
+        self.label = label.into();
+        self.track = track;
         self
     }
 }
@@ -167,7 +189,7 @@ pub fn soundscape(engine: &EngineId, duration: Seconds, events: &[MonitorEvent])
         ))];
     }
     let mut earcons = ScoreTrack::new(
-        TrackId::new("monitor-events"),
+        TrackId::new(EVENTS_TRACK),
         TrackRole::Earcon,
         engine.clone(),
         InstrumentRef("sine".to_owned()),
@@ -254,12 +276,68 @@ pub fn events(
             let salience = configured.unwrap_or(Salience::Low);
             let range = annotation.range;
             Some(
-                MonitorEvent::new(t, salience, configured == Some(Salience::High)).at_row(RowRef {
-                    table: range.table,
-                    generation: range.generation,
-                    row: range.start,
-                }),
+                MonitorEvent::new(t, salience, configured == Some(Salience::High))
+                    .at_row(RowRef {
+                        table: range.table,
+                        generation: range.generation,
+                        row: range.start,
+                    })
+                    .about(annotation.label.clone(), annotation.track.clone()),
             )
+        })
+        .collect()
+}
+
+/// The alarms `spec` configures (`playback.monitor.alarms`), as [`events`] takes them.
+#[must_use]
+pub fn configured_alarms(spec: &Spec) -> Vec<(Detector, Salience)> {
+    spec.playback
+        .iter()
+        .filter_map(|playback| playback.monitor.as_ref())
+        .flat_map(|monitor| &monitor.alarms)
+        .map(|alarm| (alarm.detector, alarm.salience))
+        .collect()
+}
+
+/// Takes the `E-STREAM` earcons of the `excluded` series out of `score`, a playback copy of
+/// the Score that `events` are of (RFC-0009 §3, C05-T14). A configured `E-ALARM` stays.
+///
+/// Every event of a row plays at the same time with the same earcon, so taking out one
+/// earcon of its row for each excluded event leaves exactly the other series' ones.
+pub fn mute_series(score: &mut Score, events: &[MonitorEvent], excluded: &BTreeSet<TrackId>) {
+    let Some(track) = score
+        .tracks
+        .iter_mut()
+        .find(|track| track.id.as_str() == EVENTS_TRACK)
+    else {
+        return;
+    };
+    let muted = events
+        .iter()
+        .filter(|event| !event.alarm && event.track.as_ref().is_some_and(|t| excluded.contains(t)));
+    for event in muted {
+        let earcon = track.events.iter().position(|earcon| {
+            matches!(earcon, ScoreEvent::Earcon(earcon)
+                if earcon.kind == EarconKind::Stream && earcon.src == event.src)
+        });
+        if let Some(earcon) = earcon {
+            track.events.remove(earcon);
+        }
+    }
+}
+
+/// The text of each `E-ALARM` in `events` (A11Y-08, A11Y-24), in time order: its time, what
+/// happened and in which series, such as `2.000 s: outlier, humidity`. The series is always
+/// named, because an alarm sounds even when its series is taken out of playback.
+#[must_use]
+pub fn alarm_log(events: &[MonitorEvent]) -> Vec<String> {
+    let mut alarms: Vec<&MonitorEvent> = events.iter().filter(|event| event.alarm).collect();
+    alarms.sort_by(|a, b| a.t.0.total_cmp(&b.t.0));
+    alarms
+        .into_iter()
+        .map(|event| match &event.track {
+            Some(track) => format!("{:.3} s: {}, {track}", event.t.0, event.label),
+            None => format!("{:.3} s: {}", event.t.0, event.label),
         })
         .collect()
 }
@@ -291,17 +369,12 @@ impl<D: Borrow<DataBundle>> ContextProvider<D> for MonitorContext {
         if score.header.mode != Mode::Monitoring {
             return Ok(Vec::new());
         }
-        let spec: sonarithm_spec::Spec = spec.parse()?;
-        let monitor = spec.playback.and_then(|p| p.monitor);
-        let (soundscape_name, alarms) = monitor.map_or((None, Vec::new()), |m| {
-            (
-                m.soundscape,
-                m.alarms
-                    .into_iter()
-                    .map(|alarm| (alarm.detector, alarm.salience))
-                    .collect(),
-            )
-        });
+        let spec: Spec = spec.parse()?;
+        let alarms = configured_alarms(&spec);
+        let soundscape_name = spec
+            .playback
+            .and_then(|playback| playback.monitor)
+            .and_then(|monitor| monitor.soundscape);
         if let Some(name) = soundscape_name.filter(|n| n != DEFAULT_SOUNDSCAPE) {
             cx.report(Diagnostic::new(
                 &codes::SOUNDSCAPE_UNAVAILABLE,

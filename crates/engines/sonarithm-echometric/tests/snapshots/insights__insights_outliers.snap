@@ -26,7 +26,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 12,
         "table": 0
       },
-      "t": 3.0
+      "t": 3.0,
+      "track": "humidity"
     }
   ]
 }

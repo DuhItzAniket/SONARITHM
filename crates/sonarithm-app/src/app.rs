@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use sonarithm::{Compiled, DataBundle, Datasets, Normalization, RenderOptions, Sonarithm, Spec};
 use sonarithm_audaxis::announce::{Announcement, Composer};
-use sonarithm_core::TableId;
 use sonarithm_core::nav::{NavKind, NavNodeId, NavTree};
+use sonarithm_core::{TableId, TrackId};
 use sonarithm_data::{BundleId, ReadOptions, Table, TileCache, read_file};
 use sonarithm_i18n::Localizer;
 use sonarithm_speech::WordsPerMinute;
@@ -545,10 +545,19 @@ impl App {
         let session = self.next_live;
         self.next_live += 1;
         let feed = self.transport.feed(session);
-        self.transport.live(Some(session))?;
+        let state = self.transport.live(Some(session))?;
+        // The explorer's filters apply to live windows too (B03-T09): the series they took
+        // out before monitoring started stay out of every window. They cannot change while
+        // it runs, so the worker gets the tracks the transport reports as left out.
+        let excluded = state
+            .excluded_tracks
+            .iter()
+            .map(|id| TrackId::new(id.as_str()))
+            .collect();
         let worker = crate::live::LiveWorker::spawn(
             self.snr.clone(),
             plan,
+            excluded,
             self.open_datasets(),
             reader,
             feed,

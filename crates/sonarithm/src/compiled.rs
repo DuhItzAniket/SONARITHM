@@ -4,13 +4,14 @@
 //! A compiled spec: the Score, its diagnostics, a summary for `inspect`, and a
 //! deterministic text description.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 
 use serde::Serialize;
 use sonarithm_core::score::review::ReviewOptions;
 use sonarithm_core::score::{Mode, ScoreEvent, ScoreTrack, TrackRole};
-use sonarithm_core::{Cents, Diagnostics, Score, Severity};
+use sonarithm_core::{Cents, Diagnostics, Score, Severity, TrackId};
+use sonarithm_sonotrace::monitor;
 use sonarithm_spec::track::ChannelName;
 
 use crate::error::Error;
@@ -70,6 +71,57 @@ impl Compiled {
     #[must_use]
     pub fn annotations(&self) -> &[sonarithm_core::engine::Annotation] {
         &self.inner.annotations
+    }
+
+    /// A copy of the Score for playback without the `excluded` data tracks: the series a
+    /// listener took out (ADR-0017 "Filters and playback"; RFC-0009 §3, C05-T14; A11Y-24).
+    ///
+    /// Their insight markers and insight cues go with them: the cues are built again from
+    /// the markers that remain, by the function the compile uses. In a Monitoring Score
+    /// their `E-STREAM` earcons go too; a configured `E-ALARM` still sounds, and
+    /// [`Compiled::alarm_log`] names its series. The header and every other track are the
+    /// Score's own. With nothing excluded the copy is the Score, byte for byte.
+    #[must_use]
+    pub fn playback_score(&self, excluded: &BTreeSet<TrackId>) -> Score {
+        let mut score = self.inner.score.clone();
+        if excluded.is_empty() {
+            return score;
+        }
+        score.tracks.retain(|track| !excluded.contains(&track.id));
+        score.markers.retain(|marker| {
+            marker
+                .track
+                .as_ref()
+                .is_none_or(|track| !excluded.contains(track))
+        });
+        // Before the cues: they leave out what the soundscape still sounds.
+        monitor::mute_series(&mut score, &self.monitor_events(), excluded);
+        sonarithm_echometric::insights::recue(&mut score);
+        score
+    }
+
+    /// The text of each configured alarm that sounds in a Monitoring Score, in time order,
+    /// such as `2.000 s: outlier, humidity` (A11Y-08, A11Y-24). It names the series, because
+    /// an alarm sounds even when its series is left out of playback (RFC-0009 §3).
+    #[must_use]
+    pub fn alarm_log(&self) -> Vec<String> {
+        monitor::alarm_log(&self.monitor_events())
+    }
+
+    /// The events the monitoring soundscape sounds: none in a Score without one.
+    fn monitor_events(&self) -> Vec<monitor::MonitorEvent> {
+        let score = &self.inner.score;
+        let sounded = score
+            .tracks
+            .iter()
+            .any(|track| track.id.as_str() == monitor::EVENTS_TRACK);
+        if !sounded {
+            return Vec::new();
+        }
+        let alarms = serde_json::from_str::<sonarithm_spec::Spec>(&self.inner.canonical_spec)
+            .map(|spec| monitor::configured_alarms(&spec))
+            .unwrap_or_default();
+        monitor::events(score, &self.inner.annotations, &alarms)
     }
 
     /// The Score, consumed.

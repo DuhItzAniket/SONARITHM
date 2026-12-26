@@ -423,17 +423,13 @@ impl App {
         }
     }
 
-    /// The Score the transport plays: the compiled Score with the excluded series' tracks
-    /// removed, and nothing else changed (the header, the markers and every other track are
-    /// the compiled Score's own), so it is still the compiler's Score IR (ADR-0005).
+    /// The Score the transport plays: the compiled Score without the excluded series' tracks,
+    /// markers and insight cues ([`sonarithm::Compiled::playback_score`]); the header and
+    /// every other track are the compiled Score's own, so it is still the compiler's Score
+    /// IR (ADR-0005).
     pub(super) fn playback_score(&self) -> Option<Arc<Score>> {
         let compiled = self.compiled.as_ref()?;
-        let mut score = compiled.score().clone();
-        let dropped = self.excluded_tracks();
-        if !dropped.is_empty() {
-            score.tracks.retain(|track| !dropped.contains(&track.id));
-        }
-        Some(Arc::new(score))
+        Some(Arc::new(compiled.playback_score(&self.excluded_tracks())))
     }
 
     /// The track of the explorer's series, read before a compile replaces the tree.
@@ -599,9 +595,12 @@ fn interval_unit(unit: Option<&str>, ucum: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
     use std::sync::Arc;
+    use std::time::{Duration, Instant};
 
-    use serde_json::json;
+    use serde_json::{Value, json};
+    use sonarithm_core::{Score, ScoreEvent, TrackId};
 
     use crate::testing::TempDir;
     use crate::{App, AppConfig, AudioOutput, CollectingSink};
@@ -678,7 +677,10 @@ mod tests {
             assert_eq!(bytes(playing), bytes(compiled), "track {}", compiled.id);
         }
         assert_eq!(bytes(&playing.header), bytes(&canonical.header));
-        assert_eq!(bytes(&playing.markers), bytes(&canonical.markers));
+        assert_eq!(
+            playing.markers, canonical.markers,
+            "no insights in this spec"
+        );
         // The compiled Score, which exports render, keeps every track.
         assert_eq!(
             app.compiled
@@ -694,6 +696,152 @@ mod tests {
             .dispatch_json(&json!({ "command": "transport_state" }).to_string())
             .unwrap();
         assert_eq!(transport["excludedTracks"], json!([gone[0]]));
+    }
+
+    /// 40 rows of the levels `temp`, with an outlier at row 10, and `rain`, at row 20.
+    fn rows() -> impl Iterator<Item = (u32, u32, u32)> {
+        let level = |day: u32, spike: u32| if day == spike { 1_000 } else { day % 3 };
+        (0..40).map(move |day| (day, level(day, 10), level(day, 20)))
+    }
+
+    /// A spec of both series and their outliers, from `source`.
+    fn outliers_spec(source: &Value) -> Value {
+        json!({ "command": "spec_set", "args": { "text": json!({
+            "specVersion": "0.1",
+            "data": { "source": source },
+            "substrate": { "time": { "field": "day", "pace": { "pointsPerSecond": 20 } } },
+            "tracks": [
+                { "id": "temp", "mark": "tone", "channels": { "pitch": { "field": "temp" } } },
+                { "id": "rain", "mark": "tone", "channels": { "pitch": { "field": "rain" } } }
+            ],
+            "analysis": { "detect": ["outliers"] }
+        }).to_string() } })
+    }
+
+    fn send(app: &mut App, request: &Value) -> Value {
+        app.dispatch_json(&request.to_string()).unwrap()
+    }
+
+    /// Enter on the explorer's filter: whether its series is now included.
+    fn toggle(app: &mut App) -> bool {
+        let request = json!({ "command": "nav_move", "args": { "verb": { "verb": "activate" } } });
+        send(app, &request)["included"].as_bool().unwrap()
+    }
+
+    /// An app with both series compiled and the explorer on the first filter, of `temp`.
+    fn on_the_first_filter(dir: &TempDir) -> App {
+        let config = AppConfig::new(dir.path().join("config")).with_audio(AudioOutput::null());
+        let mut app = App::new(config, Arc::new(CollectingSink::new())).unwrap();
+        let lines: Vec<String> = rows()
+            .map(|(day, temp, rain)| format!("{day},{temp},{rain}"))
+            .collect();
+        let csv = dir.path().join("w.csv");
+        std::fs::write(&csv, format!("day,temp,rain\n{}\n", lines.join("\n"))).unwrap();
+        for request in [
+            json!({ "command": "dataset_open", "args": { "path": csv } }),
+            outliers_spec(&json!({ "kind": "dataset", "id": "d1" })),
+            json!({ "command": "compile" }),
+            json!({ "command": "nav_move", "args": { "verb": { "verb": "landmark", "landmark": "filters" } } }),
+            json!({ "command": "nav_move", "args": { "verb": { "verb": "into" } } }),
+        ] {
+            send(&mut app, &request);
+        }
+        app
+    }
+
+    /// The rows of the insight cues of `score`, and the tracks its markers name.
+    fn insights(score: &Score) -> (Vec<u64>, Vec<&str>) {
+        let rows = score
+            .tracks
+            .iter()
+            .filter(|track| track.id.as_str() == "echometric.insights")
+            .flat_map(|track| &track.events)
+            .filter_map(|event| match event {
+                ScoreEvent::Earcon(earcon) => earcon.src.map(|src| src.row),
+                _ => None,
+            })
+            .collect();
+        let tracks = score
+            .markers
+            .iter()
+            .filter_map(|marker| marker.track.as_ref().map(TrackId::as_str))
+            .collect();
+        (rows, tracks)
+    }
+
+    /// A11Y-24, RFC-0009 §3 (C05-T14): a filter takes the series' insight cues and markers
+    /// out of playback, and the same filter again gives back the compiled Score, byte for
+    /// byte.
+    #[test]
+    fn a11y_24_toggling_a_filter_twice_gives_back_the_compiled_score() {
+        let dir = TempDir::new("nav-insight-cues");
+        let mut app = on_the_first_filter(&dir);
+        let canonical = app.compiled.as_ref().unwrap().score().clone();
+        assert_eq!(insights(&canonical), (vec![10, 20], vec!["temp", "rain"]));
+
+        assert!(!toggle(&mut app));
+        let playing = app.transport.loaded().unwrap();
+        assert_eq!(insights(&playing), (vec![20], vec!["rain"]));
+
+        assert!(toggle(&mut app));
+        assert_eq!(
+            bytes(app.transport.loaded().unwrap().as_ref()),
+            bytes(&canonical)
+        );
+    }
+
+    /// B03-T09, C05-T14: a series taken out before monitoring started is out of every live
+    /// window: its track, its markers and its insight cues.
+    #[test]
+    fn a11y_24_a_live_window_leaves_out_the_excluded_series_insights() {
+        let dir = TempDir::new("nav-live-insights");
+        let mut app = on_the_first_filter(&dir);
+        assert!(!toggle(&mut app));
+
+        let file = dir.path().join("live.ndjson");
+        std::fs::write(&file, "").unwrap();
+        let offer =
+            json!({ "command": "stream_offer", "args": { "transport": "tail", "path": file } });
+        let token = send(&mut app, &offer)["token"].clone();
+        for request in [
+            json!({ "command": "stream_connect", "args": { "token": token } }),
+            outliers_spec(&json!({ "kind": "stream", "transport": "tail", "path": file })),
+            json!({ "command": "live_start", "args": { "stream": "s1" } }),
+        ] {
+            send(&mut app, &request);
+        }
+        // Rows keep coming, the same 40 values with later days, until a window has them.
+        let compiled = app.compiled.as_ref().unwrap().score().header.spec_hash;
+        let mut out = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
+        let start = Instant::now();
+        let window = (0_u32..)
+            .find_map(|round| {
+                assert!(start.elapsed() < Duration::from_secs(10), "no live window");
+                for (day, temp, rain) in rows() {
+                    let row = json!({ "day": round * 40 + day, "temp": temp, "rain": rain });
+                    writeln!(out, "{row}").unwrap();
+                }
+                std::thread::sleep(Duration::from_millis(50));
+                let score = app.transport.loaded().unwrap();
+                (score.header.spec_hash != compiled && !score.markers.is_empty()).then_some(score)
+            })
+            .unwrap();
+        let (cues, tracks) = insights(&window);
+        assert!(
+            !cues.is_empty() && cues.iter().all(|row| row % 40 == 20),
+            "{cues:?}"
+        );
+        assert!(tracks.iter().all(|track| *track == "rain"), "{tracks:?}");
+        assert!(
+            window
+                .tracks
+                .iter()
+                .all(|track| track.id.as_str() != "temp")
+        );
+        send(&mut app, &json!({ "command": "live_stop" }));
     }
 
     /// Serialized bytes, for a bit-for-bit comparison (`serde_json` writes every `f64` so that

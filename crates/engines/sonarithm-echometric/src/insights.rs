@@ -18,6 +18,11 @@
 //! That is read from the Score's own earcons, never assumed from the mode, so an insight
 //! the soundscape does not sound keeps its landmark.
 //!
+//! **Playback without a series** (RFC-0009 §3, C05-T14). When a listener takes a series out,
+//! the host drops its markers and [`recue`] builds this track's events again from the ones
+//! that remain, with the function the compile uses. A merged cue then stands for the
+//! insights left in it, from the first one's time.
+//!
 //! **Defaults and evidence.** One earcon for every insight type, and the 150 ms merge
 //! window, follow RFC-0009 §3 and RFC-0007 §2 amendment 1 (ED-02). Both are proposals
 //! without study evidence (INFER), experimental until the listening check (HP-21).
@@ -170,6 +175,58 @@ pub fn cue_log(cues: &[Cue]) -> Vec<String> {
         .collect()
 }
 
+/// The events of the cue track for `score`'s insight markers, delivered as `delivery`.
+fn cue_events(score: &Score, delivery: Delivery) -> Vec<ScoreEvent> {
+    let found = match delivery {
+        Delivery::Earcon => landmark_cues(score),
+        Delivery::Speech => cues(score),
+    };
+    found
+        .into_iter()
+        .map(|cue| {
+            // The first insight's row; `cue_log` names them all.
+            let src = cue.rows.first().copied();
+            match delivery {
+                Delivery::Earcon => {
+                    let mut earcon = Earcon::new(cue.t, EarconKind::Landmark);
+                    earcon.src = src;
+                    ScoreEvent::Earcon(earcon)
+                }
+                Delivery::Speech => {
+                    let mut speech = Speech::new(cue.t, cue.labels.join(", "));
+                    speech.src = src;
+                    ScoreEvent::Speech(speech)
+                }
+            }
+        })
+        .collect()
+}
+
+/// Builds the cue track's events again from the markers `score` has now, as the compile
+/// does, and drops the track when none is left (RFC-0009 §3, C05-T14). For a playback copy
+/// whose markers of an excluded series are gone; a Score without the track, such as one
+/// whose spec has `"cue": "none"`, stays without it.
+pub fn recue(score: &mut Score) {
+    let Some(index) = score
+        .tracks
+        .iter()
+        .position(|track| track.id.as_str() == INSIGHT_TRACK)
+    else {
+        return;
+    };
+    let delivery = if score.tracks[index].role == TrackRole::Speech {
+        Delivery::Speech
+    } else {
+        Delivery::Earcon
+    };
+    let events = cue_events(score, delivery);
+    if events.is_empty() {
+        score.tracks.remove(index);
+    } else {
+        score.tracks[index].events = events;
+    }
+}
+
 /// The `echometric.insights` context provider.
 pub(crate) struct InsightCues;
 
@@ -186,11 +243,8 @@ impl ContextProvider<DataBundle> for InsightCues {
         let Some(delivery) = delivery(&spec) else {
             return Ok(Vec::new());
         };
-        let found = match delivery {
-            Delivery::Earcon => landmark_cues(score),
-            Delivery::Speech => cues(score),
-        };
-        if found.is_empty() {
+        let events = cue_events(score, delivery);
+        if events.is_empty() {
             return Ok(Vec::new());
         }
         let (role, instrument) = match delivery {
@@ -203,22 +257,7 @@ impl ContextProvider<DataBundle> for InsightCues {
             ENGINE,
             InstrumentRef(instrument.to_owned()),
         );
-        for cue in found {
-            let event = match delivery {
-                Delivery::Earcon => {
-                    let mut earcon = Earcon::new(cue.t, EarconKind::Landmark);
-                    // The first insight's row; `cue_log` names them all.
-                    earcon.src = cue.rows.first().copied();
-                    ScoreEvent::Earcon(earcon)
-                }
-                Delivery::Speech => {
-                    let mut speech = Speech::new(cue.t, cue.labels.join(", "));
-                    speech.src = cue.rows.first().copied();
-                    ScoreEvent::Speech(speech)
-                }
-            };
-            track.events.push(event);
-        }
+        track.events = events;
         Ok(vec![track])
     }
 }
@@ -263,6 +302,80 @@ mod tests {
             cue_log(&found),
             ["1.000 s: maximum, change point", "2.000 s: outlier"]
         );
+    }
+
+    /// RFC-0009 §3, second amendment 2026-12-26 (C05-T14): series A has a maximum at 1.00 s
+    /// and series B an outlier at 1.10 s, which share a cue. Without a series, the cue plays
+    /// at the first insight left and names only what is left. An insight of no series stays.
+    #[test]
+    fn a11y_24_a_merged_cue_keeps_the_insights_of_the_series_left() {
+        /// What is excluded, then each cue's time, text and the insight whose row it carries.
+        type Case = (&'static [&'static str], &'static [(f64, &'static str, u64)]);
+
+        let compiled = |role| {
+            let mut score = score(&[(1.0, "maximum"), (1.1, "outlier"), (3.0, "period")]);
+            for (marker, track) in score.markers.iter_mut().zip(["a", "b"]) {
+                marker.track = Some(TrackId::new(track));
+            }
+            let mut track = ScoreTrack::new(
+                TrackId::new(INSIGHT_TRACK),
+                role,
+                ENGINE,
+                InstrumentRef("sine".to_owned()),
+            );
+            let delivery = match role {
+                TrackRole::Speech => Delivery::Speech,
+                _ => Delivery::Earcon,
+            };
+            track.events = cue_events(&score, delivery);
+            score.tracks.push(track);
+            score
+        };
+        let cases: [Case; 4] = [
+            (&[], &[(1.0, "maximum, outlier", 0), (3.0, "period", 2)]),
+            (&["b"], &[(1.0, "maximum", 0), (3.0, "period", 2)]),
+            (&["a"], &[(1.1, "outlier", 1), (3.0, "period", 2)]),
+            (&["a", "b"], &[(3.0, "period", 2)]),
+        ];
+        for role in [TrackRole::Earcon, TrackRole::Speech] {
+            for (excluded, expected) in cases {
+                let mut score = compiled(role);
+                score.markers.retain(|marker| {
+                    let track = marker.track.as_ref().map(TrackId::as_str);
+                    track.is_none_or(|track| !excluded.contains(&track))
+                });
+                recue(&mut score);
+                let log: Vec<String> = expected
+                    .iter()
+                    .map(|(t, text, _)| format!("{t:.3} s: {text}"))
+                    .collect();
+                assert_eq!(cue_log(&cues(&score)), log, "without {excluded:?}");
+                let events = &score.tracks[0].events;
+                assert_eq!(events.len(), expected.len());
+                for (event, &(t, text, index)) in events.iter().zip(expected) {
+                    let (at, src) = match event {
+                        ScoreEvent::Earcon(earcon) => (earcon.t, earcon.src),
+                        ScoreEvent::Speech(speech) => {
+                            assert_eq!(speech.text, text);
+                            (speech.t, speech.src)
+                        }
+                        other => unreachable!("a cue: {other:?}"),
+                    };
+                    assert_eq!(at, Seconds(t));
+                    assert_eq!(src.map(|src| src.row), Some(index * 10));
+                }
+            }
+            // Nothing left: no track.
+            let mut score = compiled(role);
+            score.markers.clear();
+            recue(&mut score);
+            assert_eq!(score.tracks, Vec::new());
+            // A Score without the track stays without it.
+            let mut quiet = compiled(role);
+            quiet.tracks.clear();
+            recue(&mut quiet);
+            assert_eq!(quiet.tracks, Vec::new());
+        }
     }
 
     /// A soundscape's earcon of `kind` for the insight `index` of [`score`].
