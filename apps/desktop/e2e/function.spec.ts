@@ -5,7 +5,7 @@
 // with live expression checks, the critical-point list on Rust's one cursor (A11Y-10,
 // A11Y-24) and the audification calculator, whose all-inaudible readout is "will not
 // compile" (SDR-31). Keyboard only; axe on every state.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
@@ -99,6 +99,17 @@ test("c03_t08b_the_expression_is_checked_after_a_pause_and_marks_where_it_stops"
   );
 });
 
+/** What a screen reader reads again by itself when it changes on the focused field (F-238). */
+const readAgain = (control: Locator) =>
+  control.evaluate((field) => ({
+    invalid: field.getAttribute("aria-invalid"),
+    description: (field.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ")
+      .trim(),
+  }));
+
 test("b03_t09_with_speech_off_typing_an_expression_changes_nothing_a_screen_reader_reads", async ({
   page,
 }) => {
@@ -108,16 +119,7 @@ test("b03_t09_with_speech_off_typing_an_expression_changes_nothing_a_screen_read
     page.locator('[data-announcer] [aria-live="polite"]'),
   ).toHaveText("Speech off");
   await newFunction(page);
-  // What a screen reader reads again by itself when it changes on the focused field (F-238).
-  const read = () =>
-    expression(page).evaluate((field) => ({
-      invalid: field.getAttribute("aria-invalid"),
-      description: (field.getAttribute("aria-describedby") ?? "")
-        .split(" ")
-        .map((id) => document.getElementById(id)?.textContent ?? "")
-        .join(" ")
-        .trim(),
-    }));
+  const read = () => readAgain(expression(page));
   const before = await read();
   expect(before.description).not.toBe("");
   await page.keyboard.type("x^2 +");
@@ -126,18 +128,86 @@ test("b03_t09_with_speech_off_typing_an_expression_changes_nothing_a_screen_read
     "The expression does not read here (at character 6).",
   );
   expect(await read()).toEqual(before);
-  // Open refuses it: that is said, and only now is the field marked, with the reason.
+  // Open refuses it, and that is said.
   await page.keyboard.press("Enter");
   await expect(
     page.locator('[data-announcer] [aria-live="polite"]'),
   ).toHaveText(/The expression does not read here \(at character 6\)\.$/);
+  // The focused field stays as it is, or the reason would come twice (F-294). It is marked
+  // and described for someone who comes back to it.
+  expect(await read()).toEqual(before);
+  await page.keyboard.press("Tab");
   await expect(expression(page)).toHaveAttribute("aria-invalid", "true");
   await expect(expression(page)).toHaveAccessibleDescription(
     /The expression does not read here \(at character 6\)\./,
   );
+  await page.keyboard.press("Shift+Tab");
+  await expect(expression(page)).toBeFocused();
+  await page.keyboard.press("End");
   await page.keyboard.type(" 1");
   await expect(dialog(page)).toContainText("Reads as: x^2 + 1");
   expect(await read()).toEqual(before);
+});
+
+test("f_294_a_reason_is_there_after_the_dialog_was_closed_on_it", async ({
+  page,
+}) => {
+  await page.getByRole("application", { name: /^Chart explorer/ }).focus();
+  await page.keyboard.press("t");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText("Speech off");
+  await newFunction(page);
+  await page.keyboard.type("x^2 +");
+  await expect(dialog(page)).toContainText("The expression does not read here");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await newFunction(page);
+  await expect(expression(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(expression(page)).toHaveAccessibleDescription(
+    /The expression does not read here/,
+  );
+});
+
+test("f_294_enter_before_the_check_says_the_reason_by_one_route", async ({
+  page,
+}) => {
+  await newFunction(page);
+  const before = await readAgain(expression(page));
+  // At once: the check of what was typed waits for a pause.
+  await page.keyboard.type("x^2 +");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText(/The expression does not read here \(at character 6\)\.$/);
+  await expect(dialog(page)).toContainText("The expression does not read here");
+  await expect(dialog(page).getByRole("alert")).toHaveCount(0);
+  expect(await readAgain(expression(page))).toEqual(before);
+  await page.keyboard.press("Tab");
+  await expect(expression(page)).toHaveAccessibleDescription(
+    /The expression does not read here/,
+  );
+});
+
+test("f_294_with_two_numbers_missing_the_focused_one_keeps_its_own_reason", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await page.keyboard.type("x^2");
+  await expect(expression(page)).toHaveAccessibleDescription("Reads as: x^2");
+  for (const name of ["From x", "To x"]) {
+    await dialog(page).getByRole("textbox", { name }).focus();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+  }
+  await page.keyboard.press("Enter");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText("Enter a number for From x.");
+  await expect(
+    dialog(page).getByRole("textbox", { name: "To x" }),
+  ).toHaveAccessibleDescription(/Enter a number for To x\./);
 });
 
 test("c03_t08b_an_error_with_no_place_names_no_character", async ({ page }) => {
@@ -170,10 +240,19 @@ test("c03_t08b_an_empty_number_field_is_refused_in_words", async ({ page }) => {
   await from.focus();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Backspace");
+  const before = await readAgain(from);
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toBeVisible();
+  // Said once: beside the field while it has the focus, its description after that (F-294).
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText("Enter a number for From x.");
+  await expect(dialog(page)).toContainText("Enter a number for From x.");
+  expect(await readAgain(from)).toEqual(before);
+  await expression(page).focus();
   await expect(from).toHaveAttribute("aria-invalid", "true");
   await expect(from).toHaveAccessibleDescription(/Enter a number for From x\./);
+  await from.focus();
   expect(
     (await (await host(page)).evaluate((mock) => mock.commands())).filter(
       (command) => command === "function_open",

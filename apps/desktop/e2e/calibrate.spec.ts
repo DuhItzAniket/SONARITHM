@@ -197,8 +197,25 @@ test("c02_t10_ticks_out_of_order_are_said_and_reading_waits_for_two_anchors", as
   // A deleted anchor is said, and the axis is checked again. The focus goes to the next
   // anchor's Delete, else the previous one's, else Add anchor (the #517 review).
   await dialog.getByRole("button", { name: "Delete y2" }).focus();
+  // The check it changes answers late; it does not say the deletion once more (F-294).
+  await page.evaluate(() => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        hold(command: string): void;
+      }
+    ).hold("chart_calibration_check");
+  });
   await page.keyboard.press("Enter");
-  await expect(polite(page)).toContainText("y2 deleted.");
+  await expect(polite(page)).toHaveText("y2 deleted.");
+  await page.evaluate(() => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        release(command: string): void;
+      }
+    ).release("chart_calibration_check");
+  });
+  await expect(polite(page)).toContainText("y axis");
+  await expect(polite(page)).not.toContainText("deleted");
   await expect(dialog.getByRole("button", { name: "Delete y2" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(dialog.getByRole("button", { name: "Delete y1" })).toBeFocused();

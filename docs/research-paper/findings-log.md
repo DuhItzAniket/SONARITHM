@@ -2003,6 +2003,20 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
 
+### F-294 · While a dialog, a menu or a list was open, the announcer spoke into a part of the page that no screen reader could reach
+
+- **Date:** 2026-12-27 · **Phase:** B03-T04, B02 · **Type:** accessibility · **Status:** resolved in the UI. **No screen reader was tried, before or after the fix**
+- **Statement:** React Aria makes everything outside an open dialog, menu or list `inert`, and what is inert is not in the accessibility tree. The announcer's two live regions are outside. So on the live-region route, which is the default, nothing it said while something was open was given to a screen reader: the palette's "3 commands", an export's start, result and failure, the anchors and checks of a chart image, the message in the setup of Listen live that data has come, and a refused Open in New function. The app core's own announcements, errors among them, were lost the same way. Alerts inside a dialog were not affected, nor was the native route.
+- **Checked:** in Chromium, with the palette open: the region held "3 commands" and was inert, and the browser's accessibility tree did not have the text. With the fix it is there.
+- **Why the tests passed:** they read the region's text in the page, which was right. A text in the page is not a text in the accessibility tree.
+- **The fix:** the regions carry `data-live-announcer="true"`, which React Aria leaves out when it hides the rest, as it does for its own announcer.
+- **What now would come twice:** every dialog was read through for it. Two were found. (a) New function: when Open refused what the focused field held, the announcer said the reason and the field's description changed to the same words, which NVDA reads again by itself (F-238). The reason is now shown beside the field while it has the focus, and marks and describes the field once the focus has left it. Enter pressed before the check of the last typing now asks for that check first; it gave an alert and then the description. (b) A chart image: "x1 added." was said again at the start of the checks it changed, when those came later than the 50 ms the announcer collects for. The checks now come without it.
+- **What stays, to be heard with a screen reader:** (1) the palette's count comes together with the active result's name. (2) The braille switch in Preferences: the switch says "on", and the app core says "Braille on". (3) "Choose what to hear" that fails while a live stream is heard: its alert says that the stream is no longer heard, and the app core says that listening has stopped. (4) A first sound that fails is undone, and the app core says the mode each time it changes: "Analysis mode." and back, beside an alert that says nothing was changed. The same undo after a failed "Listen live" says a mode whose change to monitoring was not said. (5) What the app core says about a live stream is now also heard while a dialog is open, politely.
+- **Evidence:** `apps/desktop/e2e/announcer.spec.ts` (`a11y_17_an_announcement_is_not_hidden_behind_an_open_*`), which fails without the fix; `function.spec.ts` (`c03_t08b_an_empty_number_field_is_refused_in_words`, `b03_t09_with_speech_off_typing_an_expression_changes_nothing_a_screen_reader_reads`, `f_294_*`); `calibrate.spec.ts`; react-aria 3.53.1, `ariaHideOutside`
+- **Evidence level / confidence:** EV-C / Strong that the text was not in Chromium's accessibility tree and now is; what a screen reader says is not known
+- **Affects:** 08 §4; A11Y-17, A11Y-24; B03-T04, B05-T05, C02-T10, C03-T08
+- **Papers:** none yet
+
 ### F-293 · The explorer answered a question with silence, and showed dates as day numbers
 
 - **Date:** 2026-12-26 · **Phase:** B03, B04 · **Type:** engineering (accessibility) · **Status:** resolved in the code; not yet checked in the built app
