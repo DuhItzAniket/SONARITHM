@@ -34,11 +34,17 @@ import { activeScopes } from "../commands/scopes.ts";
 import { useLocalizer } from "../i18n.ts";
 import { Preferences } from "../preferences/Preferences.tsx";
 import { ChartImageDialog } from "../calibrate/ChartImageDialog.tsx";
+import { LevelCommand, OutputLevel } from "../transport/OutputLevel.tsx";
 import { TransportBar } from "../transport/TransportBar.tsx";
 import { CursorReadout } from "../cursor/CursorReadout.tsx";
 import { BrailleField } from "../braille/BrailleField.tsx";
 import { Explorer } from "../explorer/Explorer.tsx";
-import { brailleOn, speechOn, visualOn } from "../explorer/effective.ts";
+import {
+  brailleOn,
+  sonificationOn,
+  speechOn,
+  visualOn,
+} from "../explorer/effective.ts";
 import { ExplorerCommands } from "../explorer/ExplorerCommands.tsx";
 import { FunctionCommands } from "../function/FunctionCommands.tsx";
 import { FunctionInspector } from "../function/FunctionInspector.tsx";
@@ -104,6 +110,7 @@ import { useProject } from "../project/useProject.ts";
 import { PointsView } from "../points/PointsView.tsx";
 import { SUMMARY_CODE } from "../points/model.ts";
 import { usePlayheadClock } from "../transport/playhead.ts";
+import { useLevelClock } from "../transport/useLevelClock.ts";
 import { useTransport } from "../transport/useTransport.ts";
 import styles from "./App.module.css";
 import { ChunkBoundary } from "./ChunkBoundary.tsx";
@@ -258,12 +265,15 @@ export function App({
   const [braille, setBraille] = useState(false);
   // Speech (T): text that a screen reader reads by itself follows it too (F-238).
   const [speech, setSpeech] = useState(true);
+  // Sonification (S): the level meter says when it is off.
+  const [sonification, setSonification] = useState(true);
   // The toggles as the app core has them, at the start and after each change. The UI's own
   // announcements follow speech (T) as the app core's do.
   const showEffective = useCallback(
     (settings: readonly EffectiveSetting[]) => {
       setVisual(visualOn(settings));
       setBraille(brailleOn(settings));
+      setSonification(sonificationOn(settings));
       const speaks = speechOn(settings);
       setSpeech(speaks);
       announcer.setSpeech(speaks);
@@ -699,6 +709,17 @@ export function App({
   });
   // Live streams (B06-T06): the connect dialog asks before anything opens (ADR-0012).
   const streams = useStreams(client, specText);
+  // The output level (F-239): what the Status region shows, and the answer when asked.
+  const heardStream = transportView.state?.liveStream ?? null;
+  const level = useLevelClock(client, {
+    status: transportView.status,
+    loaded: transportView.state?.loaded ?? false,
+    liveStream: heardStream,
+    liveWaiting: transportView.state?.liveWaiting ?? false,
+    quiet: streams.streams.some(({ id, quiet }) => id === heardStream && quiet),
+    sonification,
+    sound: heard,
+  });
   const [statusTab, setStatusTab] = useState<Key>("announcements");
   const liveNotices = useLiveNotice({ client, announcer, live: monitoring });
   const listening = useListening({
@@ -950,8 +971,14 @@ export function App({
         }
         status={
           <>
+            <div className={styles.statusLine}>
+              {/* It keeps its place without a spec, so the meter never moves. */}
+              <div className={styles.modeSlot}>
+                <ModeStatus className={styles.status ?? ""} />
+              </div>
+              <OutputLevel clock={level} />
+            </div>
             <CursorReadout cursor={cursor} />
-            <ModeStatus className={styles.status ?? ""} />
             <SettingsNoticeList
               notices={settingsNotices.shown}
               onDismiss={settingsNotices.dismiss}
@@ -1016,6 +1043,12 @@ export function App({
         onStepped={compileIfSilent}
       />
       <ModeCommands announcer={announcer} />
+      <LevelCommand
+        clock={level}
+        client={client}
+        device={transportView.state?.device ?? null}
+        announcer={announcer}
+      />
       <FunctionCommands
         client={client}
         announcer={announcer}
@@ -1140,6 +1173,9 @@ export function App({
         isOpen={preferencesOpen}
         onOpenChange={setPreferencesOpen}
         onKeysChange={reloadKeys}
+        onVolumeChange={() => {
+          level.volumeChanged(performance.now() / 1000);
+        }}
         onSaved={(settings) => {
           setAutoComplete(settings.editor.autoComplete);
           showTheme(settings.theme);

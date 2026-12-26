@@ -65,6 +65,7 @@ export function Preferences({
   onOpenChange,
   onKeysChange,
   onSaved,
+  onVolumeChange,
   braille = false,
   onEffective,
 }: {
@@ -75,6 +76,8 @@ export function Preferences({
   readonly onKeysChange?: () => void;
   /** Called with the settings after each save, for views that follow a setting. */
   readonly onSaved?: (settings: Settings) => void;
+  /** Called after the sonification volume was saved with another value. */
+  readonly onVolumeChange?: () => void;
   /** Whether braille output is on (the effective modality, as B sets it). */
   readonly braille?: boolean;
   /** Gets the effective settings after the braille switch changed them. */
@@ -154,10 +157,12 @@ export function Preferences({
   };
 
   const saveVolume = (volumeDb: number) => {
+    const before = settings?.audio.volumeDb;
     save(
       (current) => ({ ...current, audio: { ...current.audio, volumeDb } }),
       (saved) => {
         setVolume(saved.audio.volumeDb);
+        if (saved.audio.volumeDb !== before) onVolumeChange?.();
       },
     );
   };

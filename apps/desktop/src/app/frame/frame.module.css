@@ -86,6 +86,7 @@
 /* A long list, such as the notes of an ordinary spec, scrolls here: the workspace keeps most
    of the window. */
 .status {
+  container: status / inline-size;
   flex: none;
   min-block-size: 9rem;
   max-block-size: 40%;

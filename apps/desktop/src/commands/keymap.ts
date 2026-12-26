@@ -271,6 +271,13 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     macKeys: ["Meta+Period"],
   },
   {
+    // Keyboard §5.3 (F-239): from the palette; a default key waits for the keymap review.
+    id: "transport.level",
+    name: "command-transport-level",
+    scope: "global",
+    keys: [],
+  },
+  {
     id: "view.nextRegion",
     name: "command-view-next-region",
     scope: "global",
