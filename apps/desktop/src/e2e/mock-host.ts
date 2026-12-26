@@ -672,15 +672,19 @@ function viewTile(
   });
 }
 
-/**
- * `playhead_map` for the mock's one Score: every row of the dataset in turn over the whole
- * Score, or the path a test set. No rows when nothing is loaded or a stream is heard.
- */
+/** The dataset shown when a test gave the transport a Score without a compile (`loadScore`). */
+let loadedFor: string | null = null;
 let path: { readonly t: number[]; readonly x: number[] } | null = null;
-function playheadMap(): ArrayBuffer {
-  const total = dataset?.rows ?? 0;
-  const id = dataset?.id ?? "";
-  const heard = transport.loaded && !transport.live && total > 0;
+/**
+ * `playhead_map` for the mock's one Score: every row of its dataset in turn over the whole
+ * Score, or the path a test set. No rows for another dataset than the Score's, when nothing
+ * is loaded or when a stream is heard, and refused for one that is not open, as the app core
+ * answers.
+ */
+function playheadMap(id: string): ArrayBuffer {
+  const total = requireOpen(id).rows;
+  const plays = id === (score === null ? loadedFor : score.dataset);
+  const heard = plays && transport.loaded && !transport.live && total > 0;
   const { t, x } = heard
     ? (path ?? {
         t: [0, transport.durationS],
@@ -1695,7 +1699,10 @@ const host = createMockTransport(handlers, {
             request.args.range,
           )
         : new ArrayBuffer(0),
-    playhead_map: playheadMap,
+    playhead_map: (request) =>
+      request.command === "playhead_map"
+        ? playheadMap(request.args.dataset)
+        : new ArrayBuffer(0),
   },
 });
 
@@ -1816,9 +1823,11 @@ function emit(event: Event): void {
 Reflect.set(window, "__SONARITHM_MOCK__", {
   /**
    * Gives the transport a Score of `durationS` seconds, for tests of the transport alone.
-   * It compiles nothing, so there is still nothing to explore.
+   * It compiles nothing, so there is still nothing to explore. The plot's playhead takes it
+   * for a Score of the dataset opened last.
    */
   loadScore(durationS: number) {
+    loadedFor = dataset?.id ?? null;
     transport = { ...transport, loaded: true, durationS };
     sendClock();
   },
