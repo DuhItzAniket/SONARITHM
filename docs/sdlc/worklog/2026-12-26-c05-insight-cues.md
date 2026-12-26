@@ -25,7 +25,7 @@ Written before the builder was free, then built and tested on 2026-12-26 (*Batch
 | Workspace tests | 1,683 passed, 10 ignored |
 | Lints, rustdoc, doctests, dependency rules, licences, generated files | Pass, no diff |
 | MSRV, WebAssembly build, locked fuzz manifests | Pass; the fuzz targets were not built or run |
-| Golden audio | The 17 existing cases are identical at every block size; `insight-cues` is new |
+| Golden audio | The 16 existing cases are identical at every block size; `insight-cues` is new |
 | Replication | All 129 files match |
 | Allocation tests and the 60 s soak | No allocating or late callbacks; 2 underruns on the null device (reported, not gated) |
 | Desktop debug build, lints and tests | Pass (31 tests) |
@@ -58,5 +58,5 @@ Written before the builder was free, then built and tested on 2026-12-26 (*Batch
 - [ ] Listen to the golden case `insight-cues` (HP-21, owner or co-design partners).
 - [ ] F-264: measure `changepoints` on series with lone outliers, then propose a fix (ECHOMETRIC lane).
 - [x] Run the tests for F-262 and F-263 on the code before the fix (ECHOMETRIC lane). Both are confirmed at `dc94dfbc`: the soundscape had no events, a swap took the mix down by 17.2 dB, and the bed restarted. The fix for the level stays in the batch.
-- [ ] Hand sounding voices over in a plan swap, F-263's second half, on the branch `c05-f262-live-bed`: after this batch and before C05-T14 (approved by the coordinator, 2026-12-26). F-262's fix waits for it. If it misses v0.4.0, Monitoring ships without its soundscape, as the release notes now say.
+- [x] Hand sounding voices over in a plan swap, F-263's second half, then F-262's fix: [done on `c05-f262-live-bed`](2026-12-26-c05-live-voice-handover.md).
 - [ ] C05-T14, insight cues of excluded series: approved 2026-12-26 and written into RFC-0009 and ADR-0017. Implement it on its own branch after this batch, before v0.4.0.
