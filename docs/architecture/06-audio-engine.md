@@ -129,6 +129,15 @@ The contract has two halves (F-036):
 
 **Implemented in A05** (`sonarithm_render::Graph`, A05-T04). The score position is an anchor plus a count of device frames times the speed, so it never accumulates rounding. A seek, loop wrap or resume restarts the events still sounding at the target part-way through, with a 5 ms fade-in, while the outgoing voices fade out over 10 ms. The search for such events is bounded by the track's longest event and by a cap of 256 events per track. Pause and "stop all audio" fade out over 20 ms (sound-design §5). Glides update pitch, gain, pan and brightness every 32 frames of the voice's own clock, so the output is bit-identical for any block size.
 
+**A change of speed while voices sound (F-287, 2026-12-27).** The sounding voices of every track follow it at the start of the next block, so of several changes in one block only the last counts.
+
+- **What follows.** From the transport's position on, a glide goes along its curve and an audification reads its series at the new speed. Every voice ends at the score frame where one started at that speed would; the least length of two ramps still holds.
+- **What stays.** Phase, filter, envelope and level go on from where they are. Notes and glides keep their pitch.
+- **Too little time for the release.** The release starts at once and lasts as long as what is left, but never under 5 ms (SDR-22), so such a voice can end up to 5 ms late.
+- **What finishes as it is.** Voices in their release or fading out, live cues and live earcons.
+- **External voices** need nothing: the graph releases their notes on the transport's score position. Their own envelopes run in device time, as before.
+- **During a plan swap** the change also reaches the graph that fades out, so both stay in step.
+
 ## 6. Backends
 
 ```rust

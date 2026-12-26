@@ -2133,6 +2133,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** NFR-11; A11Y-10; ADR-0017 "Settings notices"
 - **Papers:** none
 
+### F-287 · A sound that was already playing did not follow a change of speed
+
+- **Date:** 2026-12-27 · **Phase:** C04 lane (affects A05, B06-T07) · **Type:** engineering (audio engine) · **Status:** fixed on `render-speed-change`; not yet run in the real app
+- **Statement:** a change of speed moved only the transport. A glide, an audified series and a held note kept the speed they had started with, so the sound and the playhead were out of step until the sound ended. Slowed down, the end of the data came too early; sped up, it was never heard. Notes that start after the change were right. No test changed the speed while something sounded.
+- **Measured before the fix:** by B05 in the real app, a file of 13.3 s with louder rows from about 10 s. Slowed to half at 2.7 s they were heard at 6.29 s; doubled at 3.0 s, never. Live, a glide was silent for about 0.6 s after each catch-up.
+- **Fix:** the sounding voices of a track follow at the start of the next block (06 §5). SoundFont notes were right already, because the graph releases them on the score position.
+- **Evidence:** the tests `f_287_*`, `sdr_22_a_change_of_speed_does_not_click`, `issue_443_a_speed_up_does_not_stack_held_notes` and `rt_a_change_of_speed_never_allocates_on_the_audio_thread` in `sonarithm-render`, on Windows
+- **Evidence level / confidence:** EV-C / Strong for the cause; nobody has listened to the fix
+- **Affects:** 06 §5, FR-050, SDR-22
+- **Papers:** none
+
 ### F-300 · A project file could carry a private dataset that nothing on screen had mentioned
 
 - **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** engineering (privacy, accessibility) · **Status:** fixed in the UI; the core parts are F-302 and F-303
