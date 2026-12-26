@@ -24,8 +24,8 @@
 //! cargo run -p sonarithm-app --example stream_soak --release -- [options]
 //!   --seconds N     soak length (default 3600)
 //!   --rate N        rows per second (default 1000)
-//!   --window N|none seconds of data per window (default 10); `none` compiles every row
-//!                   the stream keeps, as a spec without a `window` does
+//!   --window N|none seconds of data per window (default 10); `none` writes no window, so
+//!                   the default of a live spec is used
 //!   --mark glide|tone      the track's mark (default glide)
 //!   --tracks N      tracks of the same field (default 1)
 //!   --detect        with the outlier detector and its cues
@@ -70,7 +70,7 @@ const KEPT: f64 = 100_000.0;
 
 /// What the soak plays.
 struct Sound {
-    /// Seconds of data per window; every row kept when absent.
+    /// Seconds of data per window; the spec has none when absent.
     window: Option<f64>,
     mark: String,
     tracks: usize,
@@ -138,7 +138,7 @@ fn main() -> ExitCode {
         detect: args.iter().any(|a| a == "--detect"),
         filled: args.iter().any(|a| a == "--filled"),
     };
-    let rows = sound.window.map_or(KEPT, |s| (s * rate).min(KEPT)).round();
+    let rows = (sound.seconds() * rate).min(KEPT).round();
     let system = value("--output").as_deref() == Some("system");
     let max_xruns: Option<u64> = value("--max-xruns").and_then(|s| s.parse().ok());
     let strict = args.iter().any(|a| a == "--strict");
@@ -183,7 +183,7 @@ fn main() -> ExitCode {
     // Seconds of data before the feed's first row.
     let history = if sound.filled {
         // The timeline starts with the first window.
-        fill(&mut send, &file, rate).min(sound.window.unwrap_or(f64::MAX))
+        fill(&mut send, &file, rate).min(sound.seconds())
     } else {
         0.0
     };
@@ -271,6 +271,14 @@ fn start_live(send: &mut impl FnMut(Value) -> Value, file: &Path, sound: &Sound)
     send(json!({ "command": "stream_connect", "args": { "token": offer["token"] } }));
     let spec = soak_spec(file, sound);
     send(json!({ "command": "spec_set", "args": { "text": spec.to_string() } }));
+}
+
+impl Sound {
+    /// Seconds of data per window, the default included.
+    fn seconds(&self) -> f64 {
+        self.window
+            .unwrap_or_else(|| f64::from(sonarithm_spec::defaults::DEFAULT_LIVE_WINDOW_S))
+    }
 }
 
 /// Where the playhead did not move on with the time.

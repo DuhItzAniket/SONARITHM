@@ -1998,7 +1998,7 @@
               "type": "string"
             },
             "window": {
-              "description": "How much history to keep.",
+              "description": "How much of the stream each live compile covers, from the newest row back: with a\ntime field, seconds of that field (its own numbers when it is not a date or a\ntime); without one, seconds of sound. Left out, live playback covers the newest 30\nseconds of sound.",
               "$ref": "#/$defs/DurationValue"
             }
           },

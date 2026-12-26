@@ -1224,7 +1224,8 @@ pub enum Event {
     /// Text for the announcer (08 §4), in the order it may be spoken.
     Announcement(AnnouncementInfo),
     /// A live window did not compile (`SNR-APP-074`); playback goes on with the last one
-    /// that did. Sent once per distinct problem.
+    /// that did. Sent once per distinct problem. Also a warning about the spec when listening
+    /// starts, sent once: that it has no window (`SNR-SPEC-049`).
     LiveNotice {
         /// What happened.
         error: IpcError,

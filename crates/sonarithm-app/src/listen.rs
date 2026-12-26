@@ -36,8 +36,8 @@ const SETTLED_S: f64 = 2.0;
 const SETTLED_LIMIT_S: f64 = 10.0;
 /// No row for this long, and the stream is quiet.
 pub(crate) const QUIET_S: f64 = 10.0;
-/// The window a live spec compiles, in seconds.
-const WINDOW_S: u32 = 30;
+/// The window a live spec compiles, in seconds: the default of a spec without one.
+const WINDOW_S: u32 = sonarithm_spec::defaults::DEFAULT_LIVE_WINDOW_S;
 /// Up to this many rows a second each is a tone of its own; above it, a glide (SDR-19:
 /// single tones blur above about 8 points per second).
 const TONES_UP_TO: f64 = 8.0;

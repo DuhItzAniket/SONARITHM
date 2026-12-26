@@ -21,9 +21,13 @@ use std::time::Duration;
 
 use sonarithm::{Compiled, Datasets, Snapshot, Sonarithm, Spec};
 use sonarithm_audaxis::announce::{Composer, Settings};
+use sonarithm_core::diagnostic::{Diagnostic, SpecPointer};
+use sonarithm_core::engine::Budget;
 use sonarithm_core::{Score, Seconds};
 use sonarithm_i18n::Localizer;
 use sonarithm_render::EarconSound;
+use sonarithm_spec::codes::DEFAULT_LIVE_WINDOW;
+use sonarithm_spec::defaults::DEFAULT_LIVE_WINDOW_S;
 use sonarithm_spec::{Pace, Source};
 use sonarithm_stream::TableReader;
 
@@ -41,8 +45,13 @@ pub(crate) const PERIOD: Duration = Duration::from_secs(1);
 pub(crate) const LAG: f64 = 2.0;
 
 /// A time this many seconds before the latest one means that the stream's clock started
-/// again; less is a row that came out of order. A proposal, like [`LAG`].
+/// again; less is a row that came out of order. Seconds of sound, so that a time field may
+/// count in any unit. A proposal, like [`LAG`].
 const RESTART_BACK: f64 = 5.0;
+
+/// Room in the longest Score for the last sound of a window, which starts at its newest row
+/// and lasts longer.
+const LAST_SOUND_S: f64 = 60.0;
 
 /// How a live spec spaces rows in time (its pace, 07 NUMISONA `encode`).
 #[derive(Clone, Debug, PartialEq)]
@@ -59,18 +68,20 @@ pub(crate) struct LivePlan {
     timing: Timing,
     /// The time field, which orders the rows.
     time: Option<String>,
-    /// The spec's `window`.
+    /// The spec's `window`, or the default.
     window: Window,
+    /// [`RESTART_BACK`] in the time field's units.
+    back: f64,
+    /// What the user should know about the spec: that the window is the default.
+    pub(crate) warning: Option<Diagnostic>,
 }
 
 /// Which rows a window compiles (`data.source.window`).
 #[derive(Clone, Debug, PartialEq)]
 enum Window {
-    /// Every row kept.
-    All,
-    /// The rows within this many seconds of the newest time in the field.
-    Time { field: String, seconds: f64 },
-    /// Without a time field, the newest rows: as many as play in the window at the pace.
+    /// The rows within this many of the time field's units of its newest value.
+    Time { field: String, units: f64 },
+    /// The newest rows: as many as play in the window at the pace.
     Rows(u64),
 }
 
@@ -93,8 +104,8 @@ pub(crate) fn is_stream(effective: &str) -> bool {
 ///
 /// # Errors
 ///
-/// `SNR-APP-073` when the source is not a stream or the pace is a total duration; the
-/// spec's own error when it does not parse.
+/// `SNR-APP-073` when the source is not a stream, the pace is a total duration or the window
+/// is longer than a Score may last; the spec's own error when it does not parse.
 pub(crate) fn plan(effective: &str) -> Result<LivePlan, IpcError> {
     let refused = |detail: &str| {
         IpcError::new(
@@ -133,23 +144,65 @@ pub(crate) fn plan(effective: &str) -> Result<LivePlan, IpcError> {
         }
     };
     let spec = Spec::from_json_str(effective).map_err(|err| refused(&err.to_string()))?;
-    let window = match (
-        window.map(sonarithm_spec::values::DurationValue::seconds),
-        field.clone(),
-        &timing,
-    ) {
-        (None, ..) => Window::All,
-        (Some(seconds), Some(field), _) => Window::Time { field, seconds },
-        (Some(window), None, Timing::PerRow { seconds } | Timing::PerUnit { seconds, .. }) => {
-            Window::Rows(rows_in(window, *seconds))
+    let written = window.map(sonarithm_spec::values::DurationValue::seconds);
+    check_length(written, field.is_some(), &timing).map_err(|detail| refused(&detail))?;
+    let default = f64::from(DEFAULT_LIVE_WINDOW_S);
+    let window = match (written, &field, &timing) {
+        // The default is in seconds of sound: the time field can count in any unit, or not
+        // be what the pace follows.
+        (None, _, Timing::PerUnit { field, seconds }) => Window::Time {
+            field: field.clone(),
+            units: default / seconds,
+        },
+        (Some(units), Some(field), _) => Window::Time {
+            field: field.clone(),
+            units,
+        },
+        (written, _, Timing::PerRow { seconds } | Timing::PerUnit { seconds, .. }) => {
+            Window::Rows(rows_in(written.unwrap_or(default), *seconds))
         }
     };
+    let back = match &timing {
+        Timing::PerUnit { seconds, .. } => RESTART_BACK / seconds,
+        Timing::PerRow { .. } => RESTART_BACK,
+    };
+    let warning = written.is_none().then(|| {
+        Diagnostic::new(
+            &DEFAULT_LIVE_WINDOW,
+            format!(
+                "This live spec has no window, so the newest {DEFAULT_LIVE_WINDOW_S} seconds of sound are used. Write `data.source.window` to choose."
+            ),
+        )
+        .at(SpecPointer::root().key("data").key("source"))
+    });
     Ok(LivePlan {
         spec,
         timing,
         time: field,
         window,
+        back,
+        warning,
     })
+}
+
+/// Refuses a `written` window that is longer, in seconds of sound, than a Score may last: its
+/// windows would compile until the stream had filled it, hours later. With a time field that
+/// the pace does not follow, how long the rows of a window sound is not known here.
+fn check_length(written: Option<f64>, has_field: bool, timing: &Timing) -> Result<(), String> {
+    let (sound, last) = match (written, timing) {
+        (Some(units), Timing::PerUnit { seconds, .. }) => (units * seconds, *seconds),
+        (Some(window), Timing::PerRow { seconds }) if !has_field => (window, *seconds),
+        _ => return Ok(()),
+    };
+    let longest = Budget::default().max_duration.0 - last.max(LAST_SOUND_S);
+    if sound <= longest {
+        return Ok(());
+    }
+    Err(format!(
+        "its window is {:.0} minutes of sound, and a live window can have at most {:.0}",
+        sound / 60.0,
+        (longest / 60.0).floor()
+    ))
 }
 
 /// How many rows of `each` seconds play in `window` seconds: at least one.
@@ -439,7 +492,7 @@ impl LivePlan {
         let Some(field) = &self.time else {
             return 0;
         };
-        let first = rows.since_restart(field, RESTART_BACK).first_seq();
+        let first = rows.since_restart(field, self.back).first_seq();
         if first > rows.first_seq() { first } else { 0 }
     }
 
@@ -448,12 +501,11 @@ impl LivePlan {
         // Only rows on the clock the newest ones have: older rows of a restarted sensor have
         // later times, and would hold the new ones back until it had caught up.
         let rows = match &self.time {
-            Some(field) => rows.since_restart(field, RESTART_BACK),
+            Some(field) => rows.since_restart(field, self.back),
             None => rows.clone(),
         };
         match &self.window {
-            Window::All => rows,
-            Window::Time { field, seconds } => rows.within(field, *seconds),
+            Window::Time { field, units } => rows.within(field, *units),
             Window::Rows(count) => rows.last(*count),
         }
     }
@@ -490,7 +542,7 @@ mod tests {
             per_unit.window,
             Window::Time {
                 field: "t".to_owned(),
-                seconds: 10.0
+                units: 10.0
             }
         );
         // The spec's default pace, 3 points per second (SDR-19), steps by rows.
@@ -498,6 +550,72 @@ mod tests {
         assert_eq!(default.timing, Timing::PerRow { seconds: 1.0 / 3.0 });
         // Without a time field the window is as many rows as play in it (finding 3).
         assert_eq!(default.window, Window::Rows(30));
+    }
+
+    /// F-268: the default window is 30 seconds of sound, whatever the time field counts in and
+    /// whether or not the pace follows it. A written window keeps its meaning and no warning.
+    #[test]
+    fn a_live_spec_without_a_window_has_thirty_seconds_of_sound() {
+        let bare = STREAM.replace(r#", "window": {"s": 10}"#, "");
+        let time = |pace: &str| format!(r#""substrate": {{"time": {{"field": "t", {pace}}}}},"#);
+        let of = |substrate: &str| plan(&spec(&bare, substrate)).unwrap();
+        // Seconds, and milliseconds.
+        for (per_unit, units) in [("1", 30.0), ("0.001", 30_000.0)] {
+            let plan = of(&time(&format!(
+                r#""pace": {{"secondsPerUnit": {per_unit}}}"#
+            )));
+            assert!(
+                matches!(&plan.window, Window::Time { field, units: found }
+                    if field == "t" && (found - units).abs() < 1e-6),
+                "{:?}",
+                plan.window
+            );
+            // So is the jump back that means a restart.
+            assert!((plan.back - units / 6.0).abs() < 1e-6, "{}", plan.back);
+        }
+        let by_rows = of(&time(r#""pace": {"pointsPerSecond": 20}"#));
+        assert_eq!(by_rows.window, Window::Rows(600));
+        assert_eq!(of("").window, Window::Rows(90));
+        let warning = by_rows.warning.unwrap();
+        assert_eq!(warning.code.as_str(), "SNR-SPEC-049");
+        assert!(
+            warning.message.contains("30 seconds of sound"),
+            "{}",
+            warning.message
+        );
+        assert!(plan(&spec(STREAM, "")).unwrap().warning.is_none());
+    }
+
+    /// F-268: a window longer than a Score may last is refused at the start, not when the
+    /// stream has filled it. The limit itself is refused too: the last sound comes on top.
+    #[test]
+    fn a_window_longer_than_a_score_is_refused_at_the_start() {
+        let limit = Budget::default().max_duration.0;
+        let with = |seconds: f64, substrate: &str| {
+            let source = STREAM.replace("10}", &format!("{seconds}}}"));
+            plan(&spec(&source, substrate))
+        };
+        let per_unit = |pace: &str| {
+            format!(
+                r#""substrate": {{"time": {{"field": "t", "pace": {{"secondsPerUnit": {pace}}}}}}},"#
+            )
+        };
+        for substrate in ["", &per_unit("1")] {
+            let refused = with(limit, substrate).unwrap_err();
+            assert_eq!(refused.code, "SNR-APP-073");
+            assert!(
+                refused.message.contains("360 minutes"),
+                "{}",
+                refused.message
+            );
+            assert!(with(limit - 60.0, substrate).is_ok());
+        }
+        // In sound: six hours of milliseconds are 21,600,000 units.
+        assert!(with(limit, &per_unit("0.001")).is_ok());
+        assert!(with(limit * 1_000.0, &per_unit("0.001")).is_err());
+        // How long this one sounds depends on the rows.
+        let by_rows = r#""substrate": {"time": {"field": "t", "pace": {"pointsPerSecond": 20}}},"#;
+        assert!(with(limit * 2.0, by_rows).is_ok());
     }
 
     /// Finding 3: a window's rows without a time field, whatever the pace.

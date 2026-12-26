@@ -371,6 +371,7 @@ Owner: `sonarithm-spec`.
 | `SNR-SPEC-046` | error | A lint suppression has no reason | Say why the rule does not apply in `reason`; the lint reports it whenever it would have warned. | — |
 | `SNR-SPEC-047` | warning | Unknown experimental switch | This SONARITHM does not know the switch, so it has no effect. Check its spelling, or use the version that introduced it. | — |
 | `SNR-SPEC-048` | warning | An alarm that can never sound | Add the detector to `analysis.detect`, or remove the alarm. | SDR-35 |
+| `SNR-SPEC-049` | warning | A live spec has no window | Write `data.source.window` to choose how much of the stream each compile covers. | — |
 | `SNR-SPEC-050` | error | Invalid pace | Use a positive, finite pace with exactly one of `pointsPerSecond`, `duration` or `secondsPerUnit`. | — |
 | `SNR-SPEC-051` | error | Invalid data source parameters | Fix the source parameters the message names (RFC-0001 §4). | — |
 | `SNR-SPEC-052` | warning | Absolute path in the spec | Use a path relative to the spec, so the spec carries no user paths and stays portable. | — |
