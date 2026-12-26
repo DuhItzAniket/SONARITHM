@@ -1818,12 +1818,24 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-290 · A function opened in the desktop app had no critical-point insights, because Quick spec never asked for them
 
-- **Date:** 2026-12-06 · **Phase:** C03 (C03-T08c) · **Type:** engineering (integration gap) · **Status:** resolved
+- **Date:** 2026-12-06 · **Phase:** C03 (C03-T08c) · **Type:** engineering (integration gap) · **Status:** resolved in the app core; people could not reach it until F-291
 - **Statement:** CURVASONA finds a function's zeros, extrema and asymptotes only when the spec asks for them (`analysis.detect: ["critical-points"]`). The facade's own function spec asks for them. But in the desktop app, `function_open` sets no spec, and Quick spec built its spec from the facade's generic `quick()`, which adds no analysis. So a function opened in the app had no insights: N and Shift+N in the chart explorer found nothing, and the function's cues had no earcons. The critical-point list still showed the points, from `function_open`'s reply, which hid the gap. Every unit and E2E test passed, because each covered one side.
 - **The fix:** `sonarithm::function_analysis()` is the one analysis block. `function_spec` and the app core's `spec_quick` (for a function dataset only) both use it, so they cannot drift. Quick spec over other data is unchanged, shown by a snapshot taken with the old code.
 - **Evidence:** a read of `origin/main` (`app/functions.rs`, `app/profiles.rs::spec_quick`, `compiler/pipeline.rs::detector_id`, `sonarithm/src/function.rs::function_spec`); `crates/sonarithm-app/tests/functions.rs::a11y_28_quick_spec_on_a_function_has_its_critical_points`; `tests/profiles.rs::c03_t08c_quick_spec_on_data_is_unchanged`.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
+
+### F-291 · The desktop app could open data but not make a sound from it, and the mock host hid this
+
+- **Date:** 2026-12-26 · **Phase:** B05, C03 · **Type:** engineering (integration gap, test method) · **Status:** resolved in the UI and the mock host; not yet checked in the built app
+- **Statement:** The app core makes a first spec with `spec_quick`, but no UI code ever sent it. After opening a CSV or a function, a person could not play or explore it unless they wrote a JSON spec by hand. Play was disabled with no reason that a screen reader could reach, the explorer's keys did nothing silently, and three texts named a "Quick spec" command that did not exist. Chart files were not affected: they bring their own spec.
+- **Why the tests passed:** the mock host was more generous than the app core. It played and explored any dataset, and reached a function's critical points, without a compiled spec. T-18's test passed in this way, and F-290's "resolved" and its changelog entry relied on it. The author of that entry (this lane) made the mistake.
+- **The fix:** "Choose what to hear" (keyboard §5.15). The mock host now refuses what the app core refuses, with its codes: play, seek and loop (`SNR-APP-004`), explore (`SNR-APP-090`), export and compile without a spec. 20 of the 248 Chromium tests that were run then failed: T-18 now goes through the dialog, and the others (braille, explorer, export, cursor, points) declare a session that starts with a chosen sound.
+- **Found on the way, open:** (1) `spec_quick` needs two number or date fields, so a table of text months and one number column has no first sound. (2) Undo, Redo, the Inspector's edits and the calculator's Apply do not compile, so Play keeps the old sound; nothing says so. The audification calculator even says "Track a now plays at speed-up k …" after such an edit.
+- **Lesson:** a mock that succeeds where the real host refuses hides exactly the missing step. A mock host needs the refusals before the successes.
+- **Evidence:** `apps/desktop/e2e/quick.spec.ts`; `apps/desktop/test/quick.test.ts`; the refusals in `crates/sonarithm-app/src/transport.rs::require_score` and `src/app/nav.rs`
+- **Evidence level / confidence:** EV-C / Strong for the gap (read from the code; no UI call existed); the fix is tested against the mock host only
+- **Affects:** B05, C03-T08c, T-18, v0.4.0, NFR-12
 
 ### F-280 · A shaper cannot see the spec, so AXONOTE is built for each spec and joins only compiles that use `music.quantize`
 

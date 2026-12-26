@@ -203,6 +203,13 @@ The UI calls an `IpcTransport` interface (`invoke`, `subscribe`, `binary`). The 
 - **Insights.** Quick spec over a function dataset adds the facade's own analysis block (`sonarithm::function_analysis()`, which `function_spec` also uses), so the function's critical points are navigation-tree insights and play as earcons. The explorer's N and Shift+N step through them, and the critical-point list marks the one under Rust's one cursor. Quick spec over other data is unchanged.
 - **Applying k.** The audification calculator's Apply writes the readout's k to an audification track of the session spec that reads this dataset: `/tracks/<i>/audify/k`, as one undoable `spec_apply` through the spec store (B05-T03), so the editor and undo agree. With several such tracks, a Track select comes first. When it cannot apply (no such track, or a k that will not compile), the reason is visible text beside the disabled button. Success is said once, politely; a refusal is said assertively.
 
+**As built: from data to a first sound.**
+
+- **Choose what to hear** (`data.quickSpec`, keyboard §5.15) is the UI of `spec_quick`: it sends the dataset's ID, the value and the x field, then `compile`, through the one spec store. It offers only what the `line-overview` template can bind: a field with numbers, along another with numbers or dates. A table with a single number field cannot be bound, so the dialog says so and sends nothing.
+- **Before a compile** the app core refuses to play (`SNR-APP-004`), to explore (`SNR-APP-090`) and to export. The UI says why and what to do; it no longer swallows those refusals.
+- **The mock host refuses the same** (F-291): `apps/desktop/src/e2e/mock-host.ts` plays, explores and exports only after a successful compile. An E2E test about something else declares `__SONARITHM_MOCK_COMPILED__`, a session whose user has already chosen.
+- **Not yet:** Undo, Redo and the Inspector's edits change the spec but do not compile it, so Play keeps the last compiled sound until the spec is applied in the Spec tab.
+
 ## 4. Security model
 
 | Control | Setting |
