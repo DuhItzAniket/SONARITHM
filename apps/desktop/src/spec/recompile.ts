@@ -138,18 +138,26 @@ export interface Situation {
   readonly leaving: () => boolean;
 }
 
-/** What there is to say about the compiles after corrections. */
-export type RecompileNews =
+/**
+ * What a compile is for: a chart's `corrections`, or another `change` outside the spec, such
+ * as a file that was relinked or a project folder that its SoundFonts are read from.
+ */
+export type RecompileCause = "corrections" | "change";
+
+/** What there is to say about the compiles after corrections and other changes. */
+export type RecompileNews = { readonly cause: RecompileCause } &
   /** The corrections wait until the live stream is no longer monitored. */
-  | { readonly kind: "held" }
-  /** A newer correction replaced the result, but its compile had paused playback. */
-  | { readonly kind: "paused" }
-  | {
-      readonly kind: "done";
-      readonly result: Recompiled;
-      /** Whether the compile paused playback. */
-      readonly paused: boolean;
-    };
+  (
+    | { readonly kind: "held" }
+    /** A newer correction replaced the result, but its compile had paused playback. */
+    | { readonly kind: "paused" }
+    | {
+        readonly kind: "done";
+        readonly result: Recompiled;
+        /** Whether the compile paused playback. */
+        readonly paused: boolean;
+      }
+  );
 
 /** A compile's result, and whether it paused playback. */
 interface Made {
@@ -157,21 +165,32 @@ interface Made {
   readonly paused: boolean;
 }
 
+/** {@link specRecompiler}: a {@link Recompiler} that knows what each compile is for. */
+export interface SpecRecompiler {
+  /** Asks for a compile, by default for corrections ({@link Recompiler.request}). */
+  request(cause?: RecompileCause): void;
+  resume(): void;
+  settle(): Promise<void>;
+  cancel(): void;
+}
+
 /**
  * Compiles `store`'s applied spec again on request and tells `say`. A result that is
  * replaced before it is said keeps its place: the next one is compared with the compile
  * before both, so a warning that came with the first is still new. Nothing is kept past
- * `cancel`: what follows is another project's.
+ * `cancel`: what follows is another project's. A burst with a correction in it is about the
+ * corrections, whatever else changed.
  */
 export function specRecompiler(
   store: Pick<SpecStore, "compileAgain">,
   now: Situation,
   say: (news: RecompileNews) => void,
-): Recompiler<Made | null> {
+): SpecRecompiler {
   let unsaid: { readonly before: CompileReport | null } | null = null;
   // Whether the wait has been said: once, until a compile runs.
   let told = false;
-  return new Recompiler<Made | null>(
+  let cause: RecompileCause = "change";
+  const own = new Recompiler<Made | null>(
     async () => {
       told = false;
       const playing = now.playing();
@@ -187,33 +206,54 @@ export function specRecompiler(
     (made, replaced) => {
       if (made === null) return;
       const { result, paused } = made;
+      const about = cause;
+      if (!replaced) cause = "change";
       if (replaced) {
         if (result.kind === "compiled") unsaid ??= { before: result.before };
-        if (paused) say({ kind: "paused" });
+        if (paused) say({ kind: "paused", cause });
         return;
       }
       if (result.kind === "failed") {
-        say({ kind: "done", result, paused });
+        say({ kind: "done", cause: about, result, paused });
         return;
       }
       const before = unsaid === null ? result.before : unsaid.before;
       // A failure says no warnings: one that waits to be said waits on.
       if (result.report.ok) unsaid = null;
-      say({ kind: "done", result: { ...result, before }, paused });
+      say({
+        kind: "done",
+        cause: about,
+        result: { ...result, before },
+        paused,
+      });
     },
     {
       held: () => now.leaving() || now.monitoring(),
       onHeld: () => {
         if (told || now.leaving()) return;
         told = true;
-        say({ kind: "held" });
+        say({ kind: "held", cause });
       },
       onCancel: () => {
         unsaid = null;
         told = false;
+        cause = "change";
       },
     },
   );
+  return {
+    request: (why = "corrections") => {
+      if (why === "corrections") cause = why;
+      own.request();
+    },
+    resume: () => {
+      own.resume();
+    },
+    settle: () => own.settle(),
+    cancel: () => {
+      own.cancel();
+    },
+  };
 }
 
 /** The warnings of `next` that `before` did not have, by code and place. */
@@ -258,6 +298,18 @@ function successSpeech(
 }
 
 /**
+ * What is said of a compile after another change than corrections: only that it waits, or
+ * that it paused playback. The app core says what is wrong with a SoundFont itself, and the
+ * Diagnostics tab lists the rest.
+ */
+function changeSpeech(t: Localizer, news: RecompileNews): string | null {
+  if (news.kind === "held") return t.format("ui-recompile-held-change");
+  return news.kind === "paused" || news.paused
+    ? t.format("ui-recompile-paused-change")
+    : null;
+}
+
+/**
  * What is said of a compile after corrections. Politely: that it waits for live monitoring
  * to end, that it paused playback, and new warnings; nothing for any other success.
  * Assertively: a failure, and that playback still has the old values. `loaded` is whether
@@ -268,6 +320,10 @@ export function recompileSpeech(
   news: RecompileNews,
   loaded: boolean,
 ): { readonly text: string; readonly assertive: boolean } | null {
+  if (news.cause === "change") {
+    const text = changeSpeech(t, news);
+    return text === null ? null : { text, assertive: false };
+  }
   if (news.kind !== "done") {
     return {
       text: t.format(

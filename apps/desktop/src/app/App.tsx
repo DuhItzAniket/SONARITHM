@@ -443,7 +443,7 @@ export function App({
       // A SoundFont's relative path is read from the project's folder when the spec
       // compiles (C04-T04): it plays from now on, or its warning is said now.
       if (spec?.store.snapshot().text?.includes('"soundfont"') === true) {
-        void spec.store.recompile().catch(() => undefined);
+        recompiler.current?.request("change");
       }
     },
     onLeaving: (on) => {
@@ -496,7 +496,7 @@ export function App({
     flow?.accept(next);
     setDataset((shown) => shown ?? relinked);
     keepFocus();
-    void spec?.store.recompile().catch(() => undefined);
+    recompiler.current?.request("change");
   });
   const missing = project.project === null ? [] : unavailable(project.project);
   const [relinkOpen, setRelinkOpen] = useState(false);
