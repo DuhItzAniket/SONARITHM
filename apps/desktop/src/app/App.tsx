@@ -619,7 +619,12 @@ export function App({
           </ProjectPanel>
         }
         workspace={
-          <Tabs selectedKey={workspaceTab} onSelectionChange={setWorkspaceTab}>
+          <Tabs
+            selectedKey={workspaceTab}
+            onSelectionChange={setWorkspaceTab}
+            // The editor scrolls, not the workspace, so the tabs stay in view (F-236).
+            fill={workspaceTab === "spec"}
+          >
             <TabList label={t.format("ui-region-workspace")}>
               <Tab id="plot">{t.format("ui-tab-plot")}</Tab>
               <Tab id="table">{t.format("ui-tab-table")}</Tab>
