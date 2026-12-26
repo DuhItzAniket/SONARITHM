@@ -215,7 +215,7 @@ export function App({
   const [visual, setVisual] = useState(true);
   // Braille output (B, B03-T10): the braille field says when it is off.
   const [braille, setBraille] = useState(false);
-  // Speech (T): the spec editor's status line is read by itself while it is on (F-238).
+  // Speech (T): text that a screen reader reads by itself follows it too (F-238).
   const [speech, setSpeech] = useState(true);
   // The toggles as the app core has them, at the start and after each change. The UI's own
   // announcements follow speech (T) as the app core's do.
@@ -799,6 +799,7 @@ export function App({
       <FunctionCommands
         client={client}
         announcer={announcer}
+        speech={speech}
         // A function opened with "New function…" (C03-T08b) becomes the shown dataset;
         // the Inspector asks the app core for its critical points by the dataset's ID.
         onOpened={(next) => {
