@@ -685,10 +685,11 @@ fn b05_t09_a_held_autosave_cannot_be_taken_by_another_copy() {
 
 /// A CSV file with `rows` rows, told from others by how many it has.
 fn rows_csv(dir: &Path, name: &str, rows: u32) -> PathBuf {
+    use std::fmt::Write as _;
     let path = dir.join(name);
     let mut text = "day,temp\n".to_owned();
     for day in 1..=rows {
-        text.push_str(&format!("{day},{}\n", day * 2));
+        let _ = writeln!(text, "{day},{}", day * 2);
     }
     std::fs::write(&path, text).unwrap();
     path
