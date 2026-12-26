@@ -210,7 +210,7 @@ Each output modality toggles independently and shares the one cursor (A11Y-10). 
 
 Turning speech off does not silence the screen reader; it stops SONARITHM sending announcements. Every toggle is announced with the mode-change earcon and written to the log: "Speech off" before speech goes quiet, "Speech on" after it returns.
 
-A toggle is an explicit choice, so it sits above the profile and the project and is saved with the user's settings (ADR-0017 "Modality toggles"); `mod.reset` returns to the profile's values. Speech, sonification and braille cannot all be off at once: the toggle that would do it is refused and the refusal is spoken (`SNR-APP-094`; INFER, OD-30). With speech off, errors and alarms are still spoken (INFER, OD-30). The same holds for the announcements the UI makes itself, such as "Spec applied": they go to the log only, except those that say that something was refused, failed or is missing.
+A toggle is an explicit choice, so it sits above the profile and the project and is saved with the user's settings (ADR-0017 "Modality toggles"); `mod.reset` returns to the profile's values. Speech, sonification and braille cannot all be off at once: the toggle that would do it is refused and the refusal is spoken (`SNR-APP-094`; INFER, OD-30). With speech off, errors and alarms are still spoken (INFER, OD-30). The same holds for the announcements the UI makes itself, such as "Spec applied": they go to the log only, except those that say that something was refused, failed or is missing. The spec editor's status line follows speech too (§5.9).
 
 ### 5.6 Table view
 
@@ -220,7 +220,7 @@ The Table tab is a React Aria `Table` following the APG grid pattern (A11Y-03).
 |---|---|
 | Arrows | Move between cells; row and column headers are announced |
 | Home / End | First / last cell in the row |
-| Primary+Home / Primary+End | First / last cell of the whole table, loading that window. The last one pressed wins, also while a window is still loading |
+| Primary+Home / Primary+End | First / last cell of the whole table, loading that window. The last one pressed wins, also while a window is still loading. The arrows, Page Up, Page Down, Home and End pressed while it loads start from the cell it goes to, and only the cell they end on is read. Leaving the table meanwhile keeps the focus where you went, and nothing is said |
 | PageUp / PageDown | Previous / next page of rows; on the first or last loaded row, the previous or next window of rows (B04-T05) |
 | Space | Play or pause from the focused row |
 | Enter (on a column header) | Sort |
@@ -276,6 +276,8 @@ The Spec tab uses CodeMirror 6 with its standard editing keys.
 | Tab | — | Moves focus out of the editor. Tab is not indentation (no opt-in yet) |
 
 **As built (B05-T03).** The bindings above are registry commands in the `editor` scope, so the palette lists them and they can be remapped; CodeMirror keeps its editing and selection keys, and a key it handled never also runs a global command. Completion opens only on request: a list that opens while typing interrupts speech, so opening while typing is off by default (INFER; checked in the OD-30 walkthrough); Preferences › Spec editor turns it on (`editor.autoComplete`). "Edit the spec" (`spec.edit`, unbound) selects the Spec tab and focuses the editor from anywhere. [CHECK] in B07: Primary+I and Shift+Alt+F against NVDA, JAWS and Narrator in focus mode, and Cmd+I and Shift+Option+F with VoiceOver; no default conflict is known.
+
+**Problems while typing, and speech off (INFER, OD-30; F-238).** The status line above the editor ("1 error, 0 warnings, 0 notes.") is the editor's description. NVDA reads it on entering the editor and again each time it changes, which is after each pause in typing. With speech off it is no longer the description, so it stays on the page and is not read by itself. That includes "1 error": a spec being typed has errors most of the time, so saying them would bring back what speech off is for, and nothing has been refused yet. Errors stay within reach: Apply says that the spec does not compile, F8 and Enter in the Diagnostics tab go to an error and say it with speech off too (a warning or a note goes to the log only), and the line can be read in browse mode.
 
 ### 5.10 Status region
 

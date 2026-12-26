@@ -125,7 +125,19 @@ flowchart LR
 
 **Alarms (2026-12-26).** A live stream's configured alarms come from its Score only, and go through the stream rate limiter (`RateLimiter::alarm`), so one event is never announced by two paths. The rule for repeats is keyboard §9.1's (INFER).
 
-**Speech off (T, keyboard §5.5).** The app core marks what it queues while speech is off as `muted`. The UI's announcer does the same for the UI's own texts, above the route, so both routes follow: every text is written to the history, and only errors and alarms are spoken (INFER, OD-30). For the UI, these are assertive texts and polite ones marked `error`, which say that something was refused, failed or is missing. The UI takes the state from the app core's effective settings, at the start, after each toggle and when a project opens. Until the first answer other texts wait, and a host that cannot answer leaves speech on. "Speech off" and "Speech on" are the app core's own texts and are always spoken. Alerts and the key recorder's verdict are part of the page, which the screen reader reads itself, so speech off does not change them.
+**Speech off (T, keyboard §5.5).** The app core marks what it queues while speech is off as `muted`. The UI's announcer does the same for the UI's own texts, above the route, so both routes follow: every text is written to the history, and only errors and alarms are spoken (INFER, OD-30). For the UI, these are assertive texts and polite ones marked `error`, which say that something was refused, failed or is missing. The UI takes the state from the app core's effective settings, at the start, after each toggle and when a project opens. Until the first answer other texts wait, and a host that cannot answer leaves speech on. "Speech off" and "Speech on" are the app core's own texts and are always spoken. The spec editor's status line, which NVDA reads at each change because it is the editor's description, is the description only while speech is on (F-238). The check of the expression in New function works the same way: with speech off it is text beside the field, and the field is marked and described by the reason only once Open has refused it. Alerts and the key recorder's verdict are part of the page, which the screen reader reads itself, so speech off does not change them.
+
+**Texts that change on the focused control.** NVDA reads the focused control's name, description, value and state again when they change (NVDA 2026.3.3's `event_nameChange`, `event_descriptionChange`, `event_valueChange` and `event_stateChange`). A control must therefore not be described by a text that changes while the user types, unless that text follows speech off. The controls were read through for this on 2026-12-26. These stay as they are:
+
+| Control | What changes | Why it stays |
+|---|---|---|
+| Calibration sliders | The pixel and, once calibrated, its value | The value of the slider the user moves, set in the same step; the hints and the checks are not tied to the focus |
+| Value dialogs of the explorer, Go to row, Go to a time | An error | Only when a value is committed or refused, not while typing |
+| Connect to a live stream | An error | Only when Continue is refused; the hint changes with the source, while the focus is on the source |
+| Export progress | The percentage, on the bar that has the focus | A value, not a description. NVDA beeps or speaks progress by the user's own NVDA setting |
+| Inspector fields | An error, or the note that the value is the default | Once, in answer to a committed value |
+| Play and Pause | The button's name, also when playback ends by itself | It is what the button does now |
+| Key recorder | The verdict | The answer to the keys just pressed |
 
 The route is chosen in the shared UI code; the host only makes the platform call. The announcer speaks the `speech` text of every `announcement` event that is not `selfVoiced`, and never moves focus (test). The Status region's announcement log shows the `display` text. It is a `log` with `aria-live="off"`, because the announcer has already spoken each entry.
 

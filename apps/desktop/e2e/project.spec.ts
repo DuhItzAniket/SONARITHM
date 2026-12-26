@@ -569,6 +569,35 @@ test("b05_t09_discarding_recovered_work_asks_first", async ({
   await expect(name(page, "Untitled project")).toBeFocused();
 });
 
+test("b05_t09_the_discard_question_stays_open_when_the_window_gets_narrow", async ({
+  page,
+}) => {
+  await page.addInitScript((offers) => {
+    Reflect.set(window, "__SONARITHM_MOCK_RECOVERY__", offers);
+  }, CRASHED);
+  await page.setViewportSize({ width: 1457, height: 860 });
+  await start(page);
+  await region(page)
+    .getByRole("button", { name: "Discard all recovered work…" })
+    .press("Enter");
+  const ask = question(page, "Discard the recovered work?");
+  const cancel = ask.getByRole("button", { name: "Cancel" });
+  await expect(cancel).toBeFocused();
+  // The Project region folds away, then shows one region at a time; the question stays.
+  for (const width of [1100, 800]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect(
+      page.locator(`[data-layout="${width === 800 ? "narrow" : "medium"}"]`),
+    ).toBeAttached();
+    await expect(cancel).toBeFocused();
+  }
+  await page.keyboard.press("Enter");
+  await expect(ask).toHaveCount(0);
+  expect(await acts(page)).toEqual([]);
+  // The button that asked is not shown, so the focus goes to the workspace, not the page.
+  await expect(page.getByRole("main")).toBeFocused();
+});
+
 test("b05_t09_changed_linked_data_is_checked_then_relinked", async ({
   page,
   browserName,

@@ -43,19 +43,24 @@ const SAMPLES = { min: 2, max: 100_000, default: 1000 } as const;
  * pause in typing: a reading expression shows its canonical form, one that does not is
  * marked invalid with the reason and the character where reading stopped. The reason is
  * text beside the field and is not announced while typing; it is announced when Open is
- * pressed with it (keyboard §9). Open samples the function (`function_open`), closes the
+ * pressed with it (keyboard §9). A screen reader reads the focused field's description and
+ * its invalid mark again when they change, so with speech off the check stays beside the
+ * field, unlinked, until Open refuses the expression (keyboard §5.5, F-238). Open samples the function (`function_open`), closes the
  * dialog and announces the function's summary; the focus returns to where the dialog was
  * opened from.
  */
 export function FunctionDialog({
   client,
   announcer,
+  speech,
   isOpen,
   onClose,
   onOpened,
 }: {
   readonly client: Client | null;
   readonly announcer: Announcer;
+  /** Whether speech is on (T, keyboard §5.5). */
+  readonly speech: boolean;
   readonly isOpen: boolean;
   readonly onClose: () => void;
   readonly onOpened: (opened: OpenedFunction) => void;
@@ -118,6 +123,13 @@ export function FunctionDialog({
         ? check.reason.text
         : t.format(check.reason.id, check.reason.args)
       : undefined;
+  // The expression Open last refused: a failure, so it is linked with speech off too.
+  const [refused, setRefused] = useState<string | null>(null);
+  const linked = speech || refused === expr;
+  const readsAs =
+    check?.ok === true
+      ? t.format("ui-function-reads-as", { text: check.canonical })
+      : undefined;
   // The number fields Open found empty: each says so in words until it is edited.
   const [missing, setMissing] = useState<ReadonlySet<NumberKey>>(new Set());
   const names: Record<NumberKey, string> = {
@@ -145,6 +157,7 @@ export function FunctionDialog({
   const open = async (close: () => void) => {
     if (client === null) return;
     if (reason !== undefined) {
+      setRefused(expr);
       announcer.announce({ text: reason, assertive: false, error: true });
       return;
     }
@@ -207,9 +220,8 @@ export function FunctionDialog({
           <TextField
             label={t.format("ui-function-expression")}
             description={
-              check?.ok === true
-                ? t.format("ui-function-reads-as", { text: check.canonical })
-                : t.format("ui-function-expression-hint")
+              (linked ? readsAs : undefined) ??
+              t.format("ui-function-expression-hint")
             }
             value={expr}
             onChange={(next) => {
@@ -217,11 +229,13 @@ export function FunctionDialog({
               setFailure(null);
               setExpr(next);
             }}
-            isInvalid={invalid}
+            isInvalid={linked && invalid}
             // The app core judges the expression; the browser's own validation would
             // stop Enter from reaching the form, so the reason could not be announced.
             validationBehavior="aria"
-            {...(reason === undefined ? {} : { errorMessage: reason })}
+            {...(linked && reason !== undefined
+              ? { errorMessage: reason }
+              : {})}
             // The dialog exists to type an expression; focus starts in its field (APG
             // Dialog: focus moves to the first field the user acts on).
             // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
@@ -229,6 +243,12 @@ export function FunctionDialog({
             spellCheck="false"
             autoComplete="off"
           />
+          {!linked && reason !== undefined && (
+            <p className={styles.failure}>{reason}</p>
+          )}
+          {!linked && readsAs !== undefined && (
+            <p className={styles.note}>{readsAs}</p>
+          )}
           <div className={styles.row}>
             <NumberField
               label={t.format("ui-function-from")}

@@ -16,33 +16,31 @@ import {
 
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useCommand, useCommands } from "../commands/context.tsx";
-import { FocusReturn } from "../cursor/moves.ts";
+import { FocusReturn, inDialog } from "../cursor/moves.ts";
 import { useCursorMoves } from "../cursor/useCursorMoves.ts";
 import { useLocalizer } from "../i18n.ts";
 import { GoToRow } from "./GoToRow.tsx";
-import type { TableWindow } from "./paging.ts";
+import type { CellPlace, TableWindow } from "./paging.ts";
 import {
   WINDOW_ROWS,
   lastWindowStart,
   rangeText,
+  steppedBy,
   windowOf,
   windowStart,
 } from "./paging.ts";
 import styles from "./table.module.css";
 
-/** Where the focus goes once a window has rendered: a row of the window and a column. */
-interface FocusTarget {
-  /** 0-based, within the window. */
-  readonly row: number | "last";
-  /** `aria-colindex`, 1-based. */
-  readonly column: number;
-}
-
 /** A move to another window, from the key press until its cell has the focus. */
 interface Move {
   /** The window's first row. */
   readonly start: number;
-  readonly target: FocusTarget;
+  /** The cell the focus goes to; keys pressed meanwhile change it, within the window. */
+  target: CellPlace;
+  /** Whether a key in the table asked for it; "Go to row…" can be asked for elsewhere. */
+  readonly fromTable: boolean;
+  /** Whether the person has gone elsewhere since: then it takes no focus and says nothing. */
+  left: boolean;
 }
 
 /** The field a column ID sorts by (`field:<name>`, paging.ts). */
@@ -69,20 +67,38 @@ function focusedCell(
   return { row: rowIndex - 2, column: Number.isInteger(column) ? column : 1 };
 }
 
-/**
- * Scrolls row `row` (0-based, in a window of `count` rows) near the top of the grid, so the
- * virtualizer renders it. Scrolling never moves the focus.
- */
-function scrollToRow(element: HTMLElement, count: number, row: number): void {
+/** The element that scrolls the rows, and a row's height in it; `null` when all rows fit. */
+function scrollerOf(
+  element: HTMLElement,
+  count: number,
+): { readonly scroller: HTMLElement; readonly rowPx: number } | null {
   const grid = element.querySelector<HTMLElement>('[role="grid"]');
   const scroller = [grid, element].find(
     (candidate) =>
       candidate !== null && candidate.scrollHeight > candidate.clientHeight,
   );
-  if (scroller !== undefined && scroller !== null) {
-    // Row height is the compact row (DataTable); the header takes one row.
-    const rowPx = scroller.scrollHeight / (count + 1);
-    scroller.scrollTop = Math.max(0, (row - 1) * rowPx);
+  return scroller === undefined || scroller === null
+    ? null
+    : // Row height is the compact row (DataTable); the header takes one row.
+      { scroller, rowPx: scroller.scrollHeight / (count + 1) };
+}
+
+/** How many rows of a window of `count` PageUp and PageDown move. */
+function pageRows(element: HTMLElement, count: number): number {
+  const found = scrollerOf(element, count);
+  return found === null
+    ? count
+    : Math.max(1, Math.floor(found.scroller.clientHeight / found.rowPx) - 1);
+}
+
+/**
+ * Scrolls row `row` (0-based, in a window of `count` rows) near the top of the grid, so the
+ * virtualizer renders it. Scrolling never moves the focus.
+ */
+function scrollToRow(element: HTMLElement, count: number, row: number): void {
+  const found = scrollerOf(element, count);
+  if (found !== null) {
+    found.scroller.scrollTop = Math.max(0, (row - 1) * found.rowPx);
   }
 }
 
@@ -104,6 +120,10 @@ function frame(): Promise<void> {
  *   first row; ArrowUp or PageUp on the first row loads the previous one and focuses its
  *   last row. The focus stays in the same column.
  * - Primary+Home and Primary+End go to the first and last cell of the whole table.
+ * - A key pressed while such a move loads starts from where the move goes: the focus lands
+ *   once, on the last cell asked for, and only that cell is read (F-247).
+ * - A person who has left the table while a move loads stays where they are, and hears no
+ *   range; the window still changes (F-247).
  * - "Go to row…" (command palette) loads the window holding a row and focuses it.
  * - Enter on a column header sorts through `table_page`, starting again at row 1.
  *
@@ -135,8 +155,8 @@ export function DatasetTable({
   const [sort, setSort] = useState<DataSort | null>(null);
   const [goToOpen, setGoToOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
-  // The move under way: a whole-table jump pressed meanwhile starts from there, not from
-  // the window still shown (F-247).
+  // The move under way: a key pressed meanwhile starts from there, not from the window
+  // still shown (F-247).
   const moving = useRef<Move | null>(null);
   const lastColumn = useRef(1);
   // The window and the order last asked for: a dataset whose rows changed under the table (a
@@ -165,26 +185,30 @@ export function DatasetTable({
       asked.current = { dataset: dataset.id, start, order };
       // A load of another window (a sort, a cursor moved elsewhere) replaces the move.
       if (moving.current?.start !== start) moving.current = null;
-      const buffer = await client.binary({
-        command: "table_page",
-        args: {
-          dataset: dataset.id,
-          offset: start,
-          limit: WINDOW_ROWS,
-          sort:
-            order === null
-              ? null
-              : {
-                  field: fieldOf(order.column),
-                  descending: order.direction === "descending",
-                },
-        },
-      });
-      const next = windowOf(t, dataset, readView(buffer), start);
-      if (id === loadId.current) {
-        setWindow(next);
+      try {
+        const buffer = await client.binary({
+          command: "table_page",
+          args: {
+            dataset: dataset.id,
+            offset: start,
+            limit: WINDOW_ROWS,
+            sort:
+              order === null
+                ? null
+                : {
+                    field: fieldOf(order.column),
+                    descending: order.direction === "descending",
+                  },
+          },
+        });
+        const next = windowOf(t, dataset, readView(buffer), start);
+        if (id === loadId.current) setWindow(next);
+        return next;
+      } catch (error) {
+        // The table stays where it is, and so do the keys.
+        if (id === loadId.current) moving.current = null;
+        throw error;
       }
-      return next;
     },
     [client, dataset, t],
   );
@@ -198,54 +222,82 @@ export function DatasetTable({
     ).catch(() => undefined);
   }, [load, dataset]);
 
-  /** Loads the window starting at `start`, says its range, and focuses `target` in it. */
+  /** Loads the window that holds `target`, focuses `target` in it and says its range. */
   const moveTo = useCallback(
-    (start: number, target: FocusTarget) => {
-      const move: Move = { start, target };
+    (target: CellPlace, fromTable: boolean) => {
+      const start = windowStart(target.row);
+      if (moving.current?.start === start) {
+        // That window is on its way: only the cell is another.
+        moving.current.target = target;
+        return;
+      }
+      const move: Move = { start, target, fromTable, left: false };
       moving.current = move;
       void load(start, sort).then(
-        (next) => {
-          // A newer load went elsewhere: these rows are not shown.
-          if (asked.current?.start !== start) return;
-          announcer.announce({
-            text: rangeText(t, next.start, next.rows.length, dataset.rows),
-            assertive: false,
-            // Each page replaces the last window in the history (keyboard §9.1).
-            live: "table-window",
-          });
-        },
         () => {
-          // The table stays where it is.
-          if (moving.current === move) moving.current = null;
+          // A click beside the controls gives the focus to nothing. Asked before the rows are
+          // drawn, since a focused row that goes with the old window does the same.
+          if (
+            fromTable &&
+            container.current?.contains(document.activeElement) !== true
+          ) {
+            move.left = true;
+          }
         },
+        () => undefined,
       );
     },
-    [announcer, dataset.rows, load, sort, t],
+    [load, sort],
   );
 
-  // Once a window has rendered, put the focus where the move asked for it.
+  // Whether the person leaves the table, or comes back, while a move is under way.
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      const move = moving.current;
+      const element = container.current;
+      if (move === null || !(event.target instanceof Node)) return;
+      if (element?.contains(event.target) === true) {
+        move.left = false;
+      } else if (
+        move.fromTable ||
+        // Not the "Go to row" dialog giving the focus back as it closes.
+        (event.relatedTarget instanceof Element &&
+          !inDialog(event.relatedTarget))
+      ) {
+        move.left = true;
+      }
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+    };
+  }, []);
+
+  // Once a window has rendered, put the focus where the move asked for it, and say which rows
+  // are shown.
   useEffect(() => {
     const move = moving.current;
     const element = container.current;
     if (window === null || element === null || move?.start !== window.start) {
       return;
     }
-    const { target } = move;
-    const row = target.row === "last" ? window.rows.length - 1 : target.row;
+    const rowOf = () =>
+      Math.min(move.target.row - window.start, window.rows.length - 1);
     void (async () => {
       for (let attempt = 0; attempt < 5; attempt += 1) {
         // Again on each attempt: the browser or the grid may have scrolled back to the
         // focused cell, whose element now shows another row (F-247).
-        scrollToRow(element, window.rows.length, row);
+        scrollToRow(element, window.rows.length, rowOf());
         await frame();
         // Done, or a newer move has its own focus to give.
         if (moving.current !== move) return;
+        if (move.left) break;
         const rowElement = element.querySelector<HTMLElement>(
-          `[role="row"][aria-rowindex="${String(row + 2)}"]`,
+          `[role="row"][aria-rowindex="${String(rowOf() + 2)}"]`,
         );
         const cell =
           rowElement?.querySelector<HTMLElement>(
-            `[aria-colindex="${String(target.column)}"]`,
+            `[aria-colindex="${String(move.target.column)}"]`,
           ) ?? rowElement;
         if (cell !== null) {
           // Scrolled now, not by the focus: WebKit does that later, and by then the next move
@@ -256,8 +308,15 @@ export function DatasetTable({
         }
       }
       moving.current = null;
+      if (move.left) return;
+      announcer.announce({
+        text: rangeText(t, window.start, window.rows.length, dataset.rows),
+        assertive: false,
+        // Each page replaces the last window in the history (keyboard §9.1).
+        live: "table-window",
+      });
     })();
-  }, [window]);
+  }, [window, announcer, dataset.rows, t]);
 
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
     const element = container.current;
@@ -268,46 +327,47 @@ export function DatasetTable({
     if (cell === null) {
       return;
     }
-    lastColumn.current = cell.column;
+    const under = moving.current;
+    lastColumn.current = under?.target.column ?? cell.column;
     const primary = platform === "mac" ? event.metaKey : event.ctrlKey;
     const lastRow = window.rows.length - 1;
     const last = lastWindowStart(dataset.rows);
-    // Whether the whole-table jump to `start` needs a load, now or because one is under way.
+    // Whether the whole-table jump to `start` is the table's to make: another window is
+    // shown, or a move is under way.
     const elsewhere = (start: number) =>
-      window.start !== start || (moving.current?.start ?? start) !== start;
-    let move: { start: number; target: FocusTarget } | null = null;
+      window.start !== start || under !== null;
+    let target: CellPlace | null = null;
     if (primary && event.key === "Home" && elsewhere(0)) {
-      move = { start: 0, target: { row: 0, column: 1 } };
+      target = { row: 0, column: 1 };
     } else if (primary && event.key === "End" && elsewhere(last)) {
-      move = {
-        start: last,
-        target: { row: "last", column: window.columns.length },
-      };
+      target = { row: dataset.rows - 1, column: window.columns.length };
+    } else if (under !== null) {
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+        target = steppedBy(event.key, under.target, {
+          rows: dataset.rows,
+          columns: window.columns.length,
+          page: pageRows(element, window.rows.length),
+        });
+      }
     } else if (
       !primary &&
       (event.key === "ArrowDown" || event.key === "PageDown") &&
       cell.row === lastRow &&
       window.start < last
     ) {
-      move = {
-        start: window.start + WINDOW_ROWS,
-        target: { row: 0, column: cell.column },
-      };
+      target = { row: window.start + WINDOW_ROWS, column: cell.column };
     } else if (
       !primary &&
       (event.key === "ArrowUp" || event.key === "PageUp") &&
       cell.row === 0 &&
       window.start > 0
     ) {
-      move = {
-        start: window.start - WINDOW_ROWS,
-        target: { row: "last", column: cell.column },
-      };
+      target = { row: window.start - 1, column: cell.column };
     }
-    if (move !== null) {
+    if (target !== null) {
       event.preventDefault();
       event.stopPropagation();
-      moveTo(move.start, move.target);
+      moveTo(target, true);
     }
   };
 
@@ -457,11 +517,7 @@ export function DatasetTable({
         onOpenChange={setGoToOpen}
         total={dataset.rows}
         onGo={(row) => {
-          const target = row - 1;
-          moveTo(windowStart(target), {
-            row: target - windowStart(target),
-            column: lastColumn.current,
-          });
+          moveTo({ row: row - 1, column: lastColumn.current }, false);
         }}
       />
     </div>

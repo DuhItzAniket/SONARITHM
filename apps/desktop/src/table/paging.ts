@@ -43,6 +43,58 @@ export function lastWindowStart(total: number): number {
   return total === 0 ? 0 : windowStart(total - 1);
 }
 
+/** A cell of the whole table. */
+export interface CellPlace {
+  /** 0-based, in the table's current order. */
+  readonly row: number;
+  /** `aria-colindex`, 1-based. */
+  readonly column: number;
+}
+
+/**
+ * The cell the grid's key `key` goes to from `from`, in a table of `rows` rows and `columns`
+ * columns that shows `page` rows at a time; `null` for any other key. For the keys pressed
+ * while a jump is still loading, when the grid cannot know where they start (F-247).
+ */
+export function steppedBy(
+  key: string,
+  from: CellPlace,
+  size: {
+    readonly rows: number;
+    readonly columns: number;
+    readonly page: number;
+  },
+): CellPlace | null {
+  const row = (to: number): CellPlace => ({
+    row: Math.min(Math.max(0, to), Math.max(0, size.rows - 1)),
+    column: from.column,
+  });
+  const column = (to: number): CellPlace => ({
+    row: from.row,
+    column: Math.min(Math.max(1, to), Math.max(1, size.columns)),
+  });
+  switch (key) {
+    case "ArrowDown":
+      return row(from.row + 1);
+    case "ArrowUp":
+      return row(from.row - 1);
+    case "PageDown":
+      return row(from.row + size.page);
+    case "PageUp":
+      return row(from.row - size.page);
+    case "ArrowRight":
+      return column(from.column + 1);
+    case "ArrowLeft":
+      return column(from.column - 1);
+    case "Home":
+      return column(1);
+    case "End":
+      return column(size.columns);
+    default:
+      return null;
+  }
+}
+
 /** The column ID of field `name`; prefixed so no field can take a fixed column's ID. */
 export function fieldColumnId(name: string): string {
   return `field:${name}`;

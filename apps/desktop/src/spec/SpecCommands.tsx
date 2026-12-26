@@ -100,7 +100,13 @@ export function SpecCommands({
       }
       editor.select(target.from);
       if (bridge !== undefined) bridge.lastStep = { index, caret: target.from };
-      sayStep(diagnosticSpeech(t, target.d));
+      announcer.announce({
+        text: diagnosticSpeech(t, target.d),
+        assertive: false,
+        passing: true,
+        // Asked for by a key, and an error: said with speech off too (keyboard §5.9).
+        error: target.d.severity === "error",
+      });
     });
   };
 

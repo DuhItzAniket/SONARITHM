@@ -77,6 +77,7 @@ export default function DiagnosticsPanel({
             announcer.announce({
               text: diagnosticSpeech(t, target),
               assertive: false,
+              error: target.severity === "error",
             });
           },
           () => {
