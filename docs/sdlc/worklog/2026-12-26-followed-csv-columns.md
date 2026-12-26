@@ -33,5 +33,5 @@
 - [x] The F-253 tests on the old and the new code, and all tests of both crates.
 - [ ] The importer's own F-256 test; the `stream_line` fuzz target for some minutes.
 - [ ] `StreamInfo.repaired`, on top of `live-stream-spec`, once part C has compiled.
-- [ ] Decide on a warning for values such as `1,234` in the importer and the stream.
+- [x] Decide on a warning for values such as `1,234` in the importer and the stream: [approved the same day](2026-12-26-ambiguous-thousands.md).
 - [ ] An RFC for CSV options on a stream source.

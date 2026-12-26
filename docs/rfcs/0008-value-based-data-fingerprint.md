@@ -265,6 +265,16 @@ Scheme-1 fingerprints are never recomputed. They depend on the arrow-ipc version
 
 §6 gave one description for both reasons, "the project has no record of the file's contents to compare it with". That is true for `olderBuild` only. For `changed` the project has a record, the size and SHA-256, and the file does not match it. The dialog now says that instead. The commands and replies do not change.
 
+### 13. Amendment 3 (2026-12-26): a file that is read differently
+
+| Date | Change | Approved by |
+|---|---|---|
+| 2026-12-26 | The warning for a linked file that has not changed, but whose numbers this version keeps as text, says that and why | Coordinator, under the owner's delegation of contract approvals (the condition; the wording is still to be confirmed) |
+
+A linked file can match its recorded size and SHA-256 and still give another table, because the reader changed: since F-254, numbers such as `1,234` stay text in some files. Under scheme 2 the fingerprint then differs, and the dataset stays unavailable (`SNR-APP-034`), as any difference does. "Has changed since the project was saved" would be false, so the warning is: "The linked data `{file}` has not changed, but no longer matches the project: this version of SONARITHM keeps the numbers in `{column}` as text, because values such as 1,234 could be 1234 or 1.234, so it is unavailable. Choose Check and relink this file to read it again." After relinking, the app core also says which columns are text and what to do in the file.
+
+**Open:** `dataset_relink_check` still answers `changed` for such a file, so the dialog's first sentence is wrong for it. A third `reason` would fix that.
+
 ## Resolved questions
 
 Decided by the coordinator on 2026-11-26, under the owner's delegation:
