@@ -45,6 +45,9 @@ fn follow(data: &[u8]) {
     if switches & 8 != 0 {
         options = options.with_encoding("windows-1252");
     }
+    if switches & 33 == 32 {
+        options = options.with_thousands_comma();
+    }
     let (old, new) = file.split_at(file.len() * usize::from(*cut) / 256);
     let (first, second) = new.split_at(new.len() / 2);
     let mut lines = Lines::new(options, None);

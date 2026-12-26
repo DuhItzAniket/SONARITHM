@@ -242,6 +242,14 @@ code!(
 );
 
 code!(
+    /// Numbers such as `1,234` could be 1234 or 1.234.
+    AMBIGUOUS_NUMBERS, "SNR-DATA-038", Warning,
+    "Numbers such as 1,234 could be 1234 or 1.234, so they stayed text",
+    "Set `decimalComma` in the source options: `true` if the comma is a decimal sign, `false` if it separates thousands. Or write the numbers without it.",
+    []
+);
+
+code!(
     /// A `snr.*` field metadata value cannot be read and was ignored.
     INVALID_METADATA, "SNR-DATA-040", Warning,
     "A field metadata value cannot be read and was ignored",
@@ -370,6 +378,7 @@ pub const CODES: CodeTable = CodeTable {
         UNPARSED_VALUES,
         AMBIGUOUS_DATES,
         UNIT_FROM_TEXT,
+        AMBIGUOUS_NUMBERS,
         INVALID_METADATA,
         INVALID_PROVENANCE,
         UNKNOWN_FIELD,

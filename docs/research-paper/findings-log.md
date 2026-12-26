@@ -1892,6 +1892,28 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (all three tests failed on the old code and passed with the fix, run by AXONOTE's lane on 2026-12-26)
 - **Affects:** B06-T02, FR-005, AGENTS.md rule 7; any live sound from a followed file or a serial port
 
+### F-254 · `1,234` in a file that is not separated by commas was read as 1234, although it is as likely 1.234
+
+- **Date:** 2026-12-26 · **Phase:** A04 (A04-T02's CSV reader), B06 · **Type:** engineering (data integrity) · **Status:** fixed in the code; the tests have not been run yet
+- **Statement:** without a declared decimal comma, a comma before exactly three digits is a thousands separator. In a file with semicolons, tabs or bars between the fields, the comma is often the decimal sign: spreadsheets write semicolons in countries that use a decimal comma. Such a value was then 1,000 times too large, with no diagnostic. A followed file had the same fault.
+- **How it was found:** the coordinator asked, while followed CSV files were being given the importer's rules, whether the importer warns about it. It did not.
+- **The fix:** in such a file, a column whose commas all have that form, with nothing in the column to settle it, stays text, with the warning `SNR-DATA-038`. `1,234,567`, `1,234.5` and `12.5` settle it. A numeric date that could be day-first or month-first already worked this way (`SNR-DATA-036`). Files separated by commas read as before.
+- **Still open:** a file without a header, with two columns and a decimal comma in every row (`10:00;21,5`), splits into two fields at the comma as evenly as at the semicolon. The comma wins the tie, so the second column is read as 5 (`sniff_delimiter`). A header without a comma prevents it.
+- **Evidence:** `crates/sonarithm-data/src/source/csv.rs::f_254_a_comma_that_may_be_a_decimal_point_gives_no_number`, and the test of the same name in `src/source/csv/lines.rs`, written before the fix
+- **Evidence level / confidence:** EV-C / Moderate (read from the code; to become Strong when the tests have failed on the old code and passed on the new)
+- **Affects:** A04-T02, B06-T02, FR-001, AGENTS.md rule 7; any saved project that links such a file
+
+### F-255 · The options of a `file` source were read from the spec and then never used
+
+- **Date:** 2026-12-26 · **Phase:** A05 (the compiler's `file` source) · **Type:** engineering (integration gap) · **Status:** fixed for CSV and TSV in the code, not run yet; open for the other formats and for `sheet`
+- **Statement:** a spec may give `data.source.options` (04 §3), and four messages tell the user to set one there (`decimalComma`, `dateFormat`, `header`, `encoding`). The compiler took `path` and `format` from the source and read every file with the default options, so the advice had no effect and a misspelt option was not reported. The tests of these options call the data layer directly.
+- **How it was found:** by checking that a person can act on the new `SNR-DATA-038`.
+- **The fix:** the compiler gives the options to the CSV reader. An option it does not know is an error (`SNR-DATA-006`) at `/data/source/options`.
+- **Still open:** `sheet`, and the options of JSON and spreadsheet sources, are ignored in the same way. A spec that names a worksheet plays the first one with data; only the information message `SNR-DATA-022` names the sheet that was read.
+- **Evidence:** `crates/sonarithm-compiler/tests/data.rs::f_255_the_options_of_a_csv_source_are_used`, written before the fix; `crates/sonarithm-compiler/src/data.rs::FileSource`
+- **Evidence level / confidence:** EV-C / Moderate (read from the code)
+- **Affects:** A05, FR-001; every message that names a source option
+
 ### F-256 · A CSV or spreadsheet without a header lost its first row when that row had a decimal above whole numbers
 
 - **Date:** 2026-12-26 · **Phase:** A04 (A04-T02's header detection), B06 · **Type:** engineering (data integrity) · **Status:** fixed and tested

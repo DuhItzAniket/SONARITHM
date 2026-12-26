@@ -8,6 +8,7 @@ import type {
   Event,
   MockHandlers,
   ProjectSummary,
+  RelinkReason,
   Request,
 } from "@sonarithm/ipc";
 import { IpcFailure } from "@sonarithm/ipc";
@@ -109,6 +110,17 @@ const streamSpec = (source: object, pace: boolean, window: boolean) =>
     2,
   );
 
+/** The app core's warning for linked data it could not verify, by the reason. */
+const UNAVAILABLE = {
+  olderBuild:
+    "The linked data `sensor.csv` was linked by an older SONARITHM build and cannot be verified against the project, so it is unavailable. Choose Check and relink this file to read it again.",
+  changed:
+    "The linked data `sensor.csv` has changed since the project was saved, so it is unavailable. Choose Check and relink this file to read it again.",
+  readDifferently:
+    "The linked data `sensor.csv` has not changed, but no longer matches the project, because this version of SONARITHM reads it differently, so it is unavailable. Choose Check and relink this file to read it again.",
+  unchanged: "The linked data `sensor.csv` is missing, so it is unavailable.",
+} as const satisfies Record<RelinkReason, string>;
+
 /**
  * The app core's project commands (ADR-0017 "Project state, saving and closing"), with the
  * rules the UI depends on: new data needs a choice before a plain Save, `overwrite: false`
@@ -120,9 +132,21 @@ const streamSpec = (source: object, pace: boolean, window: boolean) =>
  * "unavailable" has linked data that changed, one with "live" plays a stream, and `__SONARITHM_MOCK_SAVE_FAILS__` makes
  * every save fail. `__SONARITHM_MOCK_RECOVERY_DELAY__` delays the replies about recovery,
  * in milliseconds, and `__SONARITHM_MOCK_OPEN_DELAY__` the reply of `project_open`, whose
- * project is already the session's by then.
+ * project is already the session's by then. `__SONARITHM_MOCK_RELINK_REASON__` is
+ * why the "unavailable" data cannot be verified: "changed" (the default),
+ * "readDifferently" or "unchanged" (the file was missing and is back).
  */
 export function mockProject(session: MockSession): MockProject {
+  const relinkReason = (): RelinkReason => {
+    const reason: unknown = Reflect.get(
+      window,
+      "__SONARITHM_MOCK_RELINK_REASON__",
+    );
+    return reason === "readDifferently" || reason === "unchanged"
+      ? reason
+      : "changed";
+  };
+  const relinkRows = () => (relinkReason() === "changed" ? 4 : 3);
   let name = "Untitled";
   let file: string | null = null;
   let unsaved = false;
@@ -255,8 +279,7 @@ export function mockProject(session: MockSession): MockProject {
           severity: "warning",
           code: "SNR-APP-034",
           rules: [],
-          message:
-            "The linked data `sensor.csv` has changed since the project was saved, so it is unavailable. Choose Check and relink this file to read it again.",
+          message: UNAVAILABLE[relinkReason()],
           pointer: null,
         },
       ];
@@ -379,16 +402,20 @@ export function mockProject(session: MockSession): MockProject {
       return {
         reply: "relink_check" as const,
         name: unavailable.name,
-        rows: 4,
+        rows: relinkRows(),
         recordedRows: 3,
-        reason: "changed" as const,
+        reason: relinkReason(),
       };
     },
     dataset_relink: ({ args }) => {
       if (unavailable?.id !== args.id) {
         refuse("SNR-APP-095", `\`${args.id}\` is available.`);
       }
-      const dataset = { ...data(unavailable.name), id: args.id, rows: 4 };
+      const dataset = {
+        ...data(unavailable.name),
+        id: args.id,
+        rows: relinkRows(),
+      };
       unavailable = null;
       stored.set(dataset.id, "linked");
       unsaved = true;

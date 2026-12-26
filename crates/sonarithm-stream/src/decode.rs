@@ -70,6 +70,9 @@ pub struct Received {
     pub unreadable: u64,
     /// A followed file's columns are no longer those the stream started with.
     pub columns_changed: bool,
+    /// Columns of a followed file found since the last call to hold numbers such as
+    /// `1,234`, which could be 1234 or 1.234, so they are not read as numbers.
+    pub unsettled: Vec<String>,
 }
 
 impl Received {
@@ -80,6 +83,7 @@ impl Received {
             && self.fields.is_none()
             && self.unreadable == 0
             && !self.columns_changed
+            && self.unsettled.is_empty()
     }
 
     /// Adds one line ([`line()`]), or counts it as unreadable. Numbers without names give the

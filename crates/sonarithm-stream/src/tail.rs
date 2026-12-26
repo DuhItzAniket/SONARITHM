@@ -63,6 +63,8 @@ pub struct Lines {
     columns: Option<Vec<(String, CsvKind)>>,
     /// The first layout's names, in the file's order, and whether a header gave them.
     first: Option<(Vec<String>, bool)>,
+    /// The columns already told to hold numbers that could be read two ways.
+    unsettled: Vec<String>,
     /// The unfinished last line.
     pending: Vec<u8>,
     /// The rest of a line that is too long is passed over.
@@ -109,6 +111,7 @@ impl Lines {
             mode: Mode::Learning(Learning::default()),
             columns,
             first: None,
+            unsettled: Vec::new(),
             pending: Vec::new(),
             skipping: false,
             open: Vec::new(),
@@ -270,9 +273,29 @@ impl Lines {
         }
     }
 
-    /// Fits a layout to the stream: the first one gives it its columns; a later one keeps
-    /// them, and is reported when its own differ.
+    /// Fits a layout to the stream, and tells which of its columns hold numbers that could
+    /// be read two ways.
     fn adopt(&mut self, layout: CsvLayout) -> CsvLayout {
+        let layout = self.fit(layout);
+        let names: Vec<String> = layout.unsettled().map(str::to_owned).collect();
+        self.tell_unsettled(names);
+        layout
+    }
+
+    /// Tells each of the stream's columns once.
+    fn tell_unsettled(&mut self, names: Vec<String>) {
+        for name in names {
+            let known = self.columns.as_deref().unwrap_or_default();
+            if known.iter().any(|(column, _)| *column == name) && !self.unsettled.contains(&name) {
+                self.unsettled.push(name.clone());
+                self.out.unsettled.push(name);
+            }
+        }
+    }
+
+    /// The first layout gives the stream its columns; a later one keeps them, and is
+    /// reported when its own differ.
+    fn fit(&mut self, layout: CsvLayout) -> CsvLayout {
         let own: Vec<String> = layout.columns().iter().map(|(n, _)| n.clone()).collect();
         let Some((names, had_header)) = &self.first else {
             self.first = Some((own, layout.has_header()));
@@ -383,7 +406,15 @@ impl Lines {
                 let next = self.adopt(*next);
                 self.mode = Mode::Csv(Box::new(next));
             }
-            CsvLine::Row { values, repaired } => {
+            CsvLine::Row {
+                values,
+                repaired,
+                unsettled,
+            } => {
+                let unsettled: Vec<String> = unsettled
+                    .into_iter()
+                    .filter_map(|index| Some(layout.columns().get(index)?.0.clone()))
+                    .collect();
                 let known = self.columns.as_deref().unwrap_or_default();
                 let mut found = false;
                 let mut object = Map::new();
@@ -406,6 +437,7 @@ impl Lines {
                     // Nothing in this file belongs to the stream's columns.
                     self.out.unreadable += 1;
                 }
+                self.tell_unsettled(unsettled);
             }
             _ => self.out.unreadable += 1,
         }
@@ -943,6 +975,30 @@ mod tests {
         let mut lines = Lines::new(CsvOptions::new().with_decimal_comma(), None);
         lines.push(b"t;temp\n1;21,5\n");
         assert_eq!(objects(&lines.take()), json!([{ "t": 1.0, "temp": 21.5 }]));
+    }
+
+    /// F-254: such numbers are never guessed, and each column is told once, also when its
+    /// first such value comes late or another file takes this one's place.
+    #[test]
+    fn f_254_numbers_that_could_be_read_two_ways_are_told_once() {
+        let mut lines = lines("t;temp;flow\n1;1,234;5\n");
+        assert_eq!(lines.take().unsettled, ["temp"]);
+        lines.push(b"2;2,500;6\n3;2,600;7,125\n4;2,700;8,125\n");
+        let received = lines.take();
+        assert_eq!(
+            objects(&received),
+            json!([
+                { "t": 2.0, "temp": "2,500", "flow": 6.0 },
+                { "t": 3.0, "temp": "2,600", "flow": null },
+                { "t": 4.0, "temp": "2,700", "flow": null }
+            ])
+        );
+        let marked: Vec<bool> = received.messages.iter().map(|m| m.repaired).collect();
+        assert_eq!(marked, [false, true, true]);
+        assert_eq!(received.unsettled, ["flow"]);
+        lines.restart();
+        lines.push(b"t;temp;flow\n5;1,111;9,125\n");
+        assert!(lines.take().unsettled.is_empty());
     }
 
     #[test]

@@ -25,7 +25,8 @@ pub struct Options {
     /// The message schema, or `None` to take it from the first valid message.
     pub schema: Option<MessageSchema>,
     /// How a followed CSV file is read, as the file importer's options. Whatever is `None`
-    /// is found from the file's first lines; a decimal comma is never guessed.
+    /// is found from the file's first lines; a decimal comma is never guessed, and numbers
+    /// that could have one are told ([`ConnectionStatus::unsettled_numbers`]).
     pub csv: CsvOptions,
     /// How much the stream table keeps (03 §8).
     pub capacity: Capacity,
@@ -103,6 +104,10 @@ pub struct ConnectionStatus {
     /// The followed file now has other columns than the stream started with. Connecting
     /// again takes the new ones.
     pub columns_changed: bool,
+    /// The followed file's columns with numbers such as `1,234`, which could be 1234 or
+    /// 1.234 (F-254), in the order they were found. A column found when following starts is
+    /// text; in one found later those values are missing.
+    pub unsettled_numbers: Vec<String>,
     /// Messages discarded while paused.
     pub discarded: u64,
     /// Connection attempts that failed since the last success.
@@ -169,6 +174,7 @@ pub fn connect(consent: Consent, options: Options) -> Result<Connection, StreamE
             invalid: 0,
             repaired: 0,
             columns_changed: false,
+            unsettled_numbers: Vec::new(),
             discarded: 0,
             failed_attempts: 0,
             last_error: None,
@@ -330,6 +336,7 @@ fn accept(
     status.received += received.unreadable;
     status.invalid += received.unreadable;
     status.columns_changed |= received.columns_changed;
+    status.unsettled_numbers.extend(received.unsettled);
     if schema.is_none()
         && let Some(fields) = received.fields
     {

@@ -338,6 +338,19 @@ announce-audio-lost =
        *[no] Audio output stopped: { $detail }.
     }
 
+## Data files (F-254): numbers such as 1,234 that could be 1234 or 1.234 were kept as text.
+## $name is the file's name alone, $field the first such column and $more how many others
+## there are. The app has no setting for it, so the message says what to do with the file.
+## 1,234 and 1.234 are examples of what the file holds: they stay as they are in every
+## language.
+
+announce-unsettled-numbers =
+    In { $name }, { $more ->
+        [0] numbers in { $field }
+        [one] numbers in { $field } and one more column
+       *[other] numbers in { $field } and { $more } more columns
+    } such as 1,234 could mean 1234 or 1.234, so SONARITHM keeps them as text. To hear them, write them in the file as 1234 or 1.234, then open the file again.
+
 ## Projects (RFC-0008 §6): a linked dataset was checked and relinked. $name is its file name
 ## alone. Relinking is not on the undo history, so the announcement says how to undo it.
 

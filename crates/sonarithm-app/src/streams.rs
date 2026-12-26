@@ -245,6 +245,20 @@ struct Live {
     last: ConnectionState,
     /// The user was told that a followed file's columns have changed.
     columns_told: bool,
+    /// The user was told that a followed file holds numbers that could be read two ways.
+    numbers_told: bool,
+}
+
+/// The first of the columns `names`, and how many more there are, as message arguments.
+/// `None` without a column.
+pub(crate) fn columns_named(names: &[String]) -> Option<Args> {
+    let (first, rest) = names.split_first()?;
+    let more = u32::try_from(rest.len()).unwrap_or(u32::MAX);
+    Some(
+        Args::new()
+            .text("field", first.clone())
+            .number("more", f64::from(more)),
+    )
 }
 
 /// The open streams and their notices, on the control thread.
@@ -282,6 +296,7 @@ impl LiveStreams {
                 connection,
                 last: ConnectionState::Connecting,
                 columns_told: false,
+                numbers_told: false,
             },
         );
     }
@@ -465,7 +480,17 @@ impl LiveStreams {
                 .flatten()
                 .map(|detail| (EventKind::Error, detail));
             live.columns_told |= columns.is_some();
-            for (kind, detail) in event.into_iter().chain(columns) {
+            // Once too: these numbers are not heard, whatever comes later (F-254).
+            let numbers = (!live.numbers_told)
+                .then(|| {
+                    let args = columns_named(&status.unsettled_numbers)?;
+                    let localizer = self.localizer.as_ref()?;
+                    localizer.format("stream-unsettled-numbers", &args).ok()
+                })
+                .flatten()
+                .map(|detail| (EventKind::Error, detail));
+            live.numbers_told |= numbers.is_some();
+            for (kind, detail) in event.into_iter().chain(columns).chain(numbers) {
                 self.limiter
                     .push(StreamEvent::new(id.clone(), kind, now, detail));
             }

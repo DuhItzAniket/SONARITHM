@@ -26,7 +26,7 @@ use sonarithm_core::engine::{
 };
 use sonarithm_core::ids::EngineId;
 use sonarithm_core::score::EngineVersion;
-use sonarithm_data::{DataBundle, Format, ReadOptions};
+use sonarithm_data::{CsvOptions, DataBundle, Format, ReadOptions};
 use sonarithm_spec::Transform;
 
 use crate::codes;
@@ -272,7 +272,14 @@ impl Source<DataBundle> for InlineSource {
             engine: PLATFORM,
             message: err.to_string(),
         })?;
-        load(&bytes, Format::Json, "inline.json", source.pointer(), cx)
+        load(
+            &bytes,
+            Format::Json,
+            "inline.json",
+            &ReadOptions::new(),
+            source.pointer(),
+            cx,
+        )
     }
 }
 
@@ -288,7 +295,13 @@ impl Source<DataBundle> for FileSource {
         cx: &mut CompileContext,
     ) -> Result<DataBundle, CompileError> {
         let parsed: sonarithm_spec::Source = source.parse()?;
-        let sonarithm_spec::Source::File { path, format, .. } = parsed else {
+        let sonarithm_spec::Source::File {
+            path,
+            format,
+            options,
+            ..
+        } = parsed
+        else {
             return Err(not_this_kind("file"));
         };
         let at = source.pointer().key("path");
@@ -311,6 +324,20 @@ impl Source<DataBundle> for FileSource {
                 .at(at),
             ));
         };
+        let mut read = ReadOptions::new();
+        if let Some(options) = options
+            && matches!(format, Format::Csv | Format::Tsv)
+        {
+            read = read.with_csv(csv_options(&options).map_err(|reason| {
+                CompileError::from(
+                    Diagnostic::new(
+                        &sonarithm_data::codes::INVALID_OPTION,
+                        format!("The options for `{path}` cannot be used: {reason}."),
+                    )
+                    .at(source.pointer().key("options")),
+                )
+            })?);
+        }
         let bytes = std::fs::read(&full).map_err(|err| {
             CompileError::from(
                 Diagnostic::new(
@@ -320,8 +347,15 @@ impl Source<DataBundle> for FileSource {
                 .at(at.clone()),
             )
         })?;
-        load(&bytes, format, &path, source.pointer(), cx)
+        load(&bytes, format, &path, &read, source.pointer(), cx)
     }
+}
+
+/// A CSV or TSV source's `options`; `Err` says in words what is wrong with them.
+fn csv_options(options: &sonarithm_spec::json::JsonObject) -> Result<CsvOptions, String> {
+    serde_json::to_value(options)
+        .and_then(serde_json::from_value)
+        .map_err(|err| err.to_string())
 }
 
 fn format_named(name: &str) -> Option<Format> {
@@ -332,10 +366,11 @@ fn load(
     bytes: &[u8],
     format: Format,
     locator: &str,
+    options: &ReadOptions,
     at: &SpecPointer,
     cx: &mut CompileContext,
 ) -> Result<DataBundle, CompileError> {
-    let loaded = sonarithm_data::read_bytes(bytes, format, locator, &ReadOptions::new())
+    let loaded = sonarithm_data::read_bytes(bytes, format, locator, options)
         .map_err(|err| CompileError::from(err.to_diagnostic().at(at.clone())))?;
     for diagnostic in loaded.diagnostics {
         cx.report(diagnostic.at(at.clone()));

@@ -31,6 +31,9 @@ fuzz_target!(|data: &[u8]| {
     if switches & 16 != 0 {
         csv = csv.with_date_format("%d.%m.%Y");
     }
+    if switches & 34 == 32 {
+        csv = csv.with_thousands_comma();
+    }
     let options = common::options().with_csv(csv);
     if let Ok(loaded) = read_bytes(file, format, "fuzz.csv", &options) {
         common::check(&loaded);

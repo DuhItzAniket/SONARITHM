@@ -8,16 +8,18 @@
 //! with the importer's own functions, so a followed file has the columns the same file has
 //! when it is opened. [`CsvLayout::read`] then reads each record by the same rules.
 //!
-//! Two things differ from the importer, because a stream cannot look at the whole file.
+//! Three things differ from the importer, because a stream cannot look at the whole file.
 //! Without a header the columns are `v0`, `v1`, … (the names every stream without names
-//! has), and dates stay text.
+//! has), and dates stay text. A number such as `1,234` that comes later, in a column that
+//! has not shown what its commas mean, is missing ([`CsvLine::Row`]'s `unsettled`): the
+//! importer would keep that column as text (F-254).
 
 use encoding_rs::Encoding;
 
 use super::{CsvOptions, SNIFF_RECORDS, delimiter, encoding_of, parse};
 use crate::bundle::Format;
 use crate::error::DataError;
-use crate::infer::text::{self, Scalar, Storage, TextOptions};
+use crate::infer::text::{self, Commas, Scalar, Storage, TextOptions};
 use crate::source::ReadOptions;
 use crate::source::columns::{detect_header, unique_names};
 
@@ -58,6 +60,8 @@ pub enum CsvLine {
         /// Something was changed to fit: a value that does not fit its column became
         /// missing, a short row was padded or extra fields were left out.
         repaired: bool,
+        /// The columns whose value is missing because it could be 1234 or 1.234.
+        unsettled: Vec<usize>,
     },
     /// The header again. It is not a row.
     Header,
@@ -81,6 +85,8 @@ pub struct CsvLayout {
     /// The header's fields as written (trimmed), if the file has one.
     header: Option<Vec<String>>,
     columns: Vec<(String, CsvKind)>,
+    /// What the sample showed about the commas of each column.
+    commas: Vec<Commas>,
     preamble: usize,
     header_known: bool,
     settled: bool,
@@ -101,10 +107,7 @@ impl CsvLayout {
         let Some(parsed) = parse(&decoded, delimiter, Format::Csv, &ReadOptions::default())? else {
             return Ok(None);
         };
-        let text_options = TextOptions {
-            decimal_comma: options.decimal_comma,
-            date_format: options.date_format.clone(),
-        };
+        let text_options = options.text_options(delimiter);
         let first: Vec<&str> = parsed.first.iter().collect();
         // A first record of numbers alone is data: with no other record to compare it to,
         // the importer would take any distinct values for names.
@@ -128,11 +131,15 @@ impl CsvLayout {
         };
         let mut filled = true;
         let mut columns = Vec::with_capacity(names.len());
+        let mut commas = Vec::with_capacity(names.len());
         for ((name, column), value) in names.into_iter().zip(&parsed.columns).zip(&first) {
             let own = (!header).then_some(*value);
             let values = || own.into_iter().chain(column.values());
             filled &= values().any(|v| text::scalar(v, &text_options) != Scalar::Missing);
+            let shown = text::commas_of(values(), &text_options);
+            commas.push(shown);
             let kind = match text::storage_of(values(), &text_options) {
+                _ if shown == Commas::Unsettled => CsvKind::Text,
                 Storage::Int | Storage::Float => CsvKind::Number,
                 Storage::Bool => CsvKind::Boolean,
                 Storage::Date | Storage::Timestamp { .. } | Storage::Text => CsvKind::Text,
@@ -149,6 +156,7 @@ impl CsvLayout {
             options: text_options,
             header: header.then(|| first.iter().map(|name| name.trim().to_owned()).collect()),
             columns,
+            commas,
             preamble: parsed.preamble,
             header_known,
             settled: header_known && (records >= super::to_u64(SNIFF_RECORDS) || (filled && table)),
@@ -159,6 +167,17 @@ impl CsvLayout {
     #[must_use]
     pub fn columns(&self) -> &[(String, CsvKind)] {
         &self.columns
+    }
+
+    /// The names of the columns whose commas the sample did not settle: numbers such as
+    /// `1,234` that could be 1234 or 1.234. The importer keeps them as text
+    /// (`SNR-DATA-038`).
+    pub fn unsettled(&self) -> impl Iterator<Item = &str> {
+        self.columns
+            .iter()
+            .zip(&self.commas)
+            .filter(|(_, commas)| **commas == Commas::Unsettled)
+            .map(|((name, _), _)| name.as_str())
     }
 
     /// Whether the names come from a header; without one they are `v0`, `v1`, ….
@@ -273,6 +292,13 @@ impl CsvLayout {
         }
         let given: Vec<Option<&str>> = fields.iter().map(|name| Some(*name)).collect();
         let (names, _) = unique_names(Some(&given), fields.len());
+        let commas = names
+            .iter()
+            .map(|name| {
+                let known = self.columns.iter().position(|(column, _)| column == name);
+                known.map_or(Commas::None, |index| self.commas_at(index))
+            })
+            .collect();
         let columns = names
             .into_iter()
             .map(|name| (name, CsvKind::Text))
@@ -280,6 +306,7 @@ impl CsvLayout {
         let layout = Self {
             header: Some(fields.iter().map(|name| name.trim().to_owned()).collect()),
             columns,
+            commas,
             preamble: 0,
             ..self.clone()
         };
@@ -288,17 +315,30 @@ impl CsvLayout {
         )))
     }
 
+    fn commas_at(&self, index: usize) -> Commas {
+        self.commas.get(index).copied().unwrap_or_default()
+    }
+
     fn row(&self, fields: &[&str]) -> CsvLine {
         let mut repaired = fields.len() != self.columns.len();
         let mut written = false;
         let mut kept = false;
+        let mut unsettled = Vec::new();
         let values = self
             .columns
             .iter()
             .enumerate()
             .map(|(index, (_, kind))| {
                 let field = fields.get(index).copied().unwrap_or_default();
-                let value = self.value(field, *kind);
+                let value = if *kind == CsvKind::Number
+                    && self.commas_at(index) != Commas::Thousands
+                    && text::is_unsettled(field, &self.options)
+                {
+                    unsettled.push(index);
+                    None
+                } else {
+                    self.value(field, *kind)
+                };
                 match value {
                     Some(CsvValue::Missing) => {}
                     Some(_) => (written, kept) = (true, true),
@@ -307,10 +347,14 @@ impl CsvLayout {
                 value.unwrap_or(CsvValue::Missing)
             })
             .collect();
-        if written && !kept {
+        if written && !kept && unsettled.is_empty() {
             return CsvLine::Unreadable;
         }
-        CsvLine::Row { values, repaired }
+        CsvLine::Row {
+            values,
+            repaired,
+            unsettled,
+        }
     }
 
     /// The value of `field` in a column of `kind`, or `None` when it does not fit.
@@ -363,6 +407,7 @@ mod tests {
         CsvLine::Row {
             values,
             repaired: false,
+            unsettled: Vec::new(),
         }
     }
 
@@ -436,6 +481,7 @@ mod tests {
         let repaired = |values| CsvLine::Row {
             values,
             repaired: true,
+            unsettled: Vec::new(),
         };
         let one = CsvValue::Number(1.0);
         assert_eq!(
@@ -509,6 +555,75 @@ mod tests {
         assert_eq!(
             learn("t,place\n1,a\n").read(b"2,Caf\xe9\n"),
             CsvLine::Unreadable
+        );
+    }
+
+    #[test]
+    fn f_254_a_comma_that_may_be_a_decimal_point_gives_no_number() {
+        let layout = learn("t;temp\n1;1,234\n");
+        assert_eq!(columns(&layout)[1], ("temp", CsvKind::Text));
+        // The sample had no comma, so a later one cannot be told either.
+        let layout = learn("t;temp\n1;950\n");
+        assert_eq!(
+            layout.read(b"2;1,234\n"),
+            CsvLine::Row {
+                values: vec![CsvValue::Number(2.0), CsvValue::Missing],
+                repaired: true,
+                unsettled: vec![1],
+            }
+        );
+    }
+
+    #[test]
+    fn unsettled_commas_are_named_and_settled_ones_are_numbers() {
+        let layout = learn("t;temp;n\n1;1,234;2\n");
+        assert_eq!(layout.unsettled().collect::<Vec<_>>(), ["temp"]);
+        let layout = learn("temp\tn\n950\t1\n");
+        assert_eq!(layout.unsettled().count(), 0);
+        let missing = |values, unsettled| CsvLine::Row {
+            values,
+            repaired: true,
+            unsettled,
+        };
+        assert_eq!(
+            layout.read(b"1,234\t2\n"),
+            missing(vec![CsvValue::Missing, CsvValue::Number(2.0)], vec![0])
+        );
+        // A row of nothing else is no unreadable line: the user is told why it is empty.
+        assert_eq!(
+            layout.read(b"1,234\t5,678\n"),
+            missing(vec![CsvValue::Missing, CsvValue::Missing], vec![0, 1])
+        );
+        // The value settles itself, or the sample or the options did.
+        let read = |layout: &CsvLayout, line: &[u8]| match layout.read(line) {
+            CsvLine::Row { values, .. } => values.into_iter().next(),
+            _ => None,
+        };
+        let number = |value| Some(CsvValue::Number(value));
+        assert_eq!(read(&layout, b"1,234,567\t2\n"), number(1_234_567.0));
+        let settled = learn("temp\tn\n12.5\t1\n");
+        assert_eq!(read(&settled, b"1,234\t2\n"), number(1234.0));
+        for (options, expected) in [
+            (CsvOptions::new().with_decimal_comma(), 1.234),
+            (CsvOptions::new().with_thousands_comma(), 1234.0),
+        ] {
+            let layout = learn_with(b"temp\tn\n1,234\t1\n", &options);
+            assert_eq!(layout.unsettled().count(), 0);
+            assert_eq!(read(&layout, b"1,234\t2\n"), number(expected));
+        }
+        // A new header keeps what is known about its columns.
+        let next = match settled.read(b"n\ttemp\tnote\n") {
+            CsvLine::NewHeader(next) => Some(next),
+            _ => None,
+        };
+        let next = next.expect("a new header");
+        assert_eq!(
+            next.read(b"1\t1,234\ta\n"),
+            row(vec![
+                CsvValue::Number(1.0),
+                CsvValue::Number(1234.0),
+                text("a")
+            ])
         );
     }
 

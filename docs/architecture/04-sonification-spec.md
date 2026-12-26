@@ -67,6 +67,8 @@ Unknown top-level keys are an **error**. The exception is the `x-` vendor prefix
 | `stream` | SONOTRACE | `transport` (`websocket`, `mqtt`, `serial`, `osc`, `tail`), `url`/`port`/`topic`, `schema`, `window` |
 | `dataset` | platform | A reference to a dataset the host already holds: a dataset loaded in a project (desktop/app core), or data handed to the facade or the Python package (A07) |
 
+The `options` of a CSV or TSV `file` are `delimiter`, `header`, `encoding`, `decimalComma` and `dateFormat` ([10 §2](10-ingestion-and-extraction.md#2-source-adapters)); another key is an error (`SNR-DATA-006`). `decimalComma: true` reads `1,234` as 1.234 and `false` as 1234; without it, the file has to show which one is meant, or the column stays text (ADR-0021, amendment 2026-12-26). `sheet` and the options of other formats are not used yet (F-255).
+
 `fields` overrides inference ([03-data-model.md §3](03-data-model.md#3-field-semantics)). Any field that is not mentioned keeps its inferred metadata.
 
 ### 3.1 Chart calibration and corrections (v0.2)

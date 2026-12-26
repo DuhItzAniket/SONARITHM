@@ -390,6 +390,21 @@ fn unreadable_and_changed_lines_are_counted_apart() {
     assert_eq!(status.state, ConnectionState::Stopped);
 }
 
+/// F-254: a comma that may be a decimal one gives no number, and the status names the
+/// columns, before any row has come and after.
+#[test]
+fn f_254_columns_with_unsettled_commas_are_named_in_the_status() {
+    let file = temp_file("commas", "t;temp;flow\n1;1,234;5\n");
+    let mut connection = follow(&file.0);
+    assert!(wait_status(&connection, |status| status.unsettled_numbers == ["temp"]));
+    append(&file.0, "2;1,235;6,125\n");
+    assert_eq!(wait_rows(&connection, 1), 1);
+    connection.stop();
+    let status = connection.status();
+    assert_eq!(status.unsettled_numbers, ["temp", "flow"]);
+    assert_eq!((status.invalid, status.repaired), (0, 1));
+}
+
 /// Truncated and written again, shorter and longer than what was read before.
 #[test]
 fn a_truncated_file_is_read_from_its_start() {
