@@ -564,10 +564,14 @@ mod tests {
         assert_eq!(columns(&layout)[1], ("temp", CsvKind::Text));
         // The sample had no comma, so a later one cannot be told either.
         let layout = learn("t;temp\n1;950\n");
-        let CsvLine::Row { values, .. } = layout.read(b"2;1,234\n") else {
-            panic!("a row");
-        };
-        assert_eq!(values, [CsvValue::Number(2.0), CsvValue::Missing]);
+        assert_eq!(
+            layout.read(b"2;1,234\n"),
+            CsvLine::Row {
+                values: vec![CsvValue::Number(2.0), CsvValue::Missing],
+                repaired: true,
+                unsettled: vec![1],
+            }
+        );
     }
 
     #[test]
@@ -591,30 +595,28 @@ mod tests {
             missing(vec![CsvValue::Missing, CsvValue::Missing], vec![0, 1])
         );
         // The value settles itself, or the sample or the options did.
-        let read = |layout: &CsvLayout, line: &[u8]| {
-            let CsvLine::Row { mut values, .. } = layout.read(line) else {
-                panic!("a row");
-            };
-            values.swap_remove(0)
+        let read = |layout: &CsvLayout, line: &[u8]| match layout.read(line) {
+            CsvLine::Row { values, .. } => values.into_iter().next(),
+            _ => None,
         };
-        assert_eq!(
-            read(&layout, b"1,234,567\t2\n"),
-            CsvValue::Number(1_234_567.0)
-        );
+        let number = |value| Some(CsvValue::Number(value));
+        assert_eq!(read(&layout, b"1,234,567\t2\n"), number(1_234_567.0));
         let settled = learn("temp\tn\n12.5\t1\n");
-        assert_eq!(read(&settled, b"1,234\t2\n"), CsvValue::Number(1234.0));
-        for (options, value) in [
+        assert_eq!(read(&settled, b"1,234\t2\n"), number(1234.0));
+        for (options, expected) in [
             (CsvOptions::new().with_decimal_comma(), 1.234),
             (CsvOptions::new().with_thousands_comma(), 1234.0),
         ] {
             let layout = learn_with(b"temp\tn\n1,234\t1\n", &options);
             assert_eq!(layout.unsettled().count(), 0);
-            assert_eq!(read(&layout, b"1,234\t2\n"), CsvValue::Number(value));
+            assert_eq!(read(&layout, b"1,234\t2\n"), number(expected));
         }
         // A new header keeps what is known about its columns.
-        let CsvLine::NewHeader(next) = settled.read(b"n\ttemp\tnote\n") else {
-            panic!("a new header");
+        let next = match settled.read(b"n\ttemp\tnote\n") {
+            CsvLine::NewHeader(next) => Some(next),
+            _ => None,
         };
+        let next = next.expect("a new header");
         assert_eq!(
             next.read(b"1\t1,234\ta\n"),
             row(vec![
