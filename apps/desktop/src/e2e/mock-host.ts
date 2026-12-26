@@ -522,7 +522,9 @@ function tablePage(args: {
             name: "day",
             dataType: "utf8",
             values: index.map((i) =>
-              new Date(xOn(args.dataset, i) * 86_400_000).toISOString().slice(0, 10),
+              new Date(xOn(args.dataset, i) * 86_400_000)
+                .toISOString()
+                .slice(0, 10),
             ),
           }
         : {
