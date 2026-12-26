@@ -231,6 +231,8 @@ struct Live {
     target: String,
     connection: Connection,
     last: ConnectionState,
+    /// The user was told that a followed file's columns have changed.
+    columns_told: bool,
 }
 
 /// The open streams and their notices, on the control thread.
@@ -262,6 +264,7 @@ impl LiveStreams {
                 target,
                 connection,
                 last: ConnectionState::Connecting,
+                columns_told: false,
             },
         );
     }
@@ -391,7 +394,19 @@ impl LiveStreams {
                 _ => None,
             };
             live.last = status.state;
-            if let Some((kind, detail)) = event {
+            // Once for a stream, and never dropped: data the user may want is left out until
+            // they connect again.
+            let columns = (status.columns_changed && !live.columns_told)
+                .then(|| {
+                    let localizer = self.localizer.as_ref()?;
+                    localizer
+                        .format("stream-columns-changed", &Args::new())
+                        .ok()
+                })
+                .flatten()
+                .map(|detail| (EventKind::Error, detail));
+            live.columns_told |= columns.is_some();
+            for (kind, detail) in event.into_iter().chain(columns) {
                 self.limiter
                     .push(StreamEvent::new(id.clone(), kind, now, detail));
             }

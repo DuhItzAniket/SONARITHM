@@ -920,7 +920,7 @@ ui-stream-port = Port
 ui-stream-port-note = A UDP port number for OSC, or a device such as COM3 or /dev/ttyUSB0 for serial.
 ui-stream-topic = Topic
 ui-stream-path = File to follow
-ui-stream-path-note = The full path of a file that grows, such as a log. Only new lines are read.
+ui-stream-path-note = The full path of a file that grows, such as a log. Only new lines are played. The start of the file is read too, to find its column names.
 ui-stream-required = Fill this in to continue.
 ui-stream-continue = Continue
 # The consent prompt (ADR-0012): nothing opens until the listener chooses Connect.

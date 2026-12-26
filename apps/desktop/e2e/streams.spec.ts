@@ -73,9 +73,12 @@ test("adr_0012_a_file_is_named_alone_in_the_prompt", async ({ page }) => {
   await dialog.getByRole("button", { name: /Source/ }).focus();
   await page.keyboard.press("Enter");
   await page.getByRole("option", { name: "A file that grows" }).press("Enter");
-  await dialog
-    .getByRole("textbox", { name: "File to follow" })
-    .fill("C:\\Users\\someone\\logs\\sensor.csv");
+  const path = dialog.getByRole("textbox", { name: "File to follow" });
+  // What is read of the file is said before the user approves anything.
+  await expect(path).toHaveAccessibleDescription(
+    /Only new lines are played\. The start of the file is read too/,
+  );
+  await path.fill("C:\\Users\\someone\\logs\\sensor.csv");
   await page.keyboard.press("Enter");
   const consent = page.getByRole("dialog", { name: "Connect to this source?" });
   await expect(consent).toContainText("the file sensor.csv");
