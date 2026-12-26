@@ -1967,3 +1967,53 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong for the speech toggle, Moderate for the lost settings
 - **Affects:** NFR-11; A11Y-10; ADR-0017 "Settings notices"
 - **Papers:** none
+
+### F-300 · A project file could carry a private dataset that nothing on screen had mentioned
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** engineering (privacy, accessibility) · **Status:** fixed in the UI; the core parts are F-302 and F-303
+- **Statement:**
+  - **What happened.** The session keeps every opened dataset, and a save with "Include the data" copies all of them into the project file. The workspace shows one dataset at a time. No view listed the others or could close them, and the save dialogs said "the data" without naming it. Someone who opened a private file, then another, and shared the project would have shared both unknowingly.
+  - **Why no test saw it.** `dataset_close` has a sender (the chart image dialog), so the reachability test (F-239) passed. A sender in one place does not mean a user can reach the action where they need it. The gap was found by asking what a user cannot do, not by asking which commands are unused.
+- **The fix:** the Project region lists every open dataset with Show and Close. Save as names each file, and the ones the spec does not use, which can be closed there
+- **Autosaves:** a close also writes a new autosave at once and deletes the session's older ones, so a crash does not bring back a file that was closed on purpose (RFC-0002 §15). Its tests fail without this step, and `f_300_a_closed_dataset_is_in_no_autosave` passed 50 of 50 runs on Windows
+- **Evidence:** `apps/desktop/e2e/open-data.spec.ts`, `apps/desktop/test/open-data.test.ts` (`f_300_*`)
+- **Evidence level / confidence:** EV-C / Strong for the cause (code read); the wording is not yet checked with screen-reader users
+- **Affects:** B05-T09; keyboard §5.7 and §5.14
+- **Papers:** none
+
+### F-301 · A choice made once kept copying new files into a project without a word
+
+- **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** engineering (privacy, consent) · **Status:** fixed in the UI
+- **Statement:** RFC-0002 §15 asks how to store data only while a project has no choice. Once its data is included, that choice also covers data opened later, so a plain Save (Ctrl+S) copied a newly opened file into the project and said "saved". A choice about one file was used as consent for another
+- **The fix:** a plain Save asks, naming the new files, before it copies any of them for the first time. A new link or function is not asked about, but is named in the result: "It now links to: b.csv." The app core and the RFC are unchanged, because the UI sends the same `project_data_choice` as before
+- **Evidence:** `f_301_*` in `apps/desktop/e2e/open-data.spec.ts` and `apps/desktop/test/open-data.test.ts`
+- **Evidence level / confidence:** EV-C / Strong for the cause; whether one question per new file is too many is TODO(verify) with users
+- **Affects:** B05-T09; RFC-0002 §15 (behaviour of the desktop app only)
+- **Papers:** none
+
+### F-302 · After a dataset is closed and the project reopened, a newly opened file can take the ID of another
+
+- **Date:** 2026-12-26 · **Phase:** B05-T04 · **Type:** engineering (data integrity) · **Status:** fixed
+- **Statement:**
+  - **The cause.** `load_project` keeps each dataset's ID from the file but counts the next one from the number of datasets (`next_dataset`, `crates/sonarithm-app/src/app/projects.rs`). A project that holds only `d2`, because `d1` was closed, reopens with 2 as the next number, so the next file opened is `d2` as well.
+  - **The effect.** `open_datasets` maps IDs to data, and the later file replaces the earlier: the project's spec plays the new file's data. A save writes both to `data/d2.parquet`, so the earlier data is lost.
+  - **Reach.** It needs a gap in the IDs. Until now only a cancelled chart read left one; Close makes gaps common.
+  - **A second way in.** The IDs a spec names count too. A project whose only file was closed had no datasets, so the next file opened became `d1`, and the spec played it in place of the closed one.
+- **The fix:** the next number is above every number in use, in the IDs of the project's datasets (unavailable and unknown ones included), of those its specs read, and of its corrections. Numbers of 2^31 and more are not counted, so a crafted project cannot use up the 32-bit table IDs
+- **Not fixed:** a project file that already holds two datasets with one ID is still opened. No released build can have written one
+- **Evidence:** `f_302_*` in `crates/sonarithm-app/tests/project_ui.rs` and `src/app/projects.rs`. Another session built them on Windows: both tests in `project_ui.rs` fail without the fix and pass with it
+- **Evidence level / confidence:** EV-C / Strong (reproduced by the tests, then fixed)
+- **Affects:** B05-T04, B05-T09; RFC-0002 §15
+- **Papers:** none
+
+### F-303 · Closing a chart leaves its corrections in the project file, and Undo then claims to change it
+
+- **Date:** 2026-12-26 · **Phase:** C02-T06 · **Type:** engineering (privacy, wrong announcement) · **Status:** fixed
+- **Statement:**
+  - **Corrections stay.** `dataset_close` removes the dataset but not its member `annotations/corrections-<id>.json` in `project.reserved`. For a chart that came with an opened project, the next save writes the corrections and the calibration again, though the chart is gone.
+  - **Undo.** The history keeps the closed chart's corrections. `history_undo` finds no dataset for them, changes nothing, and still replies with the edit's label, so the UI says that a correction was undone.
+- **The fix:** `dataset_close` removes the member and that dataset's edits from both the undo and the redo stack. Each edit holds the whole state before and after it, so the others stay right in their order
+- **Evidence:** `f_303_*` in `crates/sonarithm-app/tests/corrections.rs` and `src/history.rs`. Another session built them on Windows: the tests in `corrections.rs` fail without their part of the fix and pass with it
+- **Evidence level / confidence:** EV-C / Strong (reproduced by the tests, then fixed)
+- **Affects:** C02-T06, B05-T09
+- **Papers:** none

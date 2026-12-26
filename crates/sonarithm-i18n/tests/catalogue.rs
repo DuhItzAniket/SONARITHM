@@ -111,6 +111,10 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("ticks", "yes")
         .text("reference", "yes")
         .text("name", "11")
+        // The open data (B05-T09): a list of file names.
+        .text("names", "29")
+        .text("current", "yes")
+        .text("saved", "yes")
         .text("state", "on")
         .text("side", "above")
         .text("stream", "13")

@@ -142,6 +142,61 @@ fn choice_of(datasets: &[ProjectDataset]) -> Option<bool> {
     linked.all(|other| other == first).then_some(!first)
 }
 
+/// IDs with a number from here on are not counted by [`next_number`]: no session opens so
+/// many datasets, so a crafted project cannot use up the table IDs, which are 32 bits.
+const NUMBERS: u64 = 1 << 31;
+
+/// The number of the next dataset of a project just opened: above the `numbers` its
+/// datasets have, and above every ID `d<n>` in `ids`, so that a new dataset never takes the
+/// ID of another (F-302). A closed dataset leaves a gap in the IDs, so counting is not enough.
+fn next_number(numbers: &[u64], ids: &[String]) -> u64 {
+    let named = ids
+        .iter()
+        .filter_map(|id| id.strip_prefix('d')?.parse::<u64>().ok())
+        .filter(|number| *number < NUMBERS);
+    numbers
+        .iter()
+        .copied()
+        .chain(named)
+        .max()
+        .map_or(1, |number| number + 1)
+}
+
+/// The dataset a spec reads, when its source is one.
+fn dataset_read(spec: &str) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Spec {
+        data: Data,
+    }
+    #[derive(serde::Deserialize)]
+    struct Data {
+        source: Source,
+    }
+    #[derive(serde::Deserialize)]
+    struct Source {
+        kind: String,
+        id: Option<String>,
+    }
+    let source = serde_json::from_str::<Spec>(spec).ok()?.data.source;
+    source.id.filter(|_| source.kind == "dataset")
+}
+
+/// Every dataset ID in `project`: of its datasets, unavailable and unknown ones included;
+/// those its specs read, which may be closed, so that another file never plays in their
+/// place; and those with corrections.
+fn known_ids(project: &Project) -> Vec<String> {
+    let datasets = project.datasets.iter().map(|dataset| dataset.id.clone());
+    let read = project
+        .specs
+        .iter()
+        .filter_map(|(_, text)| dataset_read(text));
+    let corrected = project
+        .reserved
+        .keys()
+        .filter_map(|path| super::corrections::dataset_of(path).map(str::to_owned));
+    datasets.chain(read).chain(corrected).collect()
+}
+
 /// How a choice stores `open`: data that came from no file cannot be linked.
 fn chosen(open: &Open, embed: bool) -> Stored {
     if embed || open.origin.is_none() {
@@ -263,6 +318,7 @@ impl App {
             .load(None, Vec::new(), crate::transport::Instruments::new());
         self.history = History::default();
         let project = opened.project;
+        self.next_dataset = next_number(numbers, &known_ids(&project));
         let mut state = super::projects::ProjectState::new();
         state.name = project.name;
         // An autosave embeds everything whatever the user wants, so it shows no choice.
@@ -327,7 +383,6 @@ impl App {
                 },
             );
         }
-        self.next_dataset = numbers.last().map_or(1, |n| n + 1);
         state.path = path;
         state.warnings = opened.warnings;
         // The project's profile (ADR-0020 §2): a broken one is reported and not used.
@@ -607,6 +662,17 @@ impl App {
         }
     }
 
+    /// After a dataset was closed: autosaves the session without it at once, and then deletes
+    /// the session's older autosaves, which hold it, so that a crash does not bring back a
+    /// file the user closed on purpose (RFC-0002 §15). A session with nothing unsaved, or
+    /// without a spec, has no autosave.
+    pub(super) fn autosave_without_closed(&self) {
+        match self.snapshot(|_| Stored::Embedded) {
+            Ok(project) if self.project.unsaved => self.autosaves.replace(project),
+            _ => self.autosaves.discard(),
+        }
+    }
+
     /// Writes an autosave now, with every dataset embedded and function datasets as their
     /// definitions, and waits for it. `false` when it could not: earlier autosaves stay.
     pub fn autosave_now(&mut self) -> bool {
@@ -660,6 +726,48 @@ mod tests {
     use super::*;
     use crate::testing::TempDir;
     use crate::{AppConfig, AudioOutput, NullSink};
+
+    #[test]
+    fn f_302_the_next_number_is_above_every_id_the_project_knows() {
+        let next = |numbers: &[u64], ids: &[&str]| {
+            let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+            next_number(numbers, &ids)
+        };
+        assert_eq!(next(&[], &[]), 1);
+        assert_eq!(next(&[1, 2], &["d1", "d2"]), 3);
+        // d1 was closed, so the one dataset left has the number 1 and the ID d2.
+        assert_eq!(next(&[1], &["d2"]), 3);
+        // IDs that another program wrote, and numbers no session reaches.
+        assert_eq!(next(&[1, 2], &["rain", "d", "d1x", "D9"]), 3);
+        assert_eq!(next(&[1], &["d4294967295", "d18446744073709551615"]), 2);
+        assert_eq!(next(&[1], &["d99999999999999999999999"]), 2);
+    }
+
+    #[test]
+    fn f_302_a_projects_ids_are_those_of_its_data_its_specs_and_its_corrections() {
+        let project = Project {
+            specs: vec![
+                (
+                    "main".to_owned(),
+                    json!({ "specVersion": "0.4",
+                        "data": { "source": { "kind": "dataset", "id": "d4" } } })
+                    .to_string(),
+                ),
+                (
+                    "other".to_owned(),
+                    json!({ "data": { "source": { "kind": "file", "path": "a.csv" } } })
+                        .to_string(),
+                ),
+                ("broken".to_owned(), "{".to_owned()),
+            ],
+            reserved: BTreeMap::from([
+                ("annotations/corrections-d7.json".to_owned(), Vec::new()),
+                ("annotations/notes.json".to_owned(), Vec::new()),
+            ]),
+            ..Project::default()
+        };
+        assert_eq!(known_ids(&project), ["d4", "d7"]);
+    }
 
     fn playing_live(app: &mut App, file: &Path) {
         let mut send = |request: serde_json::Value| app.dispatch_json(&request.to_string());

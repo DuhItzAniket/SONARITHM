@@ -4,6 +4,7 @@
 import type { Localizer } from "@sonarithm/i18n";
 
 import type { Announcement } from "../announcer/announcer.ts";
+import { dataLabels, namesOf } from "./data.ts";
 import type { Outcome } from "./flow.ts";
 import { projectNotes, projectName, unavailable } from "./model.ts";
 
@@ -42,9 +43,22 @@ export function outcomeSpeech(t: Localizer, outcome: Outcome): Announcement {
         outcome.draft ? "ui-project-save-done-draft" : "ui-project-save-done",
         { name: outcome.project.fileName ?? projectName(t, outcome.project) },
       );
+      // Data that went into the file, or that it links to, without a question (F-301).
+      const labels = dataLabels(t, outcome.project.datasets);
+      const added = (linked: boolean, id: string) => {
+        const names = outcome.added.filter((d) => d.linked === linked);
+        return names.length === 0
+          ? []
+          : [t.format(id, { names: namesOf(t, labels, names) })];
+      };
       // A save warns only about data it could not link to; the message names the file.
       return partly(
-        [text, ...outcome.project.diagnostics.map((d) => d.message)].join(" "),
+        [
+          text,
+          ...added(false, "ui-project-save-included"),
+          ...added(true, "ui-project-save-linked"),
+          ...outcome.project.diagnostics.map((d) => d.message),
+        ].join(" "),
         outcome.project.diagnostics.length > 0,
       );
     }
