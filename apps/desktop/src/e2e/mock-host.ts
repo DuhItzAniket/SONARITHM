@@ -1557,6 +1557,8 @@ let nextId = 1;
 // Commands a test holds back (`hold`): each request waits until the test releases it, as an
 // app core that is busy answers late. Held requests are answered in the order they came.
 const held = new Map<string, { until: Promise<void>; open: () => void }>();
+// Binary commands whose next request fails (`failNext`).
+const failing = new Set<string>();
 
 mockIPC(async (command, payload) => {
   const args = (payload ?? {}) as {
@@ -1586,6 +1588,14 @@ mockIPC(async (command, payload) => {
     case "ipc_binary":
       if (args.request === undefined) return null;
       await held.get(args.request.command)?.until;
+      if (failing.delete(args.request.command)) {
+        throw new IpcFailure({
+          code: "SNR-APP-050",
+          message: "The rows could not be read.",
+          hint: null,
+          pointer: null,
+        });
+      }
       return host.binary(args.request);
     case "ipc_subscribe": {
       const id = nextId++;
@@ -1668,6 +1678,10 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   release(command: string) {
     held.get(command)?.open();
     held.delete(command);
+  },
+  /** Makes the next `command` for rows fail, as when the app core cannot read them. */
+  failNext(command: string) {
+    failing.add(command);
   },
   /** Drops files on the window, as the host forwards a native drop (C01-T13). */
   drop(paths: string[]) {

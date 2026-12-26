@@ -653,7 +653,13 @@ const status = (page: Page) =>
 /** Longer than corrections must rest before the compile. */
 const QUIET = 1_000;
 
-async function correct(page: Page, id: string, value: string) {
+async function correct(
+  page: Page,
+  id: string,
+  value: string,
+  /** Where the correction is said: only in the log with speech off. */
+  where = polite(page),
+) {
   // Rows off the screen are not rendered, and the form may have scrolled the table away.
   await points(page).evaluate((grid) => {
     grid.scrollIntoView();
@@ -662,7 +668,7 @@ async function correct(page: Page, id: string, value: string) {
   await expectChosen(page, id);
   await setField(page, "New value", value);
   await press(page, "Correct value");
-  await expect(polite(page)).toContainText(`${id}: ${value}, edited`);
+  await expect(where).toContainText(`${id}: ${value}, edited`);
 }
 
 test("c02_t11_f246_play_right_after_a_correction_has_the_new_value_and_keeps_playing", async ({
@@ -922,4 +928,42 @@ test("c02_t11_f246_closing_the_window_while_corrections_wait_compiles_nothing", 
   await monitor(page, false);
   await page.waitForTimeout(QUIET);
   expect(await compiles(page)).toBe(0);
+});
+
+test("c02_t11_f246_with_speech_off_waits_and_pauses_are_only_logged_and_a_failure_is_spoken", async ({
+  page,
+}) => {
+  await openWithSpec(page);
+  const said = await listen(page);
+  const log = page.locator('[role="log"][aria-label="Announcements"]');
+  const logged = (text: string) =>
+    log.getByRole("listitem").filter({ hasText: text });
+  await run(page, "speech on or off");
+  await expect.poll(() => said("Speech off")).toHaveLength(1);
+
+  await monitor(page, true);
+  await correct(page, "Series 1#2", "51", log);
+  await expect(logged(HELD)).toHaveCount(1);
+  await monitor(page, false);
+  await expect.poll(() => compiles(page)).toBe(1);
+
+  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
+  await expect.poll(() => status(page)).toBe("playing");
+  await undoElsewhere(page);
+  await expect(logged(PAUSED)).toHaveCount(1);
+
+  await page.evaluate(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILE_ERROR__", 1);
+  });
+  await correct(page, "Series 1#3", "50", log);
+  const FAILED =
+    "SNR-SPEC-032: The log scale has a value that is not above zero.";
+  await expect.poll(() => said(FAILED)).toHaveLength(1);
+  expect((await said(FAILED))[0]).toMatch(
+    /^assertive: The corrections are kept/,
+  );
+  await expect(logged(FAILED)).toHaveCount(1);
+  // Neither polite text was spoken, not even late.
+  expect(await said(HELD)).toEqual([]);
+  expect(await said(PAUSED)).toEqual([]);
 });
