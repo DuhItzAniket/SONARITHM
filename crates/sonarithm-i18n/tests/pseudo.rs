@@ -79,6 +79,8 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("date", "6")
         .text("time", "7")
         .text("field", "8")
+        // Columns whose numbers could be read two ways (F-254).
+        .number("more", 2.0)
         .text("series", "9")
         .text("range", "10")
         .number("low", 400.0)

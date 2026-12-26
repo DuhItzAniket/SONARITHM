@@ -15,6 +15,15 @@ stream-alarm = Alarm: { $stream }, { $detail }
 stream-event = { $stream }: { $detail }
 # The $detail of stream-error when a followed file now has other columns, said once.
 stream-columns-changed = the file's columns have changed. Connect to it again to use the new ones.
+# The $detail of stream-error when a followed file holds numbers such as 1,234, said once.
+# $field is the first such column and $more how many others there are. 1,234 and 1.234 are
+# examples of what the file holds: they stay as they are in every language.
+stream-unsettled-numbers =
+    { $more ->
+        [0] numbers in { $field }
+        [one] numbers in { $field } and one more column
+       *[other] numbers in { $field } and { $more } more columns
+    } such as 1,234 could mean 1234 or 1.234, so they are not used. Have them written as 1234 or 1.234, then connect again.
 
 ## A summary of several events of one kind within $seconds seconds. $kind selects the
 ## kind: threshold, anomaly, connected, disconnected, error or alarm.

@@ -855,6 +855,7 @@ impl App {
         let chart = open_chart(&path, &name, BundleId(number), TableId(ids))?;
         let mut chart_state = None;
         let mut template = None;
+        let mut unsettled = Vec::new();
         let (bundle, diagnostics) = if let Some((bundle, diagnostics, state, spec)) = chart {
             chart_state = Some(state);
             template = spec;
@@ -863,6 +864,7 @@ impl App {
             let options = ReadOptions::new().with_ids(BundleId(number), TableId(ids));
             let loaded = read_file(&path, None, &options)
                 .map_err(|err| IpcError::from_diagnostic(&err.to_diagnostic()))?;
+            unsettled = loaded.unsettled_numbers;
             (loaded.bundle, loaded.diagnostics)
         };
         self.next_dataset += 1;
@@ -881,13 +883,33 @@ impl App {
                 file,
             },
         );
-        // A chart's summary is said and kept in the history; data says nothing here.
+        // A chart's summary is said and kept in the history; data says nothing here, unless
+        // some of its numbers were kept as text.
         self.announce_extraction(&summary);
+        self.announce_unsettled(&name, &unsettled);
         // The template goes with this reply only; the session's summary keeps none.
         Ok(Reply::Dataset(DatasetSummary {
             chart_spec: template,
             ..summary
         }))
+    }
+
+    /// Says which columns of the file `name` were kept as text because their numbers could
+    /// be read two ways (`SNR-DATA-038`, F-254), and what to do in the file. It is spoken
+    /// once and kept in the announcement history; the UI shows no reader diagnostics.
+    fn announce_unsettled(&self, name: &str, fields: &[String]) {
+        let Some(args) = crate::streams::columns_named(fields) else {
+            return;
+        };
+        let args = args.text("name", name);
+        if let Some(text) = self
+            .localizer
+            .as_ref()
+            .and_then(|localizer| localizer.format("announce-unsettled-numbers", &args).ok())
+        {
+            self.transport
+                .announce(Announcement::status(text.clone(), text));
+        }
     }
 
     /// Says a chart's extraction summary (`SNR-ENG-385`, 10 §5 rule 1) as a status

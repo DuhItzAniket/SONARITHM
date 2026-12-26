@@ -117,6 +117,11 @@ impl App {
         // Marked unsaved here, before the reply is built, so the reply says so.
         self.changed();
         self.announce_relinked(&dataset.name);
+        // A column that was numbers in the project can be text now: say why.
+        self.announce_unsettled(
+            &file_name(Path::new(&dataset.name)),
+            &read.loaded.unsettled_numbers,
+        );
         Ok(Reply::Relinked {
             dataset: summary,
             project: self.project_info(),

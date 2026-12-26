@@ -88,6 +88,26 @@ fn has_absolute_path(text: &str, dir: &Path) -> bool {
         || text.contains(&*dir.to_string_lossy())
 }
 
+/// F-254: a file whose numbers could be read two ways says so when it opens, with the
+/// column and what to do, because the app has no setting for it. Other data says nothing.
+#[test]
+fn f_254_a_file_with_unsettled_numbers_says_what_to_do() {
+    let mut h = Harness::new("unsettled-numbers");
+    let plain = h.dir.path().join("plain.csv");
+    std::fs::write(&plain, "t;temp\n1;1234\n2;950\n").unwrap();
+    h.ok(&json!({ "command": "dataset_open", "args": { "path": plain } }));
+    let file = h.dir.path().join("log.csv");
+    std::fs::write(&file, "t;temp;flow\n1;1,234;5,125\n2;950;6\n").unwrap();
+    let opened = h.ok(&json!({ "command": "dataset_open", "args": { "path": file } }));
+    assert_eq!(opened["fields"][1]["dataType"], "Utf8", "{opened}");
+    assert_eq!(
+        h.said(1),
+        [
+            "In log.csv, numbers in temp and one more column such as 1,234 could mean 1234 or 1.234, so SONARITHM keeps them as text. To hear them, write them in the file as 1234 or 1.234, then open the file again."
+        ]
+    );
+}
+
 /// The reply that opens a chart carries the summary (`SNR-ENG-385`) and the template spec,
 /// whose source is the dataset by its ID, with no path in it at all (rule 9).
 #[test]

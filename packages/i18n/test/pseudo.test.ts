@@ -66,6 +66,8 @@ function sampleArgs(style: string): MessageArgs {
     date: "6",
     time: "7",
     field: "8",
+    // Columns whose numbers could be read two ways (F-254).
+    more: { number: 2 },
     series: "9",
     range: "10",
     low: { number: 400 },

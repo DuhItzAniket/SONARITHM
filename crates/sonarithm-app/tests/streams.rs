@@ -306,6 +306,32 @@ fn a11y_16_pause_and_hide_are_set_together() {
     assert_eq!(notices, "active");
 }
 
+/// F-254: numbers in a followed file that could be read two ways are told once, by column.
+#[test]
+fn f_254_a_followed_files_unsettled_numbers_are_said_once() {
+    let mut h = Harness::new("stream-numbers");
+    let file = h.dir.path().join("sensor.csv");
+    std::fs::write(&file, "t;temp;flow\n1;1,234;5\n").unwrap();
+    h.follow(&file);
+    let said = |info: &AnnouncementInfo| info.speech.contains("could mean 1234 or 1.234");
+    let info = h.announcement(said).expect("the numbers are named");
+    assert!(info.speech.starts_with("sensor.csv"), "{}", info.speech);
+    assert!(
+        info.speech.contains("numbers in temp such as"),
+        "{}",
+        info.speech
+    );
+    let more = "t;temp;flow\n1;1,234;5\n2;1,235;6,125\n";
+    std::fs::write(&file, more).unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    let events = h.sink.events();
+    let times = events
+        .iter()
+        .filter(|event| matches!(event, Event::Announcement(info) if said(info)))
+        .count();
+    assert_eq!(times, 1);
+}
+
 /// A followed file that starts anew with other columns is told once, as an error, so it is
 /// never dropped. What the file held before following started reaches no event at all.
 #[test]
