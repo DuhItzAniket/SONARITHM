@@ -37,7 +37,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 8,
         "table": 0
       },
-      "t": 2.0
+      "t": 2.0,
+      "track": "humidity"
     },
     {
       "kind": "insight",
@@ -48,7 +49,8 @@ expression: "serde_json::to_string_pretty(&snapshot).unwrap()"
         "start": 13,
         "table": 0
       },
-      "t": 3.25
+      "t": 3.25,
+      "track": "humidity"
     }
   ]
 }

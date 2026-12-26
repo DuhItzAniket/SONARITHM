@@ -15,12 +15,13 @@
 //! connection keeps appending while a window compiles. Memory stays bounded by the
 //! stream's own capacity; the compile sees only the spec's `window` when it has one.
 
+use std::collections::BTreeSet;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use sonarithm::{Datasets, Snapshot, Sonarithm, Spec};
-use sonarithm_core::Seconds;
+use sonarithm_core::{Seconds, TrackId};
 use sonarithm_spec::{Pace, Source};
 use sonarithm_stream::TableReader;
 
@@ -126,10 +127,12 @@ impl std::fmt::Debug for LiveWorker {
 }
 
 impl LiveWorker {
-    /// Starts compiling `plan` against `reader`'s stream and feeding the transport.
+    /// Starts compiling `plan` against `reader`'s stream and feeding the transport, without
+    /// the `excluded` series (B03-T09, C05-T14).
     pub(crate) fn spawn(
         snr: Sonarithm,
         plan: LivePlan,
+        excluded: BTreeSet<TrackId>,
         datasets: Datasets,
         reader: TableReader,
         feed: LiveFeed,
@@ -138,6 +141,7 @@ impl LiveWorker {
         let mut run = Run {
             snr,
             plan,
+            excluded,
             datasets,
             reader,
             feed,
@@ -181,6 +185,8 @@ impl Drop for LiveWorker {
 struct Run {
     snr: Sonarithm,
     plan: LivePlan,
+    /// The data tracks no window plays.
+    excluded: BTreeSet<TrackId>,
     datasets: Datasets,
     reader: TableReader,
     feed: LiveFeed,
@@ -211,7 +217,7 @@ impl Run {
             .compile_stream(&self.plan.spec, &self.datasets, &window)
         {
             Ok(compiled) => {
-                let mut score = compiled.into_score();
+                let mut score = compiled.playback_score(&self.excluded);
                 score.offset(Seconds(offset));
                 self.feed.score(score);
                 self.last_error = None;

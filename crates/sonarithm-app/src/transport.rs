@@ -163,6 +163,9 @@ pub(crate) type Instruments = BTreeMap<String, Arc<dyn PreparedInstrument>>;
 
 enum Message {
     Load(Option<Arc<Score>>, Vec<String>, Instruments),
+    /// The Score that plays now.
+    #[cfg(test)]
+    Loaded(Reply<Option<Arc<Score>>>),
     Act(Action, Reply<TransportState>),
     Configure(OutputConfig, Reply<TransportState>),
     Devices(Reply<Vec<DeviceInfo>>),
@@ -326,6 +329,12 @@ impl Transport {
             .send(Message::Load(score, excluded, instruments));
     }
 
+    /// The Score that plays now, the newest window's in live mode.
+    #[cfg(test)]
+    pub(crate) fn loaded(&self) -> Option<Arc<Score>> {
+        self.ask(Message::Loaded).ok().flatten()
+    }
+
     /// Makes the null device disappear, as an unplugged headset does (tests).
     pub(crate) fn unplug(&self) {
         let _ = self.sender.send(Message::Unplug);
@@ -351,7 +360,8 @@ pub(crate) struct LiveFeed {
 }
 
 impl LiveFeed {
-    /// The newest window's Score, on the stream's timeline.
+    /// The newest window's Score, on the stream's timeline, without the series the
+    /// explorer's filters took out.
     pub(crate) fn score(&self, score: Score) {
         let _ = self
             .sender
@@ -514,6 +524,10 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                 self.model.excluded_tracks = excluded;
                 self.instruments = instruments;
                 self.load(score);
+            }
+            #[cfg(test)]
+            Message::Loaded(reply) => {
+                let _ = reply.send(Ok(self.score.clone()));
             }
             Message::Act(action, reply) => {
                 let result = self.act(action);
@@ -1123,21 +1137,6 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     /// `play` otherwise. While playing, the playhead moves only when it has left the band
     /// behind the newest data; a transport that is not playing waits at the live edge.
     fn live_score(&mut self, score: Arc<Score>) {
-        // The explorer's filters apply to live windows too (B03-T09): the tracks they took
-        // out before monitoring started stay out of every window.
-        let score = if self.model.excluded_tracks.is_empty() {
-            score
-        } else {
-            let mut kept = Score::clone(&score);
-            kept.tracks.retain(|track| {
-                !self
-                    .model
-                    .excluded_tracks
-                    .iter()
-                    .any(|id| id == track.id.as_str())
-            });
-            Arc::new(kept)
-        };
         if let Some(player) = &mut self.player {
             match player.swap(Score::clone(&score)) {
                 Ok(()) => {}

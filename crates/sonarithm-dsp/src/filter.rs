@@ -172,6 +172,16 @@ impl Biquad {
         self.a2 = (1.0 - alpha) / a0;
     }
 
+    /// Takes over the state of `other` and keeps this filter's own coefficients.
+    ///
+    /// # Real-time safety
+    ///
+    /// RT-safe: two assignments.
+    pub fn go_on_from(&mut self, other: &Self) {
+        self.z1 = other.z1;
+        self.z2 = other.z2;
+    }
+
     /// Clears the state.
     pub fn reset(&mut self) {
         self.z1 = 0.0;
@@ -231,6 +241,22 @@ mod tests {
     use super::*;
 
     const RATE: SampleRate = SampleRate::HZ_48000;
+
+    #[test]
+    fn a_filter_goes_on_from_another_without_a_seam() {
+        let new = || Biquad::new(BiquadKind::LowPass, Hz(1_000.0), BUTTERWORTH_Q, RATE);
+        let input: Vec<f32> = (0..200_u8).map(|n| f32::from(n % 23) / 23.0).collect();
+        let mut whole = input.clone();
+        new().process_buffer(&mut whole);
+        let mut joined = input;
+        let (start, rest) = joined.split_at_mut(77);
+        let mut first = new();
+        first.process_buffer(start);
+        let mut second = new();
+        second.go_on_from(&first);
+        second.process_buffer(rest);
+        assert_eq!(joined, whole);
+    }
 
     #[test]
     fn a_butterworth_low_pass_has_the_textbook_response() {

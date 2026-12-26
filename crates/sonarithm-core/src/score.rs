@@ -45,7 +45,10 @@ pub use invariants::InvariantViolation;
 ///
 /// Version 3 (RFC-0008 §6): [`ScoreHeader::data_fingerprint_scheme`]. A Score whose
 /// fingerprint is scheme 1 leaves the field out and keeps its version.
-pub const IR_VERSION: u32 = 3;
+///
+/// Version 4 (RFC-0009 §3, C05-T14): [`Marker::track`]. A Score whose markers name no track
+/// leaves the field out and keeps its version.
+pub const IR_VERSION: u32 = 4;
 
 /// The data fingerprint scheme of a Score that does not name one: scheme 1, the Arrow IPC
 /// bytes (RFC-0008 §6). The schemes themselves are defined by `sonarithm-data`.
@@ -169,8 +172,9 @@ pub struct Score {
 
 impl Score {
     /// The lowest Score IR version that can read this Score (RFC-0007 §4): the highest
-    /// version any of its events needs, and 3 when the header names a fingerprint scheme
-    /// (RFC-0008 §6), at least [`IR_VERSION_BASE`]. The compiler writes it into the header.
+    /// version any of its events needs, 3 when the header names a fingerprint scheme
+    /// (RFC-0008 §6), and 4 when a marker names its track (RFC-0009 §3), at least
+    /// [`IR_VERSION_BASE`]. The compiler writes it into the header.
     #[must_use]
     pub fn required_ir_version(&self) -> u32 {
         let header = if self.header.data_fingerprint_scheme == FINGERPRINT_SCHEME_1 {
@@ -189,7 +193,12 @@ impl Score {
             })
             .max()
             .unwrap_or(IR_VERSION_BASE);
-        events.max(header)
+        let markers = if self.markers.iter().any(|marker| marker.track.is_some()) {
+            4
+        } else {
+            IR_VERSION_BASE
+        };
+        events.max(header).max(markers)
     }
 
     /// An empty Score with `header`.
@@ -725,10 +734,15 @@ pub struct Marker {
     pub label: String,
     /// The rows it refers to.
     pub src: Option<RowRange>,
+    /// The data track whose series it is about (RFC-0009 §3, C05-T14), or `None` when it is
+    /// about no single series, so leaving a series out never removes it. A marker that names
+    /// one needs IR version 4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<TrackId>,
 }
 
 impl Marker {
-    /// A marker with no source rows.
+    /// A marker with no source rows and no track.
     #[must_use]
     pub fn new(t: Seconds, kind: MarkerKind, label: impl Into<String>) -> Self {
         Self {
@@ -736,6 +750,7 @@ impl Marker {
             kind,
             label: label.into(),
             src: None,
+            track: None,
         }
     }
 }

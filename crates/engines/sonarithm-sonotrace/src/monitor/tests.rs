@@ -275,3 +275,58 @@ fn the_golden_monitoring_score_is_the_soundscape() {
         .replace("\r\n", "\n");
     assert_eq!(committed, text);
 }
+
+/// RFC-0009 §3 (5), C05-T14: taking series out mutes one `E-STREAM` per event of theirs and
+/// no other, also on a row where two series have an event. An alarm, and an event of no
+/// series, still sound.
+#[test]
+fn sdr_35_muting_a_series_keeps_the_others_and_the_alarms() {
+    let of = |detector: &str, row: u64, track: Option<&str>| {
+        let mut annotation = annotation(detector, row);
+        annotation.track = track.map(TrackId::new);
+        annotation
+    };
+    let mut score = score_with_rows(Mode::Monitoring);
+    let found = events(
+        &score,
+        &[
+            of("extrema", 3, Some("y")),
+            of("extrema", 3, Some("z")),
+            of("outliers", 3, Some("z")),
+            of("extrema", 5, Some("z")),
+            of("critical-points", 7, None),
+        ],
+        &[(Detector::Outliers, Salience::High)],
+    );
+    score
+        .tracks
+        .push(soundscape(&ENGINE, Seconds(10.0), &found).earcons);
+    let sounds = |score: &Score| -> Vec<(EarconKind, u64)> {
+        let mut sounds: Vec<(EarconKind, u64)> = score.tracks[1]
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                ScoreEvent::Earcon(earcon) => Some((earcon.kind, earcon.src?.row)),
+                _ => None,
+            })
+            .collect();
+        sounds.sort_by_key(|&(kind, row)| (row, kind == EarconKind::Alarm));
+        sounds
+    };
+    let (stream, alarm) = (EarconKind::Stream, EarconKind::Alarm);
+    assert_eq!(
+        sounds(&score),
+        [
+            (stream, 3),
+            (stream, 3),
+            (alarm, 3),
+            (stream, 5),
+            (stream, 7)
+        ]
+    );
+    mute_series(&mut score, &found, &BTreeSet::from([TrackId::new("z")]));
+    assert_eq!(sounds(&score), [(stream, 3), (alarm, 3), (stream, 7)]);
+
+    // The alarm's text names its series (A11Y-08, A11Y-24).
+    assert_eq!(alarm_log(&found), ["3.000 s: event, z"]);
+}

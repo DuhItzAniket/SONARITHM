@@ -5,8 +5,11 @@
 //! the spec's ECHOMETRIC detectors, so an insight has a time in the Score and playback can
 //! cue it.
 //!
-//! A marker's time is the time of the annotation's first row in the first data track that
-//! plays that row: a note's onset, or a glide's breakpoint for the row (RFC-0007 §2's rule;
+//! A marker names the data track whose series its insight is about, when the annotation does
+//! (RFC-0009 §3, C05-T14), so playback without that series can leave the insight out too.
+//!
+//! A marker's time is the time of the annotation's first row on that track or, when that
+//! track does not play the row, in the first data track that does: a note's onset, or a glide's breakpoint for the row (RFC-0007 §2's rule;
 //! a glide's last breakpoint is a hold, not a row, F-203), or an audification's sample. A
 //! row no event plays takes its time from the two nearest timed rows of the first data
 //! track, by the time field (by row number without one), kept within the played span.
@@ -16,12 +19,15 @@
 use std::collections::BTreeMap;
 
 use sonarithm_core::engine::Annotation;
-use sonarithm_core::ids::TableId;
+use sonarithm_core::ids::{TableId, TrackId};
 use sonarithm_core::score::{Marker, MarkerKind, Score, ScoreEvent, ScoreTrack, TrackRole};
 use sonarithm_core::units::Seconds;
 use sonarithm_spec::Spec;
 
 use crate::pipeline::{CompilerData, echometric_detectors, time_field};
+
+/// Row → Score time on one data track.
+type RowTimes = BTreeMap<(TableId, u64), f64>;
 
 /// The insight markers of `annotations` on the encoded `score` (RFC-0009 §2).
 pub(crate) fn insight_markers<D: CompilerData>(
@@ -38,12 +44,12 @@ pub(crate) fn insight_markers<D: CompilerData>(
     if ours.is_empty() {
         return Vec::new();
     }
-    let tracks: Vec<BTreeMap<(TableId, u64), f64>> = score
+    let tracks: Vec<(&TrackId, RowTimes)> = score
         .tracks
         .iter()
         .filter(|t| t.role == TrackRole::Data)
-        .map(row_times)
-        .filter(|times| !times.is_empty())
+        .map(|track| (&track.id, row_times(track)))
+        .filter(|(_, times)| !times.is_empty())
         .collect();
     let xs = time_field(spec)
         .and_then(|field| data.field_numbers(&field))
@@ -52,14 +58,23 @@ pub(crate) fn insight_markers<D: CompilerData>(
     for annotation in ours {
         let range = annotation.range;
         let key = (range.table, range.start);
-        let played = tracks.iter().find_map(|times| times.get(&key).copied());
+        // The annotation's own track first: two tracks can play a row at different times.
+        let own = annotation
+            .track
+            .as_ref()
+            .and_then(|own| tracks.iter().find(|(id, _)| *id == own));
+        let played = own
+            .into_iter()
+            .chain(&tracks)
+            .find_map(|(_, times)| times.get(&key).copied());
         let t = played.or_else(|| {
-            let first = tracks.first()?;
+            let (_, first) = tracks.first()?;
             interpolated(first, range.table, range.start, &xs)
         });
         let Some(t) = t else { continue };
         let mut marker = Marker::new(Seconds(t), MarkerKind::Insight, annotation.label.clone());
         marker.src = Some(range);
+        marker.track.clone_from(&annotation.track);
         markers.push((marker, annotation.source.as_str()));
     }
     markers.sort_by(|(a, a_source), (b, b_source)| {
@@ -73,7 +88,7 @@ pub(crate) fn insight_markers<D: CompilerData>(
 }
 
 /// Row → time on one data track, from the events that name their rows.
-fn row_times(track: &ScoreTrack) -> BTreeMap<(TableId, u64), f64> {
+fn row_times(track: &ScoreTrack) -> RowTimes {
     let mut times = BTreeMap::new();
     for event in &track.events {
         match event {
@@ -117,12 +132,7 @@ fn row_times(track: &ScoreTrack) -> BTreeMap<(TableId, u64), f64> {
     clippy::cast_precision_loss,
     reason = "row numbers stay far below 2^53"
 )]
-fn interpolated(
-    track: &BTreeMap<(TableId, u64), f64>,
-    table: TableId,
-    row: u64,
-    xs: &[Option<f64>],
-) -> Option<f64> {
+fn interpolated(track: &RowTimes, table: TableId, row: u64, xs: &[Option<f64>]) -> Option<f64> {
     let x_of = |r: u64| -> Option<f64> {
         if xs.is_empty() {
             return Some(r as f64);
@@ -156,9 +166,92 @@ fn interpolated(
 mod tests {
     use std::collections::BTreeMap;
 
-    use sonarithm_core::ids::TableId;
+    use sonarithm_core::engine::Annotation;
+    use sonarithm_core::ids::{
+        AnalyzerId, EngineId, Generation, RowRange, RowRef, TableId, TrackId,
+    };
+    use sonarithm_core::score::{
+        InstrumentRef, Mode, Note, Score, ScoreEvent, ScoreHeader, ScoreTrack, SpecVersion,
+        TrackRole,
+    };
+    use sonarithm_core::units::{Cents, Seconds};
+    use sonarithm_data::{BundleId, DataBundle, SourceDescriptor, SourceKind};
 
-    use super::interpolated;
+    use super::{insight_markers, interpolated};
+
+    /// RFC-0009 §3 (2), C05-T14: two tracks play row 3 at different times. The insight of
+    /// each is marked where its own track plays it, and one of no track, or of a track that
+    /// does not play the row, where the first track does. Each marker names its track.
+    #[test]
+    fn rfc_0009_a_marker_is_timed_on_its_own_track() {
+        let mut score = Score::new(ScoreHeader::new(SpecVersion::V0_1, Mode::Analysis, 0));
+        for (id, t) in [("a", 1.0), ("b", 2.0)] {
+            let mut note = Note::new(Seconds(t), Seconds(0.1), Cents(0.0));
+            note.src = Some(RowRef {
+                table: TableId(1),
+                generation: Generation(0),
+                row: 3,
+            });
+            let mut track = ScoreTrack::new(
+                TrackId::new(id),
+                TrackRole::Data,
+                EngineId::from_static("numisona"),
+                InstrumentRef("sine".to_owned()),
+            );
+            track.events = vec![ScoreEvent::Note(note)];
+            score.tracks.push(track);
+        }
+        let annotation = |label: &str, track: Option<&str>| {
+            let range = RowRange {
+                table: TableId(1),
+                generation: Generation(0),
+                start: 3,
+                end: 4,
+            };
+            let mut annotation = Annotation::new(AnalyzerId::new("outliers"), label, range);
+            annotation.track = track.map(TrackId::new);
+            annotation
+        };
+        let spec = sonarithm_spec::parse(
+            r#"{ "specVersion": "0.1",
+                "data": { "source": { "kind": "inline", "values": [{ "y": 1 }] } },
+                "tracks": [{ "id": "a", "mark": "tone", "channels": { "pitch": { "field": "y" } } }],
+                "analysis": { "detect": ["outliers"] } }"#,
+        )
+        .unwrap();
+        let source = SourceDescriptor::new(SourceKind::Inline, "test", "test");
+        let data = DataBundle::new(BundleId(0), source, Vec::new()).unwrap();
+        let markers = insight_markers(
+            &spec,
+            &data,
+            &score,
+            &[
+                annotation("of b", Some("b")),
+                annotation("of a", Some("a")),
+                annotation("of none", None),
+                annotation("of c", Some("c")),
+            ],
+        );
+        let found: Vec<(f64, &str, Option<&str>)> = markers
+            .iter()
+            .map(|m| {
+                (
+                    m.t.0,
+                    m.label.as_str(),
+                    m.track.as_ref().map(TrackId::as_str),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (1.0, "of a", Some("a")),
+                (1.0, "of c", Some("c")),
+                (1.0, "of none", None),
+                (2.0, "of b", Some("b")),
+            ]
+        );
+    }
 
     fn track(points: &[(u64, f64)]) -> BTreeMap<(TableId, u64), f64> {
         points

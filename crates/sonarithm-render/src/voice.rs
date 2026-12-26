@@ -20,7 +20,7 @@ use sonarithm_dsp::{
     sine_turns_unit,
 };
 
-use crate::earcon::Earcon;
+use crate::earcon::{Earcon, EarconSound};
 use crate::plan::{EventKind, Instrument, PlannedBreakpoint, PlannedEvent, TrackPlan};
 
 /// Frames between glide parameter updates (0.67 ms at 48 kHz).
@@ -188,6 +188,28 @@ impl Source {
         }
     }
 
+    /// Goes on from where `old`, a source of the same kind, is: its phase, or an earcon's or
+    /// a click's whole state. Pitch and brightness stay this source's own. A buffer is read
+    /// at the event's own position, so it needs nothing from `old`.
+    fn go_on_from(&mut self, old: &Self) {
+        match (self, old) {
+            (Self::Wave(osc), Self::Wave(old)) => osc.go_on_from(old),
+            (Self::Mallet { phase, .. }, Self::Mallet { phase: old, .. }) => *phase = *old,
+            (Self::Earcon(earcon), Self::Earcon(old)) => *earcon = *old,
+            (
+                Self::Noise { state, filter },
+                Self::Noise {
+                    state: old_state,
+                    filter: old_filter,
+                },
+            ) => {
+                *state = *old_state;
+                *filter = *old_filter;
+            }
+            _ => {}
+        }
+    }
+
     /// Writes the next `out.len()` samples: the same samples as calling `next_sample` for
     /// each.
     fn fill(&mut self, out: &mut [f32]) {
@@ -325,6 +347,12 @@ struct Fade {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Voice {
     active: bool,
+    /// The event's first score frame and what it plays: with the track, what tells one
+    /// event from another across a plan swap (F-263).
+    onset: u64,
+    kind: EventKind,
+    /// Whether a voice of the graph that replaces this one's goes on with this sound.
+    handed_over: bool,
     /// Start order, for oldest-first stealing.
     age: u64,
     /// Frames played since the event's start (offset included).
@@ -355,6 +383,12 @@ impl Default for Voice {
         let rate = SampleRate::HZ_48000;
         Self {
             active: false,
+            onset: 0,
+            kind: EventKind::Earcon {
+                kind: EarconSound::Stream,
+                gain: 0.0,
+            },
+            handed_over: false,
             age: 0,
             pos: 0,
             len: 0,
@@ -447,6 +481,9 @@ impl Voice {
         } = sound;
         *self = Self {
             active: at.offset < len,
+            onset: event.start,
+            kind: event.kind,
+            handed_over: false,
             age: at.age,
             pos: at.offset,
             len,
@@ -493,6 +530,64 @@ impl Voice {
                 rate,
             ));
         }
+    }
+
+    /// Whether `old`, a voice of the same track in the plan before, plays the same event.
+    ///
+    /// - A note or an earcon starts at the same score frame, give or take the rounding of a
+    ///   live window's place on the timeline. Its pitch may differ: a new window can move the
+    ///   track's pitch scale.
+    /// - A glide or an audification covers the window, so its start moves with it: the one
+    ///   sounding on the track is the same one.
+    fn plays_the_event_of(&self, old: &Self) -> bool {
+        let same_onset = self.onset.abs_diff(old.onset) <= 1;
+        match (self.kind, old.kind) {
+            (EventKind::Tone(_), EventKind::Tone(_)) => {
+                same_onset && self.instrument == old.instrument
+            }
+            (EventKind::Earcon { kind, .. }, EventKind::Earcon { kind: old, .. }) => {
+                same_onset && kind == old
+            }
+            (EventKind::Glide(_), EventKind::Glide(_)) => self.instrument == old.instrument,
+            (EventKind::Audify { .. }, EventKind::Audify { .. }) => true,
+            _ => false,
+        }
+    }
+
+    /// Goes on with the sound of `old` instead of starting again, if `old` plays the same
+    /// event: its phase, filter and envelope, and a glide's level. This voice was just
+    /// started part-way into its event, and keeps its own pitch, length and breakpoints.
+    /// Returns whether it did. `old` itself plays on, under the swap's crossfade, but is
+    /// handed over only once.
+    ///
+    /// RT-safe: assignments only.
+    fn carry_on(&mut self, old: &mut Self) -> bool {
+        let ending = |voice: &Self| voice.pos >= voice.release_at;
+        if !self.active
+            || !old.active
+            || old.handed_over
+            || old.is_fading()
+            || !self.plays_the_event_of(old)
+            // An envelope that has begun its release cannot go back to its sustain.
+            || (ending(old) && !ending(self))
+            // The release starts this long before the end; a longer one would be cut off.
+            || self.env.release_frames() != old.env.release_frames()
+        {
+            return false;
+        }
+        old.handed_over = true;
+        self.source.go_on_from(&old.source);
+        if let (Some(filter), Some(old)) = (&mut self.filter, &old.filter) {
+            filter.go_on_from(old);
+        }
+        self.env = old.env;
+        self.last = old.last;
+        if self.glide.is_some() {
+            // The next control step moves them to the new breakpoints' levels.
+            self.left = old.left;
+            self.right = old.right;
+        }
+        true
     }
 
     /// Fades the voice out over `frames` (at least one), from whatever it is playing.
@@ -850,6 +945,25 @@ impl VoicePool {
         let len = self.voices.len();
         let voice = &mut self.voices[index.min(len - 1)];
         (voice, stolen)
+    }
+
+    /// Lets `voice`, just started for a new plan, carry on the sound of the voice in this
+    /// pool that plays the same event, if there is one (F-263). RT-safe: bounded by the
+    /// pool size.
+    pub(crate) fn hand_over(&mut self, voice: &mut Voice) {
+        for old in &mut self.voices {
+            if voice.carry_on(old) {
+                break;
+            }
+        }
+    }
+
+    /// Copies the voices of `other`, a pool of the same size and purpose in the graph
+    /// before. RT-safe: voices are `Copy`.
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        for (voice, old) in self.voices.iter_mut().zip(&other.voices) {
+            *voice = *old;
+        }
     }
 
     pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut Voice> {

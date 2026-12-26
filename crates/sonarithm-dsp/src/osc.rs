@@ -164,6 +164,15 @@ impl Oscillator {
         };
     }
 
+    /// Goes on from where `other` is in its cycle, at this oscillator's own frequency.
+    ///
+    /// # Real-time safety
+    ///
+    /// RT-safe: one assignment.
+    pub fn go_on_from(&mut self, other: &Self) {
+        self.phase = other.phase;
+    }
+
     /// Restarts the waveform at phase 0.
     pub fn reset(&mut self) {
         self.phase = 0.0;
@@ -337,6 +346,23 @@ mod tests {
         let mut out = vec![0.0; frames];
         osc.fill(&mut out);
         out
+    }
+
+    #[test]
+    fn an_oscillator_goes_on_from_another_without_a_seam() {
+        for waveform in [Waveform::Sine, Waveform::Triangle, Waveform::Saw] {
+            let whole = render(waveform, 440.0, 1_000);
+            let mut first = Oscillator::new(waveform);
+            first.set_frequency(Hz(440.0), RATE);
+            let mut joined = vec![0.0; 1_000];
+            let (start, rest) = joined.split_at_mut(321);
+            first.fill(start);
+            let mut second = Oscillator::new(waveform);
+            second.set_frequency(Hz(440.0), RATE);
+            second.go_on_from(&first);
+            second.fill(rest);
+            assert_eq!(joined, whole, "{waveform:?}");
+        }
     }
 
     #[test]

@@ -297,8 +297,9 @@ impl Processor {
         if self.retiring.is_none()
             && let Ok(mut incoming) = self.swaps.pop()
         {
-            incoming.adopt(&self.graph);
-            // The old graph plays on under the crossfade, so the level holds.
+            incoming.adopt(&mut self.graph);
+            // The old graph plays on under the crossfade, in step with the voices the new one
+            // carried on, so a sound both hold keeps its level.
             let outgoing = core::mem::replace(&mut self.graph, incoming);
             self.retiring = Some(Retiring::new(outgoing));
             self.published.swaps += 1;

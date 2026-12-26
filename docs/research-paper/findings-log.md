@@ -1060,7 +1060,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-263 · Every live window takes the whole mix 20 dB down for half a second, and restarts every sounding voice
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (render, live playback) · **Status:** triaged; confirmed by a run on 2026-12-26 at `dc94dfbc`, the commit before the fix: the mix fell by 17.2 dB between 40 and 100 ms after a swap, and the restarted bed differed from the unswapped one by 0.139 against a peak of 0.157. The level is fixed in this batch; the voices still restart
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (render, live playback) · **Status:** resolved; confirmed by a run on 2026-12-26 at `dc94dfbc`, the commit before the fix: the mix fell by 17.2 dB between 40 and 100 ms after a swap, and the restarted bed differed from the unswapped one by 0.139 against a peak of 0.157. Resolved on 2026-12-26: the level in the C05 batch, the voices by the handover on `c05-f262-live-bed`; the bed then differs from the unswapped one by less than 1 % of its peak through four windows
 - **Statement:** live playback swaps in a new graph about once a second, and the new graph does not continue the old one's sound.
   - **The level:** `Player::swap` builds the graph with the start-up ramp on, and `Graph::adopt` does not carry the old graph's ramp over. So the master starts again at −20 dB and rises for 500 ms at each window, data included.
   - **The voices:** the old graph fades out over 20 ms while each event sounding at the playhead starts again in the new one, with a 5 ms fade-in and from phase 0. A glide restarts, a mallet note is struck again, and an earcon plays again from its beginning.
@@ -1076,7 +1076,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-262 · The monitoring soundscape is silent in a real compile, because it is built before the Score has a duration
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** engineering (compiler) · **Status:** triaged; confirmed by a run on 2026-12-26 at `dc94dfbc`: a compiled Monitoring stream has a bed track with no glide. The fix waits for F-263's voice handover
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** engineering (compiler) · **Status:** resolved; confirmed by a run on 2026-12-26 at `dc94dfbc`: a compiled Monitoring stream has a bed track with no glide. Resolved on 2026-12-26 on `c05-f262-live-bed`, together with F-263's voice handover; not yet heard by a person (HP-21)
 - **Statement:** the compiler runs the context providers before it sets `header.duration`, which is still 0. SONOTRACE's provider uses that duration as the session's length, so its bed gets no glide and every event earcon falls outside the session.
 - **Why the tests pass:** the unit tests and the `monitoring-soundscape` golden give the soundscape a duration themselves. No test compiles a Monitoring stream through the pipeline and looks for its tracks' events.
 - **Consequence for C05-T04:** the insight cues must not assume from the mode that a soundscape sounds. RFC-0009's §3 amendment reads the Score's own earcons instead.
