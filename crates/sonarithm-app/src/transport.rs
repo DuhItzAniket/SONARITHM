@@ -44,6 +44,7 @@ use crate::ipc::meters::MeterFrame;
 use crate::ipc::{
     ClockAnchor, Event, IpcError, LiveBand, LoopSpan, PlaybackStatus, TransportState,
 };
+use crate::listen::Arrivals;
 use crate::live::LAG;
 use crate::speech::{Output, Sequencer, SequencerConfig, SpeakerSource, SpeechRoute};
 use crate::streams::{LiveStreams, StreamAction};
@@ -184,6 +185,7 @@ enum Message {
     StreamAct(String, StreamAction, Reply<Vec<crate::ipc::StreamInfo>>),
     StreamList(Reply<Vec<crate::ipc::StreamInfo>>),
     StreamReader(String, Reply<sonarithm_stream::TableReader>),
+    StreamRows(String, Reply<(sonarithm_stream::TableReader, Arrivals)>),
     Live(Option<u64>, Reply<TransportState>),
     LiveScore(u64, Arc<Score>, Vec<LiveAlarm>, u64),
     LiveNotice(u64, IpcError),
@@ -297,6 +299,14 @@ impl Transport {
         id: String,
     ) -> Result<sonarithm_stream::TableReader, IpcError> {
         self.ask(|reply| Message::StreamReader(id, reply))
+    }
+
+    /// The same handle, and when the rows came, for the setup of listening.
+    pub(crate) fn stream_rows(
+        &self,
+        id: String,
+    ) -> Result<(sonarithm_stream::TableReader, Arrivals), IpcError> {
+        self.ask(|reply| Message::StreamRows(id, reply))
     }
 
     /// Enters live mode for worker `session`, or leaves it (`None`), which pauses.
@@ -587,6 +597,9 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             }
             Message::StreamReader(id, reply) => {
                 let _ = reply.send(self.streams.reader(&id));
+            }
+            Message::StreamRows(id, reply) => {
+                let _ = reply.send(self.streams.rows(&id));
             }
             Message::Live(session, reply) => {
                 self.model.live = session;

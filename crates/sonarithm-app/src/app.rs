@@ -38,6 +38,7 @@ mod corrections;
 pub(crate) mod cue;
 mod cursor;
 mod functions;
+mod listen;
 mod modalities;
 mod mode;
 mod nav;
@@ -370,7 +371,8 @@ impl App {
             | Request::StreamHide { .. }
             | Request::StreamSet { .. }
             | Request::StreamStop { .. }
-            | Request::StreamList) => self.streams_request(request),
+            | Request::StreamList
+            | Request::StreamFields { .. }) => self.streams_request(request),
             // `play` is part B's ("Listen live"): until then nothing sounds before Play.
             Request::LiveStart { stream, play: _ } => self.live_start(stream),
             Request::LiveStop => self.live_stop(),
@@ -383,11 +385,7 @@ impl App {
             Request::ProfileFlipPolarity { field } => self.profile_flip_polarity(&field),
             Request::SettingsEffective => self.settings_effective(),
             Request::SpecQuick { dataset, x, y } => self.spec_quick(&dataset, x, y),
-            // The next commit answers these; the types come first.
-            Request::StreamFields { .. } | Request::SpecLive { .. } => Err(IpcError::new(
-                &codes::BAD_REQUEST,
-                "This app core cannot set up live listening yet.",
-            )),
+            Request::SpecLive { stream, sound } => self.spec_live(&stream, sound.as_ref()),
             request @ (Request::CorrectionsGet { .. }
             | Request::CorrectionsApply { .. }
             | Request::CorrectionsExport { .. }
@@ -476,9 +474,8 @@ impl App {
                 self.stream_act(id, StreamAction::Set { paused, hidden })
             }
             Request::StreamStop { id } => self.stream_act(id, StreamAction::Stop),
-            _ => Ok(Reply::Streams {
-                streams: self.transport.stream_list()?,
-            }),
+            Request::StreamFields { id } => self.stream_fields(id),
+            _ => Ok(self.streams_reply(self.transport.stream_list()?)),
         }
     }
 
@@ -533,9 +530,7 @@ impl App {
         let id = format!("s{}", self.next_stream);
         self.next_stream += 1;
         self.transport.stream_open(id, endpoint, connection);
-        Ok(Reply::Streams {
-            streams: self.transport.stream_list()?,
-        })
+        Ok(self.streams_reply(self.transport.stream_list()?))
     }
 
     /// Plays stream `stream` live through the session's spec (B06-T07): a worker compiles
@@ -591,9 +586,7 @@ impl App {
     }
 
     fn stream_act(&mut self, id: String, action: StreamAction) -> Result<Reply, IpcError> {
-        Ok(Reply::Streams {
-            streams: self.transport.stream_act(id, action)?,
-        })
+        Ok(self.streams_reply(self.transport.stream_act(id, action)?))
     }
 
     /// The transport's output configuration: the settings' device and volume, and the

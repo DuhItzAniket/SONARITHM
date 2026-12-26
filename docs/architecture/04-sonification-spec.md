@@ -325,11 +325,14 @@ Time follows x: 0.2 s per unit plays the domain of 40 units in 8 s, so each crit
 {
   "specVersion": "0.1", "mode": "monitoring",
   "data": { "source": { "kind": "stream", "transport": "websocket", "url": "ws://127.0.0.1:9000/cpu", "window": { "s": 300 } } },
-  "tracks": [{ "id": "cpu", "mark": "glide", "channels": { "pitch": { "field": "load", "range": { "hz": [300, 900] } } } }],
+  "substrate": { "time": { "pace": { "pointsPerSecond": 4 } } },
+  "tracks": [{ "id": "cpu", "mark": "glide", "channels": { "pitch": { "field": "load", "scale": { "domain": [0, 100] }, "range": { "hz": [300, 900] } } } }],
   "analysis": { "detect": ["outliers"], "cue": "earcon" },
   "playback": { "monitor": { "soundscape": "forest" } }
 }
 ```
+
+A live spec needs a **fixed domain**: without one the scale is fitted to each window, and the same value changes pitch as the window moves. Its **pace** should be the rate at which rows come, or `secondsPerUnit` with a time field.
 
 ### 6.5 From a template (v0.2)
 

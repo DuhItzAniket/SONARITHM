@@ -1753,7 +1753,9 @@ pub struct StreamFieldsInfo {
     pub rows_per_s: Option<f64>,
     /// The fields, in the order of the stream's columns; empty until the first row.
     pub fields: Vec<StreamFieldInfo>,
-    /// What the setup starts with; `None` when no field has numbers, or no row has come.
+    /// What the setup starts with. `None` when no field has numbers, and until rows have
+    /// come long enough to tell how fast and which field is the time: about 2 seconds, at
+    /// most 10 after the first row. A setup that fills its fields once waits for it.
     pub suggested: Option<LiveSound>,
 }
 
