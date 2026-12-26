@@ -1198,8 +1198,10 @@ mod tests {
     fn nfr_11_a_damaged_file_is_kept_before_it_is_replaced() {
         let dir = TempDir::new("settings-kept");
         let mut store = SettingsStore::new(dir.path());
-        let mut good = Settings::default();
-        good.theme = Theme::Light;
+        let good = Settings {
+            theme: Theme::Light,
+            ..Settings::default()
+        };
         store.save(&good).unwrap();
         store.save(&Settings::default()).unwrap(); // the light one is now the backup
         let damaged = b"{ \"settingsVersion\": 1, \"aud";
@@ -1375,8 +1377,10 @@ mod tests {
 
         // The file is back, with the user's own settings: this session still leaves it.
         std::fs::remove_dir(store.path()).unwrap();
-        let mut own = Settings::default();
-        own.theme = Theme::Dark;
+        let own = Settings {
+            theme: Theme::Dark,
+            ..Settings::default()
+        };
         let text = serde_json::to_string(&own).unwrap();
         std::fs::write(store.path(), &text).unwrap();
         let error = store.save(&Settings::default()).unwrap_err();
@@ -1393,8 +1397,10 @@ mod tests {
 
         let dir = TempDir::new("settings-locked");
         let mut store = SettingsStore::new(dir.path());
-        let mut own = Settings::default();
-        own.theme = Theme::Dark;
+        let own = Settings {
+            theme: Theme::Dark,
+            ..Settings::default()
+        };
         store.save(&own).unwrap();
         // Shared with nobody, as an exclusive lock is.
         let lock = std::fs::OpenOptions::new()

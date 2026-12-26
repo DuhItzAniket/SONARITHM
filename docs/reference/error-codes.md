@@ -20,8 +20,8 @@ Owner: `sonarithm-app`.
 | `SNR-APP-007` | error | The playback control thread is not responding | Restart SONARITHM. If it happens again, report it with the log file. | — |
 | `SNR-APP-008` | error | The compile failed | Check the spec and its data source, then compile again. If it happens again, report it with the spec. | — |
 | `SNR-APP-009` | error | Invalid IPC request | Send a request generated from the protocol types: {"command": "<name>", "args": {...}}. | — |
-| `SNR-APP-010` | error | Settings could not be saved | Check that the settings folder is writable and the disk is not full. The previous settings stay in place. | — |
-| `SNR-APP-011` | warning | Settings were recovered | The settings file could not be read, so the last good copy or the defaults are in use. Saving settings writes a new file. | — |
+| `SNR-APP-010` | error | Settings could not be saved | Check that the settings folder is writable and the disk is not full. The file stays as it was. | — |
+| `SNR-APP-011` | warning | Settings were recovered | The settings file could not be used, so the last good copy or the default settings are in use. A damaged file is kept beside it as settings.damaged.json before it is replaced; a file that could not be read is left as it is. | — |
 | `SNR-APP-012` | warning | Settings come from a newer version | This version uses its defaults and does not overwrite the newer file. Update SONARITHM to use those settings. | — |
 | `SNR-APP-013` | error | Invalid setting | The sonification volume is −60 to 0 dB, and a buffer size is 16 to 8192 frames. | A11Y-15 |
 | `SNR-APP-020` | error | No job has this ID | export_render returns the job's ID; job_list lists the jobs of this session. | — |

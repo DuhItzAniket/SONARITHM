@@ -38,6 +38,7 @@ export const REPLY_KINDS = {
   history_redo: "history",
   settings_get: "settings",
   settings_set: "settings",
+  settings_notices: "settings_notices",
   devices_list: "devices",
   device_select: "transport",
   project_get: "project",
@@ -266,7 +267,7 @@ id: number, } } | { "command": "job_list" } | { "command": "history_undo" } | { 
 /**
  * The new settings.
  */
-settings: Settings, } } | { "command": "devices_list" } | { "command": "device_select", "args": { 
+settings: Settings, } } | { "command": "settings_notices" } | { "command": "devices_list" } | { "command": "device_select", "args": { 
 /**
  * The device's ID from `devices_list`, or `null`.
  */
@@ -778,7 +779,11 @@ id: number, } | { "reply": "chart_points" } & ChartPointsPage | { "reply": "nav"
 /**
  * The jobs, oldest first.
  */
-jobs: Array<JobInfo>, } | { "reply": "history" } & HistoryState | { "reply": "settings" } & Settings | { "reply": "devices", 
+jobs: Array<JobInfo>, } | { "reply": "history" } & HistoryState | { "reply": "settings" } & Settings | { "reply": "settings_notices", 
+/**
+ * Oldest first; empty when there are none, or when they were taken already.
+ */
+notices: Array<SettingsNoticeInfo>, } | { "reply": "devices", 
 /**
  * The devices, the system default marked.
  */
@@ -891,9 +896,13 @@ device: string, } | { "event": "audio_failed",
  */
 error: IpcError, } | { "event": "settings_notice", 
 /**
- * The notice.
+ * The code and the message in English, for a log.
  */
-error: IpcError, } | { "event": "announcement" } & AnnouncementInfo | { "event": "live_notice", 
+error: IpcError, 
+/**
+ * What happened, for the UI's own sentence.
+ */
+notice: SettingsNotice, } | { "event": "announcement" } & AnnouncementInfo | { "event": "live_notice", 
 /**
  * What happened.
  */
@@ -910,6 +919,54 @@ paths: Array<string>, } | { "event": "project_changed",
  * The project now.
  */
 project: ProjectSummary, } | { "event": "close_requested" };
+
+/**
+ * One notice about the settings, as in the `settings_notice` event.
+ */
+export type SettingsNoticeInfo = { 
+/**
+ * The code and the message in English, for a log.
+ */
+error: IpcError, 
+/**
+ * What happened, for the UI's own sentence.
+ */
+notice: SettingsNotice, };
+
+/**
+ * What happened to the settings (ADR-0017 "Settings notices"). The UI has a sentence for
+ * each in `ui.ftl`; the code alone cannot choose it. `keptAs` is a file name, never a path.
+ */
+export type SettingsNotice = { "kind": "restored", 
+/**
+ * Whether a copy of the damaged file was kept. If not, it was not replaced.
+ */
+kept: boolean, 
+/**
+ * The name of that copy, in the settings folder.
+ */
+keptAs: string | null, } | { "kind": "reset", 
+/**
+ * Whether a copy of the old file was kept. If not, it was not replaced.
+ */
+kept: boolean, 
+/**
+ * The name of that copy, in the settings folder.
+ */
+keptAs: string | null, } | { "kind": "newer" } | { "kind": "unreadable" } | { "kind": "keys_refused", 
+/**
+ * Where the keys were set.
+ */
+source: KeySource, 
+/**
+ * The commands' IDs.
+ */
+commands: Array<string>, } | { "kind": "project_keys" } | { "kind": "not_saved" };
+
+/**
+ * Where refused keys were set.
+ */
+export type KeySource = "settings" | "profile";
 
 /**
  * The event channels of ADR-0017 §4.
