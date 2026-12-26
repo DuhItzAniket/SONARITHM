@@ -41,7 +41,7 @@ export function StreamsPanel({
   client,
   streams,
   transport,
-  notice,
+  notices,
   onListen,
   onChange,
   announcer,
@@ -50,8 +50,8 @@ export function StreamsPanel({
   readonly streams: readonly StreamInfo[];
   /** What is heard, as the app core reports it. */
   readonly transport: TransportState | null;
-  /** What the app core last reported about the live sound. */
-  readonly notice: IpcError | null;
+  /** What the app core reported about the live sound. */
+  readonly notices: readonly IpcError[];
   /** Starts listening to a stream, or ends it. */
   readonly onListen: (stream: StreamInfo) => void;
   /** Gets the open streams after a control. */
@@ -119,7 +119,7 @@ export function StreamsPanel({
           key={stream.id}
           stream={stream}
           listening={listeningTo(transport, stream.id)}
-          notice={notice}
+          notices={notices}
           onListen={() => {
             onListen(stream);
           }}
@@ -135,13 +135,13 @@ const EMPTY = "\u0000empty";
 function StreamRow({
   stream,
   listening,
-  notice,
+  notices,
   onListen,
   run,
 }: {
   readonly stream: StreamInfo;
   readonly listening: ReturnType<typeof listeningTo>;
-  readonly notice: IpcError | null;
+  readonly notices: readonly IpcError[];
   readonly onListen: () => void;
   readonly run: (stream: StreamInfo, action: Action, request: Control) => void;
 }) {
@@ -219,13 +219,14 @@ function StreamRow({
         {/* About the live sound, so only beside the stream that is heard. It is said when it
             comes, here or by the app core, and is no description of a button, which a screen
             reader would read again. */}
-        {listening !== null && notice !== null && (
-          <p className={styles.notice}>
-            {t.format("ui-stream-notice", {
-              detail: `${notice.code}: ${plainMessage(notice.message)}`,
-            })}
-          </p>
-        )}
+        {listening !== null &&
+          notices.map((notice) => (
+            <p key={notice.message} className={styles.notice}>
+              {t.format("ui-stream-notice", {
+                detail: `${notice.code}: ${plainMessage(notice.message)}`,
+              })}
+            </p>
+          ))}
       </div>
     </li>
   );

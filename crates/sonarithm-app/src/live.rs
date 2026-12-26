@@ -138,8 +138,8 @@ pub(crate) struct OutOfRange {
     pub(crate) ends: [bool; 2],
     /// The range that is heard.
     pub(crate) range: [f64; 2],
-    /// The range the setup would suggest now, if most of those values are inside it.
-    pub(crate) better: Option<[f64; 2]>,
+    /// Whether most of those values are inside the range that the setup would suggest now.
+    pub(crate) better: bool,
 }
 
 impl Ranged {
@@ -163,13 +163,13 @@ impl Ranged {
             return None;
         }
         self.said = [self.said[0] || ends[0], self.said[1] || ends[1]];
-        let better = listen::suggested_range(all(), false).filter(|[from, to]| {
+        let better = listen::suggested_range(all(), false).is_some_and(|[from, to]| {
             let gone = |v: &&f64| (ends[0] && **v < low) || (ends[1] && **v > high);
             let outside = newest.iter().filter(gone).count();
             let inside = newest
                 .iter()
                 .filter(gone)
-                .filter(|v| *from <= **v && **v <= *to)
+                .filter(|v| from <= **v && **v <= to)
                 .count();
             2 * inside > outside
         });
@@ -815,9 +815,9 @@ mod tests {
         // The new range holds most of them, or it is not offered.
         let rising: Vec<f64> = (0..100_u32).map(|n| 30.0 + f64::from(n) / 2.0).collect();
         let found = new().judge(&rising, || rising.clone()).unwrap();
-        assert_eq!(found.better, Some([30.0, 80.0]));
+        assert!(found.better);
         let found = new().judge(&rising, || vec![60.0; 5_000]).unwrap();
-        assert_eq!(found.better, None);
+        assert!(!found.better);
     }
 
     /// F-311: only a track that plays the stream's own values in a written range is judged.

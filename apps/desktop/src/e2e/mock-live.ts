@@ -43,6 +43,8 @@ export interface LiveWorld {
   readonly breakWindow: (reason: string) => void;
   /** Many values of the heard stream are outside its range: the app core says and sends it. */
   readonly leaveRange: () => void;
+  /** Rows of the heard stream left the window before they were played. */
+  readonly fallBehind: () => void;
 }
 
 export interface MockLive extends LiveWorld {
@@ -519,8 +521,15 @@ export function mockLive(session: LiveSession): MockLive {
     leaveRange: () => {
       if (heard() === undefined) return;
       const text =
-        'Many values of load are below the range you hear, 12 to 72, and all sound as the same note. The data so far suggests 0 to 80. To use that, choose "Set up live listening…".';
+        'Many values of load are below the range you hear, 12 to 72, and sound the same. To change the range, use "Set up live listening…" in the command palette.';
       session.notice("SNR-APP-103", text);
+      session.say(text);
+    },
+    fallBehind: () => {
+      const stream = heard();
+      if (stream === undefined) return;
+      const text = `Some values from ${stream.target} were not played, because the sound was too far behind.`;
+      session.notice("SNR-APP-104", text);
       session.say(text);
     },
     breakWindow: (reason) => {

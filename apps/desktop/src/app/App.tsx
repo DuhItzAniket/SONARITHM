@@ -991,7 +991,7 @@ export function App({
                   client={client}
                   streams={streams.streams}
                   transport={transportView.state}
-                  notice={liveNotices.notice}
+                  notices={liveNotices.notices}
                   onListen={listening.toggle}
                   onChange={streams.set}
                   announcer={announcer}

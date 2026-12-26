@@ -83,19 +83,16 @@ stream-live-quiet = No new data from { $stream }.
 # Said once for each end, while the sound plays, and shown beside the stream: many values are
 # outside the range that is heard. $field is the value that is heard, $low and $high its range.
 # $side is whether they are below it, above it or both. $better is whether a new setup would
-# suggest a range that holds most of them, $from to $to. The command is the one named by
-# command-stream-set-up. "The same note" and not "the lowest", because low values can be the
-# high notes.
+# suggest a range that holds most of them. The command is the one named by
+# command-stream-set-up. "Sound the same" and not "as the lowest note", because low values can
+# be the high notes. Short, because the sound is lowered meanwhile.
 stream-live-out-of-range =
     Many values of { $field } are { $side ->
-        [below] below
-        [above] above
-       *[both] below and above
-    } the range you hear, { $low } to { $high }{ $side ->
-        [both] { "" }. All values beyond one end sound as the same note.
-       *[other] { "" }, and all sound as the same note.
+        [below] below the range you hear, { $low } to { $high }, and sound the same.
+        [above] above the range you hear, { $low } to { $high }, and sound the same.
+       *[both] below or above the range you hear, { $low } to { $high }. Those below sound the same, and so do those above.
     }{ $better ->
-        [yes] { " " }The data so far suggests { $from } to { $to }. To use that, choose "Set up live listening…".
+        [yes] { " " }To change the range, use "Set up live listening…" in the command palette.
        *[no] { "" }
     }
 # Said once for a listening, while the sound plays: rows came or left faster than they could

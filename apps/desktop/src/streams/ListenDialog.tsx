@@ -201,8 +201,10 @@ function ListenForm({
     sound === null
       ? null
       : (info.fields.find(({ name }) => name === sound.y)?.range ?? null);
-  const below = range !== null && sound !== null && range[0] < sound.domain[0];
-  const above = range !== null && sound !== null && range[1] > sound.domain[1];
+  const outside =
+    range !== null &&
+    sound !== null &&
+    (range[0] < sound.domain[0] || range[1] > sound.domain[1]);
   const ready = keep || sound !== null;
   const summary = [
     ...(keep || sound === null
@@ -211,12 +213,13 @@ function ListenForm({
           sound.time === null
             ? t.format("ui-listen-plays-arriving", { field: sound.y })
             : t.format("ui-listen-plays", { field: sound.y, x: sound.time }),
-          ...(range !== null && (below || above)
+          ...(range !== null && outside
             ? [
                 t.format("ui-listen-outside", {
-                  side: below && above ? "both" : below ? "below" : "above",
-                  low: { number: range[0] },
-                  high: { number: range[1] },
+                  low: { number: sound.domain[0] },
+                  high: { number: sound.domain[1] },
+                  from: { number: range[0] },
+                  to: { number: range[1] },
                 }),
               ]
             : []),

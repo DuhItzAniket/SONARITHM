@@ -1219,8 +1219,8 @@ fn owners_sensor(file: PathBuf, seconds: u32) -> std::thread::JoinHandle<()> {
 }
 
 /// F-311 and F-312 from start to end: a listening that starts after two seconds has too small
-/// a range, which is said once, while the sound plays; a new setup takes the range that the
-/// notice named, without the 400, and nothing more is said.
+/// a range, which is said once, while the sound plays; a new setup takes the range of what
+/// came, without the 400, and nothing more is said.
 #[test]
 fn listen_live_a_range_that_is_too_small_is_said_once_and_a_new_setup_mends_it() {
     let mut live = Live::new("live-range");
@@ -1260,9 +1260,8 @@ fn listen_live_a_range_that_is_too_small_is_said_once_and_a_new_setup_mends_it()
     assert_eq!(
         *text,
         format!(
-            "Many values of load are below the range you hear, {} to {}, and all sound as the \
-             same note. The data so far suggests 20 to 80. To use that, choose \"Set up live \
-             listening…\".",
+            "Many values of load are below the range you hear, {} to {}, and sound the same. To \
+             change the range, use \"Set up live listening…\" in the command palette.",
             first[0], first[1]
         )
         .replace(".0", "")
@@ -1276,7 +1275,7 @@ fn listen_live_a_range_that_is_too_small_is_said_once_and_a_new_setup_mends_it()
     assert_eq!(shown, [("SNR-APP-103".to_owned(), text.clone())]);
     assert_eq!(about(&live).len(), 1);
 
-    // The sound that is kept has the old range; a new setup has the one that was named.
+    // The sound that is kept has the old range; a new setup has a better one.
     live.ok(&json!({ "command": "spec_live", "args": { "stream": "s1", "sound": null } }));
     let kept: Value =
         serde_json::from_str(live.command("spec_get")["text"].as_str().unwrap()).unwrap();

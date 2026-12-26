@@ -1070,15 +1070,9 @@ ui-listen-events-hint = A short sound marks a value that is far from the others.
 # What Listen live will do, read with it.
 ui-listen-plays = Plays { $field } along { $x }.
 ui-listen-plays-arriving = Plays { $field } as it arrives.
-# Added when values that have come are outside the chosen range, as when the suggestion leaves
-# out a lone spike. $low and $high are the lowest and highest value that came; $side is whether
-# they are below the range, above it or both.
-ui-listen-outside =
-    Some values are outside this range, { $side ->
-        [below] down to { $low }
-        [above] up to { $high }
-       *[both] from { $low } to { $high }
-    }. They sound at its nearest end.
+# Added when values that have come are outside the chosen range, $low to $high, as when the
+# suggestion leaves out a lone spike. $from and $to are the lowest and highest value that came.
+ui-listen-outside = You will hear the range { $low } to { $high }. The data so far goes from { $from } to { $to }, and values outside the range sound at its nearest end.
 ui-listen-replaces = This replaces the project's spec; Undo brings the old spec back.
 ui-listen-saves = The project saves the stream's name and address, without any password. The data that comes is not saved.
 

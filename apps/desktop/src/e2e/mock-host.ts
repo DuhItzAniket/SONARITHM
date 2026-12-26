@@ -1946,6 +1946,7 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   lose: live.lose,
   breakWindow: live.breakWindow,
   leaveRange: live.leaveRange,
+  fallBehind: live.fallBehind,
   /** The settings as the UI last saved them. */
   settings(): Settings {
     return settings;

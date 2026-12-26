@@ -17,6 +17,7 @@ interface Mock {
   lose(id: string, on: boolean): void;
   breakWindow(reason: string): void;
   leaveRange(): void;
+  fallBehind(): void;
   hold(command: string): void;
   release(command: string): void;
 }
@@ -854,15 +855,15 @@ test("listen_live_the_setup_says_when_its_range_leaves_values_out", async ({
   await expect(start).toBeFocused();
   // Read with the button that has the focus.
   const outside =
-    "Some values are outside this range, up to 900. They sound at its nearest end.";
+    "You will hear the range 12 to 72. The data so far goes from 12.5 to 900, and values outside the range sound at its nearest end.";
   await expect(start).toHaveAccessibleDescription(new RegExp(outside));
   await expectNoSeriousViolations(page, browserName);
   // A range that holds them all leaves nothing to say, and one that is too narrow does.
   await type(dialog.getByRole("textbox", { name: "Highest value" }), "900");
-  await expect(dialog.getByText("Some values are outside")).toHaveCount(0);
+  await expect(dialog.getByText("You will hear the range")).toHaveCount(0);
   await type(dialog.getByRole("textbox", { name: "Lowest value" }), "20");
   await expect(start).toHaveAccessibleDescription(
-    /outside this range, down to 12.5\. They/,
+    /You will hear the range 20 to 900\. The data so far goes from 12\.5 to 900/,
   );
 });
 
@@ -876,12 +877,26 @@ test("listen_live_values_outside_the_range_are_said_by_the_app_core_and_shown", 
   await setup(page).getByRole("button", { name: "Listen live" }).press("Enter");
   await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
   await mock(page, "leaveRange");
-  await expect(stream(page)).toContainText(
-    "Notice: SNR-APP-103: Many values of load are below the range you hear",
-  );
+  const range =
+    "Notice: SNR-APP-103: Many values of load are below the range you hear";
+  await expect(stream(page)).toContainText(range);
+  // Both stay true until the listening ends, so neither takes the other's place, and a
+  // window that fails takes neither.
+  const lost = "Notice: SNR-APP-104: Some values from";
+  await mock(page, "fallBehind");
+  await expect(stream(page)).toContainText(lost);
+  await expect(stream(page)).toContainText(range);
+  await mock(page, "breakWindow", "The data has no field “load”.");
+  await expect(stream(page)).toContainText("SNR-APP-074");
+  await expect(stream(page)).toContainText(range);
+  await expect(stream(page)).toContainText(lost);
   await page.getByRole("tab", { name: "Announcements" }).press("Enter");
   const log = page.locator('[role="log"][aria-label="Announcements"]');
   await expect(log.getByText("Many values of load")).toHaveCount(1);
+  await expect(log.getByText("Some values from")).toHaveCount(1);
+  await page.getByRole("tab", { name: "Streams" }).press("Enter");
+  await listenLive(page).press("Enter");
+  await expect(stream(page)).not.toContainText("Notice");
 });
 
 test("listen_live_single_notes_or_one_continuous_sound_is_chosen_by_keyboard", async ({

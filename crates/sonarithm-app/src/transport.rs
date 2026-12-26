@@ -523,14 +523,12 @@ fn out_of_range_args(found: &OutOfRange) -> Args {
         [true, false] => "below",
         _ => "above",
     };
-    let args = Args::new()
+    Args::new()
         .text("field", found.field.clone())
         .text("side", side)
         .number("low", found.range[0])
         .number("high", found.range[1])
-        .text("better", if found.better.is_some() { "yes" } else { "no" });
-    let [from, to] = found.better.unwrap_or(found.range);
-    args.number("from", from).number("to", to)
+        .text("better", if found.better { "yes" } else { "no" })
 }
 
 /// Where the first sound of `score`'s data at or after `position` is that has not been heard
@@ -2306,7 +2304,7 @@ mod tests {
             field: "load".to_owned(),
             ends: [true, true],
             range: [40.0, 80.0],
-            better: None,
+            better: false,
         }));
         control.about_sound(AboutSound::NotPlayed);
         control.about_sound(AboutSound::NotPlayed);
@@ -2314,8 +2312,8 @@ mod tests {
         control.speak();
         assert!(said(&sink).is_empty(), "{:?}", said(&sink));
         control.model.status = PlaybackStatus::Playing;
-        let first = "Many values of load are below and above the range you hear, 40 to 80. All \
-                     values beyond one end sound as the same note.";
+        let first = "Many values of load are below or above the range you hear, 40 to 80. Those \
+                     below sound the same, and so do those above.";
         for _ in 0..3 {
             control.speak();
         }
