@@ -264,3 +264,31 @@ test("b06_t06_the_closing_prompt_gives_the_focus_to_no_other_control", async ({
     await page.evaluate(() => Reflect.get(window, "__FOCUSED__") as string[]),
   ).toEqual([]);
 });
+
+test("b06_t06_a_key_pressed_as_the_prompt_closes_keeps_the_focus_where_it_went", async ({
+  page,
+}) => {
+  await openConnect(page);
+  await describe(page, "ws://localhost:8080");
+  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
+  // The person goes on the moment the prompt is gone, before the browser draws a frame.
+  await page.evaluate(() => {
+    const seen = new MutationObserver(() => {
+      if (document.querySelector('[role="dialog"]') !== null) return;
+      seen.disconnect();
+      const tab = document.querySelector<HTMLElement>('[role="tab"]');
+      tab?.focus();
+      tab?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Shift", bubbles: true }),
+      );
+    });
+    seen.observe(document.body, { childList: true, subtree: true });
+  });
+  await consent.getByRole("button", { name: "Connect" }).press("Enter");
+  await expect(
+    page.getByRole("group", { name: "ws://localhost:8080" }),
+  ).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("tab", { name: "Plot" })).toBeFocused();
+});

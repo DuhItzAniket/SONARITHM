@@ -61,6 +61,8 @@ export interface MockSession {
     readonly summary: DatasetSummary;
     readonly isFunction: boolean;
   } | null;
+  /** Called when a compile of anything but a stream's spec fails: listening ends too. */
+  readonly failed: () => void;
   /** The fields of the stream a spec plays; `null` while it has no rows, or is not open. */
   readonly streamFields: (text: string) => readonly string[] | null;
 }
@@ -382,6 +384,7 @@ export function mockSpec({
   say,
   compiled,
   dataset,
+  failed,
   streamFields,
 }: MockSession): MockSpec {
   /** `validate` against the fields of the data the spec reads. */
@@ -578,6 +581,7 @@ export function mockSpec({
       const stream = streamSource(text) !== null;
       const checkedOnly = stream && streamFields(text) === null;
       if (ok && !stream) compiled(text);
+      if (!ok && !stream) failed();
       return {
         reply: "compile" as const,
         ok,

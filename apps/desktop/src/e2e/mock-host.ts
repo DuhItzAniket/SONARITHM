@@ -63,8 +63,15 @@ let transport: TransportState = {
 };
 
 function reply(next: TransportState) {
-  transport = next;
-  return { reply: "transport" as const, ...next };
+  // As the app core: a stream waits only while it is playing, for its first window.
+  transport = {
+    ...next,
+    liveWaiting:
+      next.live &&
+      next.status === "playing" &&
+      (next.liveWaiting || !next.loaded),
+  };
+  return { reply: "transport" as const, ...transport };
 }
 
 /** The mock settings (B01-T08): the app core's defaults. */
@@ -726,7 +733,11 @@ function scoreOf(text: string): NonNullable<typeof score> {
 const spec = mockSpec({
   say,
   streamFields: (text) => live.fieldsOf(text),
+  failed: () => {
+    live.end();
+  },
   compiled: (text) => {
+    live.end();
     scored = mockPoints.map((p) => p.y);
     score = scoreOf(text);
     loadTransport(COMPILED_S);
@@ -786,14 +797,27 @@ function requireScore(orLive = false): void {
     pointer: null,
   });
 }
-/** Refuses a transport command that is not for a live stream, or not in its range. */
-function refuseLive(message: string): never {
+/** Refuses what a live stream does not have (SNR-APP-102), as the app core words it. */
+function refuseWhileLive(what: string): void {
+  if (!transport.live) return;
   throw new IpcFailure({
-    code: "SNR-APP-012",
-    message,
+    code: "SNR-APP-102",
+    message: `${what} Stop listening live first.`,
     hint: null,
     pointer: null,
   });
+}
+const ONE_SPEED = "A live stream plays at its own speed and has no loop.";
+/** Says that the explorer reads nothing while a live stream is heard; `false` when none is. */
+function saysNotWhileLive(): boolean {
+  if (transport.live) {
+    say(
+      "The explorer is not available while you listen live. Stop listening first.",
+      false,
+      "navigation",
+    );
+  }
+  return transport.live;
 }
 /** The data of the compiled Score, which the explorer moves in (SNR-APP-090 without). */
 function explored(): { readonly id: string | null; readonly rows: number } {
@@ -819,7 +843,10 @@ function sendClock(): void {
   });
 }
 /** The export job and the save dialog (B05-T05). */
-const exporting = mockExport(emit, () => transport.loaded);
+const exporting = mockExport(emit, () => {
+  refuseWhileLive("The sound of a live stream cannot be exported.");
+  return transport.loaded;
+});
 /** The project commands and their events (B05-T09). */
 const project = mockProject({
   datasets: allOpen,
@@ -832,6 +859,7 @@ const project = mockProject({
   loadSpec: (text) => {
     // The Score goes with the project it was made from, before the UI has the reply that
     // names the other one; its own spec is compiled when the UI asks.
+    live.end();
     score = null;
     loadTransport(null);
     spec.load(text);
@@ -1339,6 +1367,20 @@ const handlers: MockHandlers = {
   ...live.handlers,
   nav_move: (request) => {
     const verb = request.args.verb.verb;
+    if (saysNotWhileLive()) {
+      return {
+        reply: "nav" as const,
+        cursor,
+        outcome: "invalid" as const,
+        edge: null,
+        reason: "liveMonitoring" as const,
+        included: null,
+        earcon: "E-INVALID",
+        highlight: null,
+        cue: false,
+        announced: true,
+      };
+    }
     const { id } = explored();
     if (verb === "nextInsight" || verb === "previousInsight") {
       return insightMove(verb === "nextInsight" ? 1 : -1);
@@ -1359,7 +1401,7 @@ const handlers: MockHandlers = {
     };
   },
   nav_where: () => {
-    explored();
+    if (!saysNotWhileLive()) explored();
     return { reply: "announce" as const, queued: true };
   },
   modality_toggle: (request) => toggle(request.args.modality),
@@ -1383,7 +1425,7 @@ const handlers: MockHandlers = {
     return { reply: "cursor" as const, ...moveCursor(row, "braille") };
   },
   nav_query: () => {
-    explored();
+    if (!saysNotWhileLive()) explored();
     return { reply: "announce" as const, queued: true };
   },
   announce_repeat: () => ({ reply: "announce" as const, queued: true }),
@@ -1477,6 +1519,7 @@ const handlers: MockHandlers = {
   transport_play: () => {
     requireScore(true);
     played = scored;
+    live.played();
     return reply({ ...transport, status: "playing", device: "Mock output" });
   },
   transport_pause: () =>
@@ -1494,16 +1537,21 @@ const handlers: MockHandlers = {
           command: "live_stop",
         }) as ReturnType<typeof reply>),
   transport_set_speed: ({ args }) => {
-    // As the app core will while a stream is heard, should the UI ask all the same.
-    if (transport.live || args.speed < 0.25 || args.speed > 4) {
-      refuseLive("The speed cannot be set.");
+    refuseWhileLive(ONE_SPEED);
+    if (args.speed < 0.25 || args.speed > 4) {
+      throw new IpcFailure({
+        code: "SNR-APP-012",
+        message: "The speed cannot be set.",
+        hint: null,
+        pointer: null,
+      });
     }
     return reply({ ...transport, speed: args.speed });
   },
   transport_set_loop: (request) => {
     if (request.args.range !== null) {
+      refuseWhileLive(ONE_SPEED);
       requireScore();
-      if (transport.live) refuseLive("The loop cannot be set.");
     }
     return reply({ ...transport, loopRange: request.args.range });
   },

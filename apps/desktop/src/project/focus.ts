@@ -44,11 +44,14 @@ const DIALOG_GONE_MS = 3000;
  */
 export function focusAfterDialog(find: () => HTMLElement | null): void {
   const until = performance.now() + DIALOG_GONE_MS;
+  const dialogOpen = () =>
+    document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
   let frames = 0;
   const done = new AbortController();
   const wentOn = () => {
-    // A key still goes to the dialog while it is there.
-    if (frames > 0) done.abort();
+    // While the dialog is there, a key still goes to it. This looks at the page and not at
+    // `frames`: a key can come before the first frame without the dialog.
+    if (!dialogOpen()) done.abort();
   };
   for (const kind of ["keydown", "pointerdown"]) {
     window.addEventListener(kind, wentOn, {
@@ -58,10 +61,12 @@ export function focusAfterDialog(find: () => HTMLElement | null): void {
   }
   const attempt = () => {
     if (done.signal.aborted) return;
-    const open = document.querySelector(
-      '[role="dialog"], [role="alertdialog"]',
-    );
-    frames = open === null ? frames + 1 : 0;
+    if (!dialogOpen()) frames += 1;
+    // Another dialog has opened since: the focus is its business now.
+    else if (frames > 0) {
+      done.abort();
+      return;
+    }
     const target = frames >= GIVEN_BACK_FRAMES ? find() : null;
     if (target === null && performance.now() < until) {
       requestAnimationFrame(attempt);

@@ -681,8 +681,9 @@ export function App({
     transport: transportView,
     store: spec?.store ?? null,
     beforePlay,
-    dropCompile: () => {
-      recompiler.current?.cancel();
+    dropCompile: () => recompiler.current?.drop() ?? (() => undefined),
+    onRestored: () => {
+      silent.current();
     },
   });
   const listenButton = (id: string) => () =>

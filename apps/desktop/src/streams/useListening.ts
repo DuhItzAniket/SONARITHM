@@ -41,6 +41,7 @@ export function useListening({
   store,
   beforePlay,
   dropCompile,
+  onRestored,
 }: {
   readonly client: Client | null;
   readonly announcer: Announcer;
@@ -48,21 +49,25 @@ export function useListening({
   readonly store: SpecStore | null;
   /** Waits for a compile that is due; `false` when all audio was stopped meanwhile. */
   readonly beforePlay: () => Promise<boolean>;
-  /** Drops a compile of the old spec that has not run yet. */
-  readonly dropCompile: () => void;
+  /** Drops a compile of the old spec that is due; what it returns asks for it again. */
+  readonly dropCompile: () => () => void;
+  /** The old spec is back, because listening did not start after all. */
+  readonly onRestored: () => void;
 }): Listening {
   const t = useLocalizer();
   const [request, setRequest] = useState<SetupRequest | null>(null);
   const busy = useRef(false);
 
-  const listen = async (stream: StreamInfo) => {
-    if (client === null || !(await beforePlay())) return;
+  /** `false` when all audio was stopped before it began. */
+  const listen = async (stream: StreamInfo): Promise<boolean> => {
+    if (client === null || !(await beforePlay())) return false;
     transport.take(
       await client.call({
         command: "live_start",
         args: { stream: stream.id, play: true },
       }),
     );
+    return true;
   };
   const end = async () => {
     if (client === null) return;
@@ -86,7 +91,7 @@ export function useListening({
   const run = (
     stream: StreamInfo,
     action: "listen" | "stop-listening",
-    work: () => Promise<void>,
+    work: () => Promise<unknown>,
   ) => {
     if (busy.current) return;
     busy.current = true;
@@ -127,17 +132,35 @@ export function useListening({
       cancelled: () => boolean,
     ) => {
       if (store === null) return null;
-      // The old spec is about to go: compiling it would end the listening.
-      dropCompile();
-      const refused = await store.live({ stream: stream.id, sound });
-      if (refused !== null) return refused.message;
-      if (cancelled()) return null;
-      try {
-        await listen(stream);
-        return null;
-      } catch (error) {
-        return messageOf(error);
+      const askAgain = dropCompile();
+      const failed = (cause: string, restored: boolean) =>
+        t.format("ui-quick-failed", {
+          cause,
+          restored: restored ? "yes" : "no",
+        });
+      const { refused, undoable } = await store.live({
+        stream: stream.id,
+        sound,
+      });
+      if (refused !== null) {
+        askAgain();
+        return failed(refused.message, true);
       }
+      let cause: string | null = null;
+      try {
+        if (!cancelled() && (await listen(stream))) {
+          if (!cancelled()) return null;
+          await end();
+        }
+      } catch (error) {
+        cause = messageOf(error);
+      }
+      // Nothing is heard, so the person has the spec they had, as after "Choose what to
+      // hear".
+      const restored = !undoable || (await store.undo()).kind === "stepped";
+      askAgain();
+      onRestored();
+      return cause === null ? null : failed(cause, restored);
     },
     closeSetup: () => {
       setRequest(null);

@@ -257,7 +257,7 @@ ui-explorer-nothing =
         [no-data] Nothing to explore yet. Open a file first.
         [not-compiled] Nothing to explore yet. Apply the spec in the Spec tab first.
         [stream] There is nothing to explore: this project plays a live stream.
-        [live] The arrow keys do not follow the live stream you are listening to.
+        [live] The explorer is not available while you listen live. Stop listening first.
         [other-data] The arrow keys explore the data that plays now, not { $name }. Choose what to hear to change that.
        *[no-spec] Nothing to explore yet. Choose what to hear first.
     }

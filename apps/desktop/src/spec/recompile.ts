@@ -94,6 +94,11 @@ export class Recompiler<T> {
     return this.timer === null ? this.running : this.run();
   }
 
+  /** Whether a compile rests or waits, so that dropping it would lose something. */
+  due(): boolean {
+    return this.timer !== null || this.waiting;
+  }
+
   /** Drops a compile that rests or waits, and the result of a running one. */
   cancel(): void {
     this.asked += 1;
@@ -179,6 +184,11 @@ export interface SpecRecompiler {
   resume(): void;
   settle(): Promise<void>;
   cancel(): void;
+  /**
+   * Drops what is due, as `cancel` does, and returns what asks for it again, for a caller
+   * that then finds the old spec is staying.
+   */
+  drop(): () => void;
 }
 
 /**
@@ -248,17 +258,25 @@ export function specRecompiler(
       },
     },
   );
+  const request = (why: RecompileCause = "corrections") => {
+    if (why === "corrections") cause = why;
+    own.request();
+  };
   return {
-    request: (why = "corrections") => {
-      if (why === "corrections") cause = why;
-      own.request();
-    },
+    request,
     resume: () => {
       own.resume();
     },
     settle: () => own.settle(),
     cancel: () => {
       own.cancel();
+    },
+    drop: () => {
+      const why = own.due() ? cause : null;
+      own.cancel();
+      return () => {
+        if (why !== null) request(why);
+      };
     },
   };
 }

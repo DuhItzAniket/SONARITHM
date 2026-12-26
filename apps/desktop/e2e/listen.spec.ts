@@ -15,6 +15,8 @@ interface Mock {
   arrive(id: string, rows: Record<string, unknown>[], overS: number): void;
   silence(id: string, on: boolean): void;
   lose(id: string, on: boolean): void;
+  hold(command: string): void;
+  release(command: string): void;
 }
 
 /** Calls the mock host's `name` in the page. */
@@ -610,4 +612,119 @@ test("listen_live_with_speech_off_the_first_data_is_only_logged", async ({
   await expect(
     page.getByRole("tabpanel", { name: "Announcements" }),
   ).toContainText("The first data has come.");
+});
+
+test("listen_live_a_start_that_fails_gives_the_old_spec_back", async ({
+  page,
+  browserName,
+}) => {
+  await openProject(page, "C:/work/live-no-pace.sonarithm");
+  const before = await mock(page, "specText");
+  await connect(page, "ws://localhost:9000");
+  await expect(listenLive(page, "ws://localhost:9000")).toBeFocused();
+  await page.keyboard.press("Enter");
+  const dialog = setup(page, "ws://localhost:9000");
+  const start = dialog.getByRole("button", { name: "Listen live" });
+  await expect(start).toBeFocused();
+  await page.keyboard.press("Enter");
+  // The new spec was made, but it cannot be played: the person has the old one.
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "The sound could not be made, and nothing was changed. The spec cannot play live: its pace gives new rows no fixed place.",
+  );
+  await expect(start).toBeFocused();
+  await expectNoSeriousViolations(page, browserName);
+  expect(await mock(page, "specText")).toBe(before);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  expect((await mock(page, "transport")).live).toBe(false);
+});
+
+for (const held of ["spec_live", "live_start"]) {
+  test(`listen_live_cancel_while_${held}_runs_gives_the_old_spec_and_sound_back`, async ({
+    page,
+  }) => {
+    await chooseFile(page);
+    const before = await mock(page, "specText");
+    await connect(page, URL);
+    await mock(page, "arrive", "s1", rows(), 9);
+    await listenLive(page).press("Enter");
+    const start = setup(page).getByRole("button", { name: "Listen live" });
+    await expect(start).toBeFocused();
+    await mock(page, "hold", held);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(setup(page)).toHaveCount(0);
+    await mock(page, "release", held);
+    await expect.poll(() => mock(page, "specText")).toBe(before);
+    await expect
+      .poll(async () => {
+        const { live, loaded } = await mock(page, "transport");
+        return { live, loaded };
+      })
+      .toEqual({ live: false, loaded: true });
+    await expect(listenLive(page)).toHaveAttribute("aria-pressed", "false");
+    await toolbar(page).getByRole("button", { name: "Play" }).press("Enter");
+    await expect
+      .poll(async () => (await mock(page, "transport")).status)
+      .toBe("playing");
+  });
+}
+
+test("listen_live_the_first_data_means_nothing_to_someone_who_keeps_the_sound", async ({
+  page,
+}) => {
+  await openProject(page, "C:/work/live.sonarithm");
+  const moved = "ws://localhost:9000";
+  await connect(page, moved);
+  await expect(listenLive(page, moved)).toBeFocused();
+  await page.keyboard.press("Enter");
+  const dialog = setup(page, moved);
+  await expect(
+    dialog.getByRole("button", { name: "Listen live" }),
+  ).toBeFocused();
+  await mock(page, "arrive", "s1", rows(), 9);
+  await page.waitForTimeout(1_500);
+  await expect(polite(page)).not.toContainText("first data");
+  // The choices are there all the same for someone who changes their mind.
+  await dialog
+    .getByRole("radio", { name: "Keep this project's sound settings" })
+    .focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    dialog.getByRole("textbox", { name: "Highest value" }),
+  ).toHaveValue("72");
+});
+
+test("listen_live_the_explorer_and_the_export_say_why_they_do_nothing", async ({
+  page,
+}) => {
+  await chooseFile(page);
+  await connect(page, URL);
+  await mock(page, "arrive", "s1", rows(), 9);
+  await listenLive(page).press("Enter");
+  await setup(page).getByRole("button", { name: "Listen live" }).press("Enter");
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(listenLive(page)).toBeFocused();
+  // The start has been said, so the answer to the key is the last thing said.
+  await expect(polite(page)).toContainText("Listening live to");
+  const WHY =
+    "The explorer is not available while you listen live. Stop listening first.";
+  const explorer = page.getByRole("application", { name: /^Chart explorer/ });
+  await expect(explorer).toHaveAccessibleDescription(new RegExp(WHY));
+  await explorer.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(polite(page)).toContainText(WHY);
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
+  await page.evaluate(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_SAVE__", "C:/out/live.wav");
+  });
+  await press(page, "E");
+  const dialog = page.getByRole("dialog", { name: "Export audio" });
+  await dialog.getByRole("button", { name: "Choose file…" }).press("Enter");
+  await dialog
+    .getByRole("button", { name: "Export", exact: true })
+    .press("Enter");
+  await expect(dialog).toContainText(
+    "Export not started: The sound of a live stream cannot be exported. Stop listening live first.",
+  );
 });

@@ -84,14 +84,17 @@ const STREAMS = [
   ["live-file", { transport: "tail", path: "sensor.csv" }],
   ["live", { transport: "websocket", url: "ws://localhost:8080" }],
 ] as const;
-const streamSpec = (source: object) =>
+/** `pace`: without it new rows have no fixed place, so the app core refuses to play it live. */
+const streamSpec = (source: object, pace: boolean) =>
   JSON.stringify(
     {
       specVersion: "0.4",
       name: "mine",
       mode: "monitoring",
       data: { source: { kind: "stream", ...source, window: { s: 30 } } },
-      substrate: { time: { field: "t", pace: { secondsPerUnit: 1 } } },
+      substrate: {
+        time: { field: "t", ...(pace ? { pace: { secondsPerUnit: 1 } } : {}) },
+      },
       tracks: [
         { id: "load", mark: "tone", channels: { pitch: { field: "load" } } },
       ],
@@ -228,7 +231,10 @@ export function mockProject(session: MockSession): MockProject {
     load({
       name: stem(opened),
       file: opened,
-      spec: plays === undefined ? SPEC : streamSpec(plays),
+      spec:
+        plays === undefined
+          ? SPEC
+          : streamSpec(plays, !opened.includes("no-pace")),
       data: lost || plays !== undefined ? null : data("temps.csv"),
     });
     if (lost) {

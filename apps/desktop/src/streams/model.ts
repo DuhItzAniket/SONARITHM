@@ -97,20 +97,23 @@ export function streamRead(text: string | null): SavedStream | null {
 export function listeningTo(
   state: Pick<
     TransportState,
-    "live" | "liveStream" | "liveWaiting" | "status"
+    "live" | "liveStream" | "liveWaiting" | "loaded" | "status"
   > | null,
   id: string,
 ): "playing" | "waiting" | "paused" | null {
   if (state?.live !== true || state.liveStream !== id) return null;
   if (state.status !== "playing") return "paused";
-  return state.liveWaiting ? "waiting" : "playing";
+  // It also waits for "Listening live…" to be said; the data has come by then.
+  return state.liveWaiting && !state.loaded ? "waiting" : "playing";
 }
 
-/** The fields that can be heard: those with numbers. */
+/** The fields that can be heard: those with numbers, of which at least one has come. */
 export function heardFields(
   info: StreamFieldsInfo,
 ): readonly StreamFieldInfo[] {
-  return info.fields.filter(({ kind }) => kind === "number");
+  return info.fields.filter(
+    ({ kind, domain }) => kind === "number" && domain !== null,
+  );
 }
 
 /** The fields that can be the time. */
@@ -120,5 +123,7 @@ export function timeFields(info: StreamFieldsInfo): readonly StreamFieldInfo[] {
 
 /** Whether the rows have shown that nothing in them can be heard. */
 export function nothingToHear(info: StreamFieldsInfo): boolean {
-  return info.fields.length > 0 && heardFields(info).length === 0;
+  return (
+    info.fields.length > 0 && info.fields.every(({ kind }) => kind !== "number")
+  );
 }

@@ -69,10 +69,13 @@ test("listen_live the state is the app core's, for the stream heard only", () =>
     live: true,
     liveStream: "s1",
     liveWaiting: true,
+    loaded: false,
     status: "playing",
   } as const;
   assert.equal(listeningTo(state, "s1"), "waiting");
   assert.equal(listeningTo({ ...state, liveWaiting: false }, "s1"), "playing");
+  // The data has come, and "Listening live…" is being said before the sound.
+  assert.equal(listeningTo({ ...state, loaded: true }, "s1"), "playing");
   assert.equal(listeningTo({ ...state, status: "paused" }, "s1"), "paused");
   assert.equal(listeningTo(state, "s2"), null);
   assert.equal(listeningTo({ ...state, live: false }, "s1"), null);
@@ -89,8 +92,8 @@ const fields = (
     name,
     kind,
     time,
-    range: null,
-    domain: null,
+    range: kind === "number" ? [0, 1] : null,
+    domain: kind === "number" ? [0, 1] : null,
   })),
   suggested: null,
 });
@@ -108,4 +111,12 @@ test("listen_live only numbers can be heard, and it is known only with rows", ()
   assert.equal(nothingToHear(info), false);
   assert.equal(nothingToHear(fields(["state", "text", false])), true);
   assert.equal(nothingToHear(fields()), false);
+  // A number field without a value yet has no range to start with, so it is not offered; but
+  // its numbers may still come.
+  const empty = {
+    ...info,
+    fields: info.fields.map((f) => ({ ...f, range: null, domain: null })),
+  };
+  assert.deepEqual(heardFields(empty), []);
+  assert.equal(nothingToHear(empty), false);
 });

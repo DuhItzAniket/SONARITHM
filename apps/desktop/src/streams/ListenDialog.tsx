@@ -125,6 +125,10 @@ function ListenForm({
   // Where the focus starts, which does not change when the data comes.
   const [startsReady] = useState(canKeep || first.suggested !== null);
 
+  const keeps = useRef(keep);
+  useEffect(() => {
+    keeps.current = keep;
+  });
   useEffect(() => {
     if (!waiting) return;
     let live = true;
@@ -136,6 +140,8 @@ function ListenForm({
           if (next.suggested === null) return;
           live = false;
           setSound(next.suggested);
+          // It means nothing to someone who keeps the project's sound.
+          if (keeps.current) return;
           announcer.announce({
             text: t.format("ui-listen-arrived"),
             assertive: false,

@@ -34,7 +34,7 @@ export interface LiveWorld {
   readonly silence: (id: string, on: boolean) => void;
   /** The connection is lost and tried again, or is back. */
   readonly lose: (id: string, on: boolean) => void;
-  /** A window of the heard stream does not compile, for this reason. */
+  /** A window of the heard stream does not compile, for this reason, a sentence. */
   readonly breakWindow: (reason: string) => void;
 }
 
@@ -42,8 +42,10 @@ export interface MockLive extends LiveWorld {
   readonly handlers: MockHandlers;
   /** Makes every stream control fail, as a lost stream's would (B06-T06 review). */
   fail(on: boolean): void;
-  /** Ends listening because the session goes: nothing is said, and connections stay. */
-  drop(): void;
+  /** Ends listening, if there is any, and says so; the connection stays open. */
+  end(): void;
+  /** Play was pressed: with a first window that came during a pause, the sound starts. */
+  played(): void;
   /** The fields of the open stream that `text` plays; `null` before its first row. */
   fieldsOf(text: string): readonly string[] | null;
 }
@@ -57,6 +59,8 @@ interface Feed {
 const WINDOW_S = 30;
 /** How long the app core takes to compile the first window, here. */
 const FIRST_WINDOW_MS = 40;
+/** How long the sound waits for "Listening live…" to be said, here. */
+const WORDS_MS = 40;
 
 function refuse(code: string, message: string): never {
   throw new IpcFailure({ code, message, hint: null, pointer: null });
@@ -75,6 +79,15 @@ export function streamSource(
   } catch {
     return null;
   }
+}
+
+/** Whether the spec's pace gives new rows a fixed place, which a live stream needs. */
+function hasPace(text: string | null): boolean {
+  const spec = JSON.parse(text ?? "{}") as {
+    substrate?: { time?: { pace?: Record<string, unknown> } };
+  };
+  const pace = spec.substrate?.time?.pace ?? {};
+  return "secondsPerUnit" in pace || "pointsPerSecond" in pace;
 }
 
 /** Which key of a stream source holds the target. */
@@ -162,7 +175,7 @@ export function mockLive(session: LiveSession): MockLive {
     streams: streams.map((stream) => ({
       ...stream,
       received: feeds.get(stream.id)?.rows.length ?? stream.received,
-      playable: plays(stream, session.spec()),
+      playable: plays(stream, session.spec()) && hasPace(session.spec()),
     })),
   });
   const act = (id: string, next: (stream: StreamInfo) => StreamInfo | null) => {
@@ -175,25 +188,36 @@ export function mockLive(session: LiveSession): MockLive {
     const { live, liveStream } = session.transport();
     return live ? streams.find((s) => s.id === liveStream) : undefined;
   };
+  /** Whether "Listening live…" has been said for the stream that is heard. */
+  let begun = false;
+  /** The sound starts with the first window, once its words have been said. */
+  const start = () => {
+    const stream = heard();
+    if (stream === undefined || begun || !session.transport().loaded) return;
+    begun = true;
+    session.say(`Listening live to ${stream.target}, about 2 seconds behind.`);
+    setTimeout(() => {
+      if (
+        heard()?.id === stream.id &&
+        session.transport().status === "playing"
+      ) {
+        session.change({ liveWaiting: false });
+      }
+    }, WORDS_MS);
+  };
   /** The first window of the heard stream, if it has rows and none has come yet. */
   const window = () => {
     const stream = heard();
     const feed = feeds.get(stream?.id ?? "");
-    if (stream === undefined || !session.transport().liveWaiting) return;
+    if (stream === undefined || session.transport().loaded) return;
     if (feed === undefined || feed.rows.length === 0) return;
-    const { status } = session.transport();
     session.change({
       loaded: true,
-      liveWaiting: false,
       durationS: WINDOW_S,
       positionS: WINDOW_S - 2,
       liveBand: { startS: 0, endS: WINDOW_S - 2 },
     });
-    if (status === "playing") {
-      session.say(
-        `Listening live to ${stream.target}, about 2 seconds behind.`,
-      );
-    }
+    if (session.transport().status === "playing") start();
   };
   const ended = {
     live: false,
@@ -209,6 +233,7 @@ export function mockLive(session: LiveSession): MockLive {
   const stop = () => {
     const stream = heard();
     if (stream === undefined) return;
+    session.unload();
     session.change(ended);
     session.say(`Stopped listening to ${stream.target}.`);
   };
@@ -384,12 +409,19 @@ export function mockLive(session: LiveSession): MockLive {
           "The spec cannot play live: it does not play this stream.",
         );
       }
+      if (!hasPace(session.spec())) {
+        return refuse(
+          "SNR-APP-073",
+          "The spec cannot play live: its pace gives new rows no fixed place.",
+        );
+      }
       session.unload();
+      begun = false;
       session.change({
         ...ended,
         live: true,
         liveStream: stream.id,
-        liveWaiting: true,
+        liveWaiting: args.play,
         speed: 1,
         loopRange: null,
         status: args.play ? "playing" : "stopped",
@@ -412,9 +444,8 @@ export function mockLive(session: LiveSession): MockLive {
     fail: (on) => {
       failing = on;
     },
-    drop: () => {
-      if (session.transport().live) session.change(ended);
-    },
+    end: stop,
+    played: start,
     fieldsOf: (text) => {
       const stream = streams.find((s) => plays(s, text));
       const row = feeds.get(stream?.id ?? "")?.rows[0];
@@ -449,7 +480,7 @@ export function mockLive(session: LiveSession): MockLive {
     },
     breakWindow: (reason) => {
       session.say(
-        `Live sound: ${reason}. Playing what came before.`,
+        `Live sound: ${reason} Playing what came before.`,
         true,
         "stream",
       );

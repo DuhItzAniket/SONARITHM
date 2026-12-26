@@ -291,21 +291,25 @@ export class SpecStore {
   /**
    * The app core's spec for a live stream (`spec_live`, one undoable edit), with `sound`, or
    * `null` to keep the sound of the spec there is. It is not compiled: listening does that,
-   * window by window. Resolves with the refusal, if any.
+   * window by window. Resolves with the refusal, if any, and with whether there is an edit
+   * to undo: the very spec the session had is none.
    */
   async live(choice: {
     readonly stream: string;
     readonly sound: LiveSound | null;
-  }): Promise<IpcError | null> {
+  }): Promise<{
+    readonly refused: IpcError | null;
+    readonly undoable: boolean;
+  }> {
     try {
-      const { text } = await this.client.call({
+      const { text, undoToken } = await this.client.call({
         command: "spec_live",
         args: { ...choice },
       });
       this.setText(text);
-      return null;
+      return { refused: null, undoable: undoToken !== null };
     } catch (error) {
-      return ipcError(error);
+      return { refused: ipcError(error), undoable: false };
     }
   }
 
