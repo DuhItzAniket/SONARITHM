@@ -77,11 +77,6 @@ interface Case {
   readonly rows?: number;
   readonly existing?: readonly string[];
   readonly recovery?: boolean;
-  /**
-   * The narrowest window to check, for a question asked from the Project region: that
-   * region folds away in a narrower window, and the question with it.
-   */
-  readonly atLeast?: number;
   /** Opens the dialog and returns it. */
   readonly open: (page: Page) => Promise<Locator>;
   /** The control the focus starts on; `null` for a dialog that is only read. */
@@ -221,7 +216,6 @@ const CASES: readonly Case[] = [
   {
     name: "discard recovered work",
     recovery: true,
-    atLeast: 1280,
     open: async (page) => {
       await page
         .getByRole("button", { name: "Discard all recovered work…" })
@@ -444,9 +438,7 @@ for (const given of CASES) {
     await start(page, given);
     const shown = await given.open(page);
     await expect(shown).toBeVisible();
-    const fitting = ({ width }: { readonly width: number }) =>
-      width >= (given.atLeast ?? 0);
-    for (const size of SIZES.filter(fitting)) {
+    for (const size of SIZES) {
       await page.setViewportSize(size);
       expect
         .soft(await misfits(shown), `${String(size.width)} px wide`)
@@ -455,7 +447,7 @@ for (const given of CASES) {
     await page.setViewportSize(LARGE_TEXT[0]);
     // Every size is in rem, so this is what larger text does to the layout.
     await page.addStyleTag({ content: ":root { font-size: 200%; }" });
-    for (const size of LARGE_TEXT.filter(fitting)) {
+    for (const size of LARGE_TEXT) {
       await page.setViewportSize(size);
       expect
         .soft(await misfits(shown), `200 % text, ${String(size.width)} px wide`)

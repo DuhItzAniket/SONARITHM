@@ -101,6 +101,47 @@ test("c03_t08b_the_expression_is_checked_after_a_pause_and_marks_where_it_stops"
   );
 });
 
+test("b03_t09_with_speech_off_typing_an_expression_changes_nothing_a_screen_reader_reads", async ({
+  page,
+}) => {
+  await page.getByRole("application", { name: /^Chart explorer/ }).focus();
+  await page.keyboard.press("t");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText("Speech off");
+  await newFunction(page);
+  // What a screen reader reads again by itself when it changes on the focused field (F-238).
+  const read = () =>
+    expression(page).evaluate((field) => ({
+      invalid: field.getAttribute("aria-invalid"),
+      description: (field.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent ?? "")
+        .join(" ")
+        .trim(),
+    }));
+  const before = await read();
+  expect(before.description).not.toBe("");
+  await page.keyboard.type("x^2 +");
+  // The check is on the page, beside the field, as before.
+  await expect(dialog(page)).toContainText(
+    "The expression does not read here (at character 6).",
+  );
+  expect(await read()).toEqual(before);
+  // Open refuses it: that is said, and only now is the field marked, with the reason.
+  await page.keyboard.press("Enter");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText(/The expression does not read here \(at character 6\)\.$/);
+  await expect(expression(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(expression(page)).toHaveAccessibleDescription(
+    /The expression does not read here \(at character 6\)\./,
+  );
+  await page.keyboard.type(" 1");
+  await expect(dialog(page)).toContainText("Reads as: x^2 + 1");
+  expect(await read()).toEqual(before);
+});
+
 test("c03_t08b_an_error_with_no_place_names_no_character", async ({ page }) => {
   await newFunction(page);
   // The mock host answers `@` with a refusal that has no span (a variable count).
