@@ -1002,7 +1002,7 @@ impl App {
                 .tracks
                 .iter()
                 .filter(|track| track.instrument == instrument)
-                .map(|track| track.id.clone())
+                .map(|track| compiled.track_name(&track.id))
                 .collect::<Vec<_>>()
                 .join(", ")
         };

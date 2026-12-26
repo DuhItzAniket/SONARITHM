@@ -186,20 +186,43 @@ fn a11y_28_quick_spec_on_a_function_has_its_critical_points() {
     assert!((x + 3f64.sqrt()).abs() < 1e-9, "N lands on a zero: {moved}");
 }
 
-/// "Choose what to hear" on a column named as people name them, with a space and a unit: it
-/// compiles, plays, and the explorer says the column's own name.
+/// "Choose what to hear" on columns named as people name them, with spaces, units, digits and
+/// other scripts: each compiles to a Score with sounds, and the explorer and its filter say
+/// the column's own name.
 #[test]
 fn quick_spec_plays_a_column_of_any_name() {
     let mut h = Harness::new("quick-names");
+    let names = [
+        "Temp (°C)",
+        "co2 ppm",
+        "2nd",
+        "123",
+        "温度",
+        "monitor-events",
+    ];
     let csv = h.dir.path().join("sensor.csv");
-    std::fs::write(&csv, "Day no.,Temp (°C)\n1,8.5\n2,9.25\n3,7\n").unwrap();
+    let rows = "1,1,2,3,4,5,6\n2,2,3,4,5,6,7\n3,1,2,3,4,5,6\n";
+    std::fs::write(&csv, format!("Day no.,{}\n{rows}", names.join(","))).unwrap();
     h.ok(&json!({ "command": "dataset_open", "args": { "path": csv } }));
-    h.ok(&json!({ "command": "spec_quick",
-        "args": { "dataset": "d1", "x": "Day no.", "y": "Temp (°C)" } }));
-    let report = h.ok(&json!({ "command": "compile" }));
-    assert_eq!(report["ok"], true, "{report}");
-    let moved = h.ok(&json!({ "command": "nav_move", "args": { "verb": { "verb": "into" } } }));
-    assert!(moved.to_string().contains("Temp (°C)"), "{moved}");
+    for name in names {
+        h.ok(&json!({ "command": "spec_quick",
+            "args": { "dataset": "d1", "x": "Day no.", "y": name } }));
+        let report = h.ok(&json!({ "command": "compile" }));
+        assert_eq!(report["ok"], true, "{name}: {report}");
+        assert_eq!(
+            report["score"]["tracks"][0]["events"], 3,
+            "{name}: {report}"
+        );
+        let go = |verb: Value| json!({ "command": "nav_move", "args": { "verb": verb } });
+        h.ok(&go(json!({ "verb": "landmark", "landmark": "dataset" })));
+        let series = h.ok(&go(json!({ "verb": "into" })));
+        h.ok(&go(json!({ "verb": "landmark", "landmark": "filters" })));
+        let filter = h.ok(&go(json!({ "verb": "into" })));
+        for moved in [series, filter] {
+            let path = moved["cursor"]["path"].as_array().unwrap();
+            assert_eq!(path.last().unwrap()["label"], name, "{moved}");
+        }
+    }
 }
 
 #[test]

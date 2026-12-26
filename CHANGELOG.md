@@ -85,7 +85,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
-- A quick spec plays a column of any name, such as `Temp (°C)`, `co2 ppm` or `2nd`: in "Choose what to hear", the command line, Python and the Rust API. Before, it failed with `SNR-SPEC-012`, because the track was given the column's name as its ID.
+- A quick spec plays a column of any name, such as `Temp (°C)`, `co2 ppm`, `2nd` or `温度`: in "Choose what to hear", the command line, Python and the Rust API. Before, it failed with `SNR-SPEC-012`, because the track was given the column's name as its ID. The explorer, the text description and the messages say the column's own name.
 - Rust API: in a Monitoring Score of a live stream, a configured alarm now sounds on a glide or an audification too. Before, only a series of notes sounded one (F-265).
 - The play key, Ctrl+Shift+Space (Cmd+Shift+Space on macOS), now plays and pauses while a button has the focus. Before, the button took it and nothing happened.
 - Hiding a live stream's notices now keeps them in the announcement log, as documented. Before, they were lost.

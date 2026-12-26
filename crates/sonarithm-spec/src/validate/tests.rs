@@ -869,26 +869,49 @@ fn snr_spec_048_an_alarm_that_can_never_sound_warns() {
 #[test]
 fn a_track_id_can_be_made_from_any_name() {
     for (name, id) in [
+        // A valid name stays as it is, so nothing saved changes.
         ("temp", "temp"),
         ("co2_ppm-1", "co2_ppm-1"),
         ("Temp (°C)", "Temp-C"),
         ("co2 ppm", "co2-ppm"),
         ("2nd", "track-2nd"),
+        ("123", "track-123"),
         ("_hidden", "track-_hidden"),
-        ("温度", "track"),
-        ("", "track"),
         ("echometric.insights", "echometric-insights"),
+        // The tracks SONOTRACE adds.
+        ("monitor-bed", "track-monitor-bed"),
+        ("monitor events", "track-monitor-events"),
     ] {
         assert_eq!(track_id(name), id, "{name}");
+        assert_eq!(track_name(id, Some(name)), name);
     }
+    // Nothing, or not all, of these fits an ID. The digest keeps them apart, and is the same
+    // on every machine.
+    assert_eq!(track_id("温度"), "track-3732e264");
+    let ids: BTreeSet<String> = ["温度", "湿度", "°", "", "温度 1", "湿度 1", "Température"]
+        .map(track_id)
+        .into();
+    assert_eq!(ids.len(), 7, "{ids:?}");
+    let long = "x".repeat(70);
+    assert_ne!(track_id(&long), track_id(&format!("{long}y")));
+}
+
+/// An ID the spec's author chose is what is said, and so is one with no field.
+#[test]
+fn a_track_is_called_by_its_field_only_when_its_id_was_made_from_it() {
+    assert_eq!(track_name("Temp-C", Some("Temp (°C)")), "Temp (°C)");
+    assert_eq!(track_name("north", Some("Temp (°C)")), "north");
+    assert_eq!(track_name("temp", Some("temp")), "temp");
+    assert_eq!(track_name("line", None), "line");
 }
 
 proptest::proptest! {
-    /// Whatever the name, the ID is valid, and a valid ID stays as it is.
+    /// Whatever the name, the ID is valid, is no engine's, and stays as it is when made again.
     #[test]
     fn a_made_track_id_is_always_valid(name in ".{0,120}") {
         let id = track_id(&name);
         proptest::prop_assert!(valid_id(&id), "{name:?} gave {id:?}");
+        proptest::prop_assert!(!ENGINE_TRACKS.contains(&id.as_str()));
         proptest::prop_assert_eq!(track_id(&id), id);
     }
 }

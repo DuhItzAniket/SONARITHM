@@ -712,7 +712,8 @@ fn quick_plays_a_column_of_any_name() {
         ("Temp (°C)", "Temp-C"),
         ("co2 ppm", "co2-ppm"),
         ("2nd", "track-2nd"),
-        ("温度", "track"),
+        ("123", "track-123"),
+        ("温度", "track-3732e264"),
     ] {
         let csv = format!("Day no.,{y}\n1,2\n2,3\n3,5\n");
         let options = ReadOptions::default();
@@ -732,5 +733,14 @@ fn quick_plays_a_column_of_any_name() {
         let tree = compiled.nav().unwrap();
         let series = tree.series().next().unwrap();
         assert_eq!(tree.node(series).unwrap().label.as_deref(), Some(y));
+        // What is read out has the column's name, never the ID made from it.
+        assert_eq!(compiled.track_name(id), y);
+        let text = compiled.describe().to_string();
+        assert!(text.contains(&format!("Track {y}: 3 tones")), "{text}");
+        assert!(
+            text.contains(&format!("In {y}, the highest pitch")),
+            "{text}"
+        );
+        assert!(!text.contains(id) || y.contains(id), "{text}");
     }
 }
