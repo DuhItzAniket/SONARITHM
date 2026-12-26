@@ -345,31 +345,21 @@ fn keyboard_7_a_statistic_skips_an_excluded_series() {
         .as_str()
         .unwrap()
         .to_owned();
-    let said = h
-        .sink
-        .events()
-        .iter()
-        .filter(|event| matches!(event, Event::Announcement(_)))
-        .count();
     h.ok(&json!({ "command": "nav_query", "args": { "query": { "query": "count" } } }));
     let start = Instant::now();
+    // The toggle's own announcement ("temp. excluded") may still be on its way from the
+    // transport thread, so the answer is known by its words, not by its place.
     let answer = loop {
-        let answers: Vec<String> = h
-            .sink
-            .events()
-            .into_iter()
-            .filter_map(|event| match event {
-                Event::Announcement(info) => Some(info.speech),
-                _ => None,
-            })
-            .collect();
-        if let Some(answer) = answers.get(said).cloned() {
+        let answer = h.sink.events().into_iter().find_map(|event| match event {
+            Event::Announcement(info) if info.speech.starts_with("Count of ") => Some(info.speech),
+            _ => None,
+        });
+        if let Some(answer) = answer {
             break answer;
         }
         assert!(start.elapsed() < Duration::from_secs(5), "no answer");
         std::thread::sleep(Duration::from_millis(10));
     };
-    assert!(answer.starts_with("Count of "), "{answer}");
     assert!(
         !answer.contains(&taken_out),
         "{taken_out} was taken out: {answer}"
