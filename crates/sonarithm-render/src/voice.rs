@@ -669,9 +669,10 @@ impl Voice {
         }
     }
 
-    /// Sets how fast an audified series is read: at the transport's speed, or more slowly where
-    /// the voice's ramps outlast the series, so that both end together. Running out of samples
-    /// under a ramp would click (F-287).
+    /// Sets how fast an audified series is read: at the transport's speed, or, where that would
+    /// not bring its end and the voice's together, at the pace that does (F-287). The voice's
+    /// ramps can outlast a short series or its last part, and running out of samples under a
+    /// ramp would click; after another change what was read too slowly is made up for.
     fn read_to_the_end(&mut self) {
         if let Source::Buffer { pos, step, .. } = &mut self.source {
             #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
@@ -679,11 +680,14 @@ impl Voice {
                 (self.length as f64 - *pos).max(0.0),
                 self.len.saturating_sub(self.pos).max(1) as f64,
             );
-            // Within a frame it is rounding.
-            *step = if left / self.clock.speed + 1.0 < frames {
+            let speed = self.clock.speed;
+            // Rounding makes it a frame, and the start of the voice between two frames a little
+            // more in the other direction.
+            let apart = left - frames * speed;
+            *step = if apart < -speed || apart > 2.0 * crate::graph::SPEED_RANGE.1 {
                 left / frames
             } else {
-                self.clock.speed
+                speed
             };
         }
     }
@@ -716,25 +720,26 @@ impl Voice {
     /// Returns whether it did. `old` itself plays on, under the swap's crossfade, but is
     /// handed over only once.
     ///
-    /// A release that has begun is finished as `old` finishes it, also when a change of speed
-    /// has moved the end of this voice since (F-287). Only a glide or an audification whose
-    /// release that change had brought forward, and which goes on in the new window, rises
-    /// again from the level it has.
+    /// A release that has begun is finished as `old` finishes it when the event ends at the same
+    /// place in both plans, also if a change of speed means that this voice would not be in its
+    /// release yet (F-287). Only a glide or an audification whose release such a change had
+    /// brought forward, and which goes on in the new window, rises again from the level it has.
     ///
     /// RT-safe: arithmetic only.
     fn carry_on(&mut self, old: &mut Self, min_ramp: u32) -> bool {
         let released = old.env.stage() == Stage::Release;
         let ending = self.pos >= self.release_at;
         let window = matches!(self.kind, EventKind::Glide(_) | EventKind::Audify { .. });
-        let speed_changed = self.clock.speed.to_bits() != old.clock.speed.to_bits();
-        let rises = released && old.shortened && window && !ending;
+        let end = |voice: &Self| voice.onset.saturating_add(voice.length);
+        let same_end = end(self).abs_diff(end(old)) <= 1;
+        let rises = released && !ending && !same_end && window && old.shortened;
         if !self.active
             || !old.active
             || old.handed_over
             || old.is_fading()
             || !self.plays_the_event_of(old)
             // An envelope that has begun its release cannot go back to its sustain.
-            || (released && !ending && !rises && (window || !(old.shortened || speed_changed)))
+            || (released && !ending && !same_end && !rises)
             // The release starts this long before the end; a longer one would be cut off.
             || (self.env.release_frames() != old.env.release_frames() && !old.shortened)
         {
@@ -742,11 +747,13 @@ impl Voice {
         }
         old.handed_over = true;
         self.source.go_on_from(&old.source);
-        self.read_on_from(old);
+        self.read_on_from(old, released && !rises);
         if let (Some(filter), Some(old)) = (&mut self.filter, &old.filter) {
             filter.go_on_from(old);
         }
         self.last = old.last;
+        // What `old` has played counts for the two ramps that a voice lasts at least.
+        self.least = self.pos + old.least.saturating_sub(old.pos);
         if rises {
             self.env.trigger_from(&old.env);
         } else {
@@ -755,11 +762,16 @@ impl Voice {
                 self.len = self.pos + old.len.saturating_sub(old.pos);
                 self.release_at = self.pos;
                 self.shortened = old.shortened;
+                // A release does not follow the transport, so its place is `old`'s.
+                self.clock = ScoreClock {
+                    pos: self.pos,
+                    frame: old.clock.at(old.pos),
+                    speed: old.clock.speed,
+                };
             } else {
-                // What `old` has played counts for the two ramps that a voice lasts at least.
                 #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
                 let due = device_frames(self.length as f64, self.clock.speed);
-                self.len = due.max(self.pos + self.least.saturating_sub(old.pos));
+                self.len = due.max(self.least);
                 self.fit_release(min_ramp);
                 if self.shortened {
                     self.read_to_the_end();
@@ -775,9 +787,9 @@ impl Voice {
     }
 
     /// Reads an audified series on from exactly where `old` is: this voice started at a whole
-    /// frame, which after a change of speed is up to one frame off. A release that has begun
-    /// keeps its own pace too.
-    fn read_on_from(&mut self, old: &Self) {
+    /// frame, which after a change of speed is up to one frame off. With a release that has
+    /// begun (`released`) it takes over the pace too.
+    fn read_on_from(&mut self, old: &Self, released: bool) {
         if let (
             Source::Buffer { pos, step, .. },
             Source::Buffer {
@@ -789,11 +801,11 @@ impl Voice {
         {
             #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
             let exact = before + old.onset as f64 - self.onset as f64;
-            // Another place altogether is a seek's.
-            if exact >= 0.0 && (exact - *pos).abs() <= 2.0 * *step {
+            // Another place altogether is a seek's. A release does not follow the transport.
+            if exact >= 0.0 && (released || (exact - *pos).abs() <= 2.0 * *step) {
                 *pos = exact;
             }
-            if old.env.stage() == Stage::Release && self.pos >= self.release_at {
+            if released {
                 *step = *pace;
             }
         }

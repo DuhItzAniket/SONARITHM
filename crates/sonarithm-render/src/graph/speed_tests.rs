@@ -570,6 +570,37 @@ fn sdr_22_an_audified_series_does_not_run_out_under_its_release() {
     }
 }
 
+/// A short series that was read more slowly, for the ramps to fit, is still read to its end
+/// after another change.
+#[test]
+fn f_287_a_short_series_is_read_to_its_end_after_two_changes() {
+    // Silent but for its last quarter.
+    let samples = (0..960).map(|i| if i < 720 { 0.0 } else { 0.5 }).collect();
+    let score = score(
+        1.0,
+        vec![track(
+            "sine",
+            TrackRole::Data,
+            vec![ScoreEvent::Audify(Audify::new(
+                Seconds(0.0),
+                48_000.0,
+                samples,
+            ))],
+        )],
+    );
+    let script = [
+        (0, Command::Play),
+        (48, Command::SetSpeed(4.0)),
+        (198, Command::SetSpeed(0.25)),
+    ];
+    let heard = play(&mut graph(&score, 256), &script, 2_000, 256);
+    // It ends at 198 + (960 - 648) / 0.25, with a release of 240 frames.
+    assert!(heard[..700].iter().all(|s| s.abs() < 1e-6));
+    assert!(heard[1_100] > 0.3, "{}", heard[1_100]);
+    assert!(heard[1_446..].iter().all(|s| s.abs() < 1e-6));
+    assert!(worst_step(&heard[1_100..]) < 0.5 * 0.0071);
+}
+
 /// The second glide of a track, with pan, brightness and level moving and a filter: both
 /// channels and the pitch are at each place what they are at the new speed throughout.
 #[test]

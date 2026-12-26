@@ -515,17 +515,20 @@ fn f_287_a_release_that_has_begun_goes_on_through_a_plan_swap() {
         }
     };
     let (long, mallet, short) = (graph("sine", 0.5), graph("mallet", 0.5), graph("sine", 0.1));
+    let middling = graph("sine", 0.16);
     // The release takes 1 920 frames, 8 blocks, or 1 200 for the short note. It is in its
     // first quarter; in the last case it has not begun, and speeding up makes it begin, while
-    // a note started at that speed would still be held (#443).
-    let cases: [(&str, &dyn Fn() -> Graph, usize); 4] = [
+    // a note started at that speed would still be held (#443). The same goes for the last one,
+    // whose speed changes in its attack.
+    let cases: [(&str, &dyn Fn() -> Graph, usize); 5] = [
         ("a note", &long, 293),
         ("a mallet note", &mallet, 293),
         ("a short note", &short, 296),
         ("a short held note", &short, 291),
+        ("a note in its attack", &middling, 275),
     ];
     for (what, graph, start) in cases {
-        for swap in [0, 1, 2] {
+        for swap in [0, 1, 2, 4] {
             for speed in [0.5, 1.5, 4.0] {
                 let [kept, swapped] = change_near_a_swap([graph, graph], [start, swap, 0], speed);
                 let what = format!("{what}, speed {speed}, swap at {swap}");
@@ -554,6 +557,9 @@ fn f_287_a_glide_near_the_end_of_its_window_goes_on_in_the_next_one() {
     // Two cycles of the bed at 220 Hz.
     let window = 436;
     let usual = level(&steady[4_800..4_800 + window]);
+    // As the sound would be if the first window had been the longer one.
+    let whole = || bed_window("monitor-bed", 0.0, 8.0);
+    let [one_sound, _] = change_near_a_swap([&whole, &whole], [290, 0, 0], 1.5);
     for (swap, least) in [(0, 0.8), (1, 0.6)] {
         let [_, swapped] = change_near_a_swap([&ending, &next], [290, swap, 0], 1.5);
         let lowest = swapped[..20 * 240]
@@ -569,8 +575,139 @@ fn f_287_a_glide_near_the_end_of_its_window_goes_on_in_the_next_one() {
             worst_step(&swapped) <= 1.2 * worst_step(&steady),
             "swap at {swap}"
         );
-        let later = level(&swapped[9_600..9_600 + window]);
-        assert!((0.95..1.05).contains(&(later / usual)), "{later} {usual}");
+        let what = format!("the bed after a swap at {swap}");
+        assert_same_sound(&what, &one_sound[9_600..], &swapped[9_600..]);
+    }
+}
+
+/// What happens before a block of 60 frames.
+#[derive(Clone, Copy, PartialEq)]
+enum Step {
+    Speed(f64),
+    Swap,
+}
+
+/// The first 200 blocks of 60 frames from `start` on, with `script`.
+fn in_small_blocks(graph: &dyn Fn() -> Graph, start: usize, script: &[(usize, Step)]) -> Vec<f32> {
+    let (mut control, mut audio) = realtime(graph());
+    let mut out = vec![0.0; 2 * 60];
+    let mut heard = Vec::new();
+    control.send(Command::Play);
+    for block in 0..start + 200 {
+        for (_, step) in script.iter().filter(|(at, _)| *at == block) {
+            match step {
+                Step::Speed(speed) => control.send(Command::SetSpeed(*speed)),
+                Step::Swap => control.swap(graph()).map_err(|_| "ring full").unwrap(),
+            }
+        }
+        audio.process(&mut out, None);
+        if block >= start {
+            heard.extend(out.iter().step_by(2));
+        }
+    }
+    heard
+}
+
+/// Fails if the swaps in `script` change what is heard.
+fn assert_swaps_change_nothing(
+    what: &str,
+    graph: &dyn Fn() -> Graph,
+    start: usize,
+    script: &[(usize, Step)],
+) {
+    let without: Vec<(usize, Step)> = script
+        .iter()
+        .copied()
+        .filter(|(_, step)| *step != Step::Swap)
+        .collect();
+    assert_same_sound(
+        what,
+        &in_small_blocks(graph, start, &without),
+        &in_small_blocks(graph, start, script),
+    );
+}
+
+/// F-287: what a handover sets counts for the next swap or change of speed too.
+#[test]
+fn f_287_a_handover_is_right_for_what_comes_after_it() {
+    let note = |start: f64, seconds: f64| {
+        move || {
+            let note = Note::new(Seconds(start), Seconds(seconds), Cents(0.0));
+            let events = vec![ScoreEvent::Note(note)];
+            one_track("sound", TrackRole::Data, "sine", 4.0, events)
+        }
+    };
+    // Its release starts at frame 70 080, block 1 168. The second swap waits for the first
+    // one's crossfade, 1 056 frames.
+    assert_swaps_change_nothing(
+        "a release through two swaps",
+        &note(1.0, 0.5),
+        1_170,
+        &[
+            (1_170, Step::Speed(0.5)),
+            (1_170, Step::Swap),
+            (1_190, Step::Swap),
+        ],
+    );
+    // A note of 25 ms ramps, whose length is counted from what has been played (#443).
+    for (first, second, third) in [(4.0, 0.25, 4.0), (0.25, 4.0, 3.0)] {
+        for (change, again) in [(2, 6), (18, 19)] {
+            assert_swaps_change_nothing(
+                &format!("a short note at {first}, {second} and {third}"),
+                &note(0.0, 0.1),
+                0,
+                &[
+                    (0, Step::Speed(first)),
+                    (change, Step::Speed(second)),
+                    (change, Step::Swap),
+                    (again, Step::Speed(third)),
+                ],
+            );
+        }
+    }
+}
+
+/// F-287: a glide and an audified series in their release keep their place and their pace
+/// through a swap.
+#[test]
+fn f_287_what_moves_in_its_release_moves_on_through_a_plan_swap() {
+    /// A name, the graph played and swapped in, and the blocks of the swaps.
+    type Case<'a> = (&'a str, &'a dyn Fn() -> Graph, [usize; 2]);
+
+    let series = || {
+        #[expect(clippy::cast_possible_truncation, reason = "samples are f32")]
+        let samples = (0..72_000)
+            .map(|i| (0.5 * sonarithm_core::math::sin(0.1 * f64::from(i))) as f32)
+            .collect();
+        ScoreEvent::Audify(sonarithm_core::Audify::new(Seconds(0.0), 48_000.0, samples))
+    };
+    let glide = || {
+        let curve = [(0.0, 0.0), (1.4, 0.0), (1.5, 1_200.0)]
+            .map(|(t, cents)| Breakpoint::new(Seconds(t), Cents(cents)));
+        ScoreEvent::Glide(Glide::new(Seconds(0.0), Seconds(1.5), curve.to_vec()))
+    };
+    let graph = |event: fn() -> ScoreEvent| {
+        move || one_track("sound", TrackRole::Data, "sine", 4.0, vec![event()])
+    };
+    let (series, glide) = (graph(series), graph(glide));
+    // The release of the series starts 240 frames before its end, at block 1 196, that of the
+    // glide 1 920 before, at block 1 168. Every 8 blocks both graphs set the pitch together.
+    let cases: [Case<'_>; 2] = [
+        ("a series", &series, [1_197, 1_198]),
+        ("a glide", &glide, [1_176, 1_184]),
+    ];
+    // The change comes with the first of the two swaps, or that much before the second.
+    for (what, graph, swaps) in cases {
+        for speed in [0.5, 1.5, 2.0] {
+            for swap in swaps {
+                assert_swaps_change_nothing(
+                    &format!("{what} at {speed}, swap at {swap}"),
+                    graph,
+                    1_160,
+                    &[(swaps[0], Step::Speed(speed)), (swap, Step::Swap)],
+                );
+            }
+        }
     }
 }
 
