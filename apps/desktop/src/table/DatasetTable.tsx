@@ -38,6 +38,13 @@ interface FocusTarget {
   readonly column: number;
 }
 
+/** A move to another window, from the key press until its cell has the focus. */
+interface Move {
+  /** The window's first row. */
+  readonly start: number;
+  readonly target: FocusTarget;
+}
+
 /** The field a column ID sorts by (`field:<name>`, paging.ts). */
 function fieldOf(column: string): string {
   return column.startsWith("field:") ? column.slice("field:".length) : column;
@@ -128,7 +135,9 @@ export function DatasetTable({
   const [sort, setSort] = useState<DataSort | null>(null);
   const [goToOpen, setGoToOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
-  const pendingFocus = useRef<FocusTarget | null>(null);
+  // The move under way: a whole-table jump pressed meanwhile starts from there, not from
+  // the window still shown (F-247).
+  const moving = useRef<Move | null>(null);
   const lastColumn = useRef(1);
   // The window and the order last asked for: a dataset whose rows changed under the table (a
   // chart's correction undone) is read again there, not from its start (F-246).
@@ -154,6 +163,8 @@ export function DatasetTable({
     async (start: number, order: DataSort | null): Promise<TableWindow> => {
       const id = ++loadId.current;
       asked.current = { dataset: dataset.id, start, order };
+      // A load of another window (a sort, a cursor moved elsewhere) replaces the move.
+      if (moving.current?.start !== start) moving.current = null;
       const buffer = await client.binary({
         command: "table_page",
         args: {
@@ -190,9 +201,12 @@ export function DatasetTable({
   /** Loads the window starting at `start`, says its range, and focuses `target` in it. */
   const moveTo = useCallback(
     (start: number, target: FocusTarget) => {
-      pendingFocus.current = target;
+      const move: Move = { start, target };
+      moving.current = move;
       void load(start, sort).then(
         (next) => {
+          // A newer load went elsewhere: these rows are not shown.
+          if (asked.current?.start !== start) return;
           announcer.announce({
             text: rangeText(t, next.start, next.rows.length, dataset.rows),
             assertive: false,
@@ -200,7 +214,10 @@ export function DatasetTable({
             live: "table-window",
           });
         },
-        () => undefined,
+        () => {
+          // The table stays where it is.
+          if (moving.current === move) moving.current = null;
+        },
       );
     },
     [announcer, dataset.rows, load, sort, t],
@@ -208,17 +225,21 @@ export function DatasetTable({
 
   // Once a window has rendered, put the focus where the move asked for it.
   useEffect(() => {
-    const target = pendingFocus.current;
+    const move = moving.current;
     const element = container.current;
-    if (target === null || element === null || window === null) {
+    if (window === null || element === null || move?.start !== window.start) {
       return;
     }
-    pendingFocus.current = null;
+    const { target } = move;
     const row = target.row === "last" ? window.rows.length - 1 : target.row;
-    scrollToRow(element, window.rows.length, row);
     void (async () => {
       for (let attempt = 0; attempt < 5; attempt += 1) {
+        // Again on each attempt: the browser or the grid may have scrolled back to the
+        // focused cell, whose element now shows another row (F-247).
+        scrollToRow(element, window.rows.length, row);
         await frame();
+        // Done, or a newer move has its own focus to give.
+        if (moving.current !== move) return;
         const rowElement = element.querySelector<HTMLElement>(
           `[role="row"][aria-rowindex="${String(row + 2)}"]`,
         );
@@ -227,10 +248,14 @@ export function DatasetTable({
             `[aria-colindex="${String(target.column)}"]`,
           ) ?? rowElement;
         if (cell !== null) {
-          cell.focus();
-          return;
+          // Scrolled now, not by the focus: WebKit does that later, and by then the next move
+          // may have scrolled elsewhere (F-247).
+          cell.focus({ preventScroll: true });
+          cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+          break;
         }
       }
+      moving.current = null;
     })();
   }, [window]);
 
@@ -247,10 +272,13 @@ export function DatasetTable({
     const primary = platform === "mac" ? event.metaKey : event.ctrlKey;
     const lastRow = window.rows.length - 1;
     const last = lastWindowStart(dataset.rows);
+    // Whether the whole-table jump to `start` needs a load, now or because one is under way.
+    const elsewhere = (start: number) =>
+      window.start !== start || (moving.current?.start ?? start) !== start;
     let move: { start: number; target: FocusTarget } | null = null;
-    if (primary && event.key === "Home" && window.start !== 0) {
+    if (primary && event.key === "Home" && elsewhere(0)) {
       move = { start: 0, target: { row: 0, column: 1 } };
-    } else if (primary && event.key === "End" && window.start !== last) {
+    } else if (primary && event.key === "End" && elsewhere(last)) {
       move = {
         start: last,
         target: { row: "last", column: window.columns.length },

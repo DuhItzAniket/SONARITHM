@@ -129,6 +129,113 @@ test("b04_t05_primary_end_and_home_reach_the_whole_table", async ({ page }) => {
   await expect(polite(page)).toHaveText("Rows 1 to 1,000 of 1,000,000");
 });
 
+test("b04_t05_f247_home_reaches_row_1_though_the_browser_scrolls_back_to_the_old_cell", async ({
+  page,
+}) => {
+  const key = await primary(page);
+  await grid(page).getByRole("rowheader").first().focus();
+  // No cell may take the focus with a scroll of the browser's own: WebKit does it later.
+  await page.evaluate(() => {
+    const loose: string[] = [];
+    Reflect.set(window, "__LOOSE__", loose);
+    const focus = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "focus",
+    )?.value as (options?: FocusOptions) => void;
+    HTMLElement.prototype.focus = function (options) {
+      if (this.closest('[role="row"]') && options?.preventScroll !== true) {
+        loose.push(this.textContent);
+      }
+      focus.call(this, options);
+    };
+  });
+  await page.keyboard.press(`${key}+End`);
+  await expect
+    .poll(() => focusedCell(page))
+    .toEqual({ row: "1,000,000", column: "4" });
+
+  // What WebKit did: the first scroll to the top is taken back at once, to the element that
+  // had the focus and now shows row 1,000.
+  await page.evaluate(() => {
+    const own = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+    if (own === undefined) return;
+    let undone = false;
+    Reflect.set(window, "__UNDONE__", () => undone);
+    Object.defineProperty(Element.prototype, "scrollTop", {
+      ...own,
+      set(this: Element, to: number) {
+        const from = own.get?.call(this) as number;
+        own.set?.call(this, to);
+        if (!undone && to === 0 && from > 0) {
+          undone = true;
+          own.set?.call(this, from);
+        }
+      },
+    });
+  });
+  await page.keyboard.press(`${key}+Home`);
+  await expect.poll(() => focusedCell(page)).toEqual({ row: "1", column: "1" });
+  expect(
+    await page.evaluate(() =>
+      (Reflect.get(window, "__UNDONE__") as () => boolean)(),
+    ),
+  ).toBe(true);
+  expect(
+    await page.evaluate(() => Reflect.get(window, "__LOOSE__") as string[]),
+  ).toEqual([]);
+});
+
+test("b04_t05_f247_home_pressed_before_end_has_loaded_wins", async ({
+  page,
+}) => {
+  const table = (method: "hold" | "release") =>
+    page.evaluate((name) => {
+      const mock = Reflect.get(window, "__SONARITHM_MOCK__") as Record<
+        "hold" | "release",
+        (command: string) => void
+      >;
+      mock[name]("table_page");
+    }, method);
+  const key = await primary(page);
+  await grid(page).getByRole("rowheader").first().focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => focusedCell(page)).toEqual({ row: "1", column: "2" });
+
+  // The last window is on its way when Home is pressed.
+  await table("hold");
+  await page.keyboard.press(`${key}+End`);
+  await page.keyboard.press(`${key}+Home`);
+  await table("release");
+  await expect(polite(page)).toHaveText("Rows 1 to 1,000 of 1,000,000");
+  await expect.poll(() => focusedCell(page)).toEqual({ row: "1", column: "1" });
+  // The window that was given up is neither shown nor said.
+  await expect(
+    panel(page).getByText("Rows 1 to 1,000 of 1,000,000", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("log", { name: "Announcements" })
+      .getByRole("listitem")
+      .filter({ hasText: "Rows 999,001" }),
+  ).toHaveCount(0);
+
+  // And the other way round, from the last window.
+  await page.keyboard.press(`${key}+End`);
+  await expect
+    .poll(() => focusedCell(page))
+    .toEqual({ row: "1,000,000", column: "4" });
+  await table("hold");
+  await page.keyboard.press(`${key}+Home`);
+  await page.keyboard.press(`${key}+End`);
+  await table("release");
+  await expect(polite(page)).toHaveText(
+    "Rows 999,001 to 1,000,000 of 1,000,000",
+  );
+  await expect
+    .poll(() => focusedCell(page))
+    .toEqual({ row: "1,000,000", column: "4" });
+});
+
 test("b04_t05_enter_on_a_header_sorts_and_says_so", async ({ page }) => {
   const header = grid(page).getByRole("columnheader", { name: "time (s)" });
   await header.focus();
