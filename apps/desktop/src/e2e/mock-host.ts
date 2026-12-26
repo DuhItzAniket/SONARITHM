@@ -1479,7 +1479,9 @@ mockIPC(async (command, payload) => {
       closing.push(String(Reflect.get(args, "step")));
       return null;
     case "ipc_binary":
-      return args.request === undefined ? null : host.binary(args.request);
+      if (args.request === undefined) return null;
+      await held.get(args.request.command)?.until;
+      return host.binary(args.request);
     case "ipc_subscribe": {
       const id = nextId++;
       if (args.channel !== undefined && args.onEvent !== undefined) {

@@ -1767,6 +1767,19 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** C02-T11, B04-T06, T-17; keyboard §5.6 and §5.12
 - **Papers:** none
 
+### F-247 · In WebKit, Primary+Home after Primary+End could leave the focus on row 1,000, because the browser scrolled the table back to an element that had become another row
+
+- **Date:** 2026-12-26 · **Phase:** B04-T05 (maintenance) · **Type:** engineering (defect; accessibility) · **Status:** fixed on `table-end-home-flake`
+- **Statement:** the grid draws only the visible rows and reuses their elements. After Primary+Home loaded the first window, the focused element of row 1,000,000 showed row 1,000. The app scrolled to the top, and WebKit then scrolled back to the focused element. Row 1 was not drawn within the five frames the app waited, so the focus stayed on row 1,000, column 4, while the visible line and the announcement said "Rows 1 to 1,000". The person's next arrow key went on from there.
+- **Cause:** the app had focused row 1,000,000 with a plain `focus()`, which leaves the scrolling to the browser. A trace found no script behind the scroll back. That WebKit does the focus's scroll late is inferred: with `preventScroll` on that one call the fault did not come in 80 runs, against 11 of 70 without it (same traced test).
+- **A second fault, in every browser:** Primary+Home pressed while the last window was still loading was not taken as a jump, because the window shown was still the first. The last window then arrived and took the focus: the person asked for the first row last and got the last one. The other order had the same fault.
+- **The fix:** the table scrolls the cell into view itself, at once; it scrolls again on each frame until the row is drawn; and a jump pressed during another starts from where that one is going. A window that was given up is neither shown nor said.
+- **Evidence:** `apps/desktop/e2e/table.spec.ts`, two tests named `f247`: one takes the first scroll back as WebKit did, one holds the page back. Both fail every time on the old code, in Chromium and WebKit. The flaky test in WebKit, one worker: 3 of 40 failed before. After: 0 of 40, and 0 of 20 in Chromium.
+- **Lesson:** a flaky focus test was a real fault again (F-246). In a list that reuses its elements, never leave the scroll of a focus to the browser.
+- **Evidence level / confidence:** EV-C / Strong for the fault and the fix; Moderate for WebKit's part.
+- **Affects:** B04-T05; keyboard §5.6
+- **Papers:** none
+
 ### F-270 · The spec editor lost typed letters when React was slower than the typing
 
 - **Date:** 2026-12-25 · **Phase:** B05-T03 · **Type:** engineering (defect) · **Status:** fixed
