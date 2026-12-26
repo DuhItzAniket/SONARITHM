@@ -41,5 +41,5 @@ The branch changes no frontend file, so the frontend checks were not repeated.
 
 ## Next steps
 
-- [ ] Listen to a live Monitoring stream for at least a minute (HP-21 with HP-11, owner or co-design partners). Nobody has heard the bed in live playback yet.
+- [ ] Listen to a live Monitoring stream for at least a minute (HP-21 with HP-11, owner or co-design partners). Nobody has heard the bed in live playback yet, and nobody can in the app: the UI has no control that sends `live_start`. This waits for that control.
 - [x] C05-T14, insight cues of excluded series: [done on `c05-t14-excluded-cues`](2026-12-26-c05-t14-excluded-cues.md).
