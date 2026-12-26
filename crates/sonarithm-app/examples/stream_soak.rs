@@ -15,6 +15,8 @@
 //! - **no rows lost**: every row written was received and none was invalid.
 //! - **live**: at every sample after the warm-up the timeline is within 5 s of the data
 //!   written and the playhead within 5 s of the timeline's end, still playing.
+//! - **breaks**: reported: how often the playhead, read every 20 ms, stood still or jumped by
+//!   more than 0.25 s, so that the sound stopped or skipped.
 //! - **underruns**: reported; gated only with `--max-xruns` (on reference hardware; the
 //!   timer-driven null device counts a late block as one).
 //!
@@ -22,6 +24,13 @@
 //! cargo run -p sonarithm-app --example stream_soak --release -- [options]
 //!   --seconds N     soak length (default 3600)
 //!   --rate N        rows per second (default 1000)
+//!   --window N|none seconds of data per window (default 10); `none` compiles every row
+//!                   the stream keeps, as a spec without a `window` does
+//!   --mark glide|tone      the track's mark (default glide)
+//!   --tracks N      tracks of the same field (default 1)
+//!   --detect        with the outlier detector and its cues
+//!   --filled        start with a stream that is already full, as after hours of listening
+//!                   to a slow sensor
 //!   --output null|system   the silent timer-driven device (default), or the system's
 //!                   default device at the lowest volume, -60 dB (the owner's run on
 //!                   reference hardware; never in CI)
@@ -55,6 +64,20 @@ use sonarithm_app::{App, AppConfig, AudioOutput, CollectingSink};
 
 /// Seconds between samples.
 const EVERY: u64 = 10;
+
+/// The rows a stream keeps (`sonarithm-app`'s limit): the most a window can have.
+const KEPT: f64 = 100_000.0;
+
+/// What the soak plays.
+struct Sound {
+    /// Seconds of data per window; every row kept when absent.
+    window: Option<f64>,
+    mark: String,
+    tracks: usize,
+    detect: bool,
+    /// Whether the stream is full when listening starts.
+    filled: bool,
+}
 
 #[derive(Clone, Debug)]
 struct Sample {
@@ -104,6 +127,18 @@ fn main() -> ExitCode {
         .and_then(|s| s.parse().ok())
         .filter(|r: &f64| r.is_finite() && *r > 0.0)
         .unwrap_or(1000.0);
+    let sound = Sound {
+        window: match value("--window").as_deref() {
+            None => Some(10.0),
+            Some("none") => None,
+            Some(text) => Some(text.parse().expect("--window: seconds or `none`")),
+        },
+        mark: value("--mark").unwrap_or_else(|| "glide".to_owned()),
+        tracks: value("--tracks").and_then(|n| n.parse().ok()).unwrap_or(1),
+        detect: args.iter().any(|a| a == "--detect"),
+        filled: args.iter().any(|a| a == "--filled"),
+    };
+    let rows = sound.window.map_or(KEPT, |s| (s * rate).min(KEPT)).round();
     let system = value("--output").as_deref() == Some("system");
     let max_xruns: Option<u64> = value("--max-xruns").and_then(|s| s.parse().ok());
     let strict = args.iter().any(|a| a == "--strict");
@@ -132,17 +167,26 @@ fn main() -> ExitCode {
         settings["audio"]["volumeDb"] = json!(-60.0);
         send(json!({ "command": "settings_set", "args": { "settings": settings } }));
     }
-    let mut compiles = window_compile_ms(&file, rate);
+    let mut compiles = window_compile_ms(&file, rate, rows, &sound);
     compiles.sort_by(f64::total_cmp);
     let compile_line = format!(
-        "window compile (10 s, {} rows): median {:.1} ms, max {:.1} ms over {} compiles",
-        (rate * 10.0).round(),
+        "window compile ({rows} rows, {} {}{}): median {:.1} ms, max {:.1} ms over {} compiles",
+        sound.tracks,
+        sound.mark,
+        if sound.detect { ", outliers" } else { "" },
         compiles[compiles.len() / 2],
         compiles[compiles.len() - 1],
         compiles.len()
     );
     println!("{compile_line}");
-    start_live(&mut send, &file);
+    start_live(&mut send, &file, &sound);
+    // Seconds of data before the feed's first row.
+    let history = if sound.filled {
+        // The timeline starts with the first window.
+        fill(&mut send, &file, rate).min(sound.window.unwrap_or(f64::MAX))
+    } else {
+        0.0
+    };
     let feed = FileFeed::start(&file, rate);
     send(json!({ "command": "live_start", "args": { "stream": "s1" } }));
     let ready = Instant::now();
@@ -162,12 +206,19 @@ fn main() -> ExitCode {
     let start = Instant::now();
     let mut samples = Vec::new();
     let mut notices = 0_usize;
+    let mut breaks = Breaks::default();
     for tick in 1..=seconds.div_ceil(EVERY) {
         let due = Duration::from_secs((tick * EVERY).min(seconds));
-        if let Some(wait) = due.checked_sub(start.elapsed()) {
-            std::thread::sleep(wait);
+        while start.elapsed() < due {
+            std::thread::sleep(Duration::from_millis(20));
+            breaks.look(&send(json!({ "command": "transport_state" })));
         }
-        let sample = sample(&mut send, &feed, start);
+        let mut sample = sample(&mut send, &feed, start);
+        if sound.filled {
+            sample.received = sample.received.saturating_sub(100_000);
+            sample.duration_s -= history;
+            sample.position_s -= history;
+        }
         notices += count_notices(&sink);
         println!("{}", sample.json());
         if let Some(report) = &mut report {
@@ -182,7 +233,10 @@ fn main() -> ExitCode {
     let mut last = samples.last().cloned();
     while caught_up.elapsed() < Duration::from_secs(3) {
         let streams = send(json!({ "command": "stream_list" }));
-        let received = streams["streams"][0]["received"].as_u64().unwrap_or(0);
+        let mut received = streams["streams"][0]["received"].as_u64().unwrap_or(0);
+        if sound.filled {
+            received = received.saturating_sub(100_000);
+        }
         if let Some(last) = &mut last {
             last.received = received;
         }
@@ -196,6 +250,10 @@ fn main() -> ExitCode {
     let verdict = judge(&samples, last.as_ref(), seconds, rate, max_xruns);
     println!("{compile_line}");
     println!("notices: {notices} (SNR-APP-074 and audio failures)");
+    println!(
+        "breaks: {} (the longest {:.2} s)",
+        breaks.count, breaks.longest
+    );
     for line in &verdict.lines {
         println!("{line}");
     }
@@ -207,28 +265,101 @@ fn main() -> ExitCode {
 }
 
 /// Follows `file` as stream `s1` and sets the monitoring spec the soak plays.
-fn start_live(send: &mut impl FnMut(Value) -> Value, file: &Path) {
+fn start_live(send: &mut impl FnMut(Value) -> Value, file: &Path, sound: &Sound) {
     let offer = send(json!({ "command": "stream_offer",
         "args": { "transport": "tail", "path": file } }));
     send(json!({ "command": "stream_connect", "args": { "token": offer["token"] } }));
-    let spec = soak_spec(file);
+    let spec = soak_spec(file, sound);
     send(json!({ "command": "spec_set", "args": { "text": spec.to_string() } }));
 }
 
-/// The soak's spec: a glide over the newest 10 s, one Score second per second of data.
-fn soak_spec(file: &Path) -> Value {
-    json!({
+/// Where the playhead did not move on with the time.
+#[derive(Default)]
+struct Breaks {
+    /// When the playhead last moved on as it should, and where it was.
+    at: Option<(Instant, f64)>,
+    count: usize,
+    longest: f64,
+}
+
+impl Breaks {
+    fn look(&mut self, state: &Value) {
+        // Nothing sounds until "Listening live" has been said, so the playhead stands still.
+        if state["liveWaiting"] == true {
+            return;
+        }
+        let position = state["positionS"].as_f64().unwrap_or(0.0);
+        let now = Instant::now();
+        let Some((then, before)) = self.at else {
+            self.at = Some((now, position));
+            return;
+        };
+        let off = (position - before - (now - then).as_secs_f64()).abs();
+        if off > 0.25 {
+            self.count += 1;
+            self.longest = self.longest.max(off);
+            self.at = Some((now, position));
+        }
+    }
+}
+
+/// Fills the stream to its limit with rows from before the feed starts, and answers how many
+/// seconds of data that is.
+fn fill(send: &mut impl FnMut(Value) -> Value, file: &Path, rate: f64) -> f64 {
+    use std::fmt::Write as _;
+    let mut wait = |key: &str, done: &dyn Fn(&Value) -> bool| {
+        let start = Instant::now();
+        while !done(&send(json!({ "command": "stream_list" }))["streams"][0][key]) {
+            assert!(start.elapsed() < Duration::from_secs(60), "filling: {key}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    // A followed file is read from its end, so rows count once it is open.
+    wait("connection", &|value| value == "connected");
+    let mut out = std::fs::OpenOptions::new()
+        .append(true)
+        .open(file)
+        .expect("opening the feed file");
+    for part in 0..100_u32 {
+        let mut text = String::new();
+        for n in part * 1_000..(part + 1) * 1_000 {
+            let t = (f64::from(n) - KEPT) / rate;
+            let _ = writeln!(text, "{{\"t\": {t}, \"v\": {}}}", (t * 0.5).sin());
+        }
+        out.write_all(text.as_bytes()).expect("filling");
+    }
+    wait("received", &|value| value.as_u64() >= Some(100_000));
+    KEPT / rate
+}
+
+/// The soak's spec: one track over the window, one Score second per second of data.
+fn soak_spec(file: &Path, sound: &Sound) -> Value {
+    let mut spec = json!({
         "specVersion": "0.1",
         "name": "Stream soak",
         "mode": "monitoring",
-        "data": { "source": { "kind": "stream", "transport": "tail", "path": file,
-            "window": { "s": 10 } } },
+        "data": { "source": { "kind": "stream", "transport": "tail", "path": file } },
         "substrate": { "time": { "field": "t", "pace": { "secondsPerUnit": 1 } } },
-        "tracks": [{ "id": "v", "mark": "glide", "channels": { "pitch": { "field": "v" } } }]
-    })
+        "tracks": [{ "id": "v", "mark": sound.mark, "channels": { "pitch": { "field": "v" } } }]
+    });
+    let track = spec["tracks"][0].clone();
+    spec["tracks"] = (0..sound.tracks)
+        .map(|n| {
+            let mut track = track.clone();
+            track["id"] = json!(format!("v{n}"));
+            track
+        })
+        .collect();
+    if let Some(seconds) = sound.window {
+        spec["data"]["source"]["window"] = json!({ "s": seconds });
+    }
+    if sound.detect {
+        spec["analysis"] = json!({ "detect": ["outliers"], "cue": "earcon" });
+    }
+    spec
 }
 
-/// Milliseconds per compile of one full 10 s window at `rate` rows per second, 20 times,
+/// Milliseconds per compile of one full window of `rows` at `rate` rows per second, 20 times,
 /// with the facade as the live worker calls it: whether encoding the whole window every
 /// second keeps up (07 SONOTRACE, B06-T03).
 #[expect(
@@ -237,9 +368,9 @@ fn soak_spec(file: &Path) -> Value {
     clippy::cast_precision_loss,
     reason = "row counts of a synthetic window"
 )]
-fn window_compile_ms(file: &Path, rate: f64) -> Vec<f64> {
+fn window_compile_ms(file: &Path, rate: f64, rows: f64, sound: &Sound) -> Vec<f64> {
     use std::fmt::Write as _;
-    let rows = (rate * 10.0) as u64;
+    let rows = rows as u64;
     let mut csv = String::from(
         "t,v
 ",
@@ -273,7 +404,8 @@ fn window_compile_ms(file: &Path, rate: f64) -> Vec<f64> {
         .with_navigation()
         .build()
         .expect("the facade");
-    let spec = sonarithm::Spec::from_json_str(soak_spec(file).to_string()).expect("the spec");
+    let spec =
+        sonarithm::Spec::from_json_str(soak_spec(file, sound).to_string()).expect("the spec");
     (0..20)
         .map(|_| {
             let start = Instant::now();
