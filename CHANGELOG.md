@@ -82,6 +82,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- The play key, Ctrl+Shift+Space (Cmd+Shift+Space on macOS), now plays and pauses while a button has the focus. Before, the button took it and nothing happened.
 - Hiding a live stream's notices now keeps them in the announcement log, as documented. Before, they were lost.
 - The Table tab says when rows cannot be read, with speech off too, and which row you are still on; pressing the key again tries again. If the table cannot be read at all, a Try again button is there. A sort that fails no longer shows as done.
 - Rust API: a Monitoring Score compiled from a live stream (`Sonarithm::compile_stream`) now has its background bed and its event and alarm earcons. They were left out of every compiled Score (F-262). You cannot hear them in the desktop app yet: it has no control that starts live monitoring.
