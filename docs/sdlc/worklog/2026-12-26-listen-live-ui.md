@@ -6,7 +6,7 @@
 ## Context and phase
 
 - Part D of "Listen live": the button, the setup dialog and the palette commands. Branch `listen-live-ui`, from `c05-live-core` 841a0ab4 with `open-data-list` merged in.
-- This UI was built against the behaviour that ADR-0017 describes, before the app core's part B existed. Part B (`c05-live-core` b825fc9a) is merged here since, and the mock host was compared with its code and tests. **No one has run the two together in the real app yet.**
+- This UI was built against the behaviour that ADR-0017 describes, before the app core's part B existed. Part B (`c05-live-core` b825fc9a) is merged here since, and the mock host was compared with its code and tests. The two were run together in the real app later the same day (see Checks).
 
 ## What was done
 
@@ -35,10 +35,13 @@
 
 - Browser tests in Chromium and WebKit: 617 of 622 passed in the full run, and 2 were skipped as before. The other 3 were tests: two used the removed `monitor()`, and one focused a button that was still disabled. They pass now, with every test of their two files.
 - 239 unit tests, lint, types and axe pass.
+- On the joined branch (c4513028), the full browser run: 665 of 668 passed, 2 were skipped, and 1 failed because of a race in its own test, fixed in b651e2a0. On 9e93bdfc with that fix, the 356 tests nearest to what had changed passed.
+- **The real app**, a Windows debug build of 83940ca2, driven over WebView2's debugging port on growing test files: gaps of 10 and 16 s, a clock that starts again, a cancelled start, "Choose what to hear" while listening, an event, an alarm, and one row a minute for 4 minutes. All passed, after two checks of the driver were corrected; the slow run was not repeated after that. The meter and the announcement log were read; nobody listened.
+- That run also found that the first sound after the output opens ignores the volume for up to 10 ms. It is older than this work, and is being fixed on `loud-start`.
 
 ## Open
 
 - `loadScore()` in the mock host still loads a Score that no command made; the transport, scrub and points tests use it.
 - One script for the mock host and the real app core, so that the two cannot drift apart, is not written.
 - Undoing a failed setup changes the mode back, so the app core also says "Analysis mode." after the alert.
-- Not heard with a screen reader. No run of the real app.
+- Not heard by a person, nor with a screen reader. No real sensor, and no other kind of stream than a file, was tried in the real app.
