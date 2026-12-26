@@ -146,6 +146,7 @@ function sampleArgs(style: string): MessageArgs {
     action: "pause",
     // Choose what to hear: whether it replaces a spec.
     replaces: "yes",
+    restored: "yes",
   };
 }
 

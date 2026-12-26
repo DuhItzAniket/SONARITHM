@@ -13,7 +13,7 @@ import { FieldPickers } from "./FieldPickers.tsx";
 import type { Choices } from "./model.ts";
 import { alongFor, choicesOf } from "./model.ts";
 import styles from "./quick.module.css";
-import { quickSpeech, refusalText } from "./speech.ts";
+import { readyText, refusalText } from "./speech.ts";
 
 /**
  * "Choose what to hear" (11 §1): the value to hear and the field to play it along, from the
@@ -142,14 +142,22 @@ function QuickForm({
       y: value,
     });
     busy.current = false;
-    if (outcome.kind === "notApplied") {
-      // Nothing changed, so the choice stays open to change.
-      setFailure(outcome.error.message);
+    if (outcome.kind === "failed") {
+      // The choice stays open to change, with the focus where it is; the alert says why.
+      setFailure(
+        t.format("ui-quick-failed", {
+          cause: outcome.cause,
+          restored: outcome.restored ? "yes" : "no",
+        }),
+      );
       return;
     }
     close();
     onMade();
-    announcer.announce(quickSpeech(t, value, outcome));
+    announcer.announce({
+      text: readyText(t, value, outcome.report),
+      assertive: false,
+    });
   };
 
   return (

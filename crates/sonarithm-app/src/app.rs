@@ -384,7 +384,7 @@ impl App {
             Request::ProfileExport { id, path } => self.profile_export(&id, &path),
             Request::ProfileFlipPolarity { field } => self.profile_flip_polarity(&field),
             Request::SettingsEffective => self.settings_effective(),
-            Request::SpecQuick { dataset, x, y } => self.spec_quick(&dataset, x, y),
+            Request::SpecQuick { dataset, x, y } => self.spec_quick(&dataset, x, &y),
             Request::SpecLive { stream, sound } => self.spec_live(&stream, sound.as_ref()),
             request @ (Request::CorrectionsGet { .. }
             | Request::CorrectionsApply { .. }
@@ -1001,7 +1001,7 @@ impl App {
                 .tracks
                 .iter()
                 .filter(|track| track.instrument == instrument)
-                .map(|track| track.id.clone())
+                .map(|track| compiled.track_name(&track.id))
                 .collect::<Vec<_>>()
                 .join(", ")
         };

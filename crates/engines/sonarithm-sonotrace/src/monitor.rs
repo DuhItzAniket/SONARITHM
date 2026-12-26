@@ -81,6 +81,8 @@ pub struct MonitorEvent {
     pub label: String,
     /// The data track whose series it is about, when the detector read one.
     pub track: Option<TrackId>,
+    /// The data field that series plays.
+    pub field: Option<String>,
 }
 
 impl MonitorEvent {
@@ -95,6 +97,7 @@ impl MonitorEvent {
             detector: None,
             label: String::new(),
             track: None,
+            field: None,
         }
     }
 
@@ -111,6 +114,7 @@ impl MonitorEvent {
         self.detector = Some(annotation.source.clone());
         self.label.clone_from(&annotation.label);
         self.track.clone_from(&annotation.track);
+        self.field.clone_from(&annotation.field);
         self
     }
 }
@@ -366,7 +370,10 @@ pub fn alarm_log(events: &[MonitorEvent]) -> Vec<String> {
     alarms
         .into_iter()
         .map(|event| match &event.track {
-            Some(track) => format!("{:.3} s: {}, {track}", event.t.0, event.label),
+            Some(track) => {
+                let name = sonarithm_spec::track_name(track.as_str(), event.field.as_deref());
+                format!("{:.3} s: {}, {name}", event.t.0, event.label)
+            }
             None => format!("{:.3} s: {}", event.t.0, event.label),
         })
         .collect()

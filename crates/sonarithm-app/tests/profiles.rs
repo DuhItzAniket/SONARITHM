@@ -278,8 +278,8 @@ fn sdr_38_marks_follow_the_profile_in_quick_specs() {
 }
 
 /// C03-T08c: Quick spec over data that is not a function is exactly what it was before
-/// functions gained their critical-point analysis (the snapshot was taken with the old
-/// `spec_quick`), so only function datasets changed.
+/// functions gained their critical-point analysis, so only function datasets changed. (Its
+/// name is the dataset's since 2026-12-26; it was "quick".)
 #[test]
 fn c03_t08c_quick_spec_on_data_is_unchanged() {
     let mut h = Harness::new("quick-unchanged");

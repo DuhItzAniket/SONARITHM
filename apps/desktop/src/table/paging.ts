@@ -211,7 +211,11 @@ export function windowOf(
   view: BinaryView,
   start: number,
 ): TableWindow {
-  const numbers = new Intl.NumberFormat(t.locale, { maximumFractionDigits: 6 });
+  const numbers = new Intl.NumberFormat(t.locale, {
+    maximumFractionDigits: 6,
+    // A zero has no sign, as in what is said (sonarithm-i18n).
+    signDisplay: "negative",
+  });
   const fields = new Map(dataset.fields.map((field) => [field.name, field]));
   const dataColumns = view.columns.filter(
     (column) => !INTERNAL.has(column.name),

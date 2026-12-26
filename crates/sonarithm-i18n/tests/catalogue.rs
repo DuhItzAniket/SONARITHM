@@ -173,6 +173,7 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("action", "pause")
         // Choose what to hear: whether it replaces a spec.
         .text("replaces", "yes")
+        .text("restored", "yes")
 }
 
 #[test]

@@ -143,37 +143,84 @@ test("what is missing is named, and nothing is claimed before the app core answe
   assert.equal(nothingYet(data(), "{", true), null);
 });
 
-test("quick sets the app core's spec, then compiles it", async () => {
+/** A host whose quick spec is `text` over `before`, and whose compile answers `ok`. */
+function host(ok: boolean, undoToken: number | null = 1) {
+  const before = '{"specVersion":"0.1","name":"mine"}';
   const text = '{"specVersion":"0.1"}';
   const transport = createMockTransport({
-    spec_quick: () => ({ reply: "spec" as const, text, undoToken: 1 }),
+    spec_get: () => ({ reply: "spec" as const, text: before, undoToken: null }),
+    spec_quick: () => ({ reply: "spec" as const, text, undoToken }),
+    history_undo: () => ({
+      reply: "history" as const,
+      token: 2,
+      label: "Set spec",
+      canUndo: false,
+      canRedo: true,
+      spec: { text: before, undoToken: null },
+      corrections: null,
+    }),
     compile: () => ({
       reply: "compile" as const,
-      ok: true,
-      diagnostics: [],
-      counts: { errors: 0, warnings: 0, info: 0 },
+      ok,
+      diagnostics: ok
+        ? []
+        : [
+            {
+              severity: "error",
+              code: "SNR-SPEC-032",
+              rules: [],
+              message: "The log scale has a value that is not above zero.",
+              pointer: null,
+            },
+          ],
+      counts: { errors: ok ? 0 : 1, warnings: 0, info: 0 },
       score: null,
     }),
   });
+  const sent = () =>
+    transport.requests
+      .map(({ command }) => command)
+      .filter((c) => ["spec_quick", "compile", "history_undo"].includes(c));
+  return { transport, before, text, sent };
+}
+const choice = { dataset: "d1", x: "day", y: "temp" };
+
+test("quick sets the app core's spec, then compiles it", async () => {
+  const { transport, text, sent } = host(true);
   const store = new SpecStore(await connect(transport));
-  const outcome = await store.quick({ dataset: "d1", x: "day", y: "temp" });
-  assert.equal(outcome.kind, "applied");
+  const outcome = await store.quick(choice);
+  assert.equal(outcome.kind, "made");
   assert.equal(store.snapshot().text, text);
   // To the spec editor it is a change made outside, so a draft is never lost.
   assert.equal(store.snapshot().applied, null);
-  assert.deepEqual(
-    transport.requests
-      .filter(({ command }) => ["spec_quick", "compile"].includes(command))
-      .map((request) => ("args" in request ? request.args : null)),
-    [{ dataset: "d1", x: "day", y: "temp" }, null],
-  );
+  assert.deepEqual(sent(), ["spec_quick", "compile"]);
+  const request = transport.requests.find((r) => r.command === "spec_quick");
+  assert.deepEqual(request, { command: "spec_quick", args: choice });
+});
+
+test("a quick spec that makes no sound is undone, and says why", async () => {
+  const { transport, before, sent } = host(false);
+  const store = new SpecStore(await connect(transport));
+  await store.refresh();
+  assert.deepEqual(await store.quick(choice), {
+    kind: "failed",
+    cause: "The log scale has a value that is not above zero.",
+    restored: true,
+  });
+  assert.equal(store.snapshot().text, before);
+  assert.deepEqual(sent(), ["spec_quick", "compile", "history_undo"]);
+  // The very spec the session had was no edit: an undo would take back something else.
+  const same = host(false, null);
+  const other = new SpecStore(await connect(same.transport));
+  assert.equal((await other.quick(choice)).kind, "failed");
+  assert.deepEqual(same.sent(), ["spec_quick", "compile"]);
 });
 
 test("a refused quick spec changes nothing and is not compiled", async () => {
   const transport = createMockTransport({});
   const store = new SpecStore(await connect(transport));
   const outcome = await store.quick({ dataset: "gone", x: "a", y: "b" });
-  assert.equal(outcome.kind, "notApplied");
+  assert.equal(outcome.kind, "failed");
   assert.equal(store.snapshot().text, null);
   assert.ok(!transport.requests.some(({ command }) => command === "compile"));
 });
