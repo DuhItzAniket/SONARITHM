@@ -14,8 +14,6 @@ import type {
   NavOutcome,
   Request,
   Settings,
-  StreamInfo,
-  StreamOfferInfo,
   ToggleTarget,
   TransportState,
 } from "@sonarithm/ipc";
@@ -28,6 +26,7 @@ import {
 import { mockIPC } from "@tauri-apps/api/mocks";
 
 import { mockExport } from "./mock-export.ts";
+import { mockLive } from "./mock-live.ts";
 import { mockProject } from "./mock-project.ts";
 import { COMPILED_S, datasetOf, mockSpec, quickText } from "./mock-spec.ts";
 
@@ -635,41 +634,6 @@ function navMove(verb: string): {
 }
 
 /**
- * Live streams as the app core keeps them (B06-T06): an offer is a one-time token for one
- * description, and only `stream_connect` with it opens a stream (ADR-0012). A file is
- * named alone, never with its folders.
- */
-const offers = new Map<number, StreamOfferInfo>();
-let nextOffer = 1;
-let streams: StreamInfo[] = [];
-let nextStream = 1;
-/** While set, stream controls fail as a lost stream's would (B06-T06 review). */
-let streamsFail = false;
-const streamsReply = () => ({
-  reply: "streams" as const,
-  streams: streams.map((stream) => ({ ...stream })),
-});
-function streamAct(
-  id: string,
-  change: (stream: StreamInfo) => StreamInfo | null,
-): void {
-  const stream = streams.find((s) => s.id === id);
-  if (stream === undefined || streamsFail) {
-    throw new IpcFailure({
-      code: "SNR-APP-070",
-      message: `No open stream has the ID ${id}.`,
-      hint: null,
-      pointer: null,
-    });
-  }
-  const next = change(stream);
-  streams =
-    next === null
-      ? streams.filter((s) => s.id !== id)
-      : streams.map((s) => (s.id === id ? next : s));
-}
-
-/**
  * N and Shift+N on a function (C03-T08c, T-18), as the app core answers them once a
  * compiled spec asks for its critical points: the next or previous critical point with a row,
  * said as the point's text, the cursor on it at the insight level. Off the ends it stays
@@ -748,6 +712,7 @@ function scoreOf(text: string): NonNullable<typeof score> {
 }
 const spec = mockSpec({
   say,
+  streamFields: (text) => live.fieldsOf(text),
   compiled: (text) => {
     scored = mockPoints.map((p) => p.y);
     score = scoreOf(text);
@@ -781,12 +746,38 @@ function loadTransport(durationS: number | null): void {
   };
   sendClock();
 }
-/** Refuses as the app core does while no Score is compiled (SNR-APP-004). */
-function requireScore(): void {
-  if (transport.loaded) return;
+/** The live streams, and listening to one ("Listen live"). */
+const live = mockLive({
+  transport: () => transport,
+  change: (next) => {
+    transport = { ...transport, ...next };
+    sendClock();
+  },
+  unload: () => {
+    score = null;
+  },
+  spec: () => spec.text(),
+  setSpec: (text) => spec.set(text),
+  say,
+});
+/**
+ * Refuses as the app core does while no Score is compiled (SNR-APP-004). While a stream is
+ * listened to, Play and Stop work before its first window.
+ */
+function requireScore(orLive = false): void {
+  if (transport.loaded || (orLive && transport.live)) return;
   throw new IpcFailure({
     code: "SNR-APP-004",
     message: "There is no compiled Score to play.",
+    hint: null,
+    pointer: null,
+  });
+}
+/** Refuses a transport command that is not for a live stream, or not in its range. */
+function refuseLive(message: string): never {
+  throw new IpcFailure({
+    code: "SNR-APP-012",
+    message,
     hint: null,
     pointer: null,
   });
@@ -1332,93 +1323,7 @@ const handlers: MockHandlers = {
   ...spec.handlers,
   ...exporting.handlers,
   ...project.handlers,
-  stream_offer: (request) => {
-    const { transport, url, port, topic, path } = request.args;
-    const target =
-      transport === "tail"
-        ? ((path ?? "").split(/[\\/]/).pop() ?? "")
-        : (url ?? port ?? "");
-    // As the app core: the host of a network path, read from the text alone.
-    const network =
-      transport === "tail"
-        ? /^[\\/]{2}([^\\/?.][^\\/]*)/.exec(path ?? "")
-        : null;
-    const offer: StreamOfferInfo = {
-      token: nextOffer,
-      transport,
-      target,
-      topic: topic ?? null,
-      host: network?.[1] ?? null,
-    };
-    nextOffer += 1;
-    offers.set(offer.token, offer);
-    return { reply: "stream_offer" as const, ...offer };
-  },
-  stream_connect: (request) => {
-    const offer = offers.get(request.args.token);
-    if (offer === undefined) {
-      throw new IpcFailure({
-        code: "SNR-APP-072",
-        message: "That stream offer was used or is unknown. Ask again.",
-        hint: null,
-        pointer: null,
-      });
-    }
-    offers.delete(offer.token);
-    streams = [
-      ...streams,
-      {
-        id: `s${String(nextStream)}`,
-        transport: offer.transport,
-        target: offer.target,
-        connection: "connected",
-        notices: "active",
-        received: 0,
-        invalid: 0,
-        topic: offer.topic,
-        // The mock's spec plays no stream yet (part D of "Listen live").
-        playable: false,
-        quiet: false,
-      },
-    ];
-    nextStream += 1;
-    say(`${offer.target} connected.`, false, "stream");
-    return streamsReply();
-  },
-  stream_pause: (request) => {
-    streamAct(request.args.id, (s) => ({
-      ...s,
-      connection: "paused",
-      notices: "paused",
-    }));
-    return streamsReply();
-  },
-  stream_resume: (request) => {
-    streamAct(request.args.id, (s) => ({
-      ...s,
-      connection: "connected",
-      notices: "active",
-    }));
-    return streamsReply();
-  },
-  stream_hide: (request) => {
-    streamAct(request.args.id, (s) => ({ ...s, notices: "hidden" }));
-    return streamsReply();
-  },
-  stream_set: (request) => {
-    const { paused, hidden } = request.args;
-    streamAct(request.args.id, (s) => ({
-      ...s,
-      connection: paused ? "paused" : "connected",
-      notices: hidden ? "hidden" : paused ? "paused" : "active",
-    }));
-    return streamsReply();
-  },
-  stream_stop: (request) => {
-    streamAct(request.args.id, () => null);
-    return streamsReply();
-  },
-  stream_list: () => streamsReply(),
+  ...live.handlers,
   nav_move: (request) => {
     const verb = request.args.verb.verb;
     const { id } = explored();
@@ -1557,7 +1462,7 @@ const handlers: MockHandlers = {
   },
   transport_state: () => reply(transport),
   transport_play: () => {
-    requireScore();
+    requireScore(true);
     played = scored;
     return reply({ ...transport, status: "playing", device: "Mock output" });
   },
@@ -1567,22 +1472,26 @@ const handlers: MockHandlers = {
         ? { ...transport, status: "paused" }
         : transport,
     ),
-  transport_stop: () =>
-    reply({ ...transport, status: "stopped", positionS: 0 }),
+  // While a stream is listened to, Stop ends that ("Listen live").
+  transport_stop: (request) =>
+    transport.liveStream === null
+      ? reply({ ...transport, status: "stopped", positionS: 0 })
+      : (live.handlers.live_stop?.({
+          ...request,
+          command: "live_stop",
+        }) as ReturnType<typeof reply>),
   transport_set_speed: ({ args }) => {
     // As the app core will while a stream is heard, should the UI ask all the same.
     if (transport.live || args.speed < 0.25 || args.speed > 4) {
-      throw new IpcFailure({
-        code: "SNR-APP-012",
-        message: "The speed cannot be set.",
-        hint: null,
-        pointer: null,
-      });
+      refuseLive("The speed cannot be set.");
     }
     return reply({ ...transport, speed: args.speed });
   },
   transport_set_loop: (request) => {
-    if (request.args.range !== null) requireScore();
+    if (request.args.range !== null) {
+      requireScore();
+      if (transport.live) refuseLive("The loop cannot be set.");
+    }
     return reply({ ...transport, loopRange: request.args.range });
   },
   // As the app core: from the true position (which `setPosition` may have moved without
@@ -1871,8 +1780,13 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   },
   /** Makes every stream control fail (`true`) or work again (B06-T06 review). */
   failStreams(on: boolean) {
-    streamsFail = on;
+    live.fail(on);
   },
+  /** What happens to the streams outside the app (`LiveWorld`). */
+  arrive: live.arrive,
+  silence: live.silence,
+  lose: live.lose,
+  breakWindow: live.breakWindow,
   /** The settings as the UI last saved them. */
   settings(): Settings {
     return settings;

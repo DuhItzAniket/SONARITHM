@@ -37,6 +37,7 @@ export interface MockProject {
 const CHANGES = new Set<string>([
   "spec_set",
   "spec_apply",
+  "spec_live",
   "history_undo",
   "history_redo",
   "dataset_open",
