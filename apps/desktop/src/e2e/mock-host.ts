@@ -1707,16 +1707,6 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   undoCorrection() {
     void spec.handlers.history_undo?.({ command: "history_undo" });
   },
-  /** Starts (`true`) or stops live monitoring, as `live_start` and `live_stop` do. */
-  monitor(on: boolean) {
-    transport = {
-      ...transport,
-      loaded: true,
-      live: on,
-      status: on ? "playing" : "paused",
-    };
-    sendClock();
-  },
   /** The points' values the last Play had: those of the last compile (F-246). */
   playedValues(): (number | null)[] | null {
     return played;

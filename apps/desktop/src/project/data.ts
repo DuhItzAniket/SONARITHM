@@ -99,6 +99,8 @@ export function dataChoice(
   labels: DataLabels,
   datasets: readonly ProjectDatasetInfo[],
   unused: readonly ProjectDatasetInfo[],
+  /** The live stream the spec plays: what came from it is not saved, whatever is chosen. */
+  stream: string | null = null,
 ): DataChoice {
   const names = (list: readonly ProjectDatasetInfo[]) =>
     namesOf(t, labels, list);
@@ -115,6 +117,8 @@ export function dataChoice(
     rest.length === 0
       ? null
       : t.format("ui-project-unused", { names: names(rest) });
+  const received =
+    stream === null ? null : t.format("ui-project-stream", { name: stream });
   return {
     offered: files.length > 0,
     embed: text(
@@ -125,6 +129,7 @@ export function dataChoice(
         ? null
         : t.format("ui-project-embed-missing", { names: names(missing) }),
       notUsed,
+      received,
     ),
     link: text(
       files.length === 0
@@ -134,6 +139,7 @@ export function dataChoice(
         ? null
         : t.format("ui-project-link-always", { names: names(always) }),
       notUsed,
+      received,
     ),
   };
 }

@@ -34,6 +34,8 @@ export interface OpenData {
   /** Every open dataset, in the order they were opened. */
   readonly datasets: readonly DatasetSummary[];
   readonly labels: DataLabels;
+  /** The applied spec. */
+  readonly specText: string | null;
   /** The open datasets the spec does not read. */
   readonly unused: readonly ProjectDatasetInfo[];
   /** The question before a close that loses something; `null` when nothing is asked. */
@@ -193,5 +195,13 @@ export function useOpenData({
       });
   };
 
-  return { datasets, labels, unused, question: asked, close, answer };
+  return {
+    datasets,
+    labels,
+    specText,
+    unused,
+    question: asked,
+    close,
+    answer,
+  };
 }

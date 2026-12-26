@@ -13,6 +13,8 @@ interface Mock {
   specText(): string | null;
   transport(): { status: string; live: boolean; loaded: boolean };
   arrive(id: string, rows: Record<string, unknown>[], overS: number): void;
+  silence(id: string, on: boolean): void;
+  lose(id: string, on: boolean): void;
 }
 
 /** Calls the mock host's `name` in the page. */
@@ -429,4 +431,183 @@ test("listen_live_stop_all_audio_cancels_a_start_that_waits_for_data", async ({
     .poll(async () => (await mock(page, "transport")).loaded)
     .toBe(true);
   expect((await mock(page, "transport")).status).toBe("paused");
+});
+
+/** Opens the project `path`, typed. */
+async function openProject(page: Page, path: string): Promise<void> {
+  await press(page, "O");
+  const field = page
+    .getByRole("dialog", { name: "Open a project, data or chart file" })
+    .getByRole("textbox", { name: "File" });
+  await field.fill(path);
+  await field.press("Enter");
+  await expect(field).toHaveCount(0);
+}
+
+test("listen_live_a_reopened_project_says_what_it_plays_and_plays_it_once_connected", async ({
+  page,
+}) => {
+  await openProject(page, "C:/work/live.sonarithm");
+  // One message: that it opened, and what to do to hear it. No alert.
+  await expect(polite(page)).toHaveText(
+    `live opened. It plays the live stream ${URL}. To hear it, use "Connect to a live stream…" in the command palette.`,
+  );
+  await expect(
+    page.locator('[data-announcer] [aria-live="assertive"]'),
+  ).toHaveText("");
+  // It never connects by itself (ADR-0012).
+  expect(await mock(page, "commands")).not.toContain("stream_connect");
+  await expect(
+    toolbar(page).getByRole("button", { name: "Play" }),
+  ).toHaveAccessibleDescription(/This project plays a live stream\./);
+  await connect(page, URL);
+  // The project's own sound: nothing is asked.
+  await expect(listenLive(page)).toBeFocused();
+  await expect(listenLive(page)).toHaveAccessibleDescription("");
+  await mock(page, "arrive", "s1", rows(), 9);
+  await page.keyboard.press("Enter");
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
+  expect(await mock(page, "commands")).not.toContain("spec_live");
+  // Opening it again ends the listening; the connection is still there, and that is said.
+  await openProject(page, "C:/work/live.sonarithm");
+  await expect(polite(page)).toContainText(
+    `It plays the live stream ${URL}. "Listen live" in the Streams tab starts it.`,
+  );
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "false");
+});
+
+test("listen_live_a_reopened_file_asks_for_its_full_path", async ({ page }) => {
+  await openProject(page, "C:/work/live-file.sonarithm");
+  await expect(polite(page)).toHaveText(
+    'live-file opened. It plays the live stream sensor.csv. To hear it, use "Connect to a live stream…" in the command palette and give the file\'s full path again.',
+  );
+});
+
+test("listen_live_a_stream_with_another_address_can_keep_the_projects_sound", async ({
+  page,
+  browserName,
+}) => {
+  await openProject(page, "C:/work/live.sonarithm");
+  const moved = "ws://localhost:9000";
+  await connect(page, moved);
+  await expect(listenLive(page, moved)).toBeFocused();
+  await page.keyboard.press("Enter");
+  const dialog = setup(page, moved);
+  const keep = dialog.getByRole("radio", {
+    name: "Keep this project's sound settings",
+  });
+  await expect(keep).toBeChecked();
+  // No rows are needed for that, so Enter alone is enough.
+  const start = dialog.getByRole("button", { name: "Listen live" });
+  await expect(start).toBeFocused();
+  await expectNoSeriousViolations(page, browserName);
+  // Choosing again needs them.
+  await keep.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(start).toHaveCount(0);
+  await expect(dialog).toContainText(`Waiting for data from ${moved}.`);
+  await page.keyboard.press("ArrowUp");
+  await start.press("Enter");
+  await expect(listenLive(page, moved)).toHaveAttribute("aria-pressed", "true");
+  await expect(stream(page, moved)).toContainText("waiting for data");
+  const made = await spec(page);
+  expect(made).toMatchObject({
+    name: "mine",
+    data: { source: { url: moved } },
+  });
+});
+
+test("listen_live_saving_and_closing_say_that_received_data_is_not_kept", async ({
+  page,
+}) => {
+  await connect(page, URL);
+  await mock(page, "arrive", "s1", rows(), 9);
+  await listenLive(page).press("Enter");
+  await setup(page).getByRole("button", { name: "Listen live" }).press("Enter");
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
+  const sentence = `Data from the live stream ${URL} is not saved, only where it comes from.`;
+  await press(page, "N");
+  const ask = page.getByRole("alertdialog", {
+    name: "Save the changes to Untitled project?",
+  });
+  await expect(ask).toContainText(sentence);
+  await ask.getByRole("button", { name: "Save", exact: true }).press("Enter");
+  const saveAs = page.getByRole("dialog", { name: "Save the project as" });
+  // The first control is described by it.
+  const choose = saveAs.getByRole("button", { name: "Choose where to save…" });
+  await expect(choose).toBeFocused();
+  await expect(choose).toHaveAccessibleDescription(sentence);
+  await page.keyboard.press("Escape");
+  // Cancelled: the stream is still heard.
+  await expect(saveAs).toHaveCount(0);
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
+});
+
+test("listen_live_changes_to_the_spec_say_once_when_they_are_heard", async ({
+  page,
+}) => {
+  await connect(page, URL);
+  await mock(page, "arrive", "s1", rows(), 9);
+  await listenLive(page).press("Enter");
+  await setup(page).getByRole("button", { name: "Listen live" }).press("Enter");
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(listenLive(page)).toBeFocused();
+  const LATER =
+    "You will hear changes to the sound when you stop listening and start again.";
+  const log = page.locator('[role="log"][aria-label="Announcements"]');
+  await page.getByRole("tab", { name: "Announcements" }).press("Enter");
+  await expect(log).not.toContainText(LATER);
+  await run(page, "Analysis mode");
+  await expect(log.getByText(LATER)).toHaveCount(1);
+  await run(page, "Monitoring mode");
+  await page.waitForTimeout(500);
+  await expect(log.getByText(LATER)).toHaveCount(1);
+  // Undo changes nothing in what is heard either, but the spec is still the stream's.
+  await expect(log).not.toContainText("The live sound goes on");
+});
+
+test("listen_live_goes_on_through_silence_and_a_lost_connection", async ({
+  page,
+}) => {
+  await connect(page, URL);
+  await mock(page, "arrive", "s1", rows(), 9);
+  await listenLive(page).press("Enter");
+  await setup(page).getByRole("button", { name: "Listen live" }).press("Enter");
+  await expect(stream(page)).toContainText("Listening live. Receiving");
+  await mock(page, "silence", "s1", true);
+  await expect(stream(page)).toContainText("Listening live. No new data.");
+  await mock(page, "lose", "s1", true);
+  await expect(stream(page)).toContainText(
+    "Listening live. Lost, trying again",
+  );
+  await expect(listenLive(page)).toHaveAttribute("aria-pressed", "true");
+  await mock(page, "lose", "s1", false);
+  await expect(stream(page)).toContainText("Listening live. Receiving");
+  // The stream itself is stopped: listening ends with it, and the focus has a place.
+  await stream(page).getByRole("button", { name: "Stop" }).press("Enter");
+  await expect(page.getByText("No live stream is open.")).toBeFocused();
+  expect((await mock(page, "transport")).live).toBe(false);
+});
+
+test("listen_live_with_speech_off_the_first_data_is_only_logged", async ({
+  page,
+}) => {
+  await run(page, "speech on or off");
+  await expect(polite(page)).toContainText("Speech off");
+  await connect(page, URL);
+  await expect(listenLive(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    setup(page).getByRole("button", { name: "Cancel" }),
+  ).toBeFocused();
+  await mock(page, "arrive", "s1", rows(), 9);
+  await expect(
+    setup(page).getByRole("button", { name: "Listen live" }),
+  ).toBeVisible();
+  await expect(polite(page)).not.toContainText("first data");
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "Announcements" }).press("Enter");
+  await expect(
+    page.getByRole("tabpanel", { name: "Announcements" }),
+  ).toContainText("The first data has come.");
 });

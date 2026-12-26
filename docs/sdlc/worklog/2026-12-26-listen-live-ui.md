@@ -14,6 +14,8 @@
 - The transport's Play, Pause and Stop work while a stream is heard, before its first data too. The plot, the table and the points say that they show other data.
 - The spec that was replaced is compiled once when listening has ended, or when Undo brings it back after that.
 - `live_start`, `live_stop`, `stream_fields` and `spec_live` have a sender now, so their entries are gone from the reachability test.
+- A project that plays a stream says what to do when it is opened, and can keep its sound settings for a stream with another address. Save as and the unsaved-changes question say that received data is not saved.
+- The tests of corrections while listening (`points.spec.ts`) now listen as a person does. That showed that a correction only has a sound to wait for after Undo has brought the chart's spec back, as PLOTSONA's review said.
 - The mock host's streams are in `mock-live.ts`. Tests can only do what happens outside the app: rows come, or stop coming, a connection is lost. What is loaded and heard follows from the commands the UI sends.
 
 ## Problems and how they were solved
@@ -21,10 +23,13 @@
 | Problem | Cause | Resolution |
 |---|---|---|
 | "Stop all audio" showed its effect late | the UI ignored the state in its reply and waited for the clock | it takes the reply |
+| The focus did not always reach the new stream's button after Connect | the UI waited 150 ms, and on a slow render the closing dialog gave the focus back later than that | it waits until the dialog has gone, and leaves the focus alone if the person has pressed a key meanwhile |
+| Closing the consent prompt gave the focus to "Select an item" for a moment | the dialog went back to its first form while it closed | it starts afresh when it opens |
 | The test that CodeMirror loads on demand failed each time | browsers keep 250 resource entries, and the development server had loaded 244 before the editor | the test asks for a larger buffer |
 
 ## Open
 
-- Reopening a project that plays a stream, the texts of Save as and of the close question, changes to the spec in the Inspector while listening, and the lost connection are not tested or not built yet.
-- `monitor()` in the mock host still puts it in a state no user can reach; `points.spec.ts` uses it.
+- `loadScore()` in the mock host still loads a Score that no command made; the transport, scrub and points tests use it.
+- One script for the mock host and the real app core, so that the two cannot drift apart, is not written.
+- `live_notice` has no reader in the UI. The design has the app core announce a window that fails; its entry in the reachability test can become a deliberate one once part B does that.
 - Not heard with a screen reader. No run of the real app.

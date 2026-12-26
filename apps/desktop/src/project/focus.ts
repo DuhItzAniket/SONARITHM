@@ -31,11 +31,46 @@ export function focusIfLost(find: () => HTMLElement | null): void {
   }, SETTLED_MS);
 }
 
-/** Focuses what `find` finds once the dialog that is closing has given the focus back. */
+/** How many frames after a dialog has gone the focus is back where it was: one, and spare. */
+const GIVEN_BACK_FRAMES = 3;
+/** How long to wait for a dialog to go: after that the person has another one open. */
+const DIALOG_GONE_MS = 3000;
+
+/**
+ * Focuses what `find` finds once the dialog that is closing has given the focus back. It
+ * watches for that instead of guessing a time: on a slow computer the dialog gives the
+ * focus back late, and would take it away again. A key or a press that comes first wins:
+ * the person has gone on, and keeps the focus.
+ */
 export function focusAfterDialog(find: () => HTMLElement | null): void {
-  setTimeout(() => {
-    find()?.focus();
-  }, SETTLED_MS);
+  const until = performance.now() + DIALOG_GONE_MS;
+  let frames = 0;
+  const done = new AbortController();
+  const wentOn = () => {
+    // A key still goes to the dialog while it is there.
+    if (frames > 0) done.abort();
+  };
+  for (const kind of ["keydown", "pointerdown"]) {
+    window.addEventListener(kind, wentOn, {
+      capture: true,
+      signal: done.signal,
+    });
+  }
+  const attempt = () => {
+    if (done.signal.aborted) return;
+    const open = document.querySelector(
+      '[role="dialog"], [role="alertdialog"]',
+    );
+    frames = open === null ? frames + 1 : 0;
+    const target = frames >= GIVEN_BACK_FRAMES ? find() : null;
+    if (target === null && performance.now() < until) {
+      requestAnimationFrame(attempt);
+      return;
+    }
+    done.abort();
+    target?.focus();
+  };
+  requestAnimationFrame(attempt);
 }
 
 /**

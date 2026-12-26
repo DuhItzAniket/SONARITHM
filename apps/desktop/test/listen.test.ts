@@ -48,6 +48,7 @@ test("listen_live a spec's stream is read from its source, and only from it", ()
     topic: "home/temp",
   });
   assert.deepEqual(streamRead(live), {
+    transport: "mqtt",
     target: "mqtt://broker:1883",
     topic: "home/temp",
   });

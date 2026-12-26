@@ -31,6 +31,7 @@ ui-transport-nothing =
     { $reason ->
         [no-data] Nothing to play yet. Open a file first.
         [not-compiled] Nothing to play yet. Apply the spec in the Spec tab first.
+        [stream] This project plays a live stream. "Listen live" in the command palette starts it.
        *[no-spec] Nothing to play yet. Use "Choose what to hear" in the File menu.
     }
 # Scrubbing without a drag (B06-T06; A11Y-26): steps and a typed time.
@@ -255,6 +256,7 @@ ui-explorer-nothing =
     { $reason ->
         [no-data] Nothing to explore yet. Open a file first.
         [not-compiled] Nothing to explore yet. Apply the spec in the Spec tab first.
+        [stream] There is nothing to explore: this project plays a live stream.
         [live] The arrow keys do not follow the live stream you are listening to.
         [other-data] The arrow keys explore the data that plays now, not { $name }. Choose what to hear to change that.
        *[no-spec] Nothing to explore yet. Choose what to hear first.
@@ -1023,6 +1025,8 @@ ui-listen-saves = The project saves the stream's name and address, without any p
 
 # Above the plot, the table and the points while a live stream is heard.
 ui-live-other-data = This is { $name }, not the live stream.
+# Said once, when the spec is changed while a live stream is heard.
+ui-live-edit = You will hear changes to the sound when you stop listening and start again.
 ui-live-not-shown = The live stream's data is not shown here.
 
 ## Opening a data or chart file (C01-T13; keyboard-and-navigation §5.13). Only file names
@@ -1104,6 +1108,14 @@ ui-project-opened-unavailable =
         [one] { $name } opened. One linked data file is unavailable.
        *[other] { $name } opened. { $count } linked data files are unavailable.
     }
+# Added when the project plays the live stream $name. $state is whether it is connected; a
+# file is saved by its name alone.
+ui-project-plays-stream =
+    { $state ->
+        [connected] It plays the live stream { $name }. "Listen live" in the Streams tab starts it.
+        [file] It plays the live stream { $name }. To hear it, use "Connect to a live stream…" in the command palette and give the file's full path again.
+       *[closed] It plays the live stream { $name }. To hear it, use "Connect to a live stream…" in the command palette.
+    }
 # The project's diagnostics are listed in the Project region.
 ui-project-opened-notes = The Project region has notes about it.
 ui-project-save-done = { $name } saved.
@@ -1135,6 +1147,8 @@ ui-project-link-always = Included all the same, because there is no file to link
 # Data a save would include or link although the spec plays none of it.
 ui-project-unused = The spec does not use: { $names }.
 ui-project-leave-out = To leave out data that the spec does not use, close it. Your files stay as they are.
+# In Save as and the unsaved-changes question, when the project plays the live stream $name.
+ui-project-stream = Data from the live stream { $name } is not saved, only where it comes from.
 # Save met data that was never saved with this project.
 ui-project-data-title = Include the new data in { $name }?
 ui-project-data-none = There is no new data any more. Save changes the rest of the project.

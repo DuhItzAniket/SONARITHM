@@ -56,7 +56,12 @@ import { Inspector } from "../inspector/Inspector.tsx";
 import { ExportDialog } from "../export/ExportDialog.tsx";
 import { OpenFileDialog } from "../open/OpenFileDialog.tsx";
 import { dropped, fileName, isImage, isProject } from "../open/model.ts";
-import { EditorBridge, SpecContext, useSpecText } from "../spec/context.ts";
+import {
+  EditorBridge,
+  SpecContext,
+  useSpecPatches,
+  useSpecText,
+} from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
 import {
@@ -540,6 +545,20 @@ export function App({
   useEffect(() => {
     silent.current = compileIfSilent;
   });
+  // The live sound does not follow the spec: said once for each time of listening, at the
+  // first change in the Inspector or of the mode. Undo and Apply say it themselves.
+  const patches = useSpecPatches(spec?.store ?? null);
+  const heardPatches = useRef<number | null>(null);
+  useEffect(() => {
+    if (!monitoring) {
+      heardPatches.current = null;
+    } else if (heardPatches.current === null) {
+      heardPatches.current = patches;
+    } else if (heardPatches.current >= 0 && patches > heardPatches.current) {
+      heardPatches.current = -1;
+      announcer.announce({ text: t.format("ui-live-edit"), assertive: false });
+    }
+  }, [monitoring, patches, announcer, t]);
   const wasMonitoring = useRef(false);
   useEffect(() => {
     if (wasMonitoring.current && !monitoring) silent.current();

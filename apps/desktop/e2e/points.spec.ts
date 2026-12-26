@@ -785,15 +785,65 @@ const PAUSED = "Playback paused to use the corrected values.";
 const HELD =
   "Corrections are kept and will be heard after live monitoring stops.";
 
-/** Starts or stops live monitoring, which no control of the UI does yet. */
-const monitor = (page: Page, on: boolean) =>
-  page.evaluate((live) => {
+/**
+ * Starts listening to a live stream, or ends it, as a person does. The setup replaces the
+ * chart's spec, so Undo then brings that back: only so does a correction have a sound to
+ * wait for while a stream is heard.
+ */
+async function monitor(page: Page, on: boolean): Promise<void> {
+  if (!on) {
+    await run(page, "Listen live");
+    await expect.poll(() => live(page)).toBe(false);
+    return;
+  }
+  await run(page, "Connect to a live stream");
+  await page
+    .getByRole("dialog", { name: "Connect to a live stream" })
+    .getByRole("textbox", { name: "Address" })
+    .fill("ws://localhost:8080");
+  await page.keyboard.press("Enter");
+  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  const button = page
+    .getByRole("group", { name: "ws://localhost:8080" })
+    .getByRole("button", { name: "Listen live" });
+  await expect(button).toBeFocused();
+  await page.evaluate(() => {
+    const rows = Array.from({ length: 10 }, (_, i) => ({ t: i, v: i % 3 }));
     (
       Reflect.get(window, "__SONARITHM_MOCK__") as {
-        monitor(on: boolean): void;
+        arrive(id: string, rows: object[], overS: number): void;
       }
-    ).monitor(live);
-  }, on);
+    ).arrive("s1", rows, 9);
+  });
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("dialog", { name: "Listen to ws://localhost:8080" })
+    .getByRole("button", { name: "Listen live" })
+    .press("Enter");
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await run(page, "Undo");
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          Reflect.get(window, "__SONARITHM_MOCK__") as {
+            specText(): string | null;
+          }
+        ).specText(),
+      ),
+    )
+    .not.toContain('"stream"');
+}
+/** Answers the question about the unsaved spec that listening has left. */
+const dontSave = (page: Page) =>
+  page
+    .getByRole("alertdialog", { name: /^Save the changes to/ })
+    .getByRole("button", { name: "Don't save" })
+    .press("Enter");
 const live = (page: Page) =>
   page.evaluate(
     () =>
@@ -894,6 +944,7 @@ test("c02_t11_f246_another_project_opened_while_corrections_wait_is_not_compiled
       }
     ).drop(["C:/work/other.sonarithm"]);
   });
+  await dontSave(page);
   await expect.poll(() => live(page)).toBe(false);
   await page.waitForTimeout(1_500);
   expect(await compiles(page)).toBe(0);
@@ -915,6 +966,7 @@ test("c02_t11_f246_closing_the_window_while_corrections_wait_compiles_nothing", 
       Reflect.get(window, "__SONARITHM_MOCK__") as { requestClose(): void }
     ).requestClose();
   });
+  await dontSave(page);
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -942,6 +994,8 @@ test("c02_t11_f246_with_speech_off_waits_and_pauses_are_only_logged_and_a_failur
   await expect.poll(() => said("Speech off")).toHaveLength(1);
 
   await monitor(page, true);
+  // Connecting has shown the Streams tab.
+  await page.getByRole("tab", { name: "Announcements" }).press("Enter");
   await correct(page, "Series 1#2", "51", log);
   await expect(logged(HELD)).toHaveCount(1);
   await monitor(page, false);

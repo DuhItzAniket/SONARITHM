@@ -32,6 +32,26 @@ export function streamName(
 }
 
 /**
+ * What to do to hear the stream that a project just opened plays. SONARITHM never connects
+ * by itself (ADR-0012), but a connection stays open when the project changes.
+ */
+export function reopenedText(
+  t: Localizer,
+  saved: SavedStream,
+  connected: boolean,
+): string {
+  return t.format("ui-project-plays-stream", {
+    name: streamName(t, saved),
+    // A file is saved by its name alone, so its folder has to be given again.
+    state: connected
+      ? "connected"
+      : saved.transport === "tail"
+        ? "file"
+        : "closed",
+  });
+}
+
+/**
  * The stream that a connection added: the one that was not there before. It need not be the
  * last, since the list is in the order of the IDs, where `s10` comes before `s2`.
  */
@@ -43,10 +63,15 @@ export function newStream(
   return after.find(({ id }) => !known.has(id)) ?? null;
 }
 
+/** A stream as a spec names it: where it connects, never with a folder or a password. */
+export interface SavedStream {
+  readonly transport: string;
+  readonly target: string;
+  readonly topic: string | null;
+}
+
 /** The stream a spec plays, as the project saves it; `null` when it plays none. */
-export function streamRead(
-  text: string | null,
-): { readonly target: string; readonly topic: string | null } | null {
+export function streamRead(text: string | null): SavedStream | null {
   if (text === null) return null;
   try {
     const spec = JSON.parse(text) as {
@@ -56,6 +81,7 @@ export function streamRead(
     if (source?.kind !== "stream") return null;
     const target = source.url ?? source.path ?? source.port;
     return {
+      transport: typeof source.transport === "string" ? source.transport : "",
       target:
         typeof target === "string" || typeof target === "number"
           ? String(target)

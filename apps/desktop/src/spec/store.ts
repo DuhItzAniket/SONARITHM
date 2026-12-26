@@ -28,6 +28,8 @@ export interface SpecSnapshot {
   readonly text: string | null;
   /** Counts every change of the session's spec, whatever made it (editor, inspector, undo). */
   readonly revision: number;
+  /** Counts the changes made with {@link SpecStore.patch}: the Inspector's and the mode's. */
+  readonly patches: number;
   /**
    * The text the spec editor's own Apply set last, a new object each time: the editor's
    * new base, never a change made outside it. `null` before its first Apply.
@@ -102,6 +104,7 @@ export type HistoryOutcome =
 const EMPTY: SpecSnapshot = {
   text: null,
   revision: 0,
+  patches: 0,
   applied: null,
   session: 0,
   checked: null,
@@ -336,6 +339,7 @@ export class SpecStore {
     });
     this.validation += 1;
     this.setText(reply.text, {
+      patches: this.state.patches + 1,
       checked: {
         text: reply.text,
         diagnostics: reply.diagnostics,
@@ -408,7 +412,10 @@ export class SpecStore {
   private setText(
     text: string | null,
     more: Partial<
-      Pick<SpecSnapshot, "applied" | "session" | "checked" | "checking">
+      Pick<
+        SpecSnapshot,
+        "applied" | "session" | "checked" | "checking" | "patches"
+      >
     > = {},
   ): void {
     // Only a new text is a change: the revision counts changes of the spec, and the editor

@@ -4,6 +4,7 @@
 import type { ProjectDatasetInfo } from "@sonarithm/ipc";
 
 import { useLocalizer } from "../i18n.ts";
+import { streamName, streamRead } from "../streams/model.ts";
 import { dataChoice, newData } from "./data.ts";
 import { DataChoiceDialog } from "./DataChoice.tsx";
 import type { FlowSnapshot, ProjectFlow } from "./flow.ts";
@@ -45,8 +46,12 @@ export function ProjectPrompts({
   const name = projectName(t, project);
   const all = project?.datasets ?? [];
   const added = newData(project, saved);
-  const choose = (datasets: readonly ProjectDatasetInfo[]) =>
-    dataChoice(t, data.labels, datasets, data.unused);
+  const played = streamRead(data.specText);
+  const stream = played === null ? null : streamName(t, played);
+  const choose = (
+    datasets: readonly ProjectDatasetInfo[],
+    received: string | null = null,
+  ) => dataChoice(t, data.labels, datasets, data.unused, received);
   const leaveOut = (unused: readonly ProjectDatasetInfo[]) => (
     <>
       <UnusedData
@@ -67,6 +72,7 @@ export function ProjectPrompts({
       <UnsavedDialog
         prompt={prompt?.kind === "unsaved" ? prompt : null}
         name={name}
+        stream={stream}
         onAnswer={(answer) => {
           flow.answerUnsaved(answer);
         }}
@@ -78,7 +84,7 @@ export function ProjectPrompts({
             : null
         }
         suggested={name}
-        choice={choose(all)}
+        choice={choose(all, stream)}
         startsEmbedded={project?.embedsData ?? true}
         onAnswer={(request) => {
           flow.answerSaveAs(request);

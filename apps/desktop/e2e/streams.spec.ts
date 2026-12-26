@@ -31,6 +31,14 @@ async function openConnect(page: Page): Promise<void> {
   ).toBeVisible();
 }
 
+/** After a connection the new stream's "Listen live" has the focus. */
+const expectReady = (page: Page, name: string) =>
+  expect(
+    page
+      .getByRole("group", { name, exact: true })
+      .getByRole("button", { name: "Listen live" }),
+  ).toBeFocused();
+
 /** Fills the address and continues to the consent prompt. */
 async function describe(page: Page, address: string): Promise<void> {
   const dialog = page.getByRole("dialog", { name: "Connect to a live stream" });
@@ -112,6 +120,7 @@ test("t_14_pause_hide_and_stop_a_live_stream_by_keyboard", async ({ page }) => {
   await expect(consent.getByRole("button", { name: "Connect" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect.poll(() => commands(page)).toContain("stream_connect");
+  await expectReady(page, "ws://localhost:8080");
   // The Streams tab of the status region.
   const tab = page.getByRole("tab", { name: "Streams" });
   await tab.focus();
@@ -162,6 +171,7 @@ async function connect(page: Page, address: string): Promise<void> {
   await expect(consent.getByRole("button", { name: "Connect" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(consent).toBeHidden();
+  await expectReady(page, address);
 }
 
 async function streamsTab(page: Page): Promise<void> {
@@ -223,4 +233,34 @@ test("b06_t06_connect_pressed_twice_sends_the_token_once", async ({ page }) => {
       .getByRole("dialog", { name: "Connect to a live stream" })
       .getByRole("textbox", { name: "Address" }),
   ).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("b06_t06_the_closing_prompt_gives_the_focus_to_no_other_control", async ({
+  page,
+}) => {
+  await openConnect(page);
+  await describe(page, "ws://localhost:8080");
+  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.evaluate(() => {
+    const names: string[] = [];
+    Reflect.set(window, "__FOCUSED__", names);
+    document.addEventListener("focusin", (event) => {
+      const target = event.target as HTMLElement;
+      if (target.closest('[role="dialog"]') !== null) {
+        names.push(target.textContent);
+      }
+    });
+  });
+  await page.keyboard.press("Enter");
+  await expect(
+    page
+      .getByRole("group", { name: "ws://localhost:8080" })
+      .getByRole("button", { name: "Listen live" }),
+  ).toBeFocused();
+  // The dialog's first form came back for a moment, and a screen reader read it.
+  expect(
+    await page.evaluate(() => Reflect.get(window, "__FOCUSED__") as string[]),
+  ).toEqual([]);
 });

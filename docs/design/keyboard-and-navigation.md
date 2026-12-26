@@ -436,6 +436,12 @@ While listening: **Play** and **Pause** act on the live sound, before its first 
 
 **The old sound comes back.** When listening ends and the spec is no longer a stream's, or when Undo then takes the stream's spec away, the spec is compiled once, so Play works. Undo while the stream is still heard adds "The live sound goes on until you stop listening."
 
+**Changes to the spec** are not heard while listening. The first one in the Inspector or of the mode says so, once for each time of listening: "You will hear changes to the sound when you stop listening and start again." Apply in the Spec tab says the same of itself.
+
+**Silence and a lost connection** do not end the listening. The stream's status says "No new data." or "Lost, trying again", and the app core announces both.
+
+**Opening a project that plays a stream** never connects (ADR-0012). It says what to do, in one message with "live opened.": "It plays the live stream ws://localhost:8080. To hear it, use "Connect to a live stream…" in the command palette." A file is saved by its name alone, so its message asks for the full path again. A stream that is still connected is named with "Listen live" instead. Play's description says that the project plays a live stream. Save as and the unsaved-changes question say: "Data from the live stream … is not saved, only where it comes from."
+
 **With several streams,** `stream.listen` ends the one that is heard, else it goes to the Streams tab; `stream.setUp` asks which. With none, both open the connect dialog.
 
 ## 6. Where am I
