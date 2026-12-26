@@ -833,8 +833,10 @@ mod tests {
             })
             .unwrap();
         let (cues, tracks) = insights(&window);
+        // One cue in each round of 40 rows. The follower starts at the end the file has when
+        // it opens it, so the first round may be cut and row 0 need not be day 0.
         assert!(
-            !cues.is_empty() && cues.iter().all(|row| row % 40 == 20),
+            !cues.is_empty() && cues.iter().all(|row| row % 40 == cues[0] % 40),
             "{cues:?}"
         );
         assert!(tracks.iter().all(|track| *track == "rain"), "{tracks:?}");
