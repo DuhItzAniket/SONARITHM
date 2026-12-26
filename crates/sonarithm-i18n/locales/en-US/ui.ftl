@@ -43,6 +43,32 @@ ui-go-to-time-note = Seconds, or minutes and seconds such as 1:15, from { $from 
 ui-go-to-time-invalid = Type seconds, or minutes and seconds such as 1:15.
 ui-go-to-time-outside = Choose a time from { $from } to { $to } seconds.
 ui-go-to-time-action = Go
+# The playback speed (FR-050): the button, its menu's items and what is said after a change.
+# The button does not start with "Play", which is another button (WCAG 2.5.3).
+# $speed is how many times as fast as compiled, 0.25 to 4; 1 is the Score as it is.
+ui-speed =
+    { $speed ->
+        [1] Speed: normal
+       *[other] Speed: { $speed } times
+    }
+ui-speed-option =
+    { $speed ->
+        [1] Normal
+       *[other] { $speed } times
+    }
+ui-speed-is =
+    { $speed ->
+        [1] Playback speed normal
+       *[other] Playback speed { $speed } times normal
+    }
+# The heading over the menu's items.
+ui-speed-pitch = Pitch stays the same, except for audified data
+# Faster or Slower at the last step.
+ui-speed-fastest = Playback speed { $speed } times normal, the fastest
+ui-speed-slowest = Playback speed { $speed } times normal, the slowest
+# Why the speed is unavailable: shown beside the button, and said when it is pressed.
+ui-speed-live = The playback speed cannot be changed while a live stream is heard.
+ui-speed-failed = The playback speed could not be changed.
 # Said once after each seek.
 ui-transport-at = At { $seconds } seconds
 # A control's name with its shortcut, for tooltips; $name is the name, $key the binding.
@@ -400,6 +426,9 @@ command-transport-loop = Loop on or off
 command-transport-back = Back 5 seconds
 command-transport-forward = Forward 5 seconds
 command-transport-go-to-time = Go to a time…
+command-transport-faster = Play faster
+command-transport-slower = Play slower
+command-transport-normal-speed = Play at normal speed
 command-transport-stop-all = Stop all audio
 command-view-next-region = Next region
 command-view-prev-region = Previous region

@@ -10,3 +10,4 @@
 ## What was done
 
 - **Two more compiles wait for live sound.** The one after Relink and the one after saving a project with a SoundFont went straight to the app core, which ends live sound. They now go through `src/spec/recompile.ts`, with words of their own, since no correction was made.
+- **Playback speed (FR-050).** A menu in the transport toolbar, `transport.faster`, `transport.slower` and `transport.normalSpeed`. `MenuButton` in `@sonarithm/ui` can now set one value and can be unavailable with a reason.

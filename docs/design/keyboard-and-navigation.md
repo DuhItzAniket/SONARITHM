@@ -164,7 +164,8 @@ Splitters follow the APG window-splitter pattern: arrows resize in 8 px steps, E
 | `transport.playPause` | Play or pause from the cursor (plays the selection if one exists) | Chart explorer, Table | Space |
 | `transport.playScope` | Play the current series (or selection) from its start: the overview (A11Y-09) | Chart explorer | Shift+Space |
 | `transport.stop` | Stop | Chart explorer | Escape (see precedence below) |
-| `transport.faster` / `slower` | Rate up / down one step | Chart explorer | Shift+Up / Shift+Down |
+| `transport.faster` / `slower` | Playback speed up / down one step (as built below) | Chart explorer, toolbar menu, palette | Shift+Up / Shift+Down |
+| `transport.normalSpeed` | Playback speed back to normal | Toolbar menu, palette | (unbound) |
 | `transport.legend` | Play the auditory legend: axes, ranges, units, polarity (SDR-18) | Chart explorer | L |
 | `transport.loop` | Loop on or off | Toolbar, menu, palette | (unbound) |
 | `stream.connect` | Connect to a live stream: the source, then the consent prompt, before anything opens (ADR-0012; B06-T06) | Palette | (unbound) |
@@ -174,7 +175,9 @@ Splitters follow the APG window-splitter pattern: arrows resize in 8 px steps, E
 
 Escape precedence in the explorer: close an open overlay → stop playback → clear the selection → nothing. Because some screen-reader configurations may consume Escape to leave focus mode [CHECK in A02], stopping never depends on Escape alone: Ctrl+Period (Cmd+Period) and the toolbar Stop button always work.
 
-Rate steps (proposal): 1, 1.5, 2, 3, 4, 6, 8, 12, 16 points/s. The default is 3 points/s, inside the 2–4 points/s overview guidance (SDR-19). Moving above 8 points/s announces the rate with the guidance ("12 points per second, above the 8 points per second guidance").
+**Playback speed, as built (FR-050).** The transport toolbar's Speed menu offers 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3 and 4 times normal, within the 0.25 to 4 that the app core accepts; the steps are a proposal, and 1 is the default. Faster and Slower move one step, count from a step that is not answered yet, and say so at the ends. A change is said once, politely, from the app core's reply ("Playback speed 1.5 times normal"). The speed lasts for the session, also when another Score is loaded, and is not saved. **Pitch:** a speed changes when tones, glides and earcons sound, never their pitch; audified data is read faster or slower as a recording is, so its pitch changes with the speed ([06 §5](../architecture/06-audio-engine.md)). The menu says both. While a live stream is heard the speed cannot be changed: the button stays in the Tab order, its description says why, and a press or a command says it too.
+
+The steps below are for the rate in points per second, which belongs to the spec's pace and has no command yet. Rate steps (proposal): 1, 1.5, 2, 3, 4, 6, 8, 12, 16 points/s. The default is 3 points/s, inside the 2–4 points/s overview guidance (SDR-19). Moving above 8 points/s announces the rate with the guidance ("12 points per second, above the 8 points per second guidance").
 
 ### 5.4 Chart explorer
 

@@ -9,6 +9,7 @@ import type { Announcer } from "../announcer/announcer.ts";
 import { useCommand } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import type { TransportIntent } from "./machine.ts";
+import { SpeedMenu } from "./SpeedMenu.tsx";
 import { SEEK_STEP_S, seekRange } from "./seek.ts";
 import { TimeDialog } from "./TimeDialog.tsx";
 import styles from "./transport.module.css";
@@ -69,6 +70,7 @@ export function TransportBar({
   const looping = state?.loopRange !== null && state?.loopRange !== undefined;
   const [timeOpen, setTimeOpen] = useState(false);
   const why = useId();
+  const whySpeed = useId();
   const playPause = () => {
     if (loaded) {
       intend(playPauseIntent(status));
@@ -173,6 +175,11 @@ export function TransportBar({
         >
           {t.format("ui-go-to-time")}
         </Button>
+        <SpeedMenu
+          transport={transport}
+          whyId={whySpeed}
+          {...(announcer === undefined ? {} : { announcer })}
+        />
         <TimeDialog
           range={state === null ? { min: 0, max: 0 } : seekRange(state)}
           isOpen={timeOpen}
@@ -183,6 +190,11 @@ export function TransportBar({
       {nothing !== null && (
         <p id={why} className={styles.why}>
           {nothing}
+        </p>
+      )}
+      {state?.live === true && (
+        <p id={whySpeed} className={styles.why}>
+          {t.format("ui-speed-live")}
         </p>
       )}
     </div>

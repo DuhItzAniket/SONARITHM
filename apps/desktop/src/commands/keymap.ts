@@ -245,6 +245,25 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     keys: [],
   },
   {
+    // Keyboard §5.3 (FR-050): the playback speed, one step at a time.
+    id: "transport.faster",
+    name: "command-transport-faster",
+    scope: "explorer",
+    keys: ["Shift+ArrowUp"],
+  },
+  {
+    id: "transport.slower",
+    name: "command-transport-slower",
+    scope: "explorer",
+    keys: ["Shift+ArrowDown"],
+  },
+  {
+    id: "transport.normalSpeed",
+    name: "command-transport-normal-speed",
+    scope: "global",
+    keys: [],
+  },
+  {
     id: "transport.stopAll",
     name: "command-transport-stop-all",
     scope: "global",
