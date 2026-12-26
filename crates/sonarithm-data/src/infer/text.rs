@@ -178,6 +178,32 @@ pub(crate) fn storage_of<'a>(
     stats.choose().0
 }
 
+/// One value on its own, for a stream, which cannot see the whole column.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Scalar {
+    /// Blank, or written as missing, not a number or a spreadsheet error.
+    Missing,
+    /// A finite number, without its currency symbol or percent sign.
+    Number(f64),
+    /// `true` or `false`.
+    Boolean(bool),
+    /// Anything else: text, a date, an infinite number.
+    Other,
+}
+
+/// Reads one value by the rules of a typed column.
+pub(crate) fn scalar(value: &str, options: &TextOptions) -> Scalar {
+    match classify(value, options) {
+        Cell::Null | Cell::NaN | Cell::Error => Scalar::Missing,
+        Cell::Bool(boolean) => Scalar::Boolean(boolean),
+        // i64 → f64 rounds to nearest above 2^53, as every reader does.
+        #[expect(clippy::cast_precision_loss, reason = "documented rounding")]
+        Cell::Int(int, _) => Scalar::Number(int as f64),
+        Cell::Float(float, _) if float.is_finite() => Scalar::Number(float),
+        _ => Scalar::Other,
+    }
+}
+
 /// Classifies a header candidate: whether the value would parse as `storage`.
 pub(crate) fn fits(value: &str, storage: Storage, options: &TextOptions) -> bool {
     let cell = classify(value, options);

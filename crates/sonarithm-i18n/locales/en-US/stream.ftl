@@ -13,6 +13,8 @@ stream-disconnected = { $stream } disconnected, reconnecting
 stream-error = { $stream } error: { $detail }
 stream-alarm = Alarm: { $stream }, { $detail }
 stream-event = { $stream }: { $detail }
+# The $detail of stream-error when a followed file now has other columns, said once.
+stream-columns-changed = the file's columns have changed. Connect to it again to use the new ones.
 
 ## A summary of several events of one kind within $seconds seconds. $kind selects the
 ## kind: threshold, anomaly, connected, disconnected, error or alarm.

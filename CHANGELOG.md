@@ -97,6 +97,9 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 - When "Choose what to hear" cannot make a sound, it stays open, says why in words and leaves the project as it was. Before, it closed and an error code was all there was.
 - A settings file that SONARITHM cannot use is no longer lost: it is kept as `settings.damaged.json` in the settings folder before the last good copy or the default settings replace it. A file that another program has locked is left alone.
 - With a settings file from a newer version of SONARITHM, or one that cannot be saved, you can again turn speech, sonification, braille and the highlight on and off and change every other setting. The changes last until SONARITHM closes, and the newer file is never written to. The desktop app does not show the notice that says so yet.
+- Following a CSV file now keeps its column names, order and text columns, read by the same rules as when you open it. The start of the file is read to find them; only new lines become data. Before, columns were called `v0`, `v1`, and any line with text, such as a date, was dropped.
+- Live data from a file or a serial port no longer gives wrong values: an empty cell stays in its own column, and a line that was half written when following started is read whole (F-253).
+- A followed file that is truncated or replaced is read on from its new start, and you are told once if its columns have changed. Lines that cannot be read are counted in the Streams tab.
 - Rust API: in a Monitoring Score of a live stream, a configured alarm now sounds on a glide or an audification too. Before, only a series of notes sounded one (F-265).
 - The play key, Ctrl+Shift+Space (Cmd+Shift+Space on macOS), now plays and pauses while a button has the focus. Before, the button took it and nothing happened.
 - Hiding a live stream's notices now keeps them in the announcement log, as documented. Before, they were lost.

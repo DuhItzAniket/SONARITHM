@@ -8,8 +8,12 @@
 //! rows (012), renamed columns (013), replaced bytes (014) and skipped preamble lines
 //! (015).
 
+mod lines;
+
 use std::borrow::Cow;
 use std::sync::Arc;
+
+pub use lines::{CsvKind, CsvLayout, CsvLine, CsvValue};
 
 use arrow_schema::Schema;
 use encoding_rs::Encoding;
@@ -326,13 +330,12 @@ struct Ragged {
     first: Option<u64>,
 }
 
-/// Decodes the input to UTF-8: a byte-order mark wins, then the declared label, then valid
-/// UTF-8, then a statistical guess (chardetng).
-fn decode<'a>(
+/// The input's encoding and the bytes after a byte-order mark: the mark wins, then the
+/// declared label, then valid UTF-8, then a statistical guess (chardetng).
+fn encoding_of<'a>(
     bytes: &'a [u8],
     label: Option<&str>,
-) -> Result<(Cow<'a, str>, Vec<Diagnostic>), DataError> {
-    let mut notes = Vec::new();
+) -> Result<(&'static Encoding, &'a [u8]), DataError> {
     let declared = match label {
         Some(label) => Some(Encoding::for_label(label.as_bytes()).ok_or(
             DataError::InvalidOption {
@@ -342,13 +345,11 @@ fn decode<'a>(
         )?),
         None => None,
     };
-    let (encoding, body) = match (Encoding::for_bom(bytes), declared) {
+    Ok(match (Encoding::for_bom(bytes), declared) {
         (Some((encoding, bom)), _) => (encoding, bytes.get(bom..).unwrap_or_default()),
         (None, Some(encoding)) => (encoding, bytes),
+        (None, None) if std::str::from_utf8(bytes).is_ok() => (encoding_rs::UTF_8, bytes),
         (None, None) => {
-            if let Ok(text) = std::str::from_utf8(bytes) {
-                return Ok((Cow::Borrowed(text), notes));
-            }
             let mut detector =
                 chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Deny);
             detector.feed(
@@ -357,7 +358,16 @@ fn decode<'a>(
             );
             (detector.guess(None, chardetng::Utf8Detection::Allow), bytes)
         }
-    };
+    })
+}
+
+/// Decodes the input to UTF-8 from its encoding ([`encoding_of`]).
+fn decode<'a>(
+    bytes: &'a [u8],
+    label: Option<&str>,
+) -> Result<(Cow<'a, str>, Vec<Diagnostic>), DataError> {
+    let mut notes = Vec::new();
+    let (encoding, body) = encoding_of(bytes, label)?;
     if encoding == encoding_rs::UTF_8
         && let Ok(text) = std::str::from_utf8(body)
     {

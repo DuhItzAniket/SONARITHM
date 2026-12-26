@@ -305,3 +305,32 @@ fn a11y_16_pause_and_hide_are_set_together() {
     assert_ne!(connection, "paused");
     assert_eq!(notices, "active");
 }
+
+/// A followed file that starts anew with other columns is told once, as an error, so it is
+/// never dropped. What the file held before following started reaches no event at all.
+#[test]
+fn a_followed_files_new_columns_are_said_once_and_its_old_rows_never() {
+    let mut h = Harness::new("stream-columns");
+    let file = h.dir.path().join("sensor.csv");
+    std::fs::write(&file, "t,station,temp\n1,oldstation,20\n").unwrap();
+    h.follow(&file);
+    let start = Instant::now();
+    while h.ok(&json!({ "command": "stream_list" }))["streams"][0]["connection"] != "connected"
+        && start.elapsed() < Duration::from_secs(5)
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let said = |info: &AnnouncementInfo| info.speech.contains("columns have changed");
+    std::fs::write(&file, "t,humidity\n2,55\n").unwrap();
+    let info = h.announcement(said).expect("the change is said");
+    assert!(info.speech.starts_with("sensor.csv"), "{}", info.speech);
+    std::fs::write(&file, "t,pressure\n3,1013\n4,1014\n").unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    let events = h.sink.events();
+    let times = events
+        .iter()
+        .filter(|event| matches!(event, Event::Announcement(info) if said(info)))
+        .count();
+    assert_eq!(times, 1);
+    assert!(!format!("{events:?}").contains("oldstation"));
+}
