@@ -147,6 +147,9 @@ function sampleArgs(style: string): MessageArgs {
     // Choose what to hear: whether it replaces a spec.
     replaces: "yes",
     restored: "yes",
+    // Notices about the settings: the command names come from the catalogue.
+    kept: "yes",
+    commands: "32",
   };
 }
 

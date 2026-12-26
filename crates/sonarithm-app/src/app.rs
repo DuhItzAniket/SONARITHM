@@ -24,7 +24,7 @@ use crate::ipc::{
     ChannelLimitsInfo, CompileReport, ConceptInfo, Counts, DatasetSummary, DefaultInfo,
     DeviceSummary, DiagnosticInfo, Event, ExportRequest, ExportResult, FieldSummary, HistoryState,
     IpcError, JobKind, PROTOCOL_VERSION, PlaybackStatus, ProjectSummary, Reply, Request, ScoreInfo,
-    SpecEffective, SpecPatchResult, SpecState, TrackInfo,
+    SettingsNotice, SettingsNoticeInfo, SpecEffective, SpecPatchResult, SpecState, TrackInfo,
 };
 use crate::jobs::{Failure, JobQueue, Output, Work};
 use crate::settings::{Settings, SettingsStore};
@@ -179,6 +179,11 @@ pub struct App {
     sink: Arc<dyn EventSink>,
     store: SettingsStore,
     settings: Settings,
+    /// Notices about the settings until the UI asks for them, since those of the start come
+    /// before any page listens; `None` once it has, when they go out as events.
+    held_notices: Option<Vec<SettingsNoticeInfo>>,
+    /// The user has been told that changes to the settings last only for this session.
+    told_unsaved: bool,
     datasets: BTreeMap<u64, Open>,
     next_dataset: u64,
     /// Chart images open for calibration (C02-T10).
@@ -220,7 +225,7 @@ impl std::fmt::Debug for App {
 impl App {
     /// Starts the app core: reads (and if needed migrates) the settings and starts the
     /// control and job threads. No audio device opens until the first play (09 §7).
-    /// Settings notices go to `sink` as [`Event::SettingsNotice`].
+    /// Notices about the settings wait for [`Request::SettingsNotices`].
     ///
     /// # Errors
     ///
@@ -238,10 +243,8 @@ impl App {
         let autosaves = crate::autosave::Autosaver::spawn(data_dir.join("autosave"), autosave_gap)?;
         let mut store = SettingsStore::new(config_dir.clone());
         let loaded = store.load();
-        for error in loaded.notices {
-            sink.emit(Event::SettingsNotice { error });
-        }
         let settings = loaded.settings;
+        let told_unsaved = loaded.notices.iter().any(|n| n.notice.unsaved());
         // The toggles' choices, saved in the settings, are the explicit-UI-action layer.
         let session_prefs = crate::profile::choices_layer(&settings.choices);
         let transport = Transport::spawn(audio, output(&settings), Arc::clone(&sink), speaker)?;
@@ -263,6 +266,8 @@ impl App {
             sink,
             store,
             settings,
+            held_notices: Some(loaded.notices),
+            told_unsaved,
             datasets: BTreeMap::new(),
             next_dataset: 1,
             raster: raster::Sessions::default(),
@@ -360,6 +365,7 @@ impl App {
             Request::HistoryRedo => self.edit(|app| Ok(app.step(false))),
             Request::SettingsGet => Ok(Reply::Settings(self.settings.clone())),
             Request::SettingsSet { settings } => self.settings_set(settings),
+            Request::SettingsNotices => Ok(self.settings_notices()),
             Request::DevicesList => self.devices(),
             Request::DeviceSelect { id } => self.device_select(id),
             Request::AnnounceRepeat => self.announce_repeat(),
@@ -1213,9 +1219,52 @@ impl App {
         })
     }
 
-    fn settings_set(&mut self, settings: Settings) -> Result<Reply, IpcError> {
-        self.store.save(&settings)?;
+    /// The notices held so far. From here on each one is an event.
+    fn settings_notices(&mut self) -> Reply {
+        Reply::SettingsNotices {
+            notices: self.held_notices.take().unwrap_or_default(),
+        }
+    }
+
+    /// Tells the UI about the settings: at once when it has asked for the notices before,
+    /// otherwise when it asks. Commands run one at a time, so none is lost or sent twice.
+    fn notice(&mut self, info: SettingsNoticeInfo) {
+        if let Some(held) = &mut self.held_notices {
+            held.push(info);
+        } else {
+            let SettingsNoticeInfo { error, notice } = info;
+            self.sink.emit(Event::SettingsNotice { error, notice });
+        }
+    }
+
+    /// Puts `settings` into effect and saves them; every change of the settings goes
+    /// through here. Settings that cannot be saved still apply until the app closes:
+    /// someone who turns speech off must not hear it go on because of a file (F-286). That
+    /// is said once, not at every change, and again only after a save has worked.
+    ///
+    /// # Errors
+    ///
+    /// `SNR-APP-013` or `SNR-APP-091` for a value that cannot be used; nothing changes.
+    fn change_settings(&mut self, settings: Settings) -> Result<(), IpcError> {
+        settings.validate()?;
+        match self.store.save(&settings) {
+            Ok(()) => self.told_unsaved = false,
+            Err(error) => {
+                if !self.told_unsaved {
+                    self.told_unsaved = true;
+                    self.notice(SettingsNoticeInfo {
+                        error,
+                        notice: SettingsNotice::NotSaved,
+                    });
+                }
+            }
+        }
         self.settings = settings;
+        Ok(())
+    }
+
+    fn settings_set(&mut self, settings: Settings) -> Result<Reply, IpcError> {
+        self.change_settings(settings)?;
         self.session_prefs = crate::profile::choices_layer(&self.settings.choices);
         self.transport.configure(self.output_config())?;
         // The braille line follows its mode, cell count and modality at once (B03-T10).
@@ -1254,8 +1303,7 @@ impl App {
         }
         let mut settings = self.settings.clone();
         settings.audio.device = id;
-        self.store.save(&settings)?;
-        self.settings = settings;
+        self.change_settings(settings)?;
         self.transport
             .configure(self.output_config())
             .map(Reply::Transport)

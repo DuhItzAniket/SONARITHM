@@ -118,6 +118,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-26 | No protocol change: filters will also take out the excluded series' markers and insight cues ("Filters and playback"; [RFC-0009](../rfcs/0009-echometric-insights-in-the-score.md) §3, task C05-T14, implemented 2026-12-26). Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | No new field, command or event: an announcement is also `muted` when it repeats an alarm that is still on, or is a hidden stream's notice ("Modality toggles"; keyboard §9.1). Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | No protocol change: after `project_save_as`, `ProjectSummary.name` follows the new file when it was "Untitled" or the old file's name (RFC-0002 §15). Approved by the coordinator under the owner's delegation |
+| 2026-12-26 | `settings_notices` added, with the `settings_notices` reply, and `notice` in the `settings_notice` event ("Settings notices"; F-239, F-286, task B01-T08). A settings file that cannot be used is kept before it is replaced, and changes that cannot be saved apply for the session instead of failing. Approved by the coordinator under the owner's delegation, 2026-12-26; additive |
 
 #### Cursor
 
@@ -446,6 +447,31 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 **The window's title** is the page's `document.title`, which the host copies to the window. No command and no permission.
 
 **New, Open and Recover stop live playback**, as `live_stop` does. The transport had left the live session already, so no old Score could play, but its worker went on compiling the replaced project's data about once a second.
+
+#### Settings notices
+
+> Amended 2026-12-26, B01-T08 (F-239, F-286): approved by the coordinator under the owner's delegation, additive. `PROTOCOL_VERSION` stays 1 (§5).
+
+**Why.** When settings were lost, replaced by the defaults or partly refused, the app core said so in an event that nothing read. The notices of the start were sent before any page listened, so a reader alone would have missed them.
+
+* **`settings_notices`** replies `settings_notices { notices: [{ error, notice }] }`: the notices held so far, oldest first. It takes them, so a second call gets an empty list.
+* **Until the first `settings_notices`, the app core holds every notice and sends no event.** After it, each notice is a `settings_notice { error, notice }` event on the `app` channel. The UI subscribes first and then sends the command. Commands run one at a time, so each notice comes exactly once.
+* The notices are not in the reply to `settings_get`: the host sends that command itself before the page exists, several parts of the UI send it, and the UI sends the reply back in `settings_set`, which refuses unknown fields.
+* `error` has the code and a message in English, for a log. `notice` says what happened, and the UI chooses its sentence in `ui.ftl` by its `kind`:
+
+| `kind` | Fields | What happened | Code |
+|---|---|---|---|
+| `restored` | `kept`, `keptAs` | The settings file was damaged or had values this version cannot use; the last good copy is in use | `SNR-APP-011` |
+| `reset` | `kept`, `keptAs` | The same, with no good copy; the defaults are in use | `SNR-APP-011` |
+| `newer` | none | The file is from a newer version; the defaults are in use and the file is never written to | `SNR-APP-012` |
+| `unreadable` | none | The file could not be read, such as one another program has locked; the defaults are in use for this session and the file is left alone | `SNR-APP-011` |
+| `keys_refused` | `source` (`settings` or `profile`), `commands` | These commands lost their own keys, which are reserved | `SNR-APP-091` |
+| `project_keys` | none | A project's profile sets keys, which are never applied | `SNR-APP-092` |
+| `not_saved` | none | The settings could not be written | `SNR-APP-010` |
+
+**The kept copy.** A settings file that cannot be used is copied before anything replaces it: to `settings.damaged.json` in the same folder, then `settings.damaged-2.json` up to `-5`. Each copy is written in full and read back before it gets its name. The same bytes are kept once, and with five copies a new one replaces the last, so the first survives. `keptAs` is the copy's file name, never its folder (§7), or `null` when `kept` is `false`; then the file has not been replaced, and each save tries the copy again first. A file that cannot be read is tried again for up to 450 ms.
+
+**Changes that cannot be saved apply for the session.** `settings_set`, `device_select`, `modality_toggle`, `choices_reset`, `profile_activate` and `profile_flip_polarity` used to fail when the settings file could not be written, so with a newer file on disk nobody could turn speech off. They now take effect until the app closes, and refuse only values that cannot be used. That changes will not last is said once: by `restored` or `reset` with `kept: false`, `newer` or `unreadable` at the start, or else by `not_saved` at the first change that could not be saved. It is said again only after a save has worked in between.
 
 #### Meter frames
 

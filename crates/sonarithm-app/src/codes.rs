@@ -108,8 +108,8 @@ pub const SETTINGS_WRITE: CodeInfo = CodeInfo {
     code: "SNR-APP-010",
     severity: Severity::Error,
     summary: "Settings could not be saved",
-    help: "Check that the settings folder is writable and the disk is not full. The previous \
-           settings stay in place.",
+    help: "Check that the settings folder is writable and the disk is not full. The file \
+           stays as it was.",
     rules: &[],
     status: CodeStatus::Active,
 };
@@ -119,8 +119,9 @@ pub const SETTINGS_RECOVERED: CodeInfo = CodeInfo {
     code: "SNR-APP-011",
     severity: Severity::Warning,
     summary: "Settings were recovered",
-    help: "The settings file could not be read, so the last good copy or the defaults are in \
-           use. Saving settings writes a new file.",
+    help: "The settings file could not be used, so the last good copy or the default settings \
+           are in use. A damaged file is kept beside it as settings.damaged.json before it is \
+           replaced; a file that could not be read is left as it is.",
     rules: &[],
     status: CodeStatus::Active,
 };

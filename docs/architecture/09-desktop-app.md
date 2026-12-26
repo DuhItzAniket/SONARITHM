@@ -77,6 +77,7 @@ Tauri offers three primitives with very different performance ([notes/05 §1](..
 | `export_render(options)` | Job id; progress over a channel; `ExportResult` | B05 |
 | `project_open / save / save_as / recent` | `ProjectSummary` | B05 |
 | `settings_get / set`, `profile_get / set / import / export` | Settings and profile | B02, B03 |
+| `settings_notices` | The notices about the settings held since the start: a damaged, newer or unreadable file, or refused keys ([ADR-0017 "Settings notices"](../decisions/0017-ipc-protocol-v1.md#settings-notices)) | B01 |
 | `stream_connect / disconnect / pause` | Stream status | B06 |
 | `devices_list / device_select` | `DeviceInfo[]` | B01 |
 | `function_check / function_open / audify_calculate` | Canonical form and diagnostics; the function as a dataset with its critical points; the SDR-31 calculator ([ADR-0017 "Functions"](../decisions/0017-ipc-protocol-v1.md#functions)) | C03 |

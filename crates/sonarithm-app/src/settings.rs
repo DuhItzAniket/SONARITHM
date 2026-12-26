@@ -11,10 +11,16 @@
 //!
 //! Reading migrates older versions step by step to [`SETTINGS_VERSION`]. A file from a
 //! newer version is never overwritten: the defaults are used and the notice says why.
+//!
+//! Nor is a file this version cannot use ever lost (F-286). It is copied to
+//! `settings.damaged.json` before anything replaces it, and stays where it is while that
+//! copy fails. A file that cannot be read at all, such as one another program has locked,
+//! is not damaged: it is left alone and the defaults are used for the session.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -23,7 +29,7 @@ use ts_rs::TS;
 use sonarithm_speech::WordsPerMinute;
 
 use crate::codes;
-use crate::ipc::IpcError;
+use crate::ipc::{IpcError, KeySource, SettingsNotice, SettingsNoticeInfo};
 pub use crate::speech::SpeechRoute;
 
 /// The current settings format version.
@@ -32,6 +38,15 @@ pub const SETTINGS_VERSION: u32 = 1;
 /// The settings file's name.
 pub const FILE: &str = "settings.json";
 const BACKUP: &str = "settings.json.bak";
+
+/// How many copies of settings files that could not be used are kept. With all of them
+/// taken, a new one replaces the last, so the first always survives.
+const KEPT_COPIES: u32 = 5;
+
+/// A file another program holds for a moment, such as a virus scanner, is tried this often,
+/// this far apart: at most 450 ms of waiting in all.
+const READ_ATTEMPTS: u32 = 10;
+const READ_PAUSE: Duration = Duration::from_millis(50);
 
 /// The sonification volume range in dB (A11Y-15). 0 dB is the level the Score was
 /// mastered at; the volume only ever lowers it.
@@ -418,10 +433,11 @@ pub struct Consent {
 pub struct Loaded {
     /// The settings in effect.
     pub settings: Settings,
-    /// The version the file had before migration, if a file was read.
+    /// The version of the file that was read, before migration; `None` when no file could
+    /// be used.
     pub migrated_from: Option<u32>,
-    /// Notices for the UI: a recovery, or a newer file left alone.
-    pub notices: Vec<IpcError>,
+    /// Notices for the UI, such as a recovery or a newer file left alone.
+    pub notices: Vec<SettingsNoticeInfo>,
 }
 
 /// Where a write is interrupted, for fault-injection tests of crash safety.
@@ -438,9 +454,32 @@ pub enum Fault {
 #[derive(Debug)]
 pub struct SettingsStore {
     dir: PathBuf,
-    /// Set when the file on disk is from a newer version: never overwrite it.
-    read_only: bool,
+    /// Why nothing is written in this session, if so.
+    read_only: Option<ReadOnly>,
     fault: Option<Fault>,
+}
+
+/// A settings file that this session must not touch.
+#[derive(Clone, Copy, Debug)]
+enum ReadOnly {
+    /// It is from a newer version.
+    Newer,
+    /// It could not be read, so nobody knows what a write would destroy.
+    Unreadable,
+}
+
+impl ReadOnly {
+    fn error(self) -> IpcError {
+        match self {
+            Self::Newer => IpcError::new(
+                &codes::SETTINGS_NEWER,
+                "The settings file is from a newer version of SONARITHM, so it is not overwritten.",
+            ),
+            Self::Unreadable => {
+                write_error("the file could not be read at the start, so it is left as it is")
+            }
+        }
+    }
 }
 
 impl SettingsStore {
@@ -450,7 +489,7 @@ impl SettingsStore {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self {
             dir: dir.into(),
-            read_only: false,
+            read_only: None,
             fault: None,
         }
     }
@@ -467,126 +506,136 @@ impl SettingsStore {
         self.dir.join(FILE)
     }
 
-    /// Reads the settings: the file, else its backup, else the defaults. Older versions
-    /// are migrated (and written back in the current version).
+    /// Reads the settings: the file, else its last good copy, else the defaults. Older
+    /// versions are migrated (and written back in the current version). A file that cannot
+    /// be used is kept under another name and replaced, so its notice comes once.
     #[must_use]
     pub fn load(&mut self) -> Loaded {
-        let mut notices = Vec::new();
-        let main = read_value(&self.dir.join(FILE));
-        let (value, recovered) = match main {
-            Read::Missing => (None, false),
-            Read::Value(value) => (Some(value), false),
-            Read::Damaged => match read_value(&self.dir.join(BACKUP)) {
-                Read::Value(value) => (Some(value), true),
-                Read::Missing | Read::Damaged => (None, true),
-            },
+        self.read_only = None;
+        let mut loaded = Loaded {
+            settings: Settings::default(),
+            migrated_from: None,
+            notices: Vec::new(),
         };
-        let Some(value) = value else {
-            if recovered {
-                notices.push(IpcError::new(
-                    &codes::SETTINGS_RECOVERED,
-                    "The settings file is damaged and has no readable backup, so the defaults are in use.",
-                ));
+        let (found, damaged) = match read_settings(&self.path()) {
+            Read::Damaged(bytes) => (read_settings(&self.dir.join(BACKUP)), Some(bytes)),
+            found => (found, None),
+        };
+        let mut write = false;
+        let mut restored = false;
+        let mut refused = Vec::new();
+        match found {
+            Read::Unreadable => {
+                self.read_only = Some(ReadOnly::Unreadable);
+                loaded.notices.push(unreadable_notice());
+                return loaded;
             }
-            return Loaded {
-                settings: Settings::default(),
-                migrated_from: None,
-                notices,
-            };
-        };
-        let version = version_of(&value);
-        if version > SETTINGS_VERSION {
-            self.read_only = true;
-            notices.push(IpcError::new(
-                &codes::SETTINGS_NEWER,
-                format!(
-                    "The settings file has version {version}; this version of SONARITHM reads up to version {SETTINGS_VERSION}, so it uses its defaults."
-                ),
-            ));
-            return Loaded {
-                settings: Settings::default(),
-                migrated_from: Some(version),
-                notices,
-            };
+            Read::Newer(version) => {
+                self.read_only = Some(ReadOnly::Newer);
+                loaded.migrated_from = Some(version);
+                loaded.notices.push(newer_notice(version));
+                return loaded;
+            }
+            Read::Missing | Read::Damaged(_) => {}
+            Read::Usable(usable) => {
+                // A file that lost a reserved binding is written back, so it is said once.
+                write = usable.version < SETTINGS_VERSION || !usable.refused.is_empty();
+                restored = true;
+                refused = usable.refused;
+                loaded.migrated_from = Some(usable.version);
+                loaded.settings = usable.settings;
+            }
         }
-        let migrated = migrate(value, version);
-        let mut cleaned = false;
-        let settings = migrated
-            .and_then(|value| serde_json::from_value::<Settings>(value).ok())
-            .map(|mut settings| {
-                // Named by command, not by the chord the file holds (#513 review).
-                while let Some((command, _)) = crate::keymap::first_reserved(&settings.keymap) {
-                    notices.push(IpcError::new(
-                        &codes::KEYMAP_RESERVED,
-                        format!(
-                            "The settings file binds {command} to a reserved combination, so \
-                             that binding was left out. Set its keys in Preferences › Keyboard."
-                        ),
-                    ));
-                    let command = command.to_owned();
-                    settings.keymap.remove(&command);
-                    cleaned = true;
-                }
-                settings
-            })
-            .filter(|settings| settings.validate().is_ok());
-        let Some(settings) = settings else {
-            notices.push(IpcError::new(
-                &codes::SETTINGS_RECOVERED,
-                "The settings file has values this version cannot use, so the defaults are in use.",
-            ));
-            return Loaded {
-                settings: Settings::default(),
-                migrated_from: Some(version),
-                notices,
-            };
-        };
-        if recovered {
-            notices.push(IpcError::new(
-                &codes::SETTINGS_RECOVERED,
-                "The settings file is damaged, so the last good copy is in use.",
-            ));
+        if let Some(bytes) = damaged {
+            let kept = self.keep(&bytes).ok();
+            // Nothing replaces a file of which there is no copy.
+            write = kept.is_some();
+            loaded.notices.push(damaged_notice(restored, kept));
         }
-        // A file that lost a reserved binding is written back, so the notice is said once.
-        if (version < SETTINGS_VERSION || recovered || cleaned)
-            && let Err(error) = self.save(&settings)
-        {
-            notices.push(error);
+        if !refused.is_empty() {
+            loaded
+                .notices
+                .push(keys_notice(KeySource::Settings, refused));
         }
-        Loaded {
-            settings,
-            migrated_from: Some(version),
-            notices,
+        if write && let Err(error) = self.save(&loaded.settings) {
+            loaded.notices.push(SettingsNoticeInfo {
+                error,
+                notice: SettingsNotice::NotSaved,
+            });
         }
+        loaded
     }
 
-    /// Validates and writes `settings`, crash-safely.
+    /// Validates and writes `settings`, crash-safely. A file this version cannot use is
+    /// copied first ([`SettingsStore::load`]).
     ///
     /// # Errors
     ///
     /// `SNR-APP-013` for an invalid value, `SNR-APP-012` when the file on disk is from a
-    /// newer version, `SNR-APP-010` when the file cannot be written; the previous file stays.
+    /// newer version, `SNR-APP-010` when the file cannot be written, or cannot be read or
+    /// copied first; the previous file stays.
     pub fn save(&self, settings: &Settings) -> Result<(), IpcError> {
         settings.validate()?;
-        if self.read_only {
-            return Err(IpcError::new(
-                &codes::SETTINGS_NEWER,
-                "The settings file is from a newer version of SONARITHM, so it is not overwritten.",
-            ));
+        if let Some(why) = self.read_only {
+            return Err(why.error());
         }
         let mut text =
             serde_json::to_string_pretty(settings).map_err(|err| write_error(&err.to_string()))?;
         text.push('\n');
-        self.write_atomic(text.as_bytes())
+        // What is there now decides, not what was there at the start: another copy of the app
+        // or an editor may have written it since.
+        let good = match read_settings(&self.path()) {
+            Read::Missing => false,
+            Read::Usable(_) => true,
+            Read::Damaged(bytes) => {
+                self.keep(&bytes).map_err(|detail| {
+                    write_error(&format!(
+                        "the file there cannot be used and could not be copied ({detail})"
+                    ))
+                })?;
+                false
+            }
+            Read::Newer(_) => return Err(ReadOnly::Newer.error()),
+            Read::Unreadable => return Err(write_error("the file there cannot be read")),
+        };
+        self.write_atomic(text.as_bytes(), good)
     }
 
-    fn write_atomic(&self, bytes: &[u8]) -> Result<(), IpcError> {
+    /// Keeps `bytes`, a settings file that cannot be used, beside it, and returns the copy's
+    /// name. The copy is read back before it gets its name. The same bytes are kept once.
+    fn keep(&self, bytes: &[u8]) -> Result<String, String> {
+        let mut free = None;
+        for n in 1..=KEPT_COPIES {
+            let name = copy_name(n);
+            match read_bytes(&self.dir.join(&name)) {
+                Bytes::Found(old) if old == bytes => return Ok(name),
+                Bytes::Missing if free.is_none() => free = Some(name),
+                Bytes::Found(_) | Bytes::Missing | Bytes::Unreadable => {}
+            }
+        }
+        let name = free.unwrap_or_else(|| copy_name(KEPT_COPIES));
+        let target = self.dir.join(&name);
+        let temp = temp_path(&target);
+        let checked = || match std::fs::read(&temp) {
+            Ok(back) if back == bytes => Ok(()),
+            Ok(_) => Err("the copy is not the same as the file".to_owned()),
+            Err(err) => Err(err.to_string()),
+        };
+        write_atomically_with(&target, bytes, None, checked).inspect_err(|_| {
+            let _ = std::fs::remove_file(&temp);
+        })?;
+        Ok(name)
+    }
+
+    /// Writes the file; `good` says that the one there can be used, so it becomes the last
+    /// good copy.
+    fn write_atomic(&self, bytes: &[u8], good: bool) -> Result<(), IpcError> {
         let io = |err: std::io::Error| write_error(&err.to_string());
         std::fs::create_dir_all(&self.dir).map_err(io)?;
         let target = self.dir.join(FILE);
         let backup = || -> Result<(), String> {
             // Keep the last good copy; a damaged main file falls back to it.
-            if target.exists() && matches!(read_value(&target), Read::Value(_)) {
+            if good {
                 std::fs::copy(&target, self.dir.join(BACKUP)).map_err(|err| err.to_string())?;
             }
             Ok(())
@@ -704,30 +753,162 @@ fn sync_dir(dir: &Path) {
     let _ = dir;
 }
 
-enum Read {
-    Missing,
-    Damaged,
-    Value(Value),
+/// The name of the `n`th kept copy, from 1.
+fn copy_name(n: u32) -> String {
+    if n == 1 {
+        "settings.damaged.json".to_owned()
+    } else {
+        format!("settings.damaged-{n}.json")
+    }
 }
 
-fn read_value(path: &Path) -> Read {
-    match std::fs::read(path) {
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Read::Missing,
-        Err(_) => Read::Damaged,
-        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-            Ok(value @ Value::Object(_)) => Read::Value(value),
-            _ => Read::Damaged,
+/// The notice for a settings file that could not be used. `restored` says whether the last
+/// good copy took its place, and `kept` is the name its copy has, if there is one.
+fn damaged_notice(restored: bool, kept: Option<String>) -> SettingsNoticeInfo {
+    let used = if restored {
+        "The settings file is damaged, so the last good copy is in use."
+    } else {
+        "The settings file cannot be used, so the default settings are in use."
+    };
+    let message = match &kept {
+        Some(name) => format!("{used} The old file was kept as {name}."),
+        None => format!("{used} The old file could not be copied, so it was not replaced."),
+    };
+    SettingsNoticeInfo {
+        error: IpcError::new(&codes::SETTINGS_RECOVERED, message),
+        notice: if restored {
+            SettingsNotice::Restored {
+                kept: kept.is_some(),
+                kept_as: kept,
+            }
+        } else {
+            SettingsNotice::Reset {
+                kept: kept.is_some(),
+                kept_as: kept,
+            }
         },
     }
 }
 
+fn newer_notice(version: u32) -> SettingsNoticeInfo {
+    SettingsNoticeInfo {
+        error: IpcError::new(
+            &codes::SETTINGS_NEWER,
+            format!(
+                "The settings file has version {version}; this version of SONARITHM reads up to version {SETTINGS_VERSION}, so it uses its default settings."
+            ),
+        ),
+        notice: SettingsNotice::Newer,
+    }
+}
+
+fn unreadable_notice() -> SettingsNoticeInfo {
+    SettingsNoticeInfo {
+        error: IpcError::new(
+            &codes::SETTINGS_RECOVERED,
+            "The settings file could not be read, so the default settings are in use and the file is left as it is.",
+        ),
+        notice: SettingsNotice::Unreadable,
+    }
+}
+
+/// The notice for key bindings that were left out because their keys are reserved. It names
+/// the commands, not the chords the file holds (#513 review).
+pub(crate) fn keys_notice(source: KeySource, commands: Vec<String>) -> SettingsNoticeInfo {
+    let holder = match source {
+        KeySource::Settings => "The settings file",
+        KeySource::Profile => "Your profile",
+    };
+    SettingsNoticeInfo {
+        error: IpcError::new(
+            &codes::KEYMAP_RESERVED,
+            format!(
+                "{holder} gives reserved keys to {}, so those keys are not used. Set new keys in Preferences › Keyboard.",
+                commands.join(", ")
+            ),
+        ),
+        notice: SettingsNotice::KeysRefused { source, commands },
+    }
+}
+
+/// What is in a file.
+enum Bytes {
+    Missing,
+    /// It is there but cannot be read, after [`READ_ATTEMPTS`] tries.
+    Unreadable,
+    Found(Vec<u8>),
+}
+
+fn read_bytes(path: &Path) -> Bytes {
+    for attempt in 0..READ_ATTEMPTS {
+        if attempt > 0 {
+            std::thread::sleep(READ_PAUSE);
+        }
+        match std::fs::read(path) {
+            Ok(bytes) => return Bytes::Found(bytes),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Bytes::Missing,
+            Err(_) => {}
+        }
+    }
+    Bytes::Unreadable
+}
+
+/// A settings file as this version sees it.
+enum Read {
+    Missing,
+    Unreadable,
+    /// From a newer version, with that version.
+    Newer(u32),
+    /// Not JSON, or with a field or value this version cannot use; its bytes.
+    Damaged(Vec<u8>),
+    Usable(Box<Usable>),
+}
+
+struct Usable {
+    /// The settings, migrated and valid.
+    settings: Settings,
+    /// The version the file has.
+    version: u32,
+    /// The commands whose bindings were left out, because their keys are reserved.
+    refused: Vec<String>,
+}
+
+fn read_settings(path: &Path) -> Read {
+    let bytes = match read_bytes(path) {
+        Bytes::Missing => return Read::Missing,
+        Bytes::Unreadable => return Read::Unreadable,
+        Bytes::Found(bytes) => bytes,
+    };
+    let Ok(value @ Value::Object(_)) = serde_json::from_slice::<Value>(&bytes) else {
+        return Read::Damaged(bytes);
+    };
+    let version = version_of(&value);
+    if version > SETTINGS_VERSION {
+        return Read::Newer(version);
+    }
+    let settings =
+        migrate(value, version).and_then(|value| serde_json::from_value::<Settings>(value).ok());
+    let Some(mut settings) = settings else {
+        return Read::Damaged(bytes);
+    };
+    let refused = crate::keymap::remove_reserved(&mut settings.keymap);
+    if settings.validate().is_err() {
+        return Read::Damaged(bytes);
+    }
+    Read::Usable(Box::new(Usable {
+        settings,
+        version,
+        refused,
+    }))
+}
+
 /// The version of a settings document: `settingsVersion`, or 0 for the unversioned layout.
+/// A number too large for a version is a newer one, never the unversioned layout.
 fn version_of(value: &Value) -> u32 {
     value
         .get("settingsVersion")
         .and_then(Value::as_u64)
-        .and_then(|v| u32::try_from(v).ok())
-        .unwrap_or(0)
+        .map_or(0, |version| u32::try_from(version).unwrap_or(u32::MAX))
 }
 
 /// Migrates a document from `version` to [`SETTINGS_VERSION`], one step at a time.
@@ -938,7 +1119,8 @@ mod tests {
         let mut store = SettingsStore::new(dir.path());
         let loaded = store.load();
         assert_eq!(loaded.settings, Settings::default());
-        assert_eq!(loaded.notices[0].code, "SNR-APP-012");
+        assert_eq!(loaded.notices[0].error.code, "SNR-APP-012");
+        assert_eq!(loaded.notices[0].notice, SettingsNotice::Newer);
         assert!(store.save(&Settings::default()).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), newer);
     }
@@ -982,12 +1164,277 @@ mod tests {
             "only the reserved binding is gone"
         );
         assert_eq!(loaded.notices.len(), 1);
-        assert_eq!(loaded.notices[0].code, "SNR-APP-091");
+        assert_eq!(loaded.notices[0].error.code, "SNR-APP-091");
+        assert_eq!(
+            loaded.notices[0].notice,
+            SettingsNotice::KeysRefused {
+                source: KeySource::Settings,
+                commands: vec!["nav.previous".to_owned()],
+            }
+        );
         assert_eq!(
             store.load().notices,
             Vec::new(),
             "written back, so said once"
         );
+    }
+
+    /// What the kept copies hold, by number, up to one more than there may be.
+    fn copies(dir: &TempDir) -> Vec<Option<Vec<u8>>> {
+        (1..=KEPT_COPIES + 1)
+            .map(|n| std::fs::read(dir.path().join(copy_name(n))).ok())
+            .collect()
+    }
+
+    /// Makes every attempt to write the first kept copy fail: a folder has its place.
+    fn block_copies(dir: &TempDir) -> PathBuf {
+        let blocker = temp_path(&dir.path().join(copy_name(1)));
+        std::fs::create_dir(&blocker).unwrap();
+        blocker
+    }
+
+    /// F-286: a damaged file is kept, byte for byte, before the last good copy replaces it.
+    #[test]
+    fn nfr_11_a_damaged_file_is_kept_before_it_is_replaced() {
+        let dir = TempDir::new("settings-kept");
+        let mut store = SettingsStore::new(dir.path());
+        let good = Settings {
+            theme: Theme::Light,
+            ..Settings::default()
+        };
+        store.save(&good).unwrap();
+        store.save(&Settings::default()).unwrap(); // the light one is now the backup
+        let damaged = b"{ \"settingsVersion\": 1, \"aud";
+        std::fs::write(store.path(), damaged).unwrap();
+
+        let loaded = store.load();
+        assert_eq!(loaded.settings, good);
+        let notices: Vec<_> = loaded.notices.iter().map(|n| n.notice.clone()).collect();
+        assert_eq!(
+            notices,
+            [SettingsNotice::Restored {
+                kept: true,
+                kept_as: Some("settings.damaged.json".to_owned()),
+            }]
+        );
+        assert_eq!(loaded.notices[0].error.code, "SNR-APP-011");
+        assert_eq!(copies(&dir)[0].as_deref(), Some(damaged.as_slice()));
+        assert_eq!(copies(&dir)[1], None);
+        // The file is repaired, so the notice comes once.
+        let again = store.load();
+        assert_eq!(again.settings, good);
+        assert_eq!(again.notices, Vec::new());
+    }
+
+    /// F-286: a file with a field this version does not know lost every setting after two
+    /// saves. It is not a good copy either, so it never replaces the last one.
+    #[test]
+    fn nfr_11_a_file_with_an_unknown_field_is_kept_and_reset() {
+        let dir = TempDir::new("settings-unknown");
+        let mut store = SettingsStore::new(dir.path());
+        let mut value = serde_json::to_value(Settings::default()).unwrap();
+        value["theme"] = serde_json::json!("dark");
+        value["fromALaterBuild"] = serde_json::json!(true);
+        let text = value.to_string();
+        std::fs::write(store.path(), &text).unwrap();
+
+        let loaded = store.load();
+        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(loaded.notices.len(), 1);
+        assert_eq!(
+            loaded.notices[0].notice,
+            SettingsNotice::Reset {
+                kept: true,
+                kept_as: Some("settings.damaged.json".to_owned()),
+            }
+        );
+        for _ in 0..3 {
+            store.save(&loaded.settings).unwrap();
+        }
+        assert_eq!(copies(&dir)[0].as_deref(), Some(text.as_bytes()));
+        assert_eq!(copies(&dir)[1], None);
+    }
+
+    /// F-286: two things to say come as two notices, in order.
+    #[test]
+    fn nfr_11_a_damaged_file_and_a_refused_key_give_two_notices() {
+        let dir = TempDir::new("settings-two");
+        let mut store = SettingsStore::new(dir.path());
+        let mut value = serde_json::to_value(Settings::default()).unwrap();
+        value["keymap"] = serde_json::json!({ "nav.next": "Tab", "nav.previous": "F6" });
+        std::fs::write(dir.path().join(BACKUP), value.to_string()).unwrap();
+        std::fs::write(store.path(), b"\0\0\0\0").unwrap();
+
+        let loaded = store.load();
+        let notices: Vec<_> = loaded.notices.into_iter().map(|n| n.notice).collect();
+        assert_eq!(
+            notices,
+            [
+                SettingsNotice::Restored {
+                    kept: true,
+                    kept_as: Some("settings.damaged.json".to_owned()),
+                },
+                SettingsNotice::KeysRefused {
+                    source: KeySource::Settings,
+                    commands: vec!["nav.next".to_owned(), "nav.previous".to_owned()],
+                },
+            ]
+        );
+        assert_eq!(store.load().notices, Vec::new());
+    }
+
+    /// F-286: the same bytes are kept once, five copies are kept, and a sixth replaces the
+    /// last of them: the first survives and nothing is blocked.
+    #[test]
+    fn nfr_11_a_sixth_copy_replaces_the_last_and_the_first_survives() {
+        let dir = TempDir::new("settings-six");
+        let mut store = SettingsStore::new(dir.path());
+        let mut damage = |text: &str| {
+            std::fs::write(store.path(), text).unwrap();
+            store.load().notices.remove(0).notice
+        };
+        let kept = |name: &str| SettingsNotice::Reset {
+            kept: true,
+            kept_as: Some(name.to_owned()),
+        };
+        assert_eq!(damage("broken 1"), kept("settings.damaged.json"));
+        // Every load repaired the file, so from here on the last good copy comes back.
+        let kept = |name: &str| SettingsNotice::Restored {
+            kept: true,
+            kept_as: Some(name.to_owned()),
+        };
+        // `load` wrote the defaults over nothing usable, so make a backup of them.
+        SettingsStore::new(dir.path())
+            .save(&Settings::default())
+            .unwrap();
+        for n in 2..=5 {
+            assert_eq!(
+                damage(&format!("broken {n}")),
+                kept(&format!("settings.damaged-{n}.json"))
+            );
+        }
+        assert_eq!(damage("broken 3"), kept("settings.damaged-3.json"), "once");
+        assert_eq!(damage("broken 6"), kept("settings.damaged-5.json"));
+        let texts: Vec<Option<String>> = copies(&dir)
+            .into_iter()
+            .map(|copy| copy.map(|bytes| String::from_utf8(bytes).unwrap()))
+            .collect();
+        let some = |text: &str| Some(text.to_owned());
+        assert_eq!(
+            texts,
+            [
+                some("broken 1"),
+                some("broken 2"),
+                some("broken 3"),
+                some("broken 4"),
+                some("broken 6"),
+                None,
+            ]
+        );
+    }
+
+    /// F-286: without a copy nothing replaces the file, at the start or in a later save.
+    #[test]
+    fn nfr_11_a_damaged_file_that_cannot_be_copied_is_not_replaced() {
+        let dir = TempDir::new("settings-not-kept");
+        let mut store = SettingsStore::new(dir.path());
+        std::fs::write(store.path(), "broken").unwrap();
+        let blocker = block_copies(&dir);
+
+        let loaded = store.load();
+        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(loaded.notices.len(), 1);
+        assert_eq!(
+            loaded.notices[0].notice,
+            SettingsNotice::Reset {
+                kept: false,
+                kept_as: None,
+            }
+        );
+        let error = store.save(&Settings::default()).unwrap_err();
+        assert_eq!(error.code, "SNR-APP-010");
+        assert_eq!(std::fs::read(store.path()).unwrap(), b"broken");
+        // Once the copy can be made, the next save makes it and writes.
+        std::fs::remove_dir(blocker).unwrap();
+        store.save(&Settings::default()).unwrap();
+        assert_eq!(copies(&dir)[0].as_deref(), Some(b"broken".as_slice()));
+        assert_eq!(store.load().notices, Vec::new());
+    }
+
+    /// F-286: a file that cannot be read is not damaged. Nothing is copied, replaced or
+    /// reset, also when it can be read again later. A folder in the file's place cannot be
+    /// read on any system.
+    #[test]
+    fn nfr_11_a_file_that_cannot_be_read_is_left_alone() {
+        let dir = TempDir::new("settings-unreadable");
+        let mut store = SettingsStore::new(dir.path());
+        std::fs::create_dir(store.path()).unwrap();
+        let loaded = store.load();
+        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(loaded.notices.len(), 1);
+        assert_eq!(loaded.notices[0].notice, SettingsNotice::Unreadable);
+        assert!(copies(&dir).iter().all(Option::is_none));
+
+        // The file is back, with the user's own settings: this session still leaves it.
+        std::fs::remove_dir(store.path()).unwrap();
+        let own = Settings {
+            theme: Theme::Dark,
+            ..Settings::default()
+        };
+        let text = serde_json::to_string(&own).unwrap();
+        std::fs::write(store.path(), &text).unwrap();
+        let error = store.save(&Settings::default()).unwrap_err();
+        assert_eq!(error.code, "SNR-APP-010");
+        assert_eq!(std::fs::read_to_string(store.path()).unwrap(), text);
+        assert_eq!(store.load().settings, own);
+    }
+
+    /// F-286: a file that another program holds only for a moment is read after all.
+    #[cfg(windows)]
+    #[test]
+    fn nfr_11_a_file_locked_for_a_moment_is_read() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        let dir = TempDir::new("settings-locked");
+        let mut store = SettingsStore::new(dir.path());
+        let own = Settings {
+            theme: Theme::Dark,
+            ..Settings::default()
+        };
+        store.save(&own).unwrap();
+        // Shared with nobody, as an exclusive lock is.
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(store.path())
+            .unwrap();
+        assert!(std::fs::read(store.path()).is_err(), "it is locked");
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(READ_PAUSE * 2);
+            drop(lock);
+        });
+        let loaded = store.load();
+        holder.join().unwrap();
+        assert_eq!(loaded.settings, own);
+        assert_eq!(loaded.notices, Vec::new());
+    }
+
+    /// F-286: a version number too large for this program is a newer one, and a newer file
+    /// that appears during the session is not overwritten either.
+    #[test]
+    fn nfr_11_a_newer_file_is_never_written_to() {
+        let dir = TempDir::new("settings-much-newer");
+        let mut store = SettingsStore::new(dir.path());
+        assert_eq!(store.load().notices, Vec::new());
+        let newer = r#"{"settingsVersion": 5000000000, "theme": "dark"}"#;
+        std::fs::write(store.path(), newer).unwrap();
+        let error = store.save(&Settings::default()).unwrap_err();
+        assert_eq!(error.code, "SNR-APP-012");
+        let loaded = store.load();
+        assert_eq!(loaded.notices.len(), 1);
+        assert_eq!(loaded.notices[0].notice, SettingsNotice::Newer);
+        assert_eq!(std::fs::read_to_string(store.path()).unwrap(), newer);
+        assert!(copies(&dir).iter().all(Option::is_none));
     }
 
     #[test]

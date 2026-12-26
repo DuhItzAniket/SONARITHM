@@ -51,6 +51,8 @@ Every effective value is inspectable through `sonarithm inspect --settings` and 
 
 All are additive, with serde defaults, so `PROTOCOL_VERSION` and the settings version are unchanged.
 
+**A settings file that cannot be used** (F-286) is never lost. It is copied to `settings.damaged.json` before the last good copy, or else the defaults, replace it. At most five copies are kept. A file from a newer version is never written to, and one that cannot be read at the start is left alone for the session. While the settings cannot be saved, every change still applies until the app closes. The user is told what was lost and what is used now, once ([ADR-0017 "Settings notices"](../decisions/0017-ipc-protocol-v1.md#settings-notices)).
+
 ## 4. Project file format
 
 `.sonarithm` is a **ZIP container** (stored, not compressed, for large Parquet members; deflate for JSON):
