@@ -85,6 +85,9 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- Following a CSV file now keeps its column names, order and text columns, read by the same rules as when you open it. The start of the file is read to find them; only new lines become data. Before, columns were called `v0`, `v1`, and any line with text, such as a date, was dropped.
+- Live data from a file or a serial port no longer gives wrong values: an empty cell stays in its own column, and a line that was half written when following started is read whole (F-253).
+- A followed file that is truncated or replaced is read on from its new start, and you are told once if its columns have changed. Lines that cannot be read are counted in the Streams tab.
 - Rust API: in a Monitoring Score of a live stream, a configured alarm now sounds on a glide or an audification too. Before, only a series of notes sounded one (F-265).
 - The play key, Ctrl+Shift+Space (Cmd+Shift+Space on macOS), now plays and pauses while a button has the focus. Before, the button took it and nothing happened.
 - Hiding a live stream's notices now keeps them in the announcement log, as documented. Before, they were lost.

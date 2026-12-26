@@ -434,4 +434,5 @@ Maturity scale: `Designed` → `Prototype` → `Alpha` → `Beta` → `Stable` �
 | 2026-10-31 | C03 started: C03-T01, the `sonarithm-curvasona` crate and the `function` source over the `expr` facade (exmex) |
 | 2026-11-26 | A02 close-out prepared: evidence inventory per pending item ([A02-closeout](reviews/A02-closeout.md)), the Narrator script (prepared, not run), F-227 (the product meets PB-09 on all three CI runners) and OD-33, decided by the owner the same day: option (b), Narrator agent-run ([worklog](worklog/2026-11-26-a02-closeout.md)) |
 | 2026-12-10 | C02 close-out prepared: the exit checklist with its evidence ([C02-closeout](reviews/C02-closeout.md)); both exit criteria met locally, and C02 waits on #528's CI and the owner's HP-22 checks |
+| 2026-12-26 | B06-T02 amended: followed CSV files keep their columns, and two faults that gave wrong values are fixed (F-253); written on `stream-csv-columns`, not compiled or run yet |
 | 2026-12-26 | C04 row brought up to date: T02, T03, T04, T06 and T07 built locally, T08's OSC half drafted, T11 (SoundFont glides) added to the plan; OD-35 (one OSC address per value) opened |
