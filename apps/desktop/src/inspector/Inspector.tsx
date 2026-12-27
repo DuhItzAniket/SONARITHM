@@ -247,7 +247,7 @@ export function Inspector({
   const editable = model.editable;
   const track = model.tracks[Math.min(trackIndex, model.tracks.length - 1)];
   const resetButton = (setting: Setting<unknown> | null, name: string) =>
-    setting !== null && setting.defaultRules === null && editable ? (
+    setting?.defaultRules === null && editable ? (
       <Button
         onPress={(event) => {
           settingControl(event.target)?.focus();

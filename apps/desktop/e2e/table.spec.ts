@@ -104,8 +104,8 @@ test.beforeEach(async ({ page }) => {
 test("a11y_03_the_table_has_its_headers_the_row_number_and_provenance", async ({
   page,
 }) => {
-  // One header at a time: `allTextContents` under a named grid can crash Firefox's page
-  // (F-226).
+  // One header at a time: `allTextContents` under a named grid crashed the page in
+  // Playwright 1.65's Firefox (F-226).
   const headers = grid(page).getByRole("columnheader");
   const names: (string | null)[] = [];
   for (let i = 0; i < (await headers.count()); i++) {

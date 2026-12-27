@@ -58,7 +58,7 @@ export function stepDiagnostic(
 ): number | null {
   const count = sorted.length;
   if (count === 0) return null;
-  if (last !== null && last.caret === caret && last.index < count) {
+  if (last?.caret === caret && last.index < count) {
     return direction === "next"
       ? (last.index + 1) % count
       : (last.index - 1 + count) % count;

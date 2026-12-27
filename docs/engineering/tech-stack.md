@@ -29,10 +29,10 @@
 | RT communication | rtrb; triple_buffer; basedrop; atomic_float; no_denormals; allocation-counter (debug and CI; replaces assert_no_alloc, F-038) | 0.4.0; 9.0.0; 0.1.3; 1.1; 0.3; 0.8.1 | Adopt (basedrop Trial) | MIT/Apache (triple_buffer MPL-2.0) | A05 | crossbeam-channel only off the RT path |
 | Decode | symphonia | 0.6.1 | Adopt | MPL-2.0 | C01 | Audio input for samples and audification sources |
 | Export | hound (WAV); flacenc (FLAC); midly (SMF) | 3.5.1; 0.5.1; 0.5.3 | Adopt (flacenc Trial) | Apache/MIT | A05/C04 | MP3 via mp3lame-encoder is **LGPL**, optional feature only |
-| Live MIDI / OSC | midir; rosc | 0.11.1; 0.11.4 | Adopt | MIT/Apache | C04 | |
+| Live MIDI / OSC | midir; rosc | 0.11.2; 0.11.4 | Adopt | MIT/Apache | C04 | |
 | Speech | tts | 0.26.3 | Trial | MIT | B03 | Last release Jul 2024; repo active. Self-voicing only, behind `sonarithm_speech::Speaker` and the opt-in `system` feature (B03-T07); on Linux it binds speech-dispatcher (needs libspeechd-dev) |
 | Data model | arrow + parquet; bytes | 60; 1.12 | Adopt | Apache-2.0; MIT | A04 | The split crates (`arrow-array`, `-data`, `-schema`, `-select`, `-ipc`, `-ord`, `-row`) instead of the `arrow` umbrella; parquet without its async (tokio) default and with pure-Rust codecs. zstd (C) is the default-on `zstd` feature of `sonarithm-data`, off in the wasm32 build |
-| File formats | csv; encoding_rs + chardetng; calamine; jiff (+ chrono interop) | 1.4; 0.8.42 + 1.0.0; 0.37.0; 0.2.38 | Adopt | MIT/Unlicense; MIT/Apache (+ BSD-3-Clause data tables) | A04 | encoding_rs and chardetng (both by H. Sivonen) decode and guess non-UTF-8 CSV. calamine sits behind the default `xlsx` feature. jiff without default features: civil date-time parsing only, no time-zone database and no clock |
+| File formats | csv; encoding_rs + chardetng; calamine; jiff (+ chrono interop) | 1.4; 0.8.42 + 1.0.0; 0.39.0; 1.0.3 | Adopt | MIT/Unlicense; MIT/Apache (+ BSD-3-Clause data tables) | A04 | encoding_rs and chardetng (both by H. Sivonen) decode and guess non-UTF-8 CSV. calamine sits behind the default `xlsx` feature. jiff without default features: civil date-time parsing only, no time-zone database and no clock |
 | DataFrame adapter | polars | 0.55.2 | Trial (feature) | MIT | A04 | Rust API breaks without deprecation |
 | Streaming | tokio; tokio-tungstenite; serialport; rumqttc | 1.53; 0.30; 4.10.1; 0.25.1 | Adopt (rumqttc Trial) | MIT/Apache (serialport MPL-2.0) | B06 | |
 | Expressions | exmex (behind a facade) | 0.21 | Trial | MIT/Apache | C03 | Symbolic derivatives. Single maintainer, hence the facade |
@@ -67,7 +67,7 @@
 | Fonts | IBM Plex Sans + IBM Plex Mono (WOFF2, bundled unmodified in `packages/ui/fonts`, 400/500/600) | Sans 3.005 (`@ibm/plex-sans` 1.1.0), Mono 2.005 (`@ibm/plex-mono` 2.5.0) | Adopt | OFL-1.1 | B02 | Alternative: Source Sans 3 + JetBrains Mono |
 | Package manager | pnpm (workspaces) | 12.x | Adopt | MIT | A01 | |
 | JS runtime (tooling and CI) | Node.js, an even-numbered **LTS** line | Node 24 LTS; move to Node 26 once it enters LTS (expected late Oct 2026; verify in A01) | Adopt | MIT | A01 | Odd lines (such as the Node 25 on the baseline dev machine) never become LTS. Range pinned in the `engines` field |
-| Lint and format (frontend) | ESLint + typescript-eslint + jsx-a11y (strict) + react-hooks; Prettier; Stylelint 17.16 (no hard-coded colours or spacing; design-language anti-patterns) | Stylelint 17.16 | Adopt | MIT | A01/B02 | Biome rejected: weaker accessibility rule coverage ([coding-standards §12.2](coding-standards.md#122-linting-and-formatting)) |
+| Lint and format (frontend) | ESLint + typescript-eslint + jsx-a11y (strict) + react-hooks; Prettier; Stylelint 18.2 (no hard-coded colours or spacing; design-language anti-patterns) | Stylelint 18.2 (needs Node 24.15 or later) | Adopt | MIT | A01/B02 | Biome rejected: weaker accessibility rule coverage ([coding-standards §12.2](coding-standards.md#122-linting-and-formatting)) |
 | Python tooling | ruff (lint and format); mypy (stubs); pytest | — | Adopt | MIT | A07 | NumPy-style docstrings |
 
 ## 4. Quality, testing and supply chain

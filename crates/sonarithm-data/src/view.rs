@@ -387,17 +387,25 @@ fn date_text(days: i64) -> Option<String> {
     epoch.checked_add(span).ok().map(|d| d.to_string())
 }
 
-/// A timestamp in `unit` since the epoch as RFC 3339 UTC text.
+/// A timestamp in `unit` since the epoch as RFC 3339 UTC text. `None` outside the calendar,
+/// which ends with the years -9999 and 9999.
+///
+/// Through the calendar and not through `jiff::Timestamp`, whose range stops 26 hours before
+/// the calendar's, so that every time zone has a date there: 9999-12-31, which databases write
+/// for "no end", has none in it (F-289).
 fn timestamp_text(value: i64, unit: TimeUnit) -> Option<String> {
-    let nanos: i128 = match unit {
-        TimeUnit::Second => i128::from(value) * 1_000_000_000,
-        TimeUnit::Millisecond => i128::from(value) * 1_000_000,
-        TimeUnit::Microsecond => i128::from(value) * 1_000,
-        TimeUnit::Nanosecond => i128::from(value),
+    let per_second: i64 = match unit {
+        TimeUnit::Second => 1,
+        TimeUnit::Millisecond => 1_000,
+        TimeUnit::Microsecond => 1_000_000,
+        TimeUnit::Nanosecond => 1_000_000_000,
     };
-    jiff::Timestamp::from_nanosecond(nanos)
-        .ok()
-        .map(|t| t.to_string())
+    // The rest is not negative and below a second, so it fits.
+    let rest = value.rem_euclid(per_second) * (1_000_000_000 / per_second);
+    let since = jiff::SignedDuration::new(value.div_euclid(per_second), i32::try_from(rest).ok()?);
+    let epoch = jiff::civil::date(1970, 1, 1).at(0, 0, 0, 0);
+    let at = epoch.checked_add(since).ok()?;
+    Some(format!("{at}Z"))
 }
 
 #[cfg(test)]
@@ -484,6 +492,115 @@ mod tests {
             page.columns[5].1,
             PageValues::Text(vec![None, Some("1970-01-01T00:00:00Z".into())])
         );
+    }
+
+    /// F-289: the whole calendar has a text, and nothing beyond it. The texts are written out
+    /// and not made with jiff, whose timestamps end before the calendar does. jiff before 0.2.39
+    /// could also panic beyond it.
+    #[test]
+    fn f_289_a_timestamp_has_a_text_in_the_whole_calendar() {
+        use TimeUnit::{Microsecond, Millisecond, Nanosecond, Second};
+        for (value, unit, expected) in [
+            (0, Second, Some("1970-01-01T00:00:00Z")),
+            (-1, Second, Some("1969-12-31T23:59:59Z")),
+            (-1, Millisecond, Some("1969-12-31T23:59:59.999Z")),
+            (-1, Microsecond, Some("1969-12-31T23:59:59.999999Z")),
+            (-1, Nanosecond, Some("1969-12-31T23:59:59.999999999Z")),
+            (1_500, Millisecond, Some("1970-01-01T00:00:01.5Z")),
+            (-86_400, Second, Some("1969-12-31T00:00:00Z")),
+            (-62_135_596_800, Second, Some("0001-01-01T00:00:00Z")),
+            // The last day, and the end of each unit in it.
+            (253_402_214_400, Second, Some("9999-12-31T00:00:00Z")),
+            (
+                253_402_214_400_000,
+                Millisecond,
+                Some("9999-12-31T00:00:00Z"),
+            ),
+            (
+                253_402_214_400_000_000,
+                Microsecond,
+                Some("9999-12-31T00:00:00Z"),
+            ),
+            (253_402_300_799, Second, Some("9999-12-31T23:59:59Z")),
+            (
+                253_402_300_799_999,
+                Millisecond,
+                Some("9999-12-31T23:59:59.999Z"),
+            ),
+            (
+                253_402_300_799_999_999,
+                Microsecond,
+                Some("9999-12-31T23:59:59.999999Z"),
+            ),
+            (253_402_300_800, Second, None),
+            (253_402_300_800_000_000, Microsecond, None),
+            // The first day.
+            (-377_705_116_800, Second, Some("-009999-01-01T00:00:00Z")),
+            (-377_705_116_801, Second, None),
+            // The smallest and the largest value of each unit.
+            (i64::MIN, Second, None),
+            (i64::MAX, Second, None),
+            (i64::MIN, Millisecond, None),
+            (i64::MAX, Millisecond, None),
+            (i64::MIN, Microsecond, None),
+            (i64::MAX, Microsecond, None),
+            (i64::MIN, Nanosecond, Some("1677-09-21T00:12:43.145224192Z")),
+            (i64::MAX, Nanosecond, Some("2262-04-11T23:47:16.854775807Z")),
+        ] {
+            assert_eq!(
+                timestamp_text(value, unit).as_deref(),
+                expected,
+                "{value} {unit:?}"
+            );
+        }
+        for (days, expected) in [
+            (-1, Some("1969-12-31")),
+            (2_932_896, Some("9999-12-31")),
+            (2_932_897, None),
+            (i64::from(i32::MIN), None),
+            (i64::from(i32::MAX), None),
+        ] {
+            assert_eq!(date_text(days).as_deref(), expected, "{days}");
+        }
+    }
+
+    /// F-289: what the table and its search get for "no end", with a time zone and without one,
+    /// from every type that can hold it.
+    #[test]
+    fn f_289_the_last_day_of_the_calendar_is_not_missing_in_a_page() {
+        use arrow_array::{Date64Array, TimestampMicrosecondArray, TimestampSecondArray};
+        let last_day = 253_402_214_400_i64;
+        let millis = last_day * 1_000;
+        let micros = TimestampMicrosecondArray::from(vec![last_day * 1_000_000]);
+        let columns: [(ArrayRef, &str); 6] = [
+            (Arc::new(Date32Array::from(vec![2_932_896])), "9999-12-31"),
+            (
+                Arc::new(Date64Array::from(vec![millis])),
+                "9999-12-31T00:00:00Z",
+            ),
+            (
+                Arc::new(TimestampSecondArray::from(vec![last_day])),
+                "9999-12-31T00:00:00Z",
+            ),
+            (Arc::new(micros.clone()), "9999-12-31T00:00:00Z"),
+            (
+                Arc::new(micros.clone().with_timezone("UTC")),
+                "9999-12-31T00:00:00Z",
+            ),
+            // The instant, in UTC as every other.
+            (
+                Arc::new(micros.with_timezone("+05:30")),
+                "9999-12-31T00:00:00Z",
+            ),
+        ];
+        for (column, expected) in columns {
+            assert_eq!(
+                values(&column, &[0]),
+                PageValues::Text(vec![Some(expected.into())]),
+                "{}",
+                column.data_type()
+            );
+        }
     }
 
     #[test]
