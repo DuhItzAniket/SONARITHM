@@ -121,6 +121,10 @@
 }
 
 .dialog {
+  /* It holds what is positioned inside it, so the hidden input of a switch or radio button
+     scrolls the dialog when it takes the focus (F-248). */
+  position: relative;
+  scroll-padding-block: var(--space-4);
   /* A name with no spaces, such as a file's, breaks rather than widen the dialog. */
   overflow-wrap: anywhere;
   /* A long dialog (Preferences with its keyboard table, B03-T09) scrolls inside the window

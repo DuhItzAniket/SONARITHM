@@ -9,6 +9,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { inView } from "./in-view.ts";
 import { startListening, stopListening } from "./live.ts";
 import { seeSystem } from "./platform.ts";
 
@@ -1089,5 +1090,59 @@ for (const system of ["windows", "mac"] as const) {
         table.getByRole("row").nth(1).locator("[aria-colindex]").first(),
       ).toBeFocused();
     }
+  });
+}
+
+for (const count of [6, 60]) {
+  test(`f_295_a_row_outside_a_low_window_takes_the_focus_${String(count)}`, async ({
+    page,
+  }) => {
+    // The table is above the window while the focus is in the forms below it, so its rows are
+    // not on the page: the smallest window, with the text at 200 %.
+    await page.addInitScript((rows) => {
+      Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows, chart: true });
+    }, count);
+    await page.setViewportSize({ width: 640, height: 480 });
+    await page.reload();
+    await page.addStyleTag({ content: ":root { font-size: 200%; }" });
+    await expect(
+      page.getByRole("application", { name: /^Chart explorer/ }),
+    ).toBeVisible();
+    await openPoints(page);
+    const below = page.getByRole("textbox", { name: "Export to" });
+    const away = async () => {
+      await below.focus();
+      await below.evaluate((field) => {
+        field.scrollIntoView({ block: "center" });
+      });
+      await expect(below).toBeInViewport();
+    };
+    const seen = async (id: string) => {
+      await expect(header(page, id)).toBeFocused();
+      await expect.poll(() => inView(page), id).toBe(true);
+    };
+    await away();
+    await run(page, "Points");
+    await seen("Series 1#0");
+    await away();
+    await run(page, "Next point of lowest confidence");
+    await seen("Series 1#2");
+    // The last row, then back to the first with the grid scrolled to its end.
+    const last = `Series 1#${String(count - 1)}`;
+    await page.evaluate((row) => {
+      (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).moveCursor(
+        row,
+        "plot",
+      );
+    }, count - 1);
+    // Its row may not be on the page yet; the form names the point.
+    await expect(form(page)).toContainText(`${last}: `);
+    await away();
+    await run(page, "Points");
+    await seen(last);
+    // After a delete, the row before it has the focus.
+    await press(page, "Delete point");
+    await seen(`Series 1#${String(count - 2)}`);
+    await expectChosen(page, `Series 1#${String(count - 2)}`);
   });
 }

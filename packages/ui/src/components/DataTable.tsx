@@ -105,7 +105,7 @@ function useRowPx(): [number, RefCallback<HTMLElement>] {
 }
 
 /**
- * A row's key for React Aria, always text: its table layout (react-stately 3.51.0) takes the
+ * A row's key for React Aria, always text: its table layout (react-stately 3.52.0) takes the
  * number 0 for no row at all, does not render that row when it is out of view, and so
  * leaves the focus where it was when a key goes to it (F-295).
  */
@@ -133,9 +133,11 @@ function KeepState({
 }
 
 /**
- * Cmd+Home and Cmd+End on a Mac: the first and last cell of the rows held. React Aria binds
- * Ctrl on the other systems and, on a Mac, only Option, which goes to the ends of the row
- * (F-295). Moving its own focused key makes it focus and scroll as for its other keys.
+ * Cmd+Home and Cmd+End on a Mac: the first and last cell of the rows held. Up to 3.53.1,
+ * React Aria bound Ctrl on the other systems and, on a Mac, only Option, which goes to the ends
+ * of the row (F-295). 3.54.0 binds Cmd too, and the tests pass in Chromium without this; it
+ * does the same thing first. Moving its own focused key makes it focus and scroll as for its
+ * other keys.
  * Returns whether the event was one of the two keys.
  */
 function cmdJump(event: KeyboardEvent, state: TableState | null): boolean {
