@@ -150,6 +150,16 @@ fn is_plain_text(text: &str) -> bool {
     !text.contains(['\t', '\n', '\r']) && !text.contains("  ") && text.trim() == text
 }
 
+/// `text` as Markdown that shows it: a bare `<name>` would be read as HTML and vanish. In a
+/// code span it is shown as it is.
+fn as_text(text: &str) -> String {
+    let parts = text.split('`').enumerate().map(|(n, part)| match n % 2 {
+        0 => part.replace('<', "\\<"),
+        _ => part.to_owned(),
+    });
+    parts.collect::<Vec<_>>().join("`")
+}
+
 /// Renders the registry page. The output depends only on the tables, so `codegen` can
 /// diff it in CI.
 fn render(tables: &[CodeTable]) -> String {
@@ -204,8 +214,11 @@ fn render(tables: &[CodeTable]) -> String {
             };
             let _ = writeln!(
                 page,
-                "| `{}` | {} | {meaning} | {} | {rules} |",
-                info.code, info.severity, info.help
+                "| `{}` | {} | {} | {} | {rules} |",
+                info.code,
+                info.severity,
+                as_text(&meaning),
+                as_text(info.help)
             );
         }
     }
@@ -332,6 +345,19 @@ mod tests {
         let page = render(&[table(Area::Comp, "sonarithm-compiler", CODES)]);
         assert!(page.contains("## SNR-COMP\n\nOwner: `sonarithm-compiler`.\n"));
         assert!(page.contains("| `SNR-COMP-001` | warning | Test | Fix it. | SDR-19 |"));
+    }
+
+    #[test]
+    fn a_placeholder_in_a_text_is_shown_and_not_read_as_html() {
+        const CODES: &[CodeInfo] = &[CodeInfo {
+            help: "Send {\"command\": \"<name>\"}, `+e<n>` or <a>.",
+            ..info("SNR-APP-009")
+        }];
+        let page = render(&[table(Area::App, "sonarithm-app", CODES)]);
+        assert!(
+            page.contains(r#"| Send {"command": "\<name>"}, `+e<n>` or \<a>. |"#),
+            "{page}"
+        );
     }
 
     #[test]

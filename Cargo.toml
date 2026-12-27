@@ -172,6 +172,9 @@ miette = { version = "7.6.0", default-features = false }
 # Sandboxed transform expressions (03 §6): no default features, so no runtime RNG (wasm32)
 # and no time package; user functions, modules, closures and custom syntax are compiled out.
 rhai = { version = "1.26.1", default-features = false, features = ["std", "no_time", "no_function", "no_module", "no_closure", "no_custom_syntax"] }
+# Markdown for the documentation site (ADR-0035): xtask only, so it ships in nothing. MIT;
+# rustdoc's parser. Its own command-line program (`getopts`) is off.
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 # Parquet through Arrow, without the async (tokio) default. Pure-Rust codecs only; zstd is
 # a sonarithm-data feature because it builds C code.
 parquet = { version = "60.2.0", default-features = false, features = ["arrow", "snap", "brotli", "flate2-zlib-rs", "lz4", "simdutf8"] }

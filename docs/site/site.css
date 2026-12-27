@@ -1,0 +1,144 @@
+/* SPDX-FileCopyrightText: 2026 SONARITHM contributors */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
+
+/*
+ * The documentation site (ADR-0035). Colours, sizes and fonts come from the app's design
+ * tokens (tokens.css), which also follow the system's light, dark, high-contrast and
+ * forced colours.
+ */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0 auto;
+  padding: var(--space-4);
+  max-width: 75rem;
+  background: var(--surface-0);
+  color: var(--text-1);
+  font: 1rem / 1.6 var(--font-sans);
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.15em;
+}
+
+:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* Off the page until it has the focus. */
+.skip {
+  position: absolute;
+  inset-inline-start: var(--space-4);
+  inset-block-start: -10rem;
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface-2);
+}
+
+.skip:focus {
+  inset-block-start: var(--space-2);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.3;
+  font-weight: var(--weight-semibold);
+}
+
+h2 {
+  margin-block-start: var(--space-6);
+  padding-block-start: var(--space-3);
+  border-block-start: var(--border-width) solid var(--border);
+}
+
+main {
+  min-width: 0;
+}
+
+main p,
+main li,
+blockquote {
+  max-width: 44rem;
+}
+
+li {
+  margin-block: var(--space-1);
+}
+
+nav ul {
+  padding-inline-start: var(--space-4);
+}
+
+nav p {
+  margin-block-end: 0;
+  font-weight: var(--weight-semibold);
+}
+
+nav [aria-current="page"] {
+  color: var(--text-1);
+  font-weight: var(--weight-semibold);
+}
+
+blockquote {
+  margin-inline: 0;
+  padding-inline-start: var(--space-4);
+  border-inline-start: 0.25rem solid var(--border-strong);
+}
+
+code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* Long lines wrap, so that no code has to be scrolled sideways. */
+pre {
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border);
+  background: var(--surface-1);
+  white-space: pre-wrap;
+}
+
+/* A wide table scrolls in its own box, which the keyboard can reach. */
+.table {
+  overflow-x: auto;
+  margin-block: var(--space-4);
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+td {
+  min-width: 6rem;
+}
+
+th {
+  background: var(--surface-1);
+}
+
+footer {
+  margin-block-start: var(--space-6);
+  border-block-start: var(--border-width) solid var(--border);
+}
+
+@media (min-width: 60rem) {
+  .columns {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+}

@@ -1,0 +1,106 @@
+# The documentation site (C06-T05, ADR-0035): builds it, tests it in a browser and keeps it as
+# an artifact. It publishes nothing: switching GitHub Pages on is the owner's step (OD-13).
+# Runs only when a page, what a page is made from, or the builder changes; not a required
+# check, because a workflow with a path filter would leave other pull requests waiting.
+# `docs/site/site.json` lists the pages; a test of the CI scripts keeps the paths below in
+# step with it.
+name: docs-site
+
+on:
+  pull_request:
+    paths:
+      - "docs/site/**"
+      - "docs/tutorials/**"
+      - "docs/how-to/**"
+      - "docs/reference/**"
+      - "docs/glossary.md"
+      - "docs/product/vision.md"
+      - "docs/product/engines.md"
+      - "packages/ui/fonts/**"
+      - "packages/ui/src/generated/**"
+      - "apps/desktop/e2e-site/**"
+      - "apps/desktop/playwright.site.config.ts"
+      - "xtask/Cargo.toml"
+      - "xtask/src/main.rs"
+      - "xtask/src/docs_site.rs"
+      - ".github/workflows/docs-site.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/site/**"
+      - "docs/tutorials/**"
+      - "docs/how-to/**"
+      - "docs/reference/**"
+      - "docs/glossary.md"
+      - "docs/product/vision.md"
+      - "docs/product/engines.md"
+      - "packages/ui/fonts/**"
+      - "packages/ui/src/generated/**"
+      - "apps/desktop/e2e-site/**"
+      - "apps/desktop/playwright.site.config.ts"
+      - "xtask/Cargo.toml"
+      - "xtask/src/main.rs"
+      - "xtask/src/docs_site.rs"
+      - ".github/workflows/docs-site.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: docs-site-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# As in ci.yml, whose cache the build restores.
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      # Restores the cache that ci.yml's xtask jobs save on main, and never saves one.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: xtask-debug
+          save-if: false
+      # cpal (sonarithm-audio) links ALSA on Linux.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libasound2-dev
+      - run: cargo xtask docs-site
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-site
+          path: target/docs-site
+          retention-days: 14
+          if-no-files-found: error
+
+  browser:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    container:
+      # The same image as `ci / frontend-browser`.
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs-site
+          path: target/docs-site
+      - run: pnpm -C apps/desktop exec playwright test --config playwright.site.config.ts

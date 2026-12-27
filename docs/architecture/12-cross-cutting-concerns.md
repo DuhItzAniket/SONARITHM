@@ -159,7 +159,8 @@ Results are recorded in [research-paper/benchmarks-log.md](../research-paper/ben
 | Artifact | Tool | Published |
 |---|---|---|
 | Rust API docs | rustdoc (docs.rs for crates) | Every release |
-| Python API docs | pdoc or Sphinx (decided in A07) | Docs site |
-| Spec reference | Generated from JSON Schema + doc comments (`cargo xtask docs-spec`) | Docs site |
+| Python API docs | `.github/scripts/reference_docs.py`, from the docstrings (OD-11) | Docs site |
+| Spec reference | `.github/scripts/reference_docs.py`, from the newest JSON Schema, whose texts are the doc comments | Docs site |
+| Command reference | A test of `sonarithm-cli`, from the definitions of `--help` | Docs site |
 | Error code reference | `cargo xtask codes` | Docs site |
-| User guide | Diátaxis-structured Markdown → static site (C06) | Docs site |
+| User guide | Diátaxis-structured Markdown → `cargo xtask docs-site` ([ADR-0035](../decisions/0035-documentation-site.md)) | Docs site; not published yet (OD-13) |

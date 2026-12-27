@@ -15,6 +15,8 @@ mod cli;
 mod commands;
 mod output;
 mod play;
+#[cfg(test)]
+mod reference;
 mod study;
 
 use std::process::ExitCode;

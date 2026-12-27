@@ -19,6 +19,7 @@ mod ci;
 mod citation;
 mod codegen;
 mod codes;
+mod docs_site;
 mod gallery;
 mod golden;
 mod network_deny;
@@ -40,6 +41,7 @@ Tasks:
   citation           Check that CITATION.cff and .zenodo.json name the workspace version
                      Options: --release YYYY-MM-DD  write the version and release date
   codes              Check the diagnostic code tables and write docs/reference/error-codes.md
+  docs-site          Build the documentation site from Markdown into target/docs-site
   gallery            Write the example datasets DS-001 to DS-005 to examples/data
                      Options: --check  compare instead of writing (CI)
   golden             Check the golden-audio cases (tests/golden/); options:
@@ -91,6 +93,10 @@ fn run() -> Result<()> {
         Some("codes") => {
             no_options(&rest)?;
             codes::run(&root)
+        }
+        Some("docs-site") => {
+            no_options(&rest)?;
+            docs_site::run(&root)
         }
         Some("golden") => golden::run(&root, &rest),
         Some("network-deny") => network_deny::run(&root, &rest),

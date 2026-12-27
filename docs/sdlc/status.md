@@ -398,6 +398,7 @@ Lane R, one PR per task in plan order. C03-T08 waits for Gate U; C03-T09 (teache
 | Task | Status | Notes |
 |---|---|---|
 | C06-T04 SBOM, auditable binaries, SLSA Build L3 | **In progress** | Written and tested as far as a PC can ([worklog](worklog/2026-12-27-c06-release-builds.md)). Open: its first CI run and a rehearsal of the attestation, both listed there |
+| C06-T05 Documentation site | **In progress** | Built on a PC, with one browser test repaired and not run again ([worklog](worklog/2026-12-28-c06-docs-site.md)). Open: that run, the page of the command line for the newest commands, its first CI run, a reading with a screen reader, and the owner's word on GitHub Pages (OD-13) |
 
 B07 has no task table yet: only the help on F1 (part of T01) is built. The other tasks of C06 are not started.
 

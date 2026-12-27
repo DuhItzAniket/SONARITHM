@@ -88,6 +88,7 @@
 | API compatibility | cargo-semver-checks | 0.51 | Adopt | A07 |
 | Unused deps | cargo-machete | 0.9.2 | Adopt | A01 |
 | Supply-chain review | cargo-vet | 0.10.2 | Assess | post-1.0 |
+| Documentation site | `cargo xtask docs-site` on pulldown-cmark ([ADR-0035](../decisions/0035-documentation-site.md)) | 0.13.6 | Adopt | C06 |
 | SBOM | cargo-cyclonedx; `pnpm sbom`; cargo-auditable | — | Adopt | C06 |
 | Release automation | release-plz (+ git-cliff) | — | Adopt | A07 |
 | Frontend unit / visual | Vitest 5 (browser mode) | 5.x | Adopt | B02 |

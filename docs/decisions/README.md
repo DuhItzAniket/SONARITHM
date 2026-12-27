@@ -48,6 +48,7 @@ Write an ADR when a decision is hard to reverse, affects several crates or engin
 | [0033](0033-native-save-dialog.md) | Native save dialog through `tauri-plugin-dialog`, save only | accepted (2026-11-26, coordinator under owner delegation) | B05-T05: the export dialog's file choice; any further dialog permission needs an amendment |
 | [0032](0032-the-lint-pass.md) | The lint pass: a core `Linter` that reads the compile and writes nothing to the Score | accepted (2026-11-26, coordinator under owner delegation) | C05-T07: the `Linter` trait, `LintInput`, `SNR-LINT` codes, the move of NUMISONA's warnings |
 | [0034](0034-msrv-1-89.md) | Raise the minimum supported Rust version to 1.89 | accepted (2026-12-06, coordinator under owner delegation) | RUSTSEC-2026-0628: calamine 0.39.0 needs Rust 1.89 |
+| [0035](0035-documentation-site.md) | The documentation site is built by `cargo xtask docs-site` | accepted (2026-12-28, coordinator under owner delegation) | C06-T05: the builder's tests and `docs-site.yml`; a screen-reader reading by a person is open |
 
 ## Process
 
