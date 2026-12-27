@@ -7,6 +7,7 @@ import { GridList, GridListItem } from "react-aria-components";
 
 import { cx } from "./cx.ts";
 import list from "./list.module.css";
+import { ownScrollKeys } from "./scroll-keys.ts";
 
 /** One row of an {@link ActionList}. */
 export interface ActionItem {
@@ -47,6 +48,7 @@ export function ActionList({
 }: ActionListProps) {
   return (
     <GridList
+      ref={ownScrollKeys}
       aria-label={label}
       items={items}
       // GridList caches each row by its item; `current` is not part of an item, so the

@@ -48,7 +48,7 @@ Primary+F in the Table tab said that it could not search. The UI holds 1,000 row
 
 ## Next steps
 
-- [ ] The same page keys in React Aria's lists (the critical points, the problems of a spec, lists in dialogs), and Cmd+Home in the points table on a Mac (F-295).
+- [x] The same page keys in React Aria's lists, and Cmd+Home in the points table on a Mac (F-295): [worklog](2026-12-27-list-keys.md).
 
 - [x] `cargo xtask codegen`, the build and the Rust tests: see above.
 - [x] `cargo bench -p sonarithm-data --bench find_cell`: see above.

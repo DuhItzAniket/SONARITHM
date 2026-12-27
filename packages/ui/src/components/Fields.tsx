@@ -31,6 +31,7 @@ import { Chevron } from "../icons/Chevron.tsx";
 import { cx } from "./cx.ts";
 import styles from "./fields.module.css";
 import overlays from "./overlays.module.css";
+import { ownScrollKeys } from "./scroll-keys.ts";
 
 /** What every labelled field takes besides its own props. */
 interface FieldText {
@@ -135,7 +136,9 @@ export function Select<T extends object>({
       </AriaButton>
       <Messages description={description} errorMessage={errorMessage} />
       <Popover className={cx(overlays.popover)}>
-        <AriaListBox className={cx(styles.list)}>{children}</AriaListBox>
+        <AriaListBox ref={ownScrollKeys} className={cx(styles.list)}>
+          {children}
+        </AriaListBox>
       </Popover>
     </AriaSelect>
   );
@@ -172,7 +175,9 @@ export function ComboBox<T extends object>({
       </Group>
       <Messages description={description} errorMessage={errorMessage} />
       <Popover className={cx(overlays.popover)}>
-        <AriaListBox className={cx(styles.list)}>{children}</AriaListBox>
+        <AriaListBox ref={ownScrollKeys} className={cx(styles.list)}>
+          {children}
+        </AriaListBox>
       </Popover>
     </AriaComboBox>
   );
@@ -193,7 +198,12 @@ export function ListBox<T extends object>({
   ...props
 }: ListBoxProps<T>) {
   return (
-    <AriaListBox {...props} aria-label={label} className={cx(styles.list)} />
+    <AriaListBox
+      {...props}
+      ref={ownScrollKeys}
+      aria-label={label}
+      className={cx(styles.list)}
+    />
   );
 }
 

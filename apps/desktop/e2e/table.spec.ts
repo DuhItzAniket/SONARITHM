@@ -8,6 +8,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { inView as seen } from "./in-view.ts";
+import { seeSystem } from "./platform.ts";
 
 const TOTAL = 1_000_000;
 
@@ -685,19 +687,10 @@ for (const [system, rows] of [
   test(`f_295_keys_that_the_browser_scrolls_with_keep_the_cell_in_view_${system}_${String(rows)}`, async ({
     page,
   }) => {
-    await page.addInitScript(
-      ([count, mac]) => {
-        Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: count });
-        // What React Aria asks; Playwright's WebKit has a Mac's user agent on every system.
-        const platform = mac ? "MacIntel" : "Win32";
-        const agent = mac ? "Macintosh; Intel Mac OS X" : "Windows NT 10.0";
-        const own = { platform, userAgent: agent, userAgentData: undefined };
-        for (const [key, value] of Object.entries(own)) {
-          Object.defineProperty(navigator, key, { get: () => value });
-        }
-      },
-      [rows, system === "mac"] as const,
-    );
+    await seeSystem(page, system);
+    await page.addInitScript((count) => {
+      Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: count });
+    }, rows);
     await page.reload();
     await page.getByRole("tab", { name: "Table" }).click();
     await grid(page).getByRole("rowheader").first().focus();
@@ -737,6 +730,165 @@ for (const [system, rows] of [
     await expect(panel(page)).not.toContainText("could not be read");
   });
 }
+
+for (const rows of [600, 3000]) {
+  test(`f_295_ctrl_end_after_a_click_is_seen_with_its_focus_ring_${String(rows)}`, async ({
+    page,
+  }) => {
+    await seeSystem(page, "windows");
+    await page.addInitScript((count) => {
+      Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: count });
+    }, rows);
+    await page.reload();
+    await page.getByRole("tab", { name: "Table" }).click();
+    await grid(page).getByRole("gridcell").first().click();
+    await expect.poll(async () => (await focusedCell(page)).row).toBe("1");
+    await page.keyboard.press("Control+End");
+    await expect
+      .poll(async () => (await focusedCell(page)).row)
+      .toBe(rows.toLocaleString("en-US"));
+    await expect.poll(() => inView(page)).toBe(true);
+    await expect(page.locator("[data-focus-visible]:focus")).toHaveCount(1);
+  });
+}
+
+for (const [system, rows] of [
+  ["windows", 600],
+  ["mac", 600],
+  ["windows", 3000],
+  ["mac", 3000],
+] as const) {
+  test(`f_295_the_whole_table_keys_work_from_a_header_${system}_${String(rows)}`, async ({
+    page,
+  }) => {
+    await seeSystem(page, system);
+    await page.addInitScript((count) => {
+      Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: count });
+    }, rows);
+    await page.reload();
+    await page.getByRole("tab", { name: "Table" }).click();
+    const key = system === "mac" ? "Meta" : "Control";
+    const header = grid(page).getByRole("columnheader").nth(1);
+    await expect(header).toBeVisible();
+    for (const [press, row, column] of [
+      ["End", rows.toLocaleString("en-US"), "4"],
+      ["Home", "1", "1"],
+    ] as const) {
+      await header.focus();
+      await page.keyboard.press(`${key}+${press}`);
+      await expect
+        .poll(() => focusedCell(page), press)
+        .toEqual({ row, column });
+      await expect.poll(() => inView(page), press).toBe(true);
+    }
+  });
+}
+
+test("f_295_cmd_home_works_in_a_wide_table_scrolled_sideways", async ({
+  page,
+}) => {
+  await seeSystem(page, "mac");
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_DATASET__", {
+      rows: 600,
+      wide: true,
+    });
+  });
+  await page.reload();
+  await page.getByRole("tab", { name: "Table" }).click();
+  await grid(page).getByRole("rowheader").first().focus();
+  await page.keyboard.press("Meta+End");
+  await expect
+    .poll(() => focusedCell(page))
+    .toEqual({ row: "600", column: "42" });
+  // Other rows, with the first headers out of view.
+  await grid(page).getByRole("columnheader", { name: "sensor 38" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toHaveText(/^Sorted by/);
+  await page.keyboard.press("Meta+End");
+  await expect.poll(async () => (await focusedCell(page)).column).toBe("42");
+  await page.keyboard.press("Meta+Home");
+  await expect.poll(() => focusedCell(page)).toEqual({ row: "1", column: "1" });
+  await expect.poll(() => inView(page)).toBe(true);
+});
+
+for (const [width, height, size] of [
+  [1280, 300, "100%"],
+  [640, 260, "100%"],
+  [1280, 420, "200%"],
+] as const) {
+  test(`f_295_a_jump_to_other_rows_is_seen_in_a_window_lower_than_the_table_${String(height)}`, async ({
+    page,
+  }) => {
+    await seeSystem(page, "windows");
+    await page.setViewportSize({ width, height });
+    await page.reload();
+    await page.addStyleTag({ content: `:root { font-size: ${size}; }` });
+    await page.getByRole("tab", { name: "Table" }).click();
+    await grid(page).getByRole("rowheader").first().focus();
+    // Each goes to another window of rows, whose place in the grid is out of view.
+    for (const [press, row] of [
+      ["Control+End", "1,000,000"],
+      ["Control+Home", "1"],
+      ["Control+End", "1,000,000"],
+    ] as const) {
+      await page.keyboard.press(press);
+      await expect
+        .poll(async () => (await focusedCell(page)).row, press)
+        .toBe(row);
+      await expect.poll(() => seen(page), press).toBe(true);
+    }
+    await page.keyboard.press("Control+Shift+P");
+    await page.keyboard.type("Go to row");
+    await page.keyboard.press("Enter");
+    await page
+      .getByRole("dialog", { name: "Go to row" })
+      .getByRole("textbox", { name: "Row number" })
+      .fill("1996");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await focusedCell(page)).row).toBe("1,996");
+    await expect.poll(() => seen(page)).toBe(true);
+  });
+}
+
+test("wcag_1_4_4_the_rows_of_the_table_grow_with_the_text", async ({
+  page,
+}) => {
+  /** The heights of the header's cell, of a cell, and from one row to the next. */
+  const heights = () =>
+    grid(page).evaluate((element) => {
+      const box = (selector: string, at = 0) =>
+        element.querySelectorAll(selector)[at]?.getBoundingClientRect();
+      const [first, second] = [
+        box('[role="rowheader"]'),
+        box('[role="rowheader"]', 1),
+      ];
+      const heading = box('[role="columnheader"]');
+      return {
+        heading: heading?.height,
+        cell: first?.height,
+        fromHeading: (first?.top ?? 0) - (heading?.top ?? 0),
+        toNext: (second?.top ?? 0) - (first?.top ?? 0),
+      };
+    });
+  const even = (px: number) => ({
+    heading: px,
+    cell: px,
+    fromHeading: px,
+    toNext: px,
+  });
+  await expect.poll(heights).toEqual(even(24));
+  const larger = await page.addStyleTag({
+    content: ":root { font-size: 200%; }",
+  });
+  await expect.poll(heights).toEqual(even(48));
+  expect(await seriousViolations(page)).toEqual([]);
+  // And back, as the text size can change while the app is open.
+  await larger.evaluate((style) => {
+    (style as HTMLStyleElement).remove();
+  });
+  await expect.poll(heights).toEqual(even(24));
+});
 
 test("f_295_moving_along_the_headers_does_not_scroll_the_rows", async ({
   page,

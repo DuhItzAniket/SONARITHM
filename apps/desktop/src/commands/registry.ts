@@ -6,7 +6,7 @@ import { normalize, parseChord } from "./chords.ts";
 import { bindingProblems, isCharacter } from "./lint.ts";
 import type { CommandSpec } from "./keymap.ts";
 import { REGION_COMMANDS, bindingsFor } from "./keymap.ts";
-import type { ActiveScopes } from "./scopes.ts";
+import type { ActiveScopes, Scope } from "./scopes.ts";
 
 /** What a feature supplies for a command it implements. */
 export interface CommandHandler {
@@ -17,6 +17,31 @@ export interface CommandHandler {
 export interface AvailableCommand {
   readonly spec: CommandSpec;
   readonly bindings: readonly Chord[];
+}
+
+/**
+ * What the keys do where `scopes` are active, highest precedence first: their commands, each
+ * with the bindings that reach it there. A key that a scope before it has is not one of them,
+ * and a command with no other key is left out, for it cannot be reached by key: Primary+F in
+ * the table is "Find in the table…", not "Find in this region" too (KB-09).
+ */
+export function commandsAt(
+  commands: readonly AvailableCommand[],
+  scopes: readonly Scope[],
+): readonly AvailableCommand[] {
+  const taken = new Set<Chord>();
+  return scopes.flatMap((scope) => {
+    const own = commands
+      .filter(({ spec }) => spec.scope === scope)
+      .map(({ spec, bindings }) => ({
+        spec,
+        bindings: bindings.filter((chord) => !taken.has(chord)),
+        hidden: bindings.length > 0 && bindings.every((c) => taken.has(c)),
+      }))
+      .filter(({ hidden }) => !hidden);
+    for (const { bindings } of own) for (const c of bindings) taken.add(c);
+    return own.map(({ spec, bindings }) => ({ spec, bindings }));
+  });
 }
 
 /**

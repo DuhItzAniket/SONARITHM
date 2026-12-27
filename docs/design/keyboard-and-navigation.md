@@ -17,7 +17,7 @@
 | KB-06 | One modifier at most for frequent chart commands. No command depends on timing (no double-press, no long-press). | Motor access; WCAG 2.2.1 |
 | KB-07 | Platform conventions apply: **Primary** = Ctrl on Windows and Linux, Cmd on macOS; **Jump** = Ctrl on Windows and Linux, Option on macOS (the platforms' word-jump modifiers). On macOS, Ctrl+arrows belong to Mission Control and Spaces, so Jump uses Option there. | Section 12 |
 | KB-08 | Letters bind by character (an X is X on any layout). Punctuation and digits bind by physical key and display the localised label. Essential commands have a non-punctuation alternative. | Section 13 |
-| KB-09 | Every shortcut is discoverable: menus and tooltips show the current binding, Shift+F1 lists all bindings for the focused scope, and help (F1, or H in the explorer) explains them. | A11Y-30; WCAG 3.2.6 |
+| KB-09 | Every shortcut is discoverable: menus and tooltips show the current binding, Shift+F1 lists all bindings for the focused scope, each key once with the command it runs there, and help (F1, or H in the explorer) explains them. | A11Y-30; WCAG 3.2.6 |
 
 ## 2. Scopes and focus
 
@@ -226,7 +226,7 @@ The Table tab is a React Aria `Table` following the APG grid pattern (A11Y-03).
 |---|---|
 | Arrows | Move between cells; row and column headers are announced |
 | Home / End | First / last cell in the row |
-| Primary+Home / Primary+End | First / last cell of the whole table, loading that window. The last one pressed wins, also while a window is still loading. The arrows, Page Up, Page Down, Home and End pressed while it loads start from the cell it goes to, and only the cell they end on is read. Leaving the table meanwhile keeps the focus where you went, and nothing is said |
+| Primary+Home / Primary+End | First / last cell of the whole table, loading that window; from a column header too. The last one pressed wins, also while a window is still loading. The arrows, Page Up, Page Down, Home and End pressed while it loads start from the cell it goes to, and only the cell they end on is read. Leaving the table meanwhile keeps the focus where you went, and nothing is said |
 | PageUp / PageDown | Previous / next page of rows; on the first or last loaded row, the previous or next window of rows (B04-T05) |
 | Space | Play or pause from the focused row |
 | Enter (on a column header) | Sort |
@@ -345,7 +345,7 @@ The **Points** tab of the Workspace, after Plot, Table and Spec, is there for a 
 The Tab order is:
 
 1. **The overlay** (raster charts only): the image with a mark per point. A hollow circle is an estimate, a square an edited point, a filled circle any other, and the cursor's point is ringed. The image is not focusable: its text alternative names the chart and the points marked, and a click chooses the nearest point (A11Y-26).
-2. **The points table:** a React Aria `Table` (APG grid), with the keys of §5.6.
+2. **The points table:** a React Aria `Table` (APG grid), with the keys of §5.6 but those of Find and "Go to row…" (§5.18).
    - **Columns:** point (`Series 1#3`, the row header), series, x, value, provenance in the words speech uses, and lowest confidence.
    - **Sorting:** Enter on a header sorts; by provenance, the least certain points come first.
    - **The cursor:** the focused row is the shared cursor. Focusing it plays the point's cue, and the screen reader reads the row.

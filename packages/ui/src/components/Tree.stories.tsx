@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fireEvent, userEvent, within } from "storybook/test";
 
 import { storyLocalizer } from "../../.storybook/localizer.ts";
 import { Tree, TreeItem } from "./Tree.tsx";
@@ -63,5 +63,7 @@ export const Project: StoryObj<typeof meta> = {
     await expect(within(fields).getByRole("gridcell")).toHaveAccessibleName(
       t.format("ui-tree-fields"),
     );
+    // Not left to the browser, which would scroll as well (F-295).
+    await expect(fireEvent.keyDown(fields, { key: "End" })).toBe(false);
   },
 };
