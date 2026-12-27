@@ -23,6 +23,29 @@ export function heedScrollKey(key: string): boolean {
   return true;
 }
 
+/**
+ * Focuses a cell of rows that a table has just been given, for a key or a command, and scrolls
+ * to it. When the rows change, React Aria (3.54.0) asks for a scroll to the cell that had the
+ * focus before, in the next frame. It takes that back only while the keyboard counts as in use,
+ * and a mouse that moves meanwhile ends that; WebKit makes such a move itself when the rows
+ * change under the mouse. The old cell was then gone, and the table scrolled away from the new
+ * one, which had no focus ring either (F-295). So the keyboard is in use as the focus comes, and
+ * both are done again in the next frame, after React Aria's scroll.
+ */
+export function focusInView(cell: HTMLElement): void {
+  const show = () => {
+    setInteractionModality("keyboard");
+    // Scrolled now, not by the focus: WebKit does that later, and by then the next move may
+    // have scrolled elsewhere (F-247).
+    cell.focus({ preventScroll: true });
+    cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  show();
+  requestAnimationFrame(() => {
+    if (document.activeElement === cell) show();
+  });
+}
+
 function onKeyDown(event: KeyboardEvent): void {
   // In a text field, Home and End move the caret.
   const typing =

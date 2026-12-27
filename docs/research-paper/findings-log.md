@@ -2092,6 +2092,39 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
 
+### F-299 · When the window becomes narrow, a control in the Project region loses the focus to nothing
+
+- **Date:** 2026-12-27 · **Phase:** B02-T06 · **Type:** accessibility · **Status:** open
+- **Statement:** In the narrow layout the frame shows one of Project, Workspace and Inspector, and starts with Workspace. If a button of the Project region has the focus while the window goes from 1280 to 640 px wide, its region is hidden and nothing has the focus any more. The app also starts with the focus in that region. A larger zoom makes the layout narrow in the same way, so a person who zooms in may lose their place; that was not tried.
+- **Proposal:** when the layout becomes narrow, show the region that has the focus, or move the focus to the region that is shown.
+- **Evidence:** one throwaway test in Chromium and one in WebKit: `document.activeElement` was the button before and `body` after. The Inspector was not tried
+- **Evidence level / confidence:** EV-C / Strong for the two browsers
+- **Affects:** `Frame.tsx`; A11Y-05; WCAG 1.4.10, 2.4.3; seen while F-297 was looked into
+- **Papers:** none
+
+### F-298 · A timer in React Aria's dialogs could take the focus while a second dialog closed
+
+- **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI; not tried in the real app or with a screen reader
+- **Statement:** After "Change keys" was saved in Preferences, the focus sometimes went to the Preferences dialog itself and not back to the button (a test in CI, WebKit). Three things have to meet. (1) If the last focus came from no key and no mouse, as one that a screen reader sets, React Aria counts the input as "virtual" and gives a new dialog its focus a frame later. (2) Its dialog effect runs twice; the second time the dialog still has no focus, so the effect starts a timer of 500 ms that is not cancelled. The timer is a workaround for VoiceOver on iOS: it focuses the dialog again if the dialog or nothing has the focus. (3) When the second dialog closes, nothing has the focus until a later frame, and with "virtual" input also until no CSS transition runs. If the timer ends in that gap, the first dialog takes the focus, and React Aria then leaves it there.
+- **How wide the gap is:** 74 ms in one trace on one core. In three failed runs the timer ended 98 to 164 ms after the second dialog had gone. The second dialog has to close about 500 ms after the first opened, so a person will hardly meet it; a script, a macro or a slow machine can.
+- **The fix:** `ModalDialog` gives the dialog its focus at once. React Aria then finds it there and starts no timer.
+- **Evidence:** `apps/desktop/e2e/help.spec.ts::f_298_a_dialog_over_another_gives_the_focus_back_on_a_slow_machine`, which holds back the frames and lets the timers end, and fails in Chromium and WebKit without the fix; react-aria 3.54.0, `dialog/useDialog`, `focus/FocusScope` (`useRestoreFocus`), `interactions/focusSafely`. Numbers of the runs: [worklog](../sdlc/worklog/2026-12-27-webkit-repairs.md)
+- **Evidence level / confidence:** EV-C / Strong (the call stack of the wrong focus was recorded)
+- **Affects:** A11Y-05; WCAG 2.4.3; every dialog opened from a dialog
+- **Papers:** none
+
+### F-297 · A menu whose button was out of view opened out of view too
+
+- **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI; not tried in the real app
+- **Statement:** React Aria places a menu or a list of choices beside its button wherever the button is, and stops the page from scrolling. In a small window (320 × 256 px, 1280 × 1024 at 400 %) the page itself scrolls. If it had scrolled past the focused button, Enter opened the menu partly above the window: the first item of "File" was at -12 px and stayed there, although it had the focus. A select in a scrolled dialog did the same, with its first option as far up as -55 px. Both in Chromium and WebKit.
+- **How it was found:** a test in CI failed in WebKit only, and stayed failed for 5 s. No scroll was undone, as was suspected. While the window shrank, WebKit scrolled the page by 53 px to the region that has the focus at the start, past the "File" button, which the test then focused and pressed within 4 ms, before WebKit had scrolled to it. A person meets the same by scrolling with the wheel and then pressing Enter.
+- **Two faults in one test:** its check took the box of the page for a region that scrolls. In that state it called the last item out of view, which was visible, and so stopped before the first item, which was not.
+- **The fix:** a menu and a select bring their button into view as they open, before React Aria measures its place (`TriggerInView`). The combo box is not changed: the browser brings its text field into view while one types, and React Aria closes its list when something around it scrolls. The app does not use it yet.
+- **Evidence:** `f_297_*` in `apps/desktop/e2e/list-keys.spec.ts`, which fail in both browsers without the fix; react-aria 3.54.0, `overlays/calculatePosition`, `overlays/usePreventScroll`
+- **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
+- **Affects:** A11Y-05; WCAG 1.4.10, 2.4.7
+- **Papers:** none
+
 ### F-296 · With larger text, the rows of the tables kept their height in pixels while their cells grew
 
 - **Date:** 2026-12-27 · **Phase:** B04-T05, B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI; not tried in the real app
@@ -2113,6 +2146,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Also:** a menu did not scroll, so in a very small window (320 × 256 px, 1280 × 1024 at 400 %) its last items could not be seen.
 - **In a window lower than the table (found by a review in the PLOTSONA lane, then reproduced):** React Aria renders only the rows inside the browser's window. A jump to other rows looked for a row that was not rendered and gave up, but its range was said: at 1280 × 300 px, Ctrl+Home from the last rows left the focus on row 1,000, about 23,800 px out of view, with "Rows 1 to 1,000". The jump now brings the row's place into view before it looks for the row.
 - **The points table had it too, and is repaired:** with the focus in the forms below the table, in a window of 640 × 480 px with 200 % text, "Next point of lowest confidence" left the focus where it was, and after "Delete point" it was lost. The row's place is brought into view first there as well (`PointsView.tsx`).
+- **A mouse that moved during the jump (found in CI's kind of run by the PLOTSONA lane):** when other rows come, React Aria asks for a scroll to the cell that had the focus before, in the next frame, and takes that back only while the keyboard counts as in use. A mouse move ends that. The old cell was then gone, its measures were 0, and the table scrolled about 125 px away from the focused cell, which had no focus ring. WebKit makes such a move itself when the rows change under a resting mouse, so Ctrl+End after a click failed in about one of ten runs there. With the move made by the test it fails every time, in Chromium too. `focusInView` now says that the keyboard is in use and scrolls once more in the next frame. The points table was not looked at for this.
 - **With react-aria 3.54.0 and react-stately 3.52.0 (Chromium, each part switched off in turn):** the text row keys and the keyboard modality are still needed, six tests fail without either. The library now stops the browser's scroll for these keys when it has a use for them, and has Cmd+Home and Cmd+End.
 - **Not checked:** a real Mac and the real app. In a list that does not scroll by itself, React Aria takes Page Down to the last item, so among many critical points it is the same as End.
 - **Evidence:** `f_295_*` in `apps/desktop/e2e/table.spec.ts`, `list-keys.spec.ts` and `points.spec.ts`; react-aria 3.53.1, `selection/useSelectableCollection` (the page keys return `false`, the arrows do not); react-stately 3.51.0, `layout/TableLayout` (`while (layoutInfo && layoutInfo.parentKey)`)

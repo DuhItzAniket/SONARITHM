@@ -11,7 +11,7 @@ import type {
 } from "@sonarithm/ipc";
 import { readView } from "@sonarithm/ipc";
 import type { DataSort } from "@sonarithm/ui";
-import { Button, DataTable } from "@sonarithm/ui";
+import { Button, DataTable, focusInView } from "@sonarithm/ui";
 import type { KeyboardEvent } from "react";
 import {
   useCallback,
@@ -432,10 +432,7 @@ export function DatasetTable({
         }
         const cell = found ?? rowElement;
         if (cell !== null) {
-          // Scrolled now, not by the focus: WebKit does that later, and by then the next move
-          // may have scrolled elsewhere (F-247).
-          cell.focus({ preventScroll: true });
-          cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+          focusInView(cell);
           break;
         }
       }
