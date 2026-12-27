@@ -35,7 +35,8 @@
 ## Checks
 
 - On Windows, on the real output and silent: RAW, normal mode and `SystemBackend` open; RAW gave 301 callbacks in 3 s, none late, no underrun, buffer 1,056 frames.
-- **Not tested:** the level in the app (B05), unplugging, a change of the default device, sleep and wake, a device without RAW, Bluetooth, other computers, macOS and Linux, a screen reader beside it.
+- In the real app (B05, batch-ab614510, one laptop, −60 dB): at 440, 600, 1500 and 3000 Hz Windows measures exactly the level that the app sent, where the build before was 8.7 to 12.1 dB louder (F-032).
+- **Not tested:** unplugging, a change of the default device, sleep and wake, a device without RAW, Bluetooth, other computers, macOS and Linux, a screen reader beside it.
 
 ## Findings to log
 
@@ -43,7 +44,8 @@
 
 ## Next steps
 
-- [ ] B05: the level in the real app.
+- [x] B05: the level in the real app (F-032).
+- [ ] TODO(B05): the playhead against the sound, five minutes without a gap, and another output chosen while playing.
 - [ ] B07-T11 (built-in speech): try it before and after the first sound. The control thread now uses COM in multithreaded mode, where cpal used the other one.
 - [ ] A calibrated latency for each output of a device, not only for each device (06 §9).
 - [ ] The owner: [unplug and change the device](../../engineering/manual-tests/a05-device-hotplug.md); the program now plays as the app does.
