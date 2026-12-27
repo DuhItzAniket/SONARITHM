@@ -387,6 +387,10 @@ ui-preferences = Preferences
 ui-audio = Audio
 ui-output-device = Output device
 ui-system-default-device = System default
+# The output chosen was refused (F-304). $name is the one chosen, $device the one that stays.
+ui-output-device-gone = { $name } is no longer available.
+ui-output-device-gone-kept = { $name } is no longer available. The output device is still { $device }.
+ui-output-device-failed = SONARITHM could not switch the output to { $name }.
 ui-sonification-volume = Sonification volume
 ui-volume-note = Sets the level of SONARITHM's sound only; the system volume does not change.
 # ADR-0016, B04-T04: a latency measured for the selected device, used for the playhead.

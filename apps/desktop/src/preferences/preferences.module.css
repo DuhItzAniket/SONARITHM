@@ -18,6 +18,16 @@
   line-height: var(--type-13-line);
 }
 
+/* A refusal is a message in words with a marker, never colour alone (DL-X08). */
+.refusal {
+  margin: 0;
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--focus-ring-width) solid var(--signal-error);
+  color: var(--text-1);
+  font-size: var(--type-13-size);
+  line-height: var(--type-13-line);
+}
+
 /* The keyboard section (B03-T09): presets side by side, then the command table. */
 .row {
   display: flex;

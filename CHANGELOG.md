@@ -148,6 +148,7 @@ The desktop app is released for the first time, as a preview. Its parts that are
 - The list of shortcuts (Shift+F1) names each key once, with the command that it runs there. In the table, Ctrl+F was listed twice.
 - In the Spec tab, only the editor scrolls: a long line or a long spec no longer moves the tabs out of view.
 - The project's notes show file names without backticks.
+- When you choose an output in Preferences that is no longer connected, SONARITHM says so, shows it under the list and names the output that stays. Before, nothing happened and nothing said why (F-304).
 - Changing one preference no longer undoes another. Before, turning braille on in Preferences and then changing the volume, or another setting there, turned braille off again.
 - Turning speech off (T in the chart explorer) now also silences what the app says about your actions, such as "Spec applied" or a finished export, as it already did for data and navigation. These messages stay in the announcement log, and problems are still spoken.
 - Announcements that come close together are no longer lost: a result no longer replaces a warning that was just said, such as the one that a track plays the mallet until the project is saved. While you hold an arrow key, only the latest position is still spoken.

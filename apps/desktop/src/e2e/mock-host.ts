@@ -243,7 +243,7 @@ function toggle(target: ToggleTarget) {
   return { reply: "effective" as const, settings: effective() };
 }
 
-const DEVICES = [
+let devices = [
   { id: "speakers", name: "Speakers", isDefault: true },
   { id: "headphones", name: "Headphones", isDefault: false },
 ];
@@ -1732,12 +1732,22 @@ const handlers: MockHandlers = {
   },
   devices_list: () => ({
     reply: "devices" as const,
-    devices: DEVICES.map((device) => ({
+    devices: devices.map((device) => ({
       ...device,
       selected: device.id === (settings.audio.device ?? "speakers"),
     })),
   }),
+  // An output that is gone is refused before anything changes, as the app core does it.
   device_select: (request) => {
+    const { id } = request.args;
+    if (id !== null && !devices.some((device) => device.id === id)) {
+      throw new IpcFailure({
+        code: "SNR-APP-006",
+        message: `No output device has the ID ${id}.`,
+        hint: null,
+        pointer: null,
+      });
+    }
     settings = {
       ...settings,
       audio: { ...settings.audio, device: request.args.id },
@@ -2013,6 +2023,10 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   /** Makes the next `times` requests of `command` fail with `code`. */
   fail(command: string, times = 1, code = "SNR-DATA-001") {
     failing.set(command, { code, times });
+  },
+  /** Takes an output device away, as pulling its cable does. */
+  unplug(id: string) {
+    devices = devices.filter((device) => device.id !== id);
   },
   /** Closes all data behind the UI's back, so its next close is refused. */
   forgetData() {
