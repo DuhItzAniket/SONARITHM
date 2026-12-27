@@ -2229,6 +2229,19 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** 06 §5, FR-050, SDR-22
 - **Papers:** none
 
+### F-289 · With jiff 1.0 the last day of the calendar would have been shown as a missing value
+
+- **Date:** 2026-12-27 · **Phase:** Maintenance (affects A04, B04-T05) · **Type:** engineering (data) · **Status:** repaired in the pull request that brings jiff 1.0; no release had it
+- **Statement:** A `jiff::Timestamp` ends almost 26 hours before the calendar does, at 9999-12-30T22:00:00.999999999Z, so that it has a date in every time zone. jiff-core 0.1.1, used until now, did not keep to that and still wrote the last day; from the year 10000 on it panicked. The new version refuses such a value. The data table then shows "no value" for 9999-12-31, which databases often write for "no end", and a search for missing values would find it.
+- **How it was found:** all tests passed with the new version, and so did the regression test for the panic, which took "no text" for right. A program outside the repository then gave both versions the same millions of values through copies of our four functions. The first comparison found nothing and was wrong: it had been built with a newer `jiff-core` than our lockfile has. It was noticed because a difference that had to be there, the panic, was missing.
+- **Result of the comparison:** reading ISO dates (6 million texts, many damaged on purpose) and 14 custom formats (7 million), and writing days, are the same in both versions. Writing timestamps differs only in the last and first 26 hours of the calendar and beyond it.
+- **Repair:** `timestamp_text` in `sonarithm-data` counts in the calendar and not in `jiff::Timestamp`. It gives the old text for all of 7.3 million values in the four Arrow units, and none outside the years -9999 to 9999. The table and its search share it. Announcements use AUDAXIS's own calendar and were right.
+- **Limits:** a timestamp or a date outside those years is still shown as "no value" in the table, although there is one, and AUDAXIS has no words for it. That was so before (the timestamp could also panic). An unsigned integer beyond 64 signed bits is shown as "no value" too.
+- **Evidence:** the tests `f_289_*` in `crates/sonarithm-data/src/view.rs`, whose expected texts are written out and not computed with jiff; jiff 0.2.38 with jiff-core 0.1.1 against jiff 1.0.3 with jiff-core 1.0.2, on Windows
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 03 §7, FR-046; how dependency updates are checked: compare the old and the new version on the calls we make, with the versions of both lockfiles, and with a difference that must show
+- **Papers:** none
+
 ### F-300 · A project file could carry a private dataset that nothing on screen had mentioned
 
 - **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** engineering (privacy, accessibility) · **Status:** fixed in the UI; the core parts are F-302 and F-303

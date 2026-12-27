@@ -21,7 +21,7 @@
 | #529 | Vitest 5.1.2 | Yes |
 | #541 | 21 npm packages | 18 of them. The three Tauri packages stay at 2.12 and 2.8 |
 | #544 | seven Rust crates | Yes |
-| #525 | jiff 1.0 | Yes, at 1.0.3. No source change |
+| #525 | jiff 1.0 | Yes, at 1.0.3. The table's timestamps needed a repair, or 9999-12-31 would have been shown as missing (F-289) |
 | #523 | Stylelint 18.2 | Yes, with argparse's PSF-2.0 (OD-36) |
 | #526 | wasapi 0.27 | No |
 
