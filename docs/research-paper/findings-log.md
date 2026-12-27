@@ -2419,6 +2419,21 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** HS-05, B01-T08, sound-design §12
 - **Papers:** none
 
+### F-305 · Parts of the window were drawn over open dialogs
+
+- **Date:** 2026-12-27 · **Phase:** B05 (B01-T07, B04-T05 and F-239 code) · **Type:** engineering (accessibility, layout) · **Status:** fixed in the batch after #552
+- **Statement:** a dialog has an opaque background over the whole window, but some parts of the window were drawn over it and hid its text and controls. In Preferences at 1280 x 720 px, the output level lay over the "Braille output" switch.
+- **Where:** the line with the output level, in a wide Status region; the header of the data table and of the points, also at 640 x 480 px with 200 % text; and, in a window of medium width, an opened Project or Inspector side: with both open at 1000 px, about a third of Preferences was hidden. The header of the data table was also drawn over the opened Project side.
+- **Who meets it:** people who see the screen, above all with a small window or large text. Clicks and the keyboard reached the covered control, because React Aria makes the page behind a dialog `inert`. A screen reader is not affected.
+- **Cause:** each of these parts has a `z-index` of 1. The frame was no stacking context, so that number counted against the whole page, where a dialog has none. The table's number comes from React Aria and is not in our CSS.
+- **The fix:** the frame and the table are stacking contexts of their own (`isolation: isolate`). A `z-index` inside them orders only what is inside them. No number was changed: the opened side still lies over the workspace, and the output level and the headers over what scrolls under them.
+- **Checked and right before too:** the File menu and the list of a select in a dialog. Help opened over a dialog was covered by the output level in some runs. React Aria gives menus and lists a `z-index` of 100,000. The app uses no tooltips of its own. CodeMirror's numbers (up to 200 in the page) stay inside its scrolling part.
+- **Testing it:** `elementFromPoint` passes through what is `inert`, so by itself it names the dialog although the person sees something else. The tests lift `inert` while they look.
+- **Evidence:** `apps/desktop/e2e/layers.spec.ts`, 12 tests in Chromium and WebKit; without the fix 10 of them fail in each, always the same ones. The other two hold what was right and must stay so
+- **Evidence level / confidence:** EV-C / Strong; not looked at in the real app
+- **Affects:** design-language §4.1 and §8, A11Y-05, B01-T07
+- **Papers:** none
+
 ### F-320 · In smooth data `outliers` calls ordinary values outliers, thousands an hour in a live stream, and misses a second spike
 
 - **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T02, B06) · **Type:** engineering (detector design, false alarms) · **Status:** fixed in the next batch (2026-12-27): a new scale in the detector and a stricter alarm (ADR-0031, amendment 2026-12-27); replayed in the real app

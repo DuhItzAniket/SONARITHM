@@ -72,7 +72,7 @@ Rules:
 1. The F6 order is the same in every layout and theme. Shift+F6 reverses it. F6 lands on the last focused element in the region, or on its first control the first time ([keymap §3](keyboard-and-navigation.md)).
 2. Regions never overlap content at the wide breakpoint. Splitters follow the APG window-splitter pattern (focusable, arrow keys resize, Enter collapses) and have a keyboard alternative to dragging (A11Y-26).
 3. Collapsing a region keeps it in the F6 cycle as a single labelled "Expand" control.
-4. Popovers, menus and dialogs are the only layers above the regions. They are anchored, never free-floating, and return focus on close.
+4. Popovers, menus and dialogs are the only layers above the regions. They are anchored, never free-floating, and return focus on close. The frame is a stacking context of its own (`isolation: isolate`), so a `z-index` in a region never lies over them ([F-305](../research-paper/findings-log.md)).
 
 ### 4.2 Main workspace at 1440×900
 
