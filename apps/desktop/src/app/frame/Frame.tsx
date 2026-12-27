@@ -51,7 +51,8 @@ const TABBABLE =
 /**
  * Focuses `remembered` if it is still inside `element` and shown, otherwise the first shown
  * Tab stop of the region's `data-lands-first` part (the transport in the top bar, keyboard
- * §3), otherwise the region's first shown Tab stop, otherwise the region itself.
+ * §3), otherwise the region's first shown Tab stop, otherwise the region itself. What has the
+ * focus is brought into view: all of it, or its start where it is higher than the window.
  */
 function focusIn(
   element: HTMLElement | undefined,
@@ -75,6 +76,9 @@ function focusIn(
       ? remembered
       : (first ?? element);
   target.focus();
+  // Browsers differ in how far they scroll for a focus. Firefox leaves a region where it is
+  // when part of it is in view, so in a low window F6 went to one that was mostly out of it.
+  target.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 /** The current layout, from the window width (design-language §4.3). */

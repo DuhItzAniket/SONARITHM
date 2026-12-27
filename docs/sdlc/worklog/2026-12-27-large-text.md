@@ -29,6 +29,8 @@
 - A comparison of every element, before and after, found what the eye did not: the wrapping polarity buttons, and then a sentence below them that broke its lines elsewhere.
 - An independent review of the first commit found what the tests had missed: the frame's new background covered the lower side of the focus ring in the top bar, the polarity buttons still wrapped beside a real scrollbar, and three tests could pass with their subject broken. All are repaired.
 - React Aria scrolls to a focused menu item only in the menu itself. With the popover as the part that scrolls, fast keys now and then left the item out of view.
+- Firefox, in CI, left the region that F6 went to mostly out of view: it scrolls less for a focus than the other two. The frame now scrolls by itself, and a test takes the browser's scrolling away.
+- `points.spec.ts`, also Firefox in CI: a compile was held back after the correction it follows, but it starts by itself 600 ms after that, and a slow browser got there later. The test holds it first now. Play did wait, also for a compile that had started.
 - Under a scrolling page, WebKit counts a mouse that lies still as used, and the focus rings go. The test uses the mouse last.
 
 ## Next steps
