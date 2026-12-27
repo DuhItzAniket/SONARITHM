@@ -27,6 +27,7 @@ import { useMemo, useState } from "react";
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
+import { shownNumber } from "../number-text.ts";
 import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
 import { MODES } from "../spec/mode.tsx";
 import styles from "./inspector.module.css";
@@ -78,7 +79,7 @@ function formatter(
   style: "symbol" | "verbose" = "symbol",
 ): (value: number) => string {
   return (value) => {
-    const number = { number: value, maximumFractionDigits: 3 };
+    const number = shownNumber(value);
     if (unit === null)
       return t.format("unit-other", { value: number, unit: "" }).trim();
     const message = UNIT_MESSAGES[unit];
@@ -454,12 +455,12 @@ export function Inspector({
                 unit={null}
                 formatValue={(value) =>
                   t.format("ui-inspector-pace-value", {
-                    value: { number: value, maximumFractionDigits: 2 },
+                    value: shownNumber(value, 2),
                   })
                 }
                 speakValue={(value) =>
                   t.format("ui-inspector-pace-value", {
-                    value: { number: value, maximumFractionDigits: 2 },
+                    value: shownNumber(value, 2),
                   })
                 }
                 minValue={0.01}

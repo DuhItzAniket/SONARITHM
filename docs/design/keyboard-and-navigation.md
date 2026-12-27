@@ -270,7 +270,7 @@ The plan for the tree: APG tree pattern via React Aria `Tree`.
 | Slider: Left/Down, Right/Up | Decrease / increase by a small step |
 | Slider: PageDown / PageUp | Decrease / increase by a large step |
 | Slider: Home / End | Minimum / maximum |
-| NumberField: Up / Down | Step; typed values accept units ("1.2 kHz") |
+| NumberField: Up / Down | Step; typed values accept units ("1.2 kHz") and, without a step, an exponent ("1.5e-7"). Every digit typed is kept (F-351) |
 | Space or Enter on a toggle | Toggle (for example polarity flip) |
 
 Slider announcements always include value, unit and range ("Pitch range maximum, 1400 hertz, 65 to 1480") following Ableton Live's option to speak slider minimum and maximum ([notes 05 §8](../research/notes/05-desktop-frontend-stack.md)).

@@ -8,12 +8,14 @@ import type {
   ReplyFor,
 } from "@sonarithm/ipc";
 import { IpcFailure } from "@sonarithm/ipc";
+import type { NumberArg } from "@sonarithm/i18n";
 import { Button, NumberField, Option, Select } from "@sonarithm/ui";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { Announcer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
 import type { Json } from "../inspector/model.ts";
+import { shownNumber } from "../number-text.ts";
 import { lengthText } from "../quick/speech.ts";
 import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
 import { modeOf } from "../spec/mode.tsx";
@@ -230,10 +232,7 @@ export function AudifyCalculator({
   };
 
   /** Compiles the spec with its new k and says what came of it. */
-  const hear = async (
-    track: string,
-    k: { readonly number: number; readonly maximumFractionDigits: number },
-  ) => {
+  const hear = async (track: string, k: NumberArg) => {
     const before = await client
       .call({ command: "transport_state" })
       .catch(() => null);
@@ -279,7 +278,7 @@ export function AudifyCalculator({
     spec.store
       .patch(patch, t.format("ui-audify-apply-edit", { track: track.id }))
       .then(
-        () => hear(track.id, { number: readout.k, maximumFractionDigits: 3 }),
+        () => hear(track.id, shownNumber(readout.k)),
         (error: unknown) => {
           announcer.announce({
             text: t.format("ui-audify-apply-refused", {
@@ -310,7 +309,6 @@ export function AudifyCalculator({
           value={Number.isFinite(k) ? k : (readout?.k ?? Number.NaN)}
           minValue={K_RANGE.min}
           maxValue={K_RANGE.max}
-          formatOptions={{ maximumFractionDigits: 3 }}
           onChange={commit}
         />
         <Button
@@ -376,7 +374,7 @@ export function AudifyCalculator({
               <p id={makeSummary} className={styles.note}>
                 {t.format("ui-audify-make-summary", {
                   field: readout.series,
-                  k: { number: readout.k, maximumFractionDigits: 3 },
+                  k: shownNumber(readout.k),
                   replaces: replaced === null ? "no" : "yes",
                 })}
                 {listening && ` ${t.format("ui-quick-ends-listening")}`}

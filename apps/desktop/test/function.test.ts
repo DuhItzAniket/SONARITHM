@@ -131,7 +131,7 @@ test("c03_t08b_a_committed_k_is_summarised_with_the_readouts_digits", () => {
     {
       id: "ui-audify-summary-short",
       args: {
-        k: { number: 2200, maximumFractionDigits: 3 },
+        k: { number: 2200, maximumFractionDigits: 0 },
         seconds: { number: 0.0045, maximumFractionDigits: 3 },
         low: significant(40),
         high: significant(1_100_000),

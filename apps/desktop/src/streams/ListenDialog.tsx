@@ -20,6 +20,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import type { Announcer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
+import { shownNumber } from "../number-text.ts";
 import { FieldPickers } from "../quick/FieldPickers.tsx";
 import { heardFields, nothingToHear, streamName, timeFields } from "./model.ts";
 import styles from "./streams.module.css";
@@ -216,8 +217,8 @@ function ListenForm({
           ...(range !== null && outside
             ? [
                 t.format("ui-listen-outside", {
-                  low: { number: sound.domain[0] },
-                  high: { number: sound.domain[1] },
+                  low: shownNumber(sound.domain[0]),
+                  high: shownNumber(sound.domain[1]),
                   from: { number: range[0] },
                   to: { number: range[1] },
                 }),
@@ -307,7 +308,6 @@ function ListenForm({
             label={t.format("ui-listen-low")}
             description={t.format("ui-listen-range-hint")}
             value={sound.domain[0]}
-            formatOptions={{ maximumFractionDigits: 12 }}
             onChange={(low) => {
               change({ domain: [low, sound.domain[1]] });
             }}
@@ -316,7 +316,6 @@ function ListenForm({
             label={t.format("ui-listen-high")}
             description={t.format("ui-listen-range-hint")}
             value={sound.domain[1]}
-            formatOptions={{ maximumFractionDigits: 12 }}
             onChange={(high) => {
               change({ domain: [sound.domain[0], high] });
             }}

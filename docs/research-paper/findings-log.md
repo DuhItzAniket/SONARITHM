@@ -2598,4 +2598,41 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `commit` in React Aria's `useNumberFieldState`; `c03_t08_the_range_is_divided_by_a_step_instead_of_a_number_of_samples` and `c03_t08_names_in_an_expression_get_values_by_keyboard_alone` in `apps/desktop/e2e/function.spec.ts`
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C03-T08, NFR-12
+
+### F-351 · Number fields rounded what was typed to three decimals, and wrote the rounded number into the data
+
+- **Date:** 2026-12-28 · **Phase:** C02-T10, C02-T11, B03, B05, B06, C03 (screens) · **Type:** engineering (data integrity, accessibility) · **Status:** fixed in the UI; not yet tried in the real app
+- **Statement:** React Aria's number field writes back the number it can show, and shows three decimals unless it is told otherwise. In our fields 0.0001234 became 0 on Enter or on leaving the field, and the app then used the 0. No message said that a value had been changed.
+- **Where it changed data:** the value of an anchor when a chart image is calibrated, which every value read from that chart depends on; a corrected and an added point of a chart; "Find a value" and "Go to an x value", which then looked for another number; the speed-up k of an audification. "Listen live" kept 12 decimals and lost only smaller numbers. "New function…" was found first, by the CURVASONA session, and is repaired on its own branch.
+- **Two more ways to the same fault,** found while it was repaired:
+  - **A field that nobody typed in:** going through it with Tab was enough. A value with more decimals than the field shows was replaced by what it showed.
+  - **Exponents:** the field dropped the letter of a typed `1.5e-7` and kept 1.57; `1e-5` became 15. The same text pasted was read rightly.
+- **Beside the fields:** the correction view, the calibration, the Inspector and the audification calculator also wrote small numbers as 0 in what they show and say. The Inspector's own field (`UnitNumberField`) kept what was typed. It showed 0 for a value under 0.0005, and a prefix left noise (0.3 ms was kept as 0.00029999999999999997 s).
+- **The fix,** once in our `NumberField` for all its uses: it shows every digit of the number, so what it writes back is the same number, in every locale and at every size; a field of plain numbers without steps takes an exponent. Fields with steps (a pixel, a row, a latency, braille cells) still keep multiples of the step, and show it. What the app says of a typed number is the whole number up to ten digits; a longer one is rounded, but never to 0.
+- **Not changed:** the data table still shows six decimals, so a value under 0.0000005 stands there as 0. It is a display only; the data keeps its value.
+- **Why no test saw it:** every test typed whole numbers.
+- **Evidence:** `packages/ui/src/components/exact-number.ts`, `Fields.tsx` (`everyDigit`, `TakesExponents`), `apps/desktop/src/number-text.ts`; `e2e/number-fields.spec.ts` and the stories `NumberKeptAsTyped`, `NumberLeftAlone` and `NumberInGerman`. With the old field the three browser tests and the three stories fail (0 in place of 0.0001234, of 0.00012 and of 0.00042). With the new one the stories pass in the four themes, and the affected browser tests in Chromium (212) and WebKit (210), on Windows with the mock host
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** FR-007, C02-T10, C02-T11, C03-T08, AGENTS rule 7
+- **Papers:** none
+
+### F-352 · A control that had only just got the focus went out of view when the text or the window changed size
+
+- **Date:** 2026-12-28 · **Phase:** B02-T06 (repair of F-249) · **Type:** accessibility · **Status:** fixed
+- **Statement:** The watch that keeps the focused control in view (F-249) learns what is in view from an `IntersectionObserver`. Until its first answer it took a new control for one that was out of view, and ignored a change of size. The answer needs a drawn frame.
+- **How it was found:** in CI, WebKit on Linux lost the last button of Preferences after two of four changes, and once more on the way back (PR 558). The test waits 100 ms after the focus.
+- **What was tried on Windows, in WebKit, with the last button of Preferences:**
+
+| Slowed by itself | First answer after the focus | Before the repair | After it |
+|---|---|---|---|
+| nothing | 0.05 to 0.07 s | in view, 4 of 4 | 4 of 4 |
+| the observer's answers, by 0.4 s | after the change | out of view, 4 of 4 | in view, 4 of 4 |
+| each frame, by 0.15 s of work | 0.2 to 0.7 s | in view, 4 of 4 | 4 of 4 |
+| the settings that the dialog loads, by 0.2 s | 0.03 to 0.07 s | in view, 4 of 4 | 4 of 4 |
+
+- **What it does not show:** that CI met this. Work in the page delays the test's own commands too, so the change then always came after the answer. It takes a machine that draws late while the page still answers. The other two suspects, late settings and a scroll of WebKit's own, moved nothing in these runs.
+- **The fix:** a control that has just got the focus counts as in view until the observer answers, since the browser brings it there; a wheel or a touch before that ends it.
+- **Evidence:** `apps/desktop/src/app/frame/focus-in-view.ts` (b77c3f15); `e2e/focus-in-view.spec.ts`, two tests that hold the observer back by 2 s; the dialog's test and these two passed 20 times each in WebKit. The table comes from a throwaway test, not kept
+- **Evidence level / confidence:** EV-C / Strong for the fault, Moderate for its part in the CI failure
+- **Affects:** A11Y-05, WCAG 2.4.7, 2.4.11; F-248, F-249
 - **Papers:** none

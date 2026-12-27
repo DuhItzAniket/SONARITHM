@@ -81,7 +81,9 @@ test("c02_t10 the checks say how each axis stands, then the app core's messages"
     "y axis: 1 anchor, at least 2 needed",
     "The y axis cannot be calibrated: it has fewer than two anchors.",
   ]);
-  assert.equal(valueText(t, 1234.56789), "1,234.5679");
+  // An anchor's value is said as it was typed (F-351), a reading rounded.
+  assert.equal(valueText(t, 1234.56789), "1,234.56789");
+  assert.equal(valueText(t, 1234.5678912345), "1,234.5679");
   assert.equal(valueText(t, "2024-06-01"), "2024-06-01");
   assert.equal(valueText(t, null), null);
 });

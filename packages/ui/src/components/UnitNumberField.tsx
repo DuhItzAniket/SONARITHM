@@ -69,8 +69,12 @@ function clamp(value: number, min?: number, max?: number): number {
 function decimals(value: number): number {
   if (!Number.isFinite(value)) return 0;
   const [, fraction = ""] = String(value).split(".");
-  const exponent = /e-(\d+)$/.exec(String(value));
-  return exponent === null ? fraction.length : Number(exponent[1]);
+  // "1.5e-7" has eight: the seven of the exponent and one before it.
+  const small =
+    /^(\d*)e-(\d+)$/.exec(fraction) ?? /()e-(\d+)$/.exec(String(value));
+  return small === null
+    ? fraction.length
+    : (small[1] ?? "").length + Number(small[2]);
 }
 
 /** `value` rounded to `places` decimals, so steps of 0.1 give 0.3, not 0.30000000000000004. */

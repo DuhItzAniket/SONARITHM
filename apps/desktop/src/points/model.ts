@@ -5,6 +5,7 @@ import type { AnchorText, ChartPointInfo, CursorState } from "@sonarithm/ipc";
 import type { DataRow, DataSort } from "@sonarithm/ui";
 import type { Localizer } from "@sonarithm/i18n";
 
+import { shownNumber } from "../number-text.ts";
 import { classText } from "../table/paging.ts";
 
 /** The extraction summary's code: a dataset that has one was read from a chart (10 §5). */
@@ -80,7 +81,7 @@ export type Column = (typeof COLUMNS)[number];
 export function xText(t: Localizer, x: AnchorText): string {
   return typeof x === "number"
     ? t.format("common-number", {
-        value: { number: x, maximumFractionDigits: 6 },
+        value: shownNumber(x, 6),
       })
     : x;
 }
@@ -90,7 +91,7 @@ export function yText(t: Localizer, y: number | null): string {
   return y === null
     ? t.format("ui-table-no-value")
     : t.format("common-number", {
-        value: { number: y, maximumFractionDigits: 6 },
+        value: shownNumber(y, 6),
       });
 }
 
