@@ -95,6 +95,7 @@ The desktop app is released for the first time, as a preview. Its parts that are
 
 ### Fixed
 
+- With large text or in a small window, the buttons and tabs in the bars of the main window are no longer covered or off the edge: they go on in a second line, and the page scrolls down when the window is too low (F-248). In the Points tab and in long dialogs, Tab to a switch or radio button that is out of view now scrolls to it. A menu higher than the window scrolls.
 - Ctrl+F (Cmd+F) is no longer silent outside the chart explorer and the spec editor: it works everywhere in the Plot and Spec tabs. The table and the points cannot be searched yet, and it says so there. In the rest of the main window it says where Find works. "Find a value" says at once when there is nothing to find a value in, and names the data it searches when another file is shown.
 - "New function…" opens one function however often Enter is pressed, and none when the dialog is closed, or the text is changed, while the expression is still being checked.
 - Announcements made while a dialog, a menu or a list is open are now in the part of the page that screen readers can read: the number of results in the command palette, the start and the result of an export, the checks of a chart image, and errors. Until now that part was hidden from them. Not yet tried with a screen reader.
