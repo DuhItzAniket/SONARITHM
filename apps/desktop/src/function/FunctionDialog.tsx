@@ -78,12 +78,6 @@ const valueKey = (name: string): NumberKey => `value ${name}`;
 const readingOf = (expr: string, names: readonly string[]) =>
   [expr, ...names].join("\n");
 
-/**
- * Every digit that a number has: a number field keeps three decimals otherwise, so that
- * 0.0001 would become 0 and 3.14159 another range than the one that was typed.
- */
-const ALL_DIGITS = { maximumSignificantDigits: 15 } as const;
-
 /** The pause after typing before the expression is checked, so a reader is not interrupted. */
 export const CHECK_DELAY_MS = 250;
 
@@ -456,7 +450,6 @@ export function FunctionDialog({
                   <NumberField
                     label={labelOf(valueKey(name))}
                     value={values[name] ?? Number.NaN}
-                    formatOptions={ALL_DIGITS}
                     validationBehavior="aria"
                     {...needed(valueKey(name))}
                     {...follow(valueKey(name))}
@@ -486,7 +479,6 @@ export function FunctionDialog({
           <div className={styles.row}>
             <NumberField
               label={t.format("ui-function-from")}
-              formatOptions={ALL_DIGITS}
               description={t.format("ui-function-domain-hint")}
               value={from}
               validationBehavior="aria"
@@ -501,7 +493,6 @@ export function FunctionDialog({
             />
             <NumberField
               label={t.format("ui-function-to")}
-              formatOptions={ALL_DIGITS}
               value={to}
               validationBehavior="aria"
               {...needed("to")}
@@ -548,7 +539,6 @@ export function FunctionDialog({
                 key="step"
                 label={t.format("ui-function-step")}
                 description={t.format("ui-function-step-hint")}
-                formatOptions={ALL_DIGITS}
                 value={step}
                 validationBehavior="aria"
                 {...needed("step")}

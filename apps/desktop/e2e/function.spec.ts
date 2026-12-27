@@ -912,3 +912,27 @@ test("c03_t08_the_range_is_divided_by_a_step_instead_of_a_number_of_samples", as
     "f(x) = x^2 from x = 0 to 3.14159, a step of 0.0005",
   );
 });
+
+test("f_351_a_new_function_takes_numbers_with_an_exponent", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await page.keyboard.type("a*x");
+  await valueButton(page, "a").press("Enter");
+  // Typed key by key: the field dropped the letter, so that 1e-5 was read as 15.
+  const type = async (name: string, text: string, shown: string) => {
+    await number(page, name).focus();
+    await number(page, name).selectText();
+    await page.keyboard.type(text);
+    await page.keyboard.press("Tab");
+    await expect(number(page, name)).toHaveValue(shown);
+  };
+  await type("Value of a", "2.5e-6", "0.0000025");
+  await type("From x", "-1e-5", "-0.00001");
+  await type("To x", "1e-5", "0.00001");
+  await number(page, "To x").press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(spokenText(page)).toContainText(
+    "with a = 0.0000025 from x = -0.00001 to 0.00001",
+  );
+});

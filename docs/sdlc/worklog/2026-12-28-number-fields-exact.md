@@ -21,7 +21,7 @@ The CURVASONA session found that React Aria's number field rounds to three decim
 | Value of an anchor; corrected and added point; Find a value, Go to x | three decimals | exact |
 | Speed-up k | three decimals, by choice | exact; 0.001 to 10 billion as before |
 | Listen live, lowest and highest value | twelve decimals | exact |
-| New function (from, to) | three decimals | exact through the shared field; its own file is left to the CURVASONA branch |
+| New function (values of names, from, to, step) | three decimals, then 15 digits and no exponent (F-325) | exact |
 | Pixel x and y, Go to row, latency, braille cells | whole numbers by their step | the same |
 | Inspector: ranges, pace | kept, but shown as 0 when small | kept and shown |
 
@@ -35,10 +35,10 @@ The CURVASONA session found that React Aria's number field rounds to three decim
 
 - The new tests fail with the old field (three stories, three browser tests) and pass with the new one.
 - 79 stories pass with axe in each of the four themes. The affected browser tests pass in Chromium (212) and WebKit (210), on Windows with the mock host. Not run: Firefox, the other browser tests, the real app, a screen reader.
-- 287 unit tests of the desktop app, 57 of `packages/ui` and 13 of `packages/i18n` pass.
+- After everything of the night was joined, and with the exponent in "New function…": the function, points, calibration, find, number-fields, audify, focus-in-view, inspector and listen tests pass in Chromium and WebKit (157 each).
+- 290 unit tests of the desktop app, 57 of `packages/ui` and 13 of `packages/i18n` pass.
 
 ## Next steps
 
-- [ ] CURVASONA's branch sets its own digits in `FunctionDialog.tsx` (at most 15). It can drop them when both are joined; keeping them does no harm except for longer numbers.
 - [ ] The data table shows six decimals, so a value under 0.0000005 reads as 0 there. Not changed here.
 - [ ] A try in the real app, with NVDA.

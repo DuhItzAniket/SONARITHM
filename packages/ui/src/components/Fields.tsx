@@ -91,7 +91,9 @@ export function NumberField({
   formatOptions,
   ...props
 }: NumberFieldProps) {
-  const exponents = props.step === undefined && formatOptions === undefined;
+  const exponents =
+    props.step === undefined &&
+    (formatOptions?.style ?? "decimal") === "decimal";
   return (
     <AriaNumberField
       {...props}
