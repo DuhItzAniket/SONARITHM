@@ -2350,6 +2350,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** C02-T06, B05-T09
 - **Papers:** none
 
+### F-304 · Choosing another output in Preferences paused the sound without a word
+
+- **Date:** 2026-12-27 · **Phase:** B01-T08, B05 · **Type:** engineering (accessibility, silence without a reason) · **Status:** fix written, not built or tested yet
+- **Statement:** when the output device disappears, the app core says "Audio device changed to …. Playback is paused." When a person chooses another output in Preferences, playback pauses too (HS-05), but nothing said so. HS-05 asks for an announcement. A blind user hears the sound end and the option's name, and has to guess whether the new output is broken.
+- **Cause:** the two paths are separate. `Control::service` announces a change that the device reports; `Control::configure` closed the output and paused, and announced nothing. The page did not say it either.
+- **The fix:** `configure` says "Audio output changed. Playback is paused.", once and politely, and only when it paused something. It names no device, because the new one opens only with the next sound and could still fail.
+- **Open:** an output that was unplugged after the dialog opened can still be chosen in the list. The app core refuses it, and Preferences drops the refusal, so the old output stays and nothing says why. Read in the code, not tried.
+- **Evidence:** `hs_05_choosing_an_output_while_it_plays_says_that_it_paused` in `crates/sonarithm-app/tests/scenarios.rs`; in the real app (462ce430, 2026-12-27, by keyboard, reading the live region), an output chosen by name and then the system's default each paused a playing sound, and nothing was said in the 6 seconds after it or when the dialog closed; Play went on from the same place
+- **Evidence level / confidence:** EV-C / Strong for the fault (seen twice in one run, one laptop); no screen reader was running
+- **Affects:** HS-05, B01-T08, sound-design §12
+- **Papers:** none
+
 ### F-320 · In smooth data `outliers` calls ordinary values outliers, thousands an hour in a live stream, and misses a second spike
 
 - **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T02, B06) · **Type:** engineering (detector design, false alarms) · **Status:** fixed in the next batch (2026-12-27): a new scale in the detector and a stricter alarm (ADR-0031, amendment 2026-12-27); replayed in the real app

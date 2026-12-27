@@ -1147,9 +1147,14 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         }
         self.config = config;
         if reopen && self.player.is_some() {
-            // A changed device pauses playback (sound-design §12 HS-05).
+            // A changed device pauses playback, and says so (sound-design §12 HS-05, F-304).
+            // The new output has no name here: it opens with the next sound.
+            let was_playing = self.model.status == PlaybackStatus::Playing;
             self.close();
             self.model.device = None;
+            if was_playing && self.model.status == PlaybackStatus::Paused {
+                self.say("announce-audio-output-chosen", &Args::new(), Class::Status);
+            }
             self.anchor();
         } else {
             if volume_changed && let Some(player) = &mut self.player {

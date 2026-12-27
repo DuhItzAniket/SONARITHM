@@ -547,6 +547,52 @@ fn an_export_replaces_an_existing_file_only_when_allowed() {
     assert!(fresh.is_file());
 }
 
+/// HS-05, F-304: choosing another output pauses what plays, and that is said, once. When
+/// nothing plays, nothing pauses and nothing is said.
+#[test]
+fn hs_05_choosing_an_output_while_it_plays_says_that_it_paused() {
+    let mut h = Harness::new("choose-output");
+    h.open_and_compile();
+    let paused = |h: &Harness| -> Vec<bool> {
+        h.sink
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Announcement(info)
+                    if info.speech == "Audio output changed. Playback is paused." =>
+                {
+                    Some(info.assertive)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    // The output is open but nothing plays.
+    h.ok(&json!({ "command": "transport_play" }));
+    h.wait_for(|s| position(s) > 0.1);
+    h.ok(&json!({ "command": "transport_pause" }));
+    h.ok(&json!({ "command": "device_select", "args": { "id": "null" } }));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(paused(&h), Vec::<bool>::new());
+
+    h.ok(&json!({ "command": "transport_play" }));
+    let before = h.wait_for(|s| position(s) > 0.2);
+    let state = h.ok(&json!({ "command": "device_select", "args": { "id": null } }));
+    assert_eq!(status(&state), "paused", "{state}");
+    assert!(position(&state) >= position(&before), "{state}");
+    let start = Instant::now();
+    while paused(&h).is_empty() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "the pause was not announced"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    // Politely: the person has just chosen it, and hears the choice first.
+    assert_eq!(paused(&h), [false]);
+}
+
 #[test]
 fn settings_round_trip_and_device_selection() {
     let mut h = Harness::new("settings");
