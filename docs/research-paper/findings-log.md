@@ -2071,6 +2071,15 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
 
+### F-296 · With larger text, the rows of the tables kept their height in pixels while their cells grew
+
+- **Date:** 2026-12-27 · **Phase:** B04-T05, B02 · **Type:** accessibility · **Status:** resolved in the UI, on the branch `list-keys`; not tried in the real app
+- **Statement:** At 200 % text the column headings of the data table and the points were cut in half, and the focus ring of a cell went around two rows (found by the PLOTSONA lane in Chromium, while it repaired F-248). React Aria's virtualized layout takes the row height in pixels, and `DataTable` gave it a fixed 24, while the cells are `--row-compact`, 1.5rem. At 100 % both are the same, which is why nothing showed it.
+- **The fix:** `DataTable` measures an element of the token's height and follows it, also when the text size changes while the app is open.
+- **Evidence:** `apps/desktop/e2e/table.spec.ts::wcag_1_4_4_the_rows_of_the_table_grow_with_the_text`, which fails without the fix
+- **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
+- **Affects:** WCAG 1.4.4, 2.4.7; F-248; any size in pixels that is handed to a layout beside tokens in rem
+
 ### F-295 · In the data table, Page Up, Page Down, Home and End could leave the focused cell out of view, and one of the causes hid another
 
 - **Date:** 2026-12-27 · **Phase:** B04-T05 · **Type:** accessibility · **Status:** resolved in the UI (branches `table-find` and `list-keys`); not tried in the real app, on a Mac or with a screen reader
@@ -2081,7 +2090,8 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **The lists had it too (checked the same day):** the browser scrolled as well in the critical points, the problems of a spec, the lists in dialogs, the options of a select and the menus; not in the command palette. In the critical points, with sections of the Inspector open above, Home left the focused point about 1,300 px below the view; in the others the focus stayed in view only because the list is all there is in its region.
 - **A fault that the first fix made:** React Aria does not count a key with Ctrl or Cmd as use of the keyboard. After a mouse click, Ctrl+End then moved the focus without scrolling to it and without a focus ring; the browser's own scroll had hidden the first half. The helper now says that the keyboard is in use (`setInteractionModality`).
 - **Also:** a menu did not scroll, so in a very small window (320 × 256 px, 1280 × 1024 at 400 %) its last items could not be seen.
-- **Not checked:** a real Mac and the real app. In a list that does not scroll by itself, React Aria takes Page Down to the last item, so among many critical points it is the same as End.
+- **In a window lower than the table (found by a review in the PLOTSONA lane, then reproduced):** React Aria renders only the rows inside the browser's window. A jump to other rows looked for a row that was not rendered and gave up, but its range was said: at 1280 × 300 px, Ctrl+Home from the last rows left the focus on row 1,000, about 23,800 px out of view, with "Rows 1 to 1,000". The jump now brings the row's place into view before it looks for the row.
+- **Not checked:** a real Mac and the real app. The points table looks for a chosen point in the same way and is still to be repaired. In a list that does not scroll by itself, React Aria takes Page Down to the last item, so among many critical points it is the same as End.
 - **Evidence:** `f_295_*` in `apps/desktop/e2e/table.spec.ts`, `list-keys.spec.ts` and `points.spec.ts`; react-aria 3.53.1, `selection/useSelectableCollection` (the page keys return `false`, the arrows do not); react-stately 3.51.0, `layout/TableLayout` (`while (layoutInfo && layoutInfo.parentKey)`)
 - **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
 - **Affects:** keyboard §5.6; A11Y-05; every use of React Aria's virtualized Table with numbers as keys

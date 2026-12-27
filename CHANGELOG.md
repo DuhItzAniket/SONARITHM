@@ -136,6 +136,8 @@ The desktop app is released for the first time, as a preview. Its parts that are
 - Dialogs fit the window. Before, the text and the buttons of most dialogs, such as Save as, Relink and Open, were cut off at the side. They now fit down to 320 pixels and with text at 200 %, and a long file name breaks instead of widening the dialog.
 - The keyboard focus starts where you can use it: in the Project region when the app opens, no longer on the bar that resizes it, and on the first control of a dialog. In Save as, the arrow keys change the data choice at once.
 - In the data table, the points and every list and menu, the focused item stays in view after Page Up, Page Down, Home and End, and below the header of a table. Before, the browser scrolled a second time for the same key, and the item could be far out of view. After a mouse click, Ctrl+Home and Ctrl+End now show the focus ring again. On a Mac, Cmd+Home and Cmd+End now also work within the rows that are already loaded, in the points and from a column header (F-295).
+- In a window lower than the data table, Ctrl+Home, Ctrl+End and "Go to row…" reach the row when other rows have to be loaded for it. Before, the focus could stay on a row far out of view while the new range was said (F-295).
+- With larger text, the rows of the data table and the points grow with it. Before, the column headings were cut in half at 200 % (F-296).
 - A menu scrolls when the window is too small for it.
 - The list of shortcuts (Shift+F1) names each key once, with the command that it runs there. In the table, Ctrl+F was listed twice.
 - In the Spec tab, only the editor scrolls: a long line or a long spec no longer moves the tabs out of view.

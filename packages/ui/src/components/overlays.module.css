@@ -23,7 +23,9 @@
   line-height: var(--type-12-line);
 }
 
-/* React Aria keeps a popover inside the window (`max-height`); what it holds then scrolls. */
+/* React Aria keeps a popover within the window. Its menu or list gets what room there is and
+   scrolls: React Aria brings a focused item into view only in the menu or list itself
+   (F-248). */
 .popover {
   display: flex;
   flex-direction: column;

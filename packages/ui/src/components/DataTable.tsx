@@ -6,9 +6,17 @@ import type {
   KeyboardEvent,
   KeyboardEventHandler,
   Ref,
+  RefCallback,
   RefObject,
 } from "react";
-import { useContext, useEffect, useRef } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Key, SortDescriptor } from "react-aria-components";
 import {
   Cell,
@@ -72,8 +80,29 @@ export interface DataTableProps {
   readonly selectedKey?: Key | null;
 }
 
-/** Rows and the header are the compact row height (design-language §7.2), in pixels. */
+/** The compact row height (design-language §7.2) in pixels, at the browser's own text size. */
 const ROW_PX = 24;
+
+/**
+ * The compact row height in pixels as it is now, and the `ref` of an element of that height.
+ * The layout wants pixels and the token is in rem, so with larger text the cells were higher
+ * than their rows and the column headings were cut off (WCAG 1.4.4).
+ */
+function useRowPx(): [number, RefCallback<HTMLElement>] {
+  const [px, setPx] = useState(ROW_PX);
+  const measure = useCallback((element: HTMLElement | null) => {
+    const observer = new ResizeObserver(([entry]) => {
+      // 0 while the table is not shown.
+      const height = entry?.contentRect.height ?? 0;
+      if (height > 0) setPx(height);
+    });
+    if (element !== null) observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+  return [px, measure];
+}
 
 /**
  * A row's key for React Aria, always text: its table layout (react-stately 3.51.0) takes the
@@ -146,6 +175,11 @@ export function DataTable({
   selectedKey,
 }: DataTableProps) {
   const state = useRef<TableState | null>(null);
+  const [rowPx, measureRow] = useRowPx();
+  const layoutOptions = useMemo(
+    () => ({ rowHeight: rowPx, headingHeight: rowPx }),
+    [rowPx],
+  );
   const descriptor: SortDescriptor | undefined =
     sort === undefined || sort === null
       ? undefined
@@ -164,10 +198,8 @@ export function DataTable({
         }
       }}
     >
-      <Virtualizer
-        layout={TableLayout}
-        layoutOptions={{ rowHeight: ROW_PX, headingHeight: ROW_PX }}
-      >
+      <div ref={measureRow} className={cx(styles.measure)} aria-hidden="true" />
+      <Virtualizer layout={TableLayout} layoutOptions={layoutOptions}>
         <Table
           ref={ownScrollKeys}
           aria-label={label}

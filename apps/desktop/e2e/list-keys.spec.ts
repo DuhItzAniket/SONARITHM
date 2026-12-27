@@ -6,6 +6,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { inView } from "./in-view.ts";
 import { seeSystem } from "./platform.ts";
 
 const POINTS = 60;
@@ -69,23 +70,6 @@ const surround = (list: Locator) =>
       block.style.cssText = "block-size: 2000px; flex: none";
       element.insertAdjacentElement(where, block);
     }
-  });
-
-/** Whether all of the focused item is inside the window and every region that scrolls. */
-const inView = (page: Page) =>
-  page.evaluate(() => {
-    const item = document.activeElement;
-    if (item === null) return false;
-    const at = item.getBoundingClientRect();
-    if (at.top < -1 || at.bottom > window.innerHeight + 1) return false;
-    for (let p = item.parentElement; p !== null; p = p.parentElement) {
-      if (getComputedStyle(p).overflowY === "visible") continue;
-      const region = p.getBoundingClientRect();
-      if (at.top < region.top - 1 || at.bottom > region.bottom + 1) {
-        return false;
-      }
-    }
-    return true;
   });
 
 /** Presses the four keys and checks where the focus goes, and that it is seen. */

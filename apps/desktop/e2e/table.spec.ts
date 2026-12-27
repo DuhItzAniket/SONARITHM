@@ -8,6 +8,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { inView as seen } from "./in-view.ts";
 import { seeSystem } from "./platform.ts";
 
 const TOTAL = 1_000_000;
@@ -809,6 +810,84 @@ test("f_295_cmd_home_works_in_a_wide_table_scrolled_sideways", async ({
   await page.keyboard.press("Meta+Home");
   await expect.poll(() => focusedCell(page)).toEqual({ row: "1", column: "1" });
   await expect.poll(() => inView(page)).toBe(true);
+});
+
+for (const [width, height, size] of [
+  [1280, 300, "100%"],
+  [640, 260, "100%"],
+  [1280, 420, "200%"],
+] as const) {
+  test(`f_295_a_jump_to_other_rows_is_seen_in_a_window_lower_than_the_table_${String(height)}`, async ({
+    page,
+  }) => {
+    await seeSystem(page, "windows");
+    await page.setViewportSize({ width, height });
+    await page.reload();
+    await page.addStyleTag({ content: `:root { font-size: ${size}; }` });
+    await page.getByRole("tab", { name: "Table" }).click();
+    await grid(page).getByRole("rowheader").first().focus();
+    // Each goes to another window of rows, whose place in the grid is out of view.
+    for (const [press, row] of [
+      ["Control+End", "1,000,000"],
+      ["Control+Home", "1"],
+      ["Control+End", "1,000,000"],
+    ] as const) {
+      await page.keyboard.press(press);
+      await expect
+        .poll(async () => (await focusedCell(page)).row, press)
+        .toBe(row);
+      await expect.poll(() => seen(page), press).toBe(true);
+    }
+    await page.keyboard.press("Control+Shift+P");
+    await page.keyboard.type("Go to row");
+    await page.keyboard.press("Enter");
+    await page
+      .getByRole("dialog", { name: "Go to row" })
+      .getByRole("textbox", { name: "Row number" })
+      .fill("1996");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await focusedCell(page)).row).toBe("1,996");
+    await expect.poll(() => seen(page)).toBe(true);
+  });
+}
+
+test("wcag_1_4_4_the_rows_of_the_table_grow_with_the_text", async ({
+  page,
+}) => {
+  /** The heights of the header's cell, of a cell, and from one row to the next. */
+  const heights = () =>
+    grid(page).evaluate((element) => {
+      const box = (selector: string, at = 0) =>
+        element.querySelectorAll(selector)[at]?.getBoundingClientRect();
+      const [first, second] = [
+        box('[role="rowheader"]'),
+        box('[role="rowheader"]', 1),
+      ];
+      const heading = box('[role="columnheader"]');
+      return {
+        heading: heading?.height,
+        cell: first?.height,
+        fromHeading: (first?.top ?? 0) - (heading?.top ?? 0),
+        toNext: (second?.top ?? 0) - (first?.top ?? 0),
+      };
+    });
+  const even = (px: number) => ({
+    heading: px,
+    cell: px,
+    fromHeading: px,
+    toNext: px,
+  });
+  await expect.poll(heights).toEqual(even(24));
+  const larger = await page.addStyleTag({
+    content: ":root { font-size: 200%; }",
+  });
+  await expect.poll(heights).toEqual(even(48));
+  expect(await seriousViolations(page)).toEqual([]);
+  // And back, as the text size can change while the app is open.
+  await larger.evaluate((style) => {
+    (style as HTMLStyleElement).remove();
+  });
+  await expect.poll(heights).toEqual(even(24));
 });
 
 test("f_295_moving_along_the_headers_does_not_scroll_the_rows", async ({

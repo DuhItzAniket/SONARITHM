@@ -5,6 +5,14 @@
   border: var(--border-width) solid var(--border);
 }
 
+/* As high as a row, for the layout, which wants pixels. */
+.measure {
+  position: absolute;
+  inline-size: 0;
+  block-size: var(--row-compact);
+  visibility: hidden;
+}
+
 /* The grid itself scrolls: React Aria measures what is in view by it, sideways too. */
 .table {
   block-size: 18rem;

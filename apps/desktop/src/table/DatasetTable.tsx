@@ -42,6 +42,7 @@ import {
   windowOf,
   windowStart,
 } from "./paging.ts";
+import { revealBand } from "./reveal.ts";
 import styles from "./table.module.css";
 import { rowsUnread, tableUnread, unsearched } from "./unread.ts";
 
@@ -132,6 +133,15 @@ function scrollToRow(element: HTMLElement, count: number, row: number): void {
   if (found !== null) {
     found.scroller.scrollTop = Math.max(0, (row - 1) * found.rowPx);
   }
+}
+
+/** Brings the place of row `row` in the grid, scrolled to by {@link scrollToRow}, into view. */
+function revealRow(element: HTMLElement, count: number, row: number): void {
+  const found = scrollerOf(element, count);
+  if (found === null) return;
+  const { scroller, rowPx } = found;
+  // Below the header, which takes one row.
+  revealBand(scroller, (row + 1) * rowPx - scroller.scrollTop, rowPx);
 }
 
 /**
@@ -404,6 +414,8 @@ export function DatasetTable({
         // Again on each attempt: the browser or the grid may have scrolled back to the
         // focused cell, whose element now shows another row (F-247).
         scrollToRow(element, window.rows.length, rowOf());
+        // The page stays as it is for a person who has gone elsewhere.
+        if (!move.left) revealRow(element, window.rows.length, rowOf());
         await frame();
         // Done, or a newer move has its own focus to give.
         if (moving.current !== move) return;
