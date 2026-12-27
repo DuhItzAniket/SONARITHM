@@ -1,13 +1,13 @@
 # 2026-12-27: A submenu that opened by itself over a resting mouse
 
 > **Date(s):** 2026-12-27. **Phase:** B02. **Author:** Lane U session, written by an AI agent, not yet reviewed.
-> **Related:** [F-295 and F-297](../../research-paper/findings-log.md), [the repairs before this](2026-12-27-webkit-repairs.md)
+> **Related:** [F-307, F-295 and F-297](../../research-paper/findings-log.md), [the repairs before this](2026-12-27-webkit-repairs.md)
 
 ## Context and phase
 
 B05 found it on the mock page: with the File menu opened by a key, and the mouse at rest where "Open recent" appears, the submenu opened within a second and took the focus from the keyboard.
 
-## The finding (its number in the findings log is still to be given)
+## The finding (F-307)
 
 - **Cause:** the browser says that the mouse enters an item also when the menu opens, or scrolls, under a mouse that rests. For an ordinary menu item and for an option of a list, React Aria 3.54.0 moves the focus on such an "enter" only if the mouse is in use (`menu/useMenuItem`, `listbox/useOption`). For an item with a submenu it starts a timer of 200 ms without that check (`menu/useSubmenuTrigger`, `onHoverChange`). The submenu opens and takes the focus.
 - **Where:** in Chromium the submenu had the focus about 220 ms after the browser's "enter", in WebKit about 260 ms, and WebKit says "enter" about 200 ms after the menu opens. "Open recent" is the only submenu in the app.
@@ -28,5 +28,5 @@ B05 found it on the mock page: with the File menu opened by a key, and the mouse
 
 ## Next steps
 
-- [ ] A number for the finding, and its entry in the findings log.
+- [x] The entry in the findings log: F-307.
 - [ ] The real app, a real mouse and a screen reader.

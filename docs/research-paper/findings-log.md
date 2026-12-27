@@ -2434,6 +2434,19 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** design-language §4.1 and §8, A11Y-05, B01-T07
 - **Papers:** none
 
+### F-307 · A submenu opened by itself over a resting mouse and took the focus from the keyboard
+
+- **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** repaired in the next batch (2026-12-27), in the UI; not tried in the real app, with a real mouse or with a screen reader
+- **Statement:** With the File menu opened by a key, and the mouse at rest where "Open recent" appears, the submenu opened within a second and took the focus (found by B05 on the mock page, then reproduced in Chromium and WebKit). The browser says that the mouse enters an item also when the menu opens, or scrolls, under a mouse that rests. For an ordinary menu item and an option of a list, React Aria 3.54.0 moves the focus on such an "enter" only if the mouse is in use. For an item with a submenu it starts a timer of 200 ms without that check.
+- **How long it took:** the submenu had the focus about 220 ms after the browser's "enter" in Chromium and about 260 ms in WebKit, where the "enter" itself comes about 200 ms after the menu opens (one trace each).
+- **Also:** the same when a key scrolls the menu in a small window (320 × 256 px) and brings "Open recent" under the mouse. It is the only submenu in the app.
+- **Not affected:** ordinary items of the File, Speed and query menus, and the options of a select (Theme in Preferences), in both browsers.
+- **The fix:** the submenu's item hears of the mouse only once that has moved since the last key (`RealHoverItem`, through React Aria's own `render` option). A move opens the submenu as before, also within the item, and so does a click without a move. A click made by a screen reader counts as a key; that follows how React Aria recognizes such clicks and was not tried with one.
+- **Evidence:** `a11y_05_a_submenu_stays_shut_*` in `apps/desktop/e2e/menu-mouse.spec.ts`, which fail in both browsers without the fix; react-aria 3.54.0, `menu/useSubmenuTrigger` (`onHoverChange`), `menu/useMenuItem`, `listbox/useOption`. Numbers of the runs: [worklog](../sdlc/worklog/2026-12-27-resting-mouse.md)
+- **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
+- **Affects:** A11Y-05; every item with a submenu
+- **Papers:** none
+
 ### F-320 · In smooth data `outliers` calls ordinary values outliers, thousands an hour in a live stream, and misses a second spike
 
 - **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T02, B06) · **Type:** engineering (detector design, false alarms) · **Status:** fixed in the next batch (2026-12-27): a new scale in the detector and a stricter alarm (ADR-0031, amendment 2026-12-27); replayed in the real app
