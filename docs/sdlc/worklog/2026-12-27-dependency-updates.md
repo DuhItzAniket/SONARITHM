@@ -33,7 +33,7 @@
 
 | Decision | Why | Record |
 |---|---|---|
-| The Tauri npm packages wait | their minor version must match the Rust crates, and tauri 2.13 needs Rust 1.92 while the desktop crate declares 1.90 | the npm commit |
+| The Tauri npm packages wait | their minor version must match the Rust crates, and `tauri` 2.13 needs Rust 1.92 and `tauri-plugin-dialog` 2.9 needs 1.94, while the desktop crate declares 1.90 | the npm commit |
 | wasapi 0.27 waits | the backend is being changed for RAW mode, and its tests need a real device | #526 |
 
 ## Problems and how they were solved
@@ -47,4 +47,4 @@
 - [ ] See the first night of the new `desktop-msrv` job pass. It checks the desktop crate with Rust 1.90, the version it declares. Until then nothing has: this run and the checks of pull requests build it with 1.99. None of its 667 locked packages declares a higher version; 176 declare none.
 - [x] Firefox and WebKit, the stories and the screenshots in CI's image, now with Playwright 1.66.1: all passed in #548, 376 tests in Firefox without a crash. #487 is closed (F-226).
 - [x] The nine alerts are closed: GitHub shows no open one after the merge (924efd1d, 2026-12-27).
-- [ ] Tauri 2.13, once the desktop crate may need Rust 1.92.
+- [ ] Tauri 2.13, npm and Rust together, once the desktop crate may need Rust 1.94 (B01-T10).

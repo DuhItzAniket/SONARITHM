@@ -116,6 +116,7 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("min", "23")
         .text("max", "24")
         .text("grid", "25")
+        .text("gap", "26")
         .text("counts", "26")
         .text("found", "40")
         .text("summary", "37")

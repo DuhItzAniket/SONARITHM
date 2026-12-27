@@ -100,6 +100,7 @@ function sampleArgs(style: string): MessageArgs {
     min: "23",
     max: "24",
     grid: "25",
+    gap: "26",
     counts: "26",
     found: "40",
     summary: "37",

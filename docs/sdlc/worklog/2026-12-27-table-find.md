@@ -52,5 +52,6 @@ Primary+F in the Table tab said that it could not search. The UI holds 1,000 row
 
 - [x] `cargo xtask codegen`, the build and the Rust tests: see above.
 - [x] `cargo bench -p sonarithm-data --bench find_cell`: see above.
+- [x] B05: the search and the page keys in the real app on Windows (462ce430): 35 checks pass.
 - [ ] Hear it with a screen reader: whether the old cell is read before the found one, and whether F3 reaches the app.
 - [ ] Searching the points.

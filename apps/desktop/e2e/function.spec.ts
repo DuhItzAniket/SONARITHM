@@ -671,8 +671,9 @@ test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", a
     .getByRole("button", { name: "Audification calculator" })
     .press("Enter");
   const readout = inspector.getByRole("definition");
+  // 0.025 s: the note about a click stands beside it (RFC-0007 amendment 4).
   await expect(readout).toHaveText([
-    "0.025 s",
+    "0.025 s Very short: it may be heard as a click.",
     "40 to 20,000 Hz",
     "40 to 20,000 Hz",
   ]);
@@ -688,11 +689,18 @@ test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", a
   await expect(
     page.locator('[data-announcer] [aria-live="polite"]'),
   ).toHaveText(
-    /(^|\. )k 2,200: [\d.,]+ s, [\d.,]+ to [\d.,]+ Hz, audible [\d.,]+ to [\d.,]+ Hz$/,
+    /(^|\. )k 2,200: [\d.,]+ s, [\d.,]+ to [\d.,]+ Hz, audible [\d.,]+ to [\d.,]+ Hz\. Very short: it may be heard as a click\.$/,
   );
   await expect(
     inspector.getByText(/^Part of the band is outside 20 Hz to 20 kHz/),
   ).toBeVisible();
+  // A longer sound has no such note, and the summary of its k does not say it.
+  await k.fill("40");
+  await k.press("Enter");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText(/k 40: 0\.25 s, [^k]* audible 20 to 2,000 Hz$/);
+  await expect(readout.nth(0)).toHaveText("0.25 s");
   // A tiny k puts the whole band below hearing: an error, never a normal readout.
   await k.fill("0.001");
   await k.press("Enter");
@@ -703,6 +711,44 @@ test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", a
   // Small band edges keep their digits (0.0001 Hz to 0.05 Hz, not 0 to 0.1).
   await expect(readout.nth(1)).toHaveText("0.0001 to 0.05 Hz");
   expect(await seriousViolations(page)).toEqual([]);
+});
+
+test("f_258_rows_too_far_apart_are_a_note_and_said_only_after_an_entry", async ({
+  page,
+}) => {
+  const reason =
+    "The rows are too far apart for audification: 1 hour on average. Play the data as notes instead.";
+  await page.addInitScript((text) => {
+    Reflect.set(window, "__SONARITHM_MOCK_SLOW_ROWS__", text);
+  }, reason);
+  await page.goto("/e2e.html");
+  await expect(page.getByRole("tab", { name: "Plot" })).toBeVisible();
+  await openCubic(page);
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  await inspector
+    .getByRole("button", { name: "Audification calculator" })
+    .press("Enter");
+  // The reason stands alone: no "cannot read this dataset", no k that nobody entered.
+  await expect(inspector.getByText(reason, { exact: true })).toBeVisible();
+  await expect(inspector.getByText(/cannot read this dataset/)).toHaveCount(0);
+  const k = inspector.getByRole("textbox", { name: "Speed-up k" });
+  await expect(k).toHaveValue("");
+  // Opening the calculator says nothing by itself, like the first readout.
+  const polite = page.locator('[data-announcer] [aria-live="polite"]');
+  await expect(polite).not.toContainText("too far apart");
+  expect(await seriousViolations(page)).toEqual([]);
+  // A k of the listener's own is read out as always; emptying the field says the reason.
+  await k.fill("400");
+  await k.press("Enter");
+  await expect(polite).toContainText("k 400:");
+  await expect(inspector.getByText(reason, { exact: true })).toHaveCount(0);
+  await k.fill("");
+  await k.press("Enter");
+  await expect(inspector.getByText(reason, { exact: true })).toBeVisible();
+  await expect(polite).toContainText(reason);
+  await expect(
+    page.locator('[data-announcer] [aria-live="assertive"]'),
+  ).toHaveText("");
 });
 
 test("c03_t08b_a_second_function_shows_its_own_critical_points", async ({

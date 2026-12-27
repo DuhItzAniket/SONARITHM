@@ -93,8 +93,9 @@ pub use sonarithm_curvasona::FunctionSpec;
 /// The audification speed-up calculator (SDR-31): k, the duration T/k and the audible band
 /// of a series, and the seismic preset.
 pub use sonarithm_curvasona::audify::{
-    Readout as AudifyReadout, SEISMIC_K, Speedup, calculate as audify_speedup,
-    readout as audify_readout,
+    Readout as AudifyReadout, SEISMIC_K, Spacing as AudifySpacing, Speedup,
+    calculate as audify_speedup, readout as audify_readout,
+    unplayable_spacing as audify_unplayable_spacing,
 };
 pub use sonarithm_plotsona::{
     Budgets, ChartData, ChartType, ClassCounts, CorrectionRecord, CorrectionSet, ExtractOptions,

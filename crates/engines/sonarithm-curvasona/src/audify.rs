@@ -37,8 +37,17 @@ pub const SEISMIC_K: f64 = 2200.0;
 /// The smallest allowed k (RFC-0007 amendment 3).
 pub const K_MIN: f64 = 1e-3;
 
-/// The largest allowed k.
-pub const K_MAX: f64 = 1e6;
+/// The largest allowed k (RFC-0007 amendment 4, `INFER`): it only guards against a mistyped
+/// value. What can be heard is decided by the audible band, and rendering depends on k·fs and
+/// not on k.
+pub const K_MAX: f64 = 1e10;
+
+/// The bounds of k as the messages say them.
+const K_BOUNDS: &str = "0.001 to 10 billion";
+
+/// An audification shorter than this may be heard as a click (RFC-0007 amendment 4, `INFER`,
+/// no study).
+pub const SHORT: Seconds = Seconds(0.2);
 
 /// The audible band.
 pub const AUDIBLE: [f64; 2] = [20.0, 20_000.0];
@@ -90,6 +99,71 @@ pub fn calculate(fs: f64, count: usize, k: f64) -> Speedup {
 #[must_use]
 pub fn k_for_band(fs: f64, hi: f64) -> f64 {
     2.0 * hi / fs
+}
+
+/// How far apart the rows of a series are, for one that the speed-up chosen for it cannot
+/// play (F-258): its rows are too far apart, or too close together. The listener chose no k, so
+/// the reason is said in these words and not as a k out of range.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Spacing {
+    /// Whether the rows are too far apart; otherwise they are too close together.
+    pub far: bool,
+    /// The mean distance from one row to the next: in seconds, or in units of `field`.
+    pub gap: f64,
+    /// The time field, when it holds plain numbers and no times.
+    pub field: Option<String>,
+}
+
+/// Units of time in seconds, the longest first, with the names [`Spacing::time`] gives them.
+const TIME_UNITS: [(&str, f64); 5] = [
+    ("year", 365.2425 * 86_400.0),
+    ("day", 86_400.0),
+    ("hour", 3_600.0),
+    ("minute", 60.0),
+    ("second", 1.0),
+];
+
+impl Spacing {
+    /// The distance as a number of the longest unit of time that fits (`year`, `day`, `hour`,
+    /// `minute` or `second`), rounded for reading: to whole numbers from 10 on, else to tenths.
+    /// `None` when it is not a time, or shorter than a second.
+    #[must_use]
+    pub fn time(&self) -> Option<(f64, &'static str)> {
+        if self.field.is_some() {
+            return None;
+        }
+        TIME_UNITS.iter().find_map(|&(name, seconds)| {
+            let count = self.gap / seconds;
+            let rounded = if count < 9.95 {
+                (count * 10.0).round() / 10.0
+            } else {
+                count.round()
+            };
+            // 59.99 minutes read as an hour; and a year of 365 days as a year.
+            (rounded >= 1.0).then_some((rounded, name))
+        })
+    }
+}
+
+impl std::fmt::Display for Spacing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.far {
+            "The rows are too far apart for audification"
+        } else {
+            "The rows are too close together for audification"
+        })?;
+        match (self.time(), &self.field) {
+            _ if !self.far => {}
+            (Some((count, unit)), _) => {
+                let plural = if count > 1.0 { "s" } else { "" };
+                write!(f, ": {count} {unit}{plural} on average")?;
+            }
+            (None, Some(field)) => write!(f, ": {:.0} on average in `{field}`", self.gap)?,
+            (None, None) => {}
+        }
+        f.write_str(". Play the data as notes instead.")
+    }
 }
 
 /// Why a track cannot be audified.
@@ -265,7 +339,8 @@ impl Encoder<DataBundle> for AudifyEncoder {
             )
             .at_spec(at.clone()));
         }
-        let k = speedup_of(&spec, fs, count, &at, cx)?;
+        let numbers = plain_numbers(table, time.as_deref());
+        let k = speedup_of(&spec, (fs, numbers), count, &at, cx)?;
         let peak = values.iter().flatten().fold(0.0_f64, |m, v| m.max(v.abs()));
         let scale = if peak > 0.0 { 1.0 / peak } else { 0.0 };
         #[expect(clippy::cast_possible_truncation, reason = "samples are f32")]
@@ -309,29 +384,24 @@ fn fields(table: &Table, substrate: Option<&Value>) -> Option<(Option<String>, S
 }
 
 /// The speed-up k of the track `spec` for `count` samples at `fs` (SDR-31): checked against
-/// its bounds and the audible band, and reported as Info (`SNR-ENG-460`) with a warning when
-/// part of the band is inaudible (`461`).
+/// its bounds and the audible band, and reported as Info (`SNR-ENG-460`), with a note when it
+/// is very short (`467`) and a warning when part of the band is inaudible (`461`). `numbers` is the time field when it holds plain
+/// numbers.
 fn speedup_of(
     spec: &Value,
-    fs: f64,
+    (fs, numbers): (f64, Option<&str>),
     count: usize,
     at: &sonarithm_core::SpecPointer,
     cx: &mut CompileContext,
 ) -> Result<f64, CompileError> {
     let audify = spec.get("audify");
-    let k = choose_k(
-        audify.and_then(|a| a.get("k")).and_then(Value::as_f64),
-        audify
-            .and_then(|a| a.pointer("/band/hz/1"))
-            .and_then(Value::as_f64),
-        fs,
-    );
-    if !(k.is_finite() && (K_MIN..=K_MAX).contains(&k)) {
-        return Err(refuse(
-            &codes::AUDIFY_K_OUT_OF_RANGE,
-            format!("The speed-up k = {k} is outside {K_MIN} to {K_MAX}."),
-        )
-        .at_spec(at.key("audify")));
+    let chosen = audify.and_then(|a| a.get("k")).and_then(Value::as_f64);
+    let top_hz = audify
+        .and_then(|a| a.pointer("/band/hz/1"))
+        .and_then(Value::as_f64);
+    let k = choose_k(chosen, top_hz, fs);
+    if let Some(reason) = out_of_range(k, chosen, top_hz, fs, numbers) {
+        return Err(refuse(&codes::AUDIFY_K_OUT_OF_RANGE, reason).at_spec(at.key("audify")));
     }
     let speedup = calculate(fs, count.max(1), k);
     let band = speedup.band;
@@ -355,6 +425,18 @@ fn speedup_of(
         )
         .at(at.clone()),
     );
+    if is_short(&speedup) {
+        cx.report(
+            Diagnostic::new(
+                &codes::AUDIFY_SHORT,
+                format!(
+                    "The audification is only {:.3} s long, so it may be heard as a click.",
+                    speedup.duration.0
+                ),
+            )
+            .at(at.clone()),
+        );
+    }
     if band[0] < AUDIBLE[0] || band[1] > AUDIBLE[1] {
         cx.report(
             Diagnostic::new(
@@ -368,6 +450,11 @@ fn speedup_of(
         );
     }
     Ok(k)
+}
+
+/// Whether it is so short that it may be heard as a click ([`SHORT`]).
+fn is_short(speedup: &Speedup) -> bool {
+    speedup.duration.0 < SHORT.0
 }
 
 /// The series on a uniform grid over the time field, whose rate `fs` is the series' own;
@@ -423,6 +510,68 @@ fn choose_k(k: Option<f64>, top_hz: Option<f64>, fs: f64) -> f64 {
     }
 }
 
+/// The time field `time` when it holds plain numbers and no times: its rate is per unit then.
+fn plain_numbers<'a>(table: &Table, time: Option<&'a str>) -> Option<&'a str> {
+    time.filter(|name| {
+        table
+            .column(name)
+            .is_ok_and(|column| !column.data_type().is_temporal())
+    })
+}
+
+/// Whether k is inside its bounds (RFC-0007 amendments 3 and 4).
+fn in_range(k: f64) -> bool {
+    k.is_finite() && (K_MIN..=K_MAX).contains(&k)
+}
+
+/// Why `k` is refused, or `None` when it is inside its bounds. The message is about what the
+/// listener gave: k itself (`chosen`), else the top of the band (`top_hz`) when the rows would
+/// play without it, else nothing, and then it says how far apart the rows are ([`Spacing`]).
+fn out_of_range(
+    k: f64,
+    chosen: Option<f64>,
+    top_hz: Option<f64>,
+    fs: f64,
+    numbers: Option<&str>,
+) -> Option<String> {
+    if in_range(k) {
+        return None;
+    }
+    Some(match (chosen, spacing(fs, numbers), top_hz) {
+        (None, Some(spacing), _) => spacing.to_string(),
+        (None, None, Some(top)) => format!(
+            "A band up to {top} Hz needs the speed-up k = {k}, which is outside {K_BOUNDS}. \
+             Choose another band, or leave it out."
+        ),
+        _ => format!("The speed-up k = {k} is outside {K_BOUNDS}."),
+    })
+}
+
+/// How far apart the rows of a series at `fs` are, when the default k for them is out of range.
+fn spacing(fs: f64, numbers: Option<&str>) -> Option<Spacing> {
+    let k = choose_k(None, None, fs);
+    (!in_range(k)).then(|| Spacing {
+        far: k > K_MAX,
+        gap: 1.0 / fs,
+        field: numbers.map(str::to_owned),
+    })
+}
+
+/// How far apart the rows are, when that is why [`readout`] refuses the series without a given
+/// k (`SNR-ENG-463`): the parts of its message, for a text in the listener's language. `None`
+/// when that is not the reason. Takes what `readout` takes.
+#[must_use]
+pub fn unplayable_spacing(table: &Table, time: Option<&str>) -> Option<Spacing> {
+    let substrate = time.map(|t| serde_json::json!({ "time": { "field": t } }));
+    let (time, series) = fields(table, substrate.as_ref())?;
+    let rows = rows_of(table, None, time.as_deref()).ok()?;
+    let (values, fs) = series_grid(table, time.as_deref(), &series, &rows);
+    if values.len() > Audify::MAX_SAMPLES {
+        return None;
+    }
+    spacing(fs, plain_numbers(table, time.as_deref()))
+}
+
 /// What the audification calculator shows for one series before it compiles (SDR-31,
 /// C03-T08): the speed-up with its duration and bands, the series it plays, and the codes
 /// a compile would report.
@@ -435,7 +584,8 @@ pub struct Readout {
     pub samples: usize,
     /// The field it plays.
     pub series: String,
-    /// `SNR-ENG-461` when part of the band is inaudible, `462` when all of it is.
+    /// `SNR-ENG-461` when part of the band is inaudible, `462` when all of it is; `467` when
+    /// some of it can be heard but it is so short that it may be heard as a click.
     pub codes: Vec<&'static str>,
 }
 
@@ -447,7 +597,8 @@ pub struct Readout {
 /// # Errors
 ///
 /// The diagnostic a compile would refuse with: no numeric series (`SNR-ENG-465`), too many
-/// samples (`464`) or k out of bounds (`463`).
+/// samples (`464`) or k out of bounds (`463`; [`unplayable_spacing`] has the reason's parts
+/// when no k was given).
 pub fn readout(
     table: &Table,
     time: Option<&str>,
@@ -474,21 +625,26 @@ pub fn readout(
             ),
         )));
     }
-    let k = choose_k(k, top_hz, fs);
-    if !(k.is_finite() && (K_MIN..=K_MAX).contains(&k)) {
+    let chosen = k;
+    let k = choose_k(chosen, top_hz, fs);
+    let numbers = plain_numbers(table, time.as_deref());
+    if let Some(reason) = out_of_range(k, chosen, top_hz, fs, numbers) {
         return Err(Box::new(Diagnostic::new(
             &codes::AUDIFY_K_OUT_OF_RANGE,
-            format!("The speed-up k = {k} is outside {K_MIN} to {K_MAX}."),
+            reason,
         )));
     }
     let speedup = calculate(fs, count.max(1), k);
-    let codes = match speedup.audible {
+    let mut codes = match speedup.audible {
         None => vec![codes::AUDIFY_INAUDIBLE.code],
         Some(_) if speedup.band[0] < AUDIBLE[0] || speedup.band[1] > AUDIBLE[1] => {
             vec![codes::AUDIFY_PART_INAUDIBLE.code]
         }
         Some(_) => Vec::new(),
     };
+    if speedup.audible.is_some() && is_short(&speedup) {
+        codes.push(codes::AUDIFY_SHORT.code);
+    }
     Ok(Readout {
         speedup,
         samples: count,

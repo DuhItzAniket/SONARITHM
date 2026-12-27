@@ -12,7 +12,13 @@ import type { Json } from "../inspector/model.ts";
 import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
 import { audifyTracks, kPatch } from "./apply.ts";
 import styles from "./function.module.css";
-import { audifySummary, bandState, significant } from "./readout.ts";
+import {
+  audifySummary,
+  bandState,
+  rowsDoNotFit,
+  significant,
+  VERY_SHORT,
+} from "./readout.ts";
 
 type Readout = ReplyFor<"audify_calculate">;
 
@@ -20,7 +26,7 @@ type Readout = ReplyFor<"audify_calculate">;
 export const SEISMIC_K = 2200;
 
 /** The speed-up range the `audify` encoder accepts (`SNR-ENG-463` outside it). */
-const K_RANGE = { min: 0.001, max: 1_000_000 } as const;
+const K_RANGE = { min: 0.001, max: 10_000_000_000 } as const;
 
 /**
  * The audification calculator (C03-T08b; SDR-31): for the dataset's series at speed-up k,
@@ -28,7 +34,11 @@ const K_RANGE = { min: 0.001, max: 1_000_000 } as const;
  * uses the `audify` encoder's own grid, so the readout and a compile agree. Leaving k empty
  * uses the app core's default (SDR-44). When the whole band is outside hearing
  * (`SNR-ENG-462`), the readout is an error, "will not compile", with its reason, and is
- * announced: a compile of such a track refuses it.
+ * announced: a compile of such a track refuses it. When k is empty and the data's rows are
+ * too far apart to be audified, or too close together, a note says that instead of a readout
+ * (F-258); it is announced only when the listener emptied the field. A sound so short that it
+ * may be heard as a click has a note beside its duration, which the summary of a committed k
+ * says too (RFC-0007 amendment 4).
  *
  * Apply (C03-T08c) writes the readout's k to an audification track of the session spec
  * that reads this dataset, as one undoable `spec_apply` edit through the spec store, so the
@@ -49,6 +59,7 @@ export function AudifyCalculator({
   const [k, setK] = useState(Number.NaN);
   const [readout, setReadout] = useState<Readout | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [unfit, setUnfit] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -67,11 +78,15 @@ export function AudifyCalculator({
           if (!live) return;
           setReadout(reply);
           setFailure(null);
+          setUnfit(null);
         },
         (error: unknown) => {
           if (!live) return;
           setReadout(null);
-          setFailure(error instanceof Error ? error.message : String(error));
+          const text = error instanceof Error ? error.message : String(error);
+          const rows = rowsDoNotFit(error, k);
+          setUnfit(rows ? text : null);
+          setFailure(rows ? null : text);
         },
       );
     return () => {
@@ -96,6 +111,12 @@ export function AudifyCalculator({
       assertive: false,
     });
   }, [readout, announcer, t]);
+
+  useEffect(() => {
+    if (unfit === null || !summarise.current) return;
+    summarise.current = false;
+    announcer.announce({ text: unfit, assertive: false });
+  }, [unfit, announcer]);
 
   const state = readout === null ? null : bandState(readout.codes);
   // Said once each time the readout becomes "will not compile", not on every change.
@@ -191,6 +212,11 @@ export function AudifyCalculator({
           {t.format("ui-audify-seismic")}
         </Button>
       </div>
+      {unfit !== null && (
+        <p className={styles.note} data-audify-unfit="">
+          {unfit}
+        </p>
+      )}
       {failure !== null && (
         <p className={styles.failure}>
           {t.format("ui-audify-unavailable", { detail: failure })}
@@ -208,6 +234,14 @@ export function AudifyCalculator({
               {t.format("ui-audify-seconds", {
                 value: { number: readout.durationS, maximumFractionDigits: 3 },
               })}
+              {readout.codes.includes(VERY_SHORT) && (
+                <>
+                  {" "}
+                  <span className={styles.note} data-audify-short="">
+                    {t.format("ui-audify-short")}
+                  </span>
+                </>
+              )}
             </dd>
             <dt>{t.format("ui-audify-band")}</dt>
             <dd>{hertz(readout.bandHz)}</dd>

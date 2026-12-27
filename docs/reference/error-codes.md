@@ -283,10 +283,11 @@ Owner: `sonarithm-curvasona`. Numbers SNR-ENG-400 to SNR-ENG-499.
 | `SNR-ENG-460` | info | The audification's speed-up, duration and band | Audification plays the series k times faster by resampling it. The message gives k, the output length T/k and the part of the band you can hear. Set `tracks[].audify.k`, or `audify.band` to choose where the band lands. | SDR-31 |
 | `SNR-ENG-461` | warning | Part of the audified band is inaudible | At this k some of the series sounds below 20 Hz or above 20 kHz and cannot be heard. Raise k to lift slow changes into hearing, or lower it to bring fast ones down. | SDR-31 |
 | `SNR-ENG-462` | error | The audified band is wholly inaudible | At this k the whole series sounds below 20 Hz or above 20 kHz, so nothing would be heard. Choose a k that brings the band into 20 Hz to 20 kHz, or give `audify.band`. | SDR-31 |
-| `SNR-ENG-463` | error | The audification speed-up is out of range | k must be a finite number from 0.001 to 1 000 000 (RFC-0007 amendment 3). | SDR-31 |
+| `SNR-ENG-463` | error | The audification speed-up is out of range | k must be a finite number from 0.001 to 10 billion (RFC-0007 amendment 4). When no k is given, one is chosen from how far apart the rows are; rows too far apart, or too close together, cannot be audified. Play them as notes or as a continuous sound instead. | SDR-31 |
 | `SNR-ENG-464` | error | The series is too long to audify | An audification holds at most 4 194 304 samples (RFC-0007). Filter or resample the data first, or audify a shorter stretch. | — |
 | `SNR-ENG-465` | error | There is no series to audify | The `audify` mark plays the field with the y role, else the first numeric field that is not the time field. Give the data a numeric field. | — |
 | `SNR-ENG-466` | error | The audify track's filter cannot be applied | An `audify` track plays the rows its `filter` keeps, as every encoder does. Check the filter's expression against the data's fields. | — |
+| `SNR-ENG-467` | info | The audification is very short | An audification shorter than 0.2 s may be heard as a click and not as a sound that changes (RFC-0007 amendment 4; the 0.2 s is an estimate, INFER, with no study behind it). Use more rows, a smaller k, or play the data as notes. | SDR-31 |
 
 Owner: `sonarithm-axonote`. Numbers SNR-ENG-500 to SNR-ENG-599.
 
