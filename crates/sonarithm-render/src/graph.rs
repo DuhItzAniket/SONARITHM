@@ -51,7 +51,7 @@ use sonarithm_dsp::{LinearSmoother, PanGains, TruePeakLimiter};
 use crate::earcon::{EarconSound, splitmix};
 use crate::meter::{MeterLevels, MeterWindow};
 use crate::plan::{Bus, EventKind, Instrument, PlannedEvent, RenderPlan, Tone, TrackPlan};
-use crate::voice::{Start, VoicePool};
+use crate::voice::{Start, VoicePool, frames_into};
 
 #[cfg(test)]
 mod speed_tests;
@@ -848,13 +848,7 @@ impl Graph {
                 let external = state.external.is_some()
                     && matches!(event.kind, EventKind::Tone(tone) if tone.external);
                 if event.end() > target && !external {
-                    #[expect(
-                        clippy::cast_possible_truncation,
-                        clippy::cast_sign_loss,
-                        clippy::cast_precision_loss,
-                        reason = "frame counts below 2^53; speed is positive"
-                    )]
-                    let offset = ((position - event.start as f64) / speed).max(1.0) as u64;
+                    let offset = frames_into(event.start, position, speed);
                     let (voice, stolen) = state.pool.allocate();
                     if stolen {
                         state.residual.add(voice.last_output(), self.declick);

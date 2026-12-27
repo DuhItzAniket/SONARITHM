@@ -357,6 +357,18 @@ fn device_frames(frames: f64, speed: f64) -> u64 {
     (frames / speed).round() as u64
 }
 
+/// The device frames that the score `position` is into an event that starts at `onset`, at
+/// `speed`; at least one, because a voice at its first frame has its full onset.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "frame counts below 2^53; speed is positive"
+)]
+pub(crate) fn frames_into(onset: u64, position: f64, speed: f64) -> u64 {
+    ((position - onset as f64) / speed).max(1.0) as u64
+}
+
 /// The line from a voice's frames to score frames: at the voice's frame `pos` the score is at
 /// `frame`, and each frame moves it by `speed`. It starts at the event's onset, and at the
 /// transport's position, to the whole frame, after a change of speed (F-287).
@@ -390,8 +402,14 @@ struct Fade {
 
 /// One sounding event.
 #[derive(Clone, Copy, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "facts that hold independently of each other, not one state in pieces"
+)]
 pub(crate) struct Voice {
     active: bool,
+    /// Started, and no frame played yet.
+    fresh: bool,
     /// The event's first score frame and what it plays: with the track, what tells one
     /// event from another across a plan swap (F-263).
     onset: u64,
@@ -436,6 +454,7 @@ impl Default for Voice {
         let rate = SampleRate::HZ_48000;
         Self {
             active: false,
+            fresh: false,
             onset: 0,
             kind: EventKind::Earcon {
                 kind: EarconSound::Stream,
@@ -497,6 +516,11 @@ impl Voice {
         self.fade.is_some()
     }
 
+    /// The score frame after the event's last one.
+    fn end(&self) -> u64 {
+        self.onset.saturating_add(self.length)
+    }
+
     /// The last frame the voice added to its bus, per channel (#443).
     pub(crate) fn last_output(&self) -> [f32; 2] {
         self.last
@@ -512,8 +536,6 @@ impl Voice {
     ) {
         let sound = Sound::of(event, track, rate, at.noise_seed);
         let least = 2 * u64::from(sound.ramp);
-        #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
-        let len = device_frames(event.length as f64, at.speed).max(least);
         let params = envelope(
             event.kind,
             sound.instrument,
@@ -533,21 +555,23 @@ impl Voice {
             ..
         } = sound;
         *self = Self {
-            active: at.offset < len,
+            active: true,
+            fresh: true,
             onset: event.start,
             kind: event.kind,
             handed_over: false,
             age: at.age,
             length: event.length,
             least,
-            pos: at.offset,
+            // `place` sets these.
+            pos: 0,
             clock: ScoreClock {
                 pos: 0,
                 frame: event.start,
                 speed: at.speed,
             },
-            len,
-            release_at: len.saturating_sub(u64::from(env.release_frames())),
+            len: 0,
+            release_at: 0,
             shortened: false,
             env,
             fade: None,
@@ -571,13 +595,7 @@ impl Voice {
         };
         self.source.set_brightness(brightness);
         self.source.set_frequency(Hz(frequency), rate);
-        // A buffer starts part-way through after a seek, and follows the transport speed.
-        if let Source::Buffer { pos, step, .. } = &mut self.source {
-            #[expect(clippy::cast_precision_loss, reason = "frame offsets below 2^53")]
-            let offset = at.offset as f64;
-            *pos = offset * at.speed;
-            *step = at.speed;
-        }
+        self.place(at.offset, at.speed);
         // The sine is pure, the mallet tilts its partials, earcons are fixed: the other
         // waveforms get a brightness low-pass.
         if matches!(self.source, Source::Wave(_)) && instrument != Instrument::Sine {
@@ -591,6 +609,28 @@ impl Voice {
         }
     }
 
+    /// Puts a voice that has not sounded yet `offset` device frames into its event at `speed`.
+    fn place(&mut self, offset: u64, speed: f64) {
+        self.pos = offset;
+        self.clock = ScoreClock {
+            pos: 0,
+            frame: self.onset,
+            speed,
+        };
+        #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
+        let len = device_frames(self.length as f64, speed).max(self.least);
+        self.len = len;
+        self.release_at = len.saturating_sub(u64::from(self.env.release_frames()));
+        self.active = offset < len;
+        // A buffer starts part-way through after a seek, and follows the transport speed.
+        if let Source::Buffer { pos, step, .. } = &mut self.source {
+            #[expect(clippy::cast_precision_loss, reason = "frame offsets below 2^53")]
+            let offset = offset as f64;
+            *pos = offset * speed;
+            *step = speed;
+        }
+    }
+
     /// Follows a change of the transport's speed at the score `position` (F-287, 06 §5). From
     /// here on the voice is where the transport is: a glide goes along its curve and an
     /// audification reads its series at the new speed, and the sound ends at the score frame
@@ -600,7 +640,8 @@ impl Voice {
     /// so nothing steps. When less is left than the release takes, the release starts now and
     /// is as long as what is left, but never under `min_ramp`, the shortest ramp (SDR-22): such
     /// a voice may end that much late. A voice that is already in its release or fading out
-    /// finishes as it is.
+    /// finishes as it is. One that has not sounded yet, because a seek or Play came just before
+    /// the change, starts as if the change had come first.
     ///
     /// RT-safe: arithmetic, and a binary search in a glide's breakpoints.
     pub(crate) fn change_speed(
@@ -621,6 +662,10 @@ impl Voice {
         {
             return;
         }
+        if self.fresh {
+            self.place(frames_into(self.onset, position, speed), speed);
+            return;
+        }
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
@@ -633,7 +678,7 @@ impl Voice {
             speed,
         };
         #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
-        let left = (self.onset.saturating_add(self.length) as f64 - position).max(0.0);
+        let left = (self.end() as f64 - position).max(0.0);
         self.len = (self.pos + device_frames(left, speed)).max(self.least);
         self.fit_release(min_ramp);
         self.read_to_the_end();
@@ -698,9 +743,11 @@ impl Voice {
     ///   live window's place on the timeline. Its pitch may differ: a new window can move the
     ///   track's pitch scale.
     /// - A glide or an audification covers the window, so its start moves with it: the one
-    ///   sounding on the track is the same one.
+    ///   sounding on the track is the same one, if the two have some of the timeline in common.
     fn plays_the_event_of(&self, old: &Self) -> bool {
         let same_onset = self.onset.abs_diff(old.onset) <= 1;
+        // A line with a gap is two glides, and the first may still ring in the second.
+        let overlap = self.onset < old.end() && old.onset < self.end();
         match (self.kind, old.kind) {
             (EventKind::Tone(_), EventKind::Tone(_)) => {
                 same_onset && self.instrument == old.instrument
@@ -708,8 +755,10 @@ impl Voice {
             (EventKind::Earcon { kind, .. }, EventKind::Earcon { kind: old, .. }) => {
                 same_onset && kind == old
             }
-            (EventKind::Glide(_), EventKind::Glide(_)) => self.instrument == old.instrument,
-            (EventKind::Audify { .. }, EventKind::Audify { .. }) => true,
+            (EventKind::Glide(_), EventKind::Glide(_)) => {
+                overlap && self.instrument == old.instrument
+            }
+            (EventKind::Audify { .. }, EventKind::Audify { .. }) => overlap,
             _ => false,
         }
     }
@@ -730,8 +779,7 @@ impl Voice {
         let released = old.env.stage() == Stage::Release;
         let ending = self.pos >= self.release_at;
         let window = matches!(self.kind, EventKind::Glide(_) | EventKind::Audify { .. });
-        let end = |voice: &Self| voice.onset.saturating_add(voice.length);
-        let same_end = end(self).abs_diff(end(old)) <= 1;
+        let same_end = self.end().abs_diff(old.end()) <= 1;
         let rises = released && !ending && !same_end && window && old.shortened;
         if !self.active
             || !old.active
@@ -746,6 +794,7 @@ impl Voice {
             return false;
         }
         old.handed_over = true;
+        self.fresh = false;
         self.source.go_on_from(&old.source);
         self.read_on_from(old, released && !rises);
         if let (Some(filter), Some(old)) = (&mut self.filter, &old.filter) {
@@ -773,9 +822,7 @@ impl Voice {
                 let due = device_frames(self.length as f64, self.clock.speed);
                 self.len = due.max(self.least);
                 self.fit_release(min_ramp);
-                if self.shortened {
-                    self.read_to_the_end();
-                }
+                self.read_to_the_end();
             }
         }
         if self.glide.is_some() {
@@ -787,8 +834,8 @@ impl Voice {
     }
 
     /// Reads an audified series on from exactly where `old` is: this voice started at a whole
-    /// frame, which after a change of speed is up to one frame off. With a release that has
-    /// begun (`released`) it takes over the pace too.
+    /// frame, and `old` may have been read more slowly than the transport went. With a release
+    /// that has begun (`released`) it takes over the pace too.
     fn read_on_from(&mut self, old: &Self, released: bool) {
         if let (
             Source::Buffer { pos, step, .. },
@@ -801,10 +848,7 @@ impl Voice {
         {
             #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
             let exact = before + old.onset as f64 - self.onset as f64;
-            // Another place altogether is a seek's. A release does not follow the transport.
-            if exact >= 0.0 && (released || (exact - *pos).abs() <= 2.0 * *step) {
-                *pos = exact;
-            }
+            *pos = exact.max(0.0);
             if released {
                 *step = *pace;
             }
@@ -841,6 +885,7 @@ impl Voice {
         scratch: &mut [f32],
     ) {
         let frames = left.len().min(right.len());
+        self.fresh = false;
         let mut done = 0;
         while done < frames && self.active {
             if self.glide.is_some() && self.countdown == 0 {

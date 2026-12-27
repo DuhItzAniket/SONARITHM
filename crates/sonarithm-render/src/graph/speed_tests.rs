@@ -790,6 +790,40 @@ fn f_287_a_change_while_paused_counts_from_play() {
     }
 }
 
+/// A seek or Play and a change of speed in one block: the order makes no difference, because
+/// nothing has sounded in between. Most of a short note would be lost otherwise.
+#[test]
+fn f_287_a_change_of_speed_right_after_a_seek_is_as_good_as_before_it() {
+    let short = score(
+        1.0,
+        vec![track("sine", TrackRole::Data, vec![note(0.0, 0.16, 0.0)])],
+    );
+    for (what, score, target) in [
+        ("a short note", &short, 1_000),
+        ("a glide", &rising(), 50_001),
+        ("many sounds", &busy_score(), 20_000),
+    ] {
+        for (before, after) in CHANGES {
+            let run = |seek_first: bool| {
+                let mut commands = [
+                    (0, Command::Seek(Frames(target))),
+                    (0, Command::SetSpeed(after)),
+                ];
+                if !seek_first {
+                    commands.reverse();
+                }
+                let start = [(0, Command::SetSpeed(before)), (0, Command::Play)];
+                let script = [&start[..], &commands[..]].concat();
+                play(&mut graph(score, 256), &script, 10_000, 256)
+            };
+            let heard = run(true);
+            assert!(heard == run(false), "{what}, {before} to {after}");
+            let peak = heard.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+            assert!(peak > 0.1, "{what}, {before} to {after}: a peak of {peak}");
+        }
+    }
+}
+
 /// Live cues and live earcons run at speed 1 whatever the transport does.
 #[test]
 fn f_287_live_cues_and_earcons_keep_their_length() {

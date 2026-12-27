@@ -711,6 +711,68 @@ fn f_287_what_moves_in_its_release_moves_on_through_a_plan_swap() {
     }
 }
 
+/// F-287: a series that is read more slowly than the transport goes, for its ramps to fit,
+/// and one that started between two frames, are read on from their own place.
+#[test]
+fn f_287_a_series_off_the_transports_place_is_read_on_through_a_plan_swap() {
+    let graph = |start: u32, frames: u32, step: f64| {
+        move || {
+            #[expect(clippy::cast_possible_truncation, reason = "samples are f32")]
+            let samples = (0..frames)
+                .map(|i| (0.5 * sonarithm_core::math::cos(step * f64::from(i))) as f32)
+                .collect();
+            let start = Seconds(f64::from(start) / 48_000.0);
+            let series = sonarithm_core::Audify::new(start, 48_000.0, samples);
+            let events = vec![ScoreEvent::Audify(series)];
+            one_track("series", TrackRole::Data, "sine", 4.0, events)
+        }
+    };
+    // 960 samples at speed 4 are half of the two ramps.
+    let short = graph(0, 960, 0.02);
+    for swap in [1, 2, 3] {
+        let change = [(1, Step::Speed(4.0)), (swap, Step::Swap)];
+        assert_swaps_change_nothing("a short series", &short, 0, &change);
+    }
+    // At speed 4 the transport first meets frame 1 at frame 4.
+    let late = graph(1, 60_000, 0.5);
+    for swap in [100, 101] {
+        let script = [
+            (0, Step::Speed(4.0)),
+            (100, Step::Speed(0.25)),
+            (swap, Step::Swap),
+        ];
+        assert_swaps_change_nothing("a series between two frames", &late, 90, &script);
+    }
+}
+
+/// F-287, F-263: a line with a gap is two glides. The end of the first may still ring in the
+/// second one's onset when a swap comes, and the second goes on from its own voice.
+#[test]
+fn f_287_a_glide_is_not_taken_for_the_one_before_it() {
+    let graph = || {
+        let glide = |from: f64, to: f64, cents: f64| {
+            let curve = [from, to].map(|t| Breakpoint::new(Seconds(t), Cents(cents)));
+            ScoreEvent::Glide(Glide::new(Seconds(from), Seconds(to), curve.to_vec()))
+        };
+        let events = vec![glide(0.98, 1.0, 0.0), glide(1.001, 3.0, 700.0)];
+        one_track("line", TrackRole::Data, "sine", 4.0, events)
+    };
+    // From 0.25 to 4, 300 score frames before the end of the first: it then rings for 240
+    // frames, while the second starts after 87.
+    let place = |frame: usize| frame * 4 / 60;
+    let change = place(47_700);
+    assert_swaps_change_nothing(
+        "the second glide",
+        &graph,
+        change - 10,
+        &[
+            (0, Step::Speed(0.25)),
+            (change, Step::Speed(4.0)),
+            (change + 3, Step::Swap),
+        ],
+    );
+}
+
 /// F-287: an audified series does not run out of samples under a release that a swap carries
 /// on either. It is a constant, whose end would be a step.
 #[test]
