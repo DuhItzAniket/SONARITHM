@@ -2351,8 +2351,11 @@ pub struct ValueAt {
 pub struct FunctionInfo {
     /// The expression in its canonical form.
     pub canonical: String,
-    /// One sentence: the expression, the domain and how many of each feature.
+    /// One sentence to read: the expression, the domain and how many of each feature.
     pub summary: String,
+    /// The same to announce: what was found first, then the function, a long expression
+    /// shortened and called so.
+    pub spoken: String,
     /// Its critical points and spans in increasing `x`: the text equivalent of its cues
     /// (A11Y-24, A11Y-28).
     pub critical_points: Vec<CriticalPointInfo>,

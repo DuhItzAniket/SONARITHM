@@ -227,6 +227,7 @@ fn info_of(function: &sonarithm::Function) -> FunctionInfo {
     FunctionInfo {
         canonical: function.expr().to_owned(),
         summary: function.summary(),
+        spoken: function.spoken(),
         critical_points: function
             .critical_points()
             .into_iter()

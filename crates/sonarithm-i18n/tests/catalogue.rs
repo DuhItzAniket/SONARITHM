@@ -140,6 +140,7 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("max", "24")
         .text("grid", "25")
         .text("counts", "26")
+        .text("found", "40")
         .text("summary", "37")
         .text("why", "not-searched")
         // Help and Find (keyboard §5.17, §5.18): the key is data.

@@ -1208,6 +1208,7 @@ function openFunction(args: {
     function: {
       canonical,
       summary: `f(x) = ${canonical} from x = ${String(min)} to ${String(max)}: 2 zeros, 1 local maximum and 1 horizontal asymptote.`,
+      spoken: `2 zeros, 1 local maximum and 1 horizontal asymptote. f(x) = ${canonical} from x = ${String(min)} to ${String(max)}`,
       criticalPoints: [
         {
           kind: "zero",
@@ -1819,8 +1820,19 @@ async function whileHeld(command: string): Promise<void> {
   hold.waiting += 1;
   await hold.until;
 }
-// Binary commands whose next requests fail (`fail`), with the error's code.
+// Commands whose next requests fail (`fail`), with the error's code.
 const failing = new Map<string, { code: string; times: number }>();
+function failNow(command: string, message: string): void {
+  const fault = failing.get(command);
+  if (fault === undefined || fault.times === 0) return;
+  fault.times -= 1;
+  throw new IpcFailure({
+    code: fault.code,
+    message,
+    hint: null,
+    pointer: null,
+  });
+}
 
 mockIPC(async (command, payload) => {
   const args = (payload ?? {}) as {
@@ -1834,6 +1846,7 @@ mockIPC(async (command, payload) => {
       const { request } = args;
       if (request === undefined) return null;
       await whileHeld(request.command);
+      failNow(request.command, "The request failed.");
       const answer = await host.invoke(request);
       // A slow answer to `settings_get`: what it holds can be old when it arrives.
       const slow: unknown = Reflect.get(window, "__SONARITHM_MOCK_SLOW_GET__");
@@ -1850,17 +1863,11 @@ mockIPC(async (command, payload) => {
     case "ipc_binary": {
       if (args.request === undefined) return null;
       await whileHeld(args.request.command);
-      const fault = failing.get(args.request.command);
-      if (fault !== undefined && fault.times > 0) {
-        fault.times -= 1;
-        throw new IpcFailure({
-          code: fault.code,
-          // What a system's message can hold, and the UI must never show (AGENTS rule 9).
-          message: "C:/private/readings.csv cannot be read.",
-          hint: null,
-          pointer: null,
-        });
-      }
+      failNow(
+        args.request.command,
+        // What a system's message can hold, and the UI must never show (AGENTS rule 9).
+        "C:/private/readings.csv cannot be read.",
+      );
       return host.binary(args.request);
     }
     case "ipc_subscribe": {
@@ -1958,7 +1965,7 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     held.get(command)?.open();
     held.delete(command);
   },
-  /** Makes the next `times` requests of `command` for rows fail with `code`. */
+  /** Makes the next `times` requests of `command` fail with `code`. */
   fail(command: string, times = 1, code = "SNR-DATA-001") {
     failing.set(command, { code, times });
   },

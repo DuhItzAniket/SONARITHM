@@ -101,6 +101,7 @@ function sampleArgs(style: string): MessageArgs {
     max: "24",
     grid: "25",
     counts: "26",
+    found: "40",
     summary: "37",
     why: "not-searched",
     // Help and Find (keyboard §5.17, §5.18): the key is data.

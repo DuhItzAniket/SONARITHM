@@ -38,6 +38,11 @@ use crate::spec::Spec;
 /// function's sweep should last (TODO(verify), HP-21).
 pub const FUNCTION_DURATION_S: f64 = 8.0;
 
+/// The most characters of an expression that [`Function::spoken`] says whole; a longer one is
+/// cut at an operator (`spoken_start`). INFER, ours: no rule says how long an expression a
+/// listener can follow, so hearing it (HP-22) can change it.
+const SPOKEN_EXPR_CHARS: usize = 60;
+
 /// A sampled function: its table, its critical points and how to play it.
 #[derive(Clone, Debug)]
 pub struct Function {
@@ -299,6 +304,79 @@ impl Function {
     }
 
     fn summary_with(&self, l: &Localizer) -> Result<String, I18nError> {
+        let (counts, rest) = self.counts();
+        let args = self.sampled_over(l)?.text("expr", self.expr());
+        let counted = if counts.is_empty() {
+            l.format("function-summary-none", &args)?
+        } else {
+            l.format(
+                "function-summary",
+                &args.text("counts", counted(l, &counts)?),
+            )?
+        };
+        self.cut_at(l, counted, rest)
+    }
+
+    /// The summary as it is announced when the function opens: what was found first, then the
+    /// function, such as "2 zeros, 1 local minimum. f(x) = x^2 - 1 from x = -2 to 2, 1000
+    /// samples". An expression of more than 60 characters is cut at an operator and the text
+    /// says that it is shortened (INFER); [`Function::summary`] and [`Function::expr`] always
+    /// have the whole one, to read.
+    #[must_use]
+    pub fn spoken(&self) -> String {
+        Localizer::new(sonarithm_i18n::SOURCE_LOCALE)
+            .and_then(|l| self.spoken_with(&l))
+            .unwrap_or_else(|_| self.summary_english())
+    }
+
+    /// [`Function::spoken`] in `locale` (or the pseudo-locale `en-XA`).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Render`] with the catalogue's error when the locale has no catalogue.
+    pub fn spoken_in(&self, locale: &str) -> Result<String, Error> {
+        Localizer::new(locale)
+            .and_then(|l| self.spoken_with(&l))
+            .map_err(|err| Error::Render(err.to_string()))
+    }
+
+    fn spoken_with(&self, l: &Localizer) -> Result<String, I18nError> {
+        let (counts, rest) = self.counts();
+        let found = if counts.is_empty() {
+            l.format("function-spoken-none", &Args::new())?
+        } else {
+            counted(l, &counts)?
+        };
+        let args = self
+            .sampled_over(l)?
+            .text("found", self.cut_at(l, found, rest)?);
+        match spoken_start(self.expr()) {
+            Some(start) => l.format("function-spoken-shortened", &args.text("expr", start)),
+            None => l.format("function-spoken", &args.text("expr", self.expr())),
+        }
+    }
+
+    /// How many there are of each kind, in the order they are first met, and the note where
+    /// the list ends, which is no critical point.
+    fn counts(&self) -> (Vec<(&'static str, usize)>, Option<Feature>) {
+        let mut counts: Vec<(&'static str, usize)> = Vec::new();
+        let mut rest = None;
+        for (feature, _) in self.sorted_features() {
+            if is_rest(&feature) {
+                rest = Some(feature);
+                continue;
+            }
+            let kind = feature.kind.label();
+            match counts.iter_mut().find(|(k, _)| *k == kind) {
+                Some((_, count)) => *count += 1,
+                None => counts.push((kind, 1)),
+            }
+        }
+        (counts, rest)
+    }
+
+    /// The domain and the grid, as a summary's arguments.
+    fn sampled_over(&self, l: &Localizer) -> Result<Args, I18nError> {
         let [low, high] = self.source.domain;
         let grid = match (self.source.step, self.source.samples) {
             (Some(step), _) => l.format(
@@ -315,39 +393,28 @@ impl Function {
                 ),
             )?,
         };
-        let mut counts: Vec<(&'static str, usize)> = Vec::new();
-        let mut rest = None;
-        for (feature, _) in self.sorted_features() {
-            // No critical point, but the note where the list ends.
-            if is_rest(&feature) {
-                rest = Some(feature);
-                continue;
-            }
-            let kind = feature.kind.label();
-            match counts.iter_mut().find(|(k, _)| *k == kind) {
-                Some((_, count)) => *count += 1,
-                None => counts.push((kind, 1)),
-            }
-        }
-        let args = Args::new()
-            .text("expr", self.expr())
+        Ok(Args::new()
             .number_with("min", text_number(low))
             .number_with("max", text_number(high))
-            .text("grid", grid);
-        let counted = if counts.is_empty() {
-            l.format("function-summary-none", &args)?
-        } else {
-            counted(l, &counts, args)?
-        };
+            .text("grid", grid))
+    }
+
+    /// `text`, which ends with the counts, and up to where they go when the list ends early.
+    fn cut_at(
+        &self,
+        l: &Localizer,
+        text: String,
+        rest: Option<Feature>,
+    ) -> Result<String, I18nError> {
         match rest {
             Some(rest) => l.format(
                 "function-summary-cut",
                 &Args::new()
-                    .text("summary", counted)
+                    .text("summary", text)
                     .number_with("to", place_number(rest.x, self.source.domain))
                     .text("why", slug(rest.kind.label())),
             ),
-            None => Ok(counted),
+            None => Ok(text),
         }
     }
 
@@ -480,12 +547,8 @@ pub fn check_expression(expr: &str, variables: &BTreeMap<String, f64>) -> Expres
     }
 }
 
-/// The summary with how many there are of each kind.
-fn counted(
-    l: &Localizer,
-    counts: &[(&'static str, usize)],
-    args: Args,
-) -> Result<String, I18nError> {
+/// How many there are of each kind, as text.
+fn counted(l: &Localizer, counts: &[(&'static str, usize)]) -> Result<String, I18nError> {
     let parts = counts
         .iter()
         .map(|(kind, count)| {
@@ -496,10 +559,44 @@ fn counted(
         })
         .collect::<Result<Vec<_>, _>>()?;
     let separator = l.format("function-list-separator", &Args::new())?;
-    l.format(
-        "function-summary",
-        &args.text("counts", parts.join(&separator)),
-    )
+    Ok(parts.join(&separator))
+}
+
+/// Where speech cuts a canonical expression of more than [`SPOKEN_EXPR_CHARS`] characters:
+/// its start, or `None` when it is said whole. INFER, ours. It ends before an operator or a
+/// comma, so no number or name is ever cut: at the last `+`, `-`, `*` or `/` outside
+/// parentheses within the limit, else at the last place inside them or before a `^`, else at
+/// the first place after the limit.
+fn spoken_start(expr: &str) -> Option<&str> {
+    if expr.chars().count() <= SPOKEN_EXPR_CHARS {
+        return None;
+    }
+    let mut depth = 0_usize;
+    let mut before = ' ';
+    let (mut outside, mut inside) = (None, None);
+    for (chars, (at, c)) in expr.char_indices().enumerate() {
+        // The canonical form has spaces around a binary `+` or `-` and after a comma only, so
+        // a sign and the `-` of an exponent (`1e-30`) are never taken for an operator.
+        let sum = c == ' ' && !matches!(before, ',' | '+' | '-');
+        let product = matches!(c, '*' | '/');
+        if sum || product || matches!(c, '^' | ',') {
+            if chars > SPOKEN_EXPR_CHARS {
+                return Some(&expr[..outside.or(inside).unwrap_or(at)]);
+            }
+            if depth == 0 && (sum || product) {
+                outside = Some(at);
+            } else {
+                inside = Some(at);
+            }
+        }
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        before = c;
+    }
+    outside.or(inside).map(|at| &expr[..at])
 }
 
 /// Whether an entry only says that the rest of the domain is not in the list.
@@ -659,6 +756,42 @@ mod tests {
         assert_eq!(number(-0.000_01), "0");
         assert_eq!(number(2.0), "2");
         assert_eq!(number(-1.5), "-1.5");
+    }
+
+    /// Where speech cuts an expression is ours (INFER, HP-22).
+    #[test]
+    fn a_long_expression_is_cut_for_speech_at_an_operator() {
+        assert_eq!(spoken_start("x^3 - 3*x"), None);
+        let sixty = format!("{} + 1", "x".repeat(56));
+        assert_eq!(sixty.len(), 60);
+        assert_eq!(spoken_start(&sixty), None);
+        // The last operator outside parentheses, not one inside them.
+        assert_eq!(
+            spoken_start(
+                "sin(1000*x)*cos(x)*cos(x) + sqrt(x^2 + 1) - exp(-x^2/(2*0.5^2) + 0.25*x)"
+            ),
+            Some("sin(1000*x)*cos(x)*cos(x) + sqrt(x^2 + 1)")
+        );
+        // A power stays whole, and so do a sign and an exponent.
+        assert_eq!(
+            spoken_start(&format!("1e-30*x*-2^{}", "x^".repeat(30))),
+            Some("1e-30*x")
+        );
+        // Everything is in parentheses: the last place inside them.
+        assert_eq!(
+            spoken_start(
+                "sqrt(sin(x) + 12345678901234*cos(x) + tan(x) + 1.234567890123*ln(x) - 5*x)"
+            ),
+            Some("sqrt(sin(x) + 12345678901234*cos(x) + tan(x)")
+        );
+        assert_eq!(
+            spoken_start(&format!("max(x, min({}, 2))", "y".repeat(60))),
+            Some("max(x")
+        );
+        // No place within the limit: the first one after it, or none at all.
+        let name = "a".repeat(70);
+        assert_eq!(spoken_start(&format!("{name}*x + 1")), Some(name.as_str()));
+        assert_eq!(spoken_start(&name), None);
     }
 
     #[test]

@@ -44,6 +44,12 @@ fn a_function_lists_its_critical_points_as_text() {
         "f(x) = x^3 - 3*x from x = -3 to 3, 1000 samples: 3 zeros, 1 local maximum, \
          1 inflection point, 1 local minimum"
     );
+    // To announce, what was found comes first.
+    assert_eq!(
+        function.spoken(),
+        "3 zeros, 1 local maximum, 1 inflection point, 1 local minimum. \
+         f(x) = x^3 - 3*x from x = -3 to 3, 1000 samples"
+    );
     assert_eq!(function.expr(), "x^3 - 3*x");
 }
 
@@ -429,6 +435,16 @@ fn f_316_a_cut_list_says_so_where_it_counts() {
         "{summary}"
     );
     assert!(!summary.contains("1 not listed"), "{summary}");
+    let spoken = function.spoken();
+    assert!(
+        spoken.ends_with(
+            ", only up to x = 0.4555. The list is full; there are more after that. \
+             f(x) = sin(100*x) from x = -10 to 10, 1000 samples"
+        ),
+        "{spoken}"
+    );
+    let pseudo = function.spoken_in(PSEUDO_LOCALE).unwrap();
+    sonarithm_i18n::check_pseudo(&pseudo).unwrap_or_else(|issue| panic!("{issue}: {pseudo}"));
     let pseudo = function.summary_in(PSEUDO_LOCALE).unwrap();
     sonarithm_i18n::check_pseudo(&pseudo).unwrap_or_else(|issue| panic!("{issue}: {pseudo}"));
 
@@ -537,6 +553,33 @@ fn f_316_a_search_that_ran_out_says_so_in_the_summary() {
         "{summary}"
     );
     assert!(!summary.contains("1 not searched"), "{summary}");
+    // Announced, the reason comes before the expression, which is shortened and said to be;
+    // the summary to read has all of it.
+    let spoken = function.spoken();
+    assert!(
+        spoken.ends_with(&format!(
+            "because this function takes too much computing. f(x), shortened, starts with \
+             sin(1000*x)*{}, from x = -10 to 10, 3000 samples",
+            vec!["cos(x)"; 7].join("*")
+        )),
+        "{spoken}"
+    );
+    assert!(summary.contains(function.expr()), "{summary}");
+}
+
+/// A function with nothing to list says so first.
+#[test]
+fn a_function_with_no_critical_points_says_so_first() {
+    let function = read_function(&FunctionSpec::new("x^2", [1.0, 2.0])).unwrap();
+    assert!(function.critical_points().is_empty());
+    assert_eq!(
+        function.spoken(),
+        "No critical points. f(x) = x^2 from x = 1 to 2, 1000 samples"
+    );
+    assert_eq!(
+        function.summary(),
+        "f(x) = x^2 from x = 1 to 2, 1000 samples: no critical points"
+    );
 }
 
 /// F-316 review: the explorer says where the list ends, whatever a filter or a sort leaves of
