@@ -23,5 +23,6 @@
 
 ## Next steps
 
+- [x] B05: the recorded wave replayed in the real app: two alarms, both for a spike (F-320).
 - [ ] TODO(verify): read Pearson et al. (2016), of which only search extracts were read.
 - [ ] Try it on real live data; all rates are from made series.

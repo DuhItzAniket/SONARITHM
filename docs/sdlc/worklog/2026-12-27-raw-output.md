@@ -36,7 +36,8 @@
 
 - On Windows, on the real output and silent: RAW, normal mode and `SystemBackend` open; RAW gave 301 callbacks in 3 s, none late, no underrun, buffer 1,056 frames.
 - In the real app (B05, batch-ab614510, one laptop, −60 dB): at 440, 600, 1500 and 3000 Hz Windows measures exactly the level that the app sent, where the build before was 8.7 to 12.1 dB louder (F-032).
-- **Not tested:** unplugging, a change of the default device, sleep and wake, a device without RAW, Bluetooth, other computers, macOS and Linux, a screen reader beside it.
+- In the real app on ff7761f0 (B05, nobody at the laptop, no underrun): the level is as sent again, also for a live stream. The laptop's only active output, chosen by name and then as the default while a sound plays: it pauses, keeps its place and goes on in RAW. The playhead was between 25 ms ahead of and 21 ms behind the sound over three plays; that RAW brings them closer is not confirmed (F-032).
+- **Not tested:** a second output, unplugging, a change of the default device, sleep and wake, a device without RAW, Bluetooth, other computers, macOS and Linux, a screen reader beside it.
 
 ## Findings to log
 
@@ -45,7 +46,8 @@
 ## Next steps
 
 - [x] B05: the level in the real app (F-032).
-- [ ] TODO(B05): the playhead against the sound, five minutes without a gap, and another output chosen while playing.
+- [x] B05: the playhead against the sound, and the only output chosen by name and as the default while playing (F-032).
+- [x] B05: five minutes in RAW without an underrun or a silence (462ce430, F-032).
 - [ ] B07-T11 (built-in speech): try it before and after the first sound. The control thread now uses COM in multithreaded mode, where cpal used the other one.
 - [ ] A calibrated latency for each output of a device, not only for each device (06 §9).
 - [ ] The owner: [unplug and change the device](../../engineering/manual-tests/a05-device-hotplug.md); the program now plays as the app does.
