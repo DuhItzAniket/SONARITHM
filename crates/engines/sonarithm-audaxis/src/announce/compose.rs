@@ -787,7 +787,7 @@ impl<'l> Composer<'l> {
                             "announce-position",
                             &Args::new()
                                 .number("index", count(p.index + 1))
-                                .number("total", count(1)),
+                                .number("total", count(len64(tree.points(series).len()))),
                         )?,
                     };
                     let id = match query {
