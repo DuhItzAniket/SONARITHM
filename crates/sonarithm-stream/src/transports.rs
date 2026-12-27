@@ -101,13 +101,13 @@ mod websocket {
             let mut out = Vec::new();
             match socket.read() {
                 Ok(Message::Text(text)) => {
-                    if let Ok(object) = decode::json_object(text.as_bytes()) {
-                        out.push(object);
+                    if let Ok(message) = decode::json_message(text.as_bytes()) {
+                        out.push(message);
                     }
                 }
                 Ok(Message::Binary(bytes)) => {
-                    if let Ok(object) = decode::json_object(&bytes) {
-                        out.push(object);
+                    if let Ok(message) = decode::json_message(&bytes) {
+                        out.push(message);
                     }
                 }
                 Ok(Message::Close(_)) => return Err("the server closed the stream".to_owned()),
@@ -299,8 +299,8 @@ mod mqtt {
             let (_, connection) = self.session.as_mut().ok_or("not connected")?;
             match connection.recv_timeout(READ_TIMEOUT) {
                 Ok(Ok(Event::Incoming(Packet::Publish(publish)))) => {
-                    Ok(decode::json_object(&publish.payload)
-                        .map(|object| Received::from(vec![object]))
+                    Ok(decode::json_message(&publish.payload)
+                        .map(|message| Received::from(vec![message]))
                         .unwrap_or_default())
                 }
                 Ok(Ok(_)) | Err(_) => Ok(Received::default()),

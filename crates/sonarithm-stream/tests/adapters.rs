@@ -130,6 +130,35 @@ mod websocket {
         assert_eq!(server.join().unwrap(), 2);
     }
 
+    /// C05-T15: the columns are those of the first message, in the order it was sent.
+    #[test]
+    fn the_columns_come_in_the_order_the_sender_chose() {
+        let messages = [
+            r#"{"time": 1, "temp": 21.5, "hum": 40}"#,
+            r#"{"hum": 41, "temp": 21.6, "time": 2}"#,
+        ];
+        let (port, server) = server(1, messages.map(str::to_owned).to_vec());
+        let endpoint = Endpoint::WebSocket {
+            url: format!("ws://127.0.0.1:{port}/"),
+        };
+        let options = Options::new(Capacity::rows(10));
+        let mut connection = connect(Consent::user_approved(endpoint), options).unwrap();
+        assert_eq!(wait_rows(&connection, 2), 2);
+        connection.stop();
+        let names: Vec<String> = connection
+            .read(|table| {
+                let schema = table.snapshot().schema().clone();
+                let fields = schema.fields().iter();
+                fields.map(|field| field.name().clone()).collect()
+            })
+            .unwrap();
+        assert_eq!(names, ["time", "temp", "hum"]);
+        // A later message in another order fits the same columns.
+        assert_eq!(values(&connection, "temp"), [21.5, 21.6]);
+        assert_eq!(values(&connection, "hum"), [40.0, 41.0]);
+        server.join().unwrap();
+    }
+
     #[test]
     fn a16_no_connection_opens_without_the_users_consent() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

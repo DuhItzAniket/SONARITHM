@@ -7,15 +7,17 @@
 //! `{"type": "object", "properties": {"t": {"type": "number"}, …}, "required": [...]}`,
 //! with property types `number`, `integer`, `string` and `boolean`. Fields are kept in
 //! name order (`v2` before `v10`), so a schema always gives the same columns. Without a
-//! schema, the first valid message decides the fields; a followed CSV file gives them in
-//! the file's order.
+//! schema, the first valid message decides the fields, a JSON message in the order it was
+//! sent; a followed CSV file gives them in the file's order.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use serde_json::Value;
 
 use crate::StreamError;
+use crate::decode::Message;
 
 /// The most fields a message may have.
 pub const MAX_FIELDS: usize = 256;
@@ -31,6 +33,39 @@ fn order(name: &str) -> (&str, Option<u32>) {
         .filter(|digits| digits.bytes().all(|byte| byte.is_ascii_digit()))
         .and_then(|digits| digits.parse().ok())
         .map_or((name, None), |number| ("v", Some(number)))
+}
+
+/// A name without the number at its end, and that number: `s10` is `s` and 10.
+fn numbered(name: &str) -> Option<(&str, u64)> {
+    let stem = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    Some((stem, name.get(stem.len()..)?.parse().ok()?))
+}
+
+/// Puts names that differ only in the number at their end in the order of that number, where
+/// they came sorted as text: `s1`, `s10`, `s2` is what a sender makes that sorts its fields.
+/// All other names stay in their places, and so do numbered ones in any other order.
+fn by_number(fields: &mut [(String, FieldKind, bool)]) {
+    let mut series: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (place, (name, ..)) in fields.iter().enumerate() {
+        if let Some((stem, _)) = numbered(name) {
+            series.entry(stem.to_owned()).or_default().push(place);
+        }
+    }
+    for places in series.into_values() {
+        let mut members: Vec<_> = places
+            .iter()
+            .filter_map(|&place| fields.get(place).cloned())
+            .collect();
+        if !members.is_sorted_by(|a, b| a.0 < b.0) {
+            continue;
+        }
+        members.sort_by_key(|member| numbered(&member.0).map(|(_, number)| number));
+        for (place, member) in places.into_iter().zip(members) {
+            if let Some(field) = fields.get_mut(place) {
+                *field = member;
+            }
+        }
+    }
 }
 
 /// A field's value type.
@@ -138,8 +173,31 @@ impl MessageSchema {
         Self::new(fields)
     }
 
-    /// A schema inferred from one JSON object: numbers, strings and booleans become fields;
-    /// nothing is required.
+    /// A schema inferred from one message, its fields in the order they were sent, or in name
+    /// order where that is not known. Fields that a sender sorted as text (`s1`, `s10`, `s2`)
+    /// go by number.
+    ///
+    /// # Errors
+    ///
+    /// As [`MessageSchema::infer`].
+    pub fn from_message(message: &Message) -> Result<Self, StreamError> {
+        let Self { mut fields } = Self::infer(&message.object)?;
+        if message.names.is_empty() {
+            return Ok(Self { fields });
+        }
+        let places: BTreeMap<&str, usize> = message
+            .names
+            .iter()
+            .enumerate()
+            .map(|(place, name)| (name.as_str(), place))
+            .collect();
+        fields.sort_by_key(|(name, ..)| places.get(name.as_str()).copied().unwrap_or(usize::MAX));
+        by_number(&mut fields);
+        Ok(Self { fields })
+    }
+
+    /// A schema inferred from one JSON object, in name order: numbers, strings and booleans
+    /// become fields; nothing is required.
     ///
     /// # Errors
     ///
@@ -160,7 +218,7 @@ impl MessageSchema {
         Self::new(fields)
     }
 
-    /// The fields, in name order or a followed file's: `(name, kind, required)`.
+    /// The fields, in the order of the rows' columns: `(name, kind, required)`.
     #[must_use]
     pub fn fields(&self) -> &[(String, FieldKind, bool)] {
         &self.fields
@@ -196,5 +254,51 @@ mod tests {
         assert_eq!(names(&schema), ["t", "station", "a"]);
         let twice = ["a", "b", "a"].map(|name| (name.to_owned(), FieldKind::Text));
         assert!(MessageSchema::in_order(twice.to_vec()).is_err());
+    }
+
+    /// The fields that a first message with `names`, sent in this order, gives.
+    fn sent(names: &[&str]) -> Vec<String> {
+        let fields: Vec<String> = names.iter().map(|name| format!("\"{name}\": 1")).collect();
+        let text = format!("{{{}}}", fields.join(", "));
+        let message = crate::decode::json_message(text.as_bytes()).unwrap();
+        let schema = MessageSchema::from_message(&message).unwrap();
+        schema.fields().iter().map(|f| f.0.clone()).collect()
+    }
+
+    #[test]
+    fn a_json_messages_fields_stay_in_the_order_they_were_sent() {
+        assert_eq!(sent(&["time", "temp", "hum"]), ["time", "temp", "hum"]);
+        // Fields without a value for a row are left out, the others keep their order.
+        let text = br#"{"z": null, "y": 1, "x": {"a": 1}, "w": "open", "a": true}"#;
+        let message = crate::decode::json_message(text).unwrap();
+        let schema = MessageSchema::from_message(&message).unwrap();
+        let names: Vec<&str> = schema.fields().iter().map(|f| f.0.as_str()).collect();
+        assert_eq!(names, ["y", "w", "a"]);
+        // Without the order, by name as before.
+        let unknown = Message::from(message.object);
+        let schema = MessageSchema::from_message(&unknown).unwrap();
+        let names: Vec<&str> = schema.fields().iter().map(|f| f.0.as_str()).collect();
+        assert_eq!(names, ["a", "w", "y"]);
+    }
+
+    #[test]
+    fn numbered_fields_that_came_sorted_as_text_go_by_number() {
+        let mut text: Vec<String> = (1..=12).map(|n| format!("s{n}")).collect();
+        let by_number = text.clone();
+        text.sort();
+        assert_eq!(text[1], "s10");
+        let text: Vec<&str> = text.iter().map(String::as_str).collect();
+        assert_eq!(sent(&text), by_number);
+        // Other fields keep their places, and each series is ordered on its own.
+        assert_eq!(
+            sent(&["time", "b1", "b10", "b2", "a1", "a10", "a9", "hum"]),
+            ["time", "b1", "b2", "b10", "a1", "a9", "a10", "hum"]
+        );
+        // An order that is not that of text was meant.
+        assert_eq!(sent(&["s10", "s2", "s1"]), ["s10", "s2", "s1"]);
+        assert_eq!(sent(&["s2", "s1", "s10"]), ["s2", "s1", "s10"]);
+        // A number too long to read is a name like any other.
+        let long = "s99999999999999999999999";
+        assert_eq!(sent(&["s1", "s10", "s2", long]), ["s1", "s2", "s10", long]);
     }
 }

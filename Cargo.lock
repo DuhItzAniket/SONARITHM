@@ -5841,6 +5841,7 @@ dependencies = [
  "proptest",
  "rosc",
  "rumqttc",
+ "serde",
  "serde_json",
  "serialport",
  "sonarithm-core",

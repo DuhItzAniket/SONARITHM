@@ -390,7 +390,7 @@ Lane R, one PR per task in plan order. C03-T08 waits for Gate U; C03-T09 (teache
 | C05-T12 Paper P05 | **Waiting on owner** | OD-26 |
 | C05-T13 Insights of audifications that skip or reorder rows | Not started | |
 | C05-T14 Insight cues follow the excluded series | **Done** (#545) | |
-| C05-T15 JSON stream fields in the order they are sent | Not started | After v0.4.0 |
+| C05-T15 JSON stream fields in the order they are sent | **In progress** | Built on a branch of its own, which waits for v0.4.0 ([worklog](worklog/2026-12-27-c05-json-field-order.md)) |
 
 B07 and C06 have no task table yet: of B07 only the help on F1 (part of T01) is built, and nothing of C06.
 

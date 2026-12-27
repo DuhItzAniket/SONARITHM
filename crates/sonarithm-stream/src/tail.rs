@@ -348,7 +348,7 @@ impl Lines {
         let named = self.out.fields.is_none();
         let fields = self.out.fields.clone().or_else(|| {
             let message = self.out.messages.last()?;
-            let schema = MessageSchema::infer(&message.object).ok()?;
+            let schema = MessageSchema::from_message(message).ok()?;
             let fields = schema.fields().iter();
             Some(
                 fields
@@ -374,9 +374,9 @@ impl Lines {
         // A log may hold JSON lines among the others.
         if self.open.is_empty()
             && line.starts_with(b"{")
-            && let Ok(object) = decode::json_object(&line)
+            && let Ok(message) = decode::json_message(&line)
         {
-            self.out.messages.push(Message::from(object));
+            self.out.messages.push(message);
             return;
         }
         let quoted = line.contains(&b'"');
@@ -432,7 +432,10 @@ impl Lines {
                     object.insert(name.clone(), value.unwrap_or(Value::Null));
                 }
                 if found {
-                    self.out.messages.push(Message { object, repaired });
+                    self.out.messages.push(Message {
+                        repaired,
+                        ..Message::from(object)
+                    });
                 } else {
                     // Nothing in this file belongs to the stream's columns.
                     self.out.unreadable += 1;

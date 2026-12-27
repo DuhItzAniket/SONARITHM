@@ -365,14 +365,19 @@ fn chosen_before(playing: LiveSound, fields: &[Read]) -> Option<LiveSound> {
 }
 
 /// The first field with numbers that moves both ways, along the time if there is one. A
-/// field that only rises is a time or a counter, so it is heard only when nothing else is
-/// there.
+/// field that only rises is a time or a counter, so it is heard only when no other moves,
+/// and one that has not changed yet only when every other one is the time.
 fn suggest(fields: &[Read], mark: LiveMark) -> Option<LiveSound> {
     let heard = |read: &&Read| read.info.domain.is_some();
+    let moves = |read: &&Read| read.info.range.is_some_and(|[low, high]| high > low);
     let value = fields
         .iter()
         .filter(heard)
-        .find(|read| !read.rises)
+        .find(|read| moves(read) && !read.rises)
+        .or_else(|| {
+            let mut moving = fields.iter().filter(heard).filter(moves);
+            moving.find(|read| !read.info.time)
+        })
         .or_else(|| fields.iter().filter(heard).find(|read| !read.info.time))
         .or_else(|| fields.iter().find(heard))?;
     let time = fields
@@ -835,6 +840,33 @@ mod tests {
         assert!(suggested.time.is_some());
         assert_eq!(suggested.domain, [15.0, 22.0]);
         assert!(!suggested.events, "chimes are off until they are asked for");
+    }
+
+    /// C05-T15: what has not changed yet is not suggested while something else moves.
+    #[test]
+    fn a_field_that_has_not_changed_is_not_suggested() {
+        let suggested = |messages: &[Value]| {
+            let rows = rows(messages);
+            let arrivals = arrived(u64::try_from(messages.len()).unwrap(), 1.0);
+            let info = describe("s1".to_owned(), Some(&rows), &arrivals, None, None);
+            info.suggested.unwrap()
+        };
+        // `a` comes first and is 21 on every row.
+        let still = |other: fn(u32) -> f64| -> Vec<Value> {
+            (0_u32..12)
+                .map(|i| json!({ "a": 21.0, "b": other(i), "t": 100.0 + f64::from(i) }))
+                .collect()
+        };
+        let sound = suggested(&still(|i| f64::from(i % 4)));
+        assert_eq!((sound.y.as_str(), sound.time.as_deref()), ("b", Some("t")));
+        // A counter moves too, by 5 a row here, so that it is not the time.
+        assert_eq!(suggested(&still(|i| f64::from(5 * i))).y, "b");
+        // Beside the time alone, the still field is the one to hear.
+        let alone: Vec<Value> = (0_u32..12)
+            .map(|i| json!({ "a": 21.0, "t": 100.0 + f64::from(i) }))
+            .collect();
+        let sound = suggested(&alone);
+        assert_eq!((sound.y.as_str(), sound.time.as_deref()), ("a", Some("t")));
     }
 
     #[test]
