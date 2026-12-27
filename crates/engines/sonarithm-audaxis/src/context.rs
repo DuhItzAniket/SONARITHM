@@ -170,14 +170,24 @@ fn nice_step(range: f64, target: f64, whole: bool) -> f64 {
     if whole { step.round().max(1.0) } else { step }
 }
 
+/// Whether every data track is an audification: one waveform, which has no single notes that a
+/// tick or a reference tone could stand beside. Neither is expected there, so leaving them out
+/// is no warning (F-324).
+fn all_audified(series: &[Series]) -> bool {
+    !series.is_empty() && series.iter().all(|s| s.audified)
+}
+
 /// SDR-16: the tick track, or `None` when ticks are off or cannot be placed.
 fn ticks(settings: &Ticks, series: &[Series], cx: &mut CompileContext) -> Option<ScoreTrack> {
     let at = SpecPointer::root().key("context").key("ticks");
     let on = if let Some(Toggle::Set(on)) = settings.enabled {
         on
     } else {
-        let on = !series.is_empty() && series.iter().all(|s| !s.glides);
-        let message = if on {
+        let audified = all_audified(series);
+        let on = !audified && !series.is_empty() && series.iter().all(|s| !s.glides);
+        let message = if audified {
+            "Ticks are off, because an audification plays no single notes."
+        } else if on {
             "Ticks are on at the major x ticks, because every data track plays discrete notes (SDR-16)."
         } else {
             "Ticks are off, because a data track plays glides; ticks did not help with continuous tones (SDR-16)."
@@ -195,7 +205,11 @@ fn ticks(settings: &Ticks, series: &[Series], cx: &mut CompileContext) -> Option
     let Some(map) = TimeMap::of(series) else {
         return left_out(
             cx,
-            "Ticks are left out: no data track has two points at different x positions.",
+            if all_audified(series) {
+                "Ticks are left out: an audification plays no single notes."
+            } else {
+                "Ticks are left out: no data track has two points at different x positions."
+            },
         );
     };
     let (low, high) = map.span();
@@ -248,6 +262,13 @@ fn distinct(data: &str) -> &'static str {
     }
 }
 
+/// Why the audified `track` has no reference tone.
+fn no_notes_to_compare(track: &TrackId) -> String {
+    format!(
+        "The reference tone is left out: track `{track}` is an audification, which has no single notes to compare with."
+    )
+}
+
 /// SDR-17: the reference tone, or `None` when it is off or cannot be built.
 fn reference(context: &Context, series: &[Series], cx: &mut CompileContext) -> Option<ScoreTrack> {
     let reference = context.reference.clone()?;
@@ -275,6 +296,13 @@ fn reference(context: &Context, series: &[Series], cx: &mut CompileContext) -> O
             ),
         );
     };
+    if data.audified {
+        // The default reference is not asked for: nobody misses it.
+        let by_default = reference.kind == ReferenceKind::DynamicExtreme && all_audified(series);
+        return (!by_default)
+            .then(|| left_out(cx, no_notes_to_compare(&data.track)))
+            .flatten();
+    }
     let mut played: Vec<&Point> = data
         .points
         .iter()

@@ -15,8 +15,9 @@ use serde::Serialize;
 use sonarithm_core::diagnostic::{Diagnostic, Diagnostics, SpecPointer};
 use sonarithm_core::digest::Sha256Digest;
 use sonarithm_core::engine::{
-    AnalysisRequest, AnalyzedField, Annotation, Budget, CancelToken, CompileContext, CompileError,
-    Engine, InstrumentInfo, MarkKind, Registry, SourceKind, SpecFragment, TrackRequest,
+    AnalysisRequest, AnalyzedField, Annotation, Budget, BudgetExceeded, CancelToken,
+    CompileContext, CompileError, Engine, InstrumentInfo, MarkKind, Registry, SourceKind,
+    SpecFragment, TrackRequest,
 };
 use sonarithm_core::ids::{AnalyzerId, EngineId, RuleId, TrackId};
 use sonarithm_core::nav::NavTree;
@@ -323,7 +324,7 @@ impl<D: CompilerData> Run<'_, D> {
         score.header.duration = duration(&score);
         self.cx
             .check_duration(score.header.duration)
-            .map_err(stop)?;
+            .map_err(|error| too_long(spec, score.header.duration, error))?;
         self.shape(spec, &mut score)?;
         // RFC-0009 §2: the markers were added before the shapers, so a shaper that moved
         // events in time had to move them too (the `Shaper` contract). `score.check` below
@@ -784,15 +785,59 @@ fn stop(error: CompileError) -> Stop {
         )),
         CompileError::Budget(exceeded) => Stop::Error(Box::new(Diagnostic::new(
             &codes::BUDGET_EXCEEDED,
-            format!(
-                "Compilation stopped: {exceeded}. Shorten the data or the pace, or raise the budget."
-            ),
+            format!("Compilation stopped: {exceeded}. Use less data."),
         ))),
         other => Stop::Error(Box::new(Diagnostic::new(
             &codes::INVARIANT_BROKEN,
             format!("{other}."),
         ))),
     }
+}
+
+/// The reason that a sound of `duration` is too long, in words that a listener can use: how
+/// long it would be, and the limit (F-324). What to do about it is the code's help, because
+/// that depends on where the spec was made. It points at the spec's time, where the pace is.
+fn too_long(spec: &Spec, duration: Seconds, error: CompileError) -> Stop {
+    let CompileError::Budget(BudgetExceeded::Duration { limit }) = error else {
+        return stop(error);
+    };
+    let message = if duration.0.is_finite() {
+        format!(
+            "The sound would last {}; the longest is {}.",
+            length(duration, Some(limit)),
+            length(limit, None)
+        )
+    } else {
+        "The sound would have no end.".to_owned()
+    };
+    let mut diagnostic = Diagnostic::new(&codes::BUDGET_EXCEEDED, message);
+    if spec.substrate.is_some() {
+        diagnostic = diagnostic.at(SpecPointer::root().key("substrate").key("time"));
+    }
+    Stop::Error(Box::new(diagnostic))
+}
+
+/// A length of time in hours, minutes or seconds, whichever is the longest unit that fits,
+/// with one decimal below 100. One just over the `limit` is rounded up, so that it does not
+/// read as long as the limit.
+fn length(duration: Seconds, limit: Option<Seconds>) -> String {
+    let (size, unit) = match duration.0 {
+        s if s >= 3_600.0 => (3_600.0, "hour"),
+        s if s >= 60.0 => (60.0, "minute"),
+        _ => (1.0, "second"),
+    };
+    let count = duration.0 / size;
+    let steps = if count < 100.0 { 10.0 } else { 1.0 };
+    let mut rounded = (count * steps).round() / steps;
+    if limit.is_some_and(|limit| rounded * size <= limit.0) {
+        rounded = (count * steps).ceil() / steps;
+    }
+    let plural = if (rounded - 1.0).abs() < 1e-9 {
+        ""
+    } else {
+        "s"
+    };
+    format!("{rounded} {unit}{plural}")
 }
 
 /// The end of the last event, or zero.
@@ -969,7 +1014,9 @@ mod tests {
     use proptest::prelude::*;
     use sonarithm_core::testing::valid_score;
 
-    use super::{analyzed_fields, duration, markers_inside};
+    use sonarithm_core::units::Seconds;
+
+    use super::{analyzed_fields, duration, length, markers_inside};
 
     /// Data with no rows of its own, for the analyzed-field rule.
     struct NoRows;
@@ -1060,5 +1107,21 @@ mod tests {
                 prop_assert!(event.start().0 <= computed.0);
             }
         }
+    }
+
+    /// F-324: a length reads in the longest unit that fits, and a sound over the limit never
+    /// reads as long as the limit.
+    #[test]
+    fn f_324_a_length_reads_in_hours_minutes_or_seconds() {
+        let limit = Seconds(6.0 * 3_600.0);
+        let over = |s: f64| length(Seconds(s), Some(limit));
+        // 87,672 hours at 3 a second.
+        assert_eq!(over(29_224.0), "8.1 hours");
+        assert_eq!(over(21_600.25), "6.1 hours");
+        assert_eq!(over(1_000.0 * 3_600.0 + 1.0), "1000 hours");
+        assert_eq!(length(limit, None), "6 hours");
+        assert_eq!(length(Seconds(3_600.0), None), "1 hour");
+        assert_eq!(length(Seconds(60.0), None), "1 minute");
+        assert_eq!(length(Seconds(0.5), None), "0.5 seconds");
     }
 }
