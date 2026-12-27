@@ -17,9 +17,9 @@ use sonarithm_core::{
 use super::*;
 use crate::plan::PlanConfig;
 
-const RATE: SampleRate = SampleRate::HZ_48000;
+pub(super) const RATE: SampleRate = SampleRate::HZ_48000;
 
-fn track(instrument: &str, role: TrackRole, events: Vec<ScoreEvent>) -> ScoreTrack {
+pub(super) fn track(instrument: &str, role: TrackRole, events: Vec<ScoreEvent>) -> ScoreTrack {
     let mut track = ScoreTrack::new(
         TrackId::new(instrument),
         role,
@@ -30,7 +30,7 @@ fn track(instrument: &str, role: TrackRole, events: Vec<ScoreEvent>) -> ScoreTra
     track
 }
 
-fn score(duration: f64, tracks: Vec<ScoreTrack>) -> Score {
+pub(super) fn score(duration: f64, tracks: Vec<ScoreTrack>) -> Score {
     let mut header = ScoreHeader::new(SpecVersion::V0_1, Mode::Analysis, 1729);
     header.duration = Seconds(duration);
     let mut score = Score::new(header);
@@ -38,12 +38,12 @@ fn score(duration: f64, tracks: Vec<ScoreTrack>) -> Score {
     score
 }
 
-fn note(t: f64, dur: f64, cents: f64) -> ScoreEvent {
+pub(super) fn note(t: f64, dur: f64, cents: f64) -> ScoreEvent {
     ScoreEvent::Note(Note::new(Seconds(t), Seconds(dur), Cents(cents)))
 }
 
 /// Every event kind and instrument, with onsets that fall inside blocks.
-fn busy_score() -> Score {
+pub(super) fn busy_score() -> Score {
     let mut tapped = Note::new(Seconds(0.3), Seconds(0.3), Cents(300.0));
     tapped.taps = 3;
     let glide = Glide::new(
@@ -94,7 +94,7 @@ fn busy_score() -> Score {
     )
 }
 
-fn graph(score: &Score, block: usize) -> Graph {
+pub(super) fn graph(score: &Score, block: usize) -> Graph {
     let plan = RenderPlan::build(score, &PlanConfig::new(RATE))
         .unwrap()
         .plan;
@@ -102,7 +102,7 @@ fn graph(score: &Score, block: usize) -> Graph {
 }
 
 /// The master limiter's look-ahead delay in frames.
-fn latency() -> usize {
+pub(super) fn latency() -> usize {
     graph(&drone(), 256).latency()
 }
 
@@ -119,12 +119,12 @@ fn render(score: &Score, block: usize) -> Vec<f32> {
     out
 }
 
-fn left(out: &[f32]) -> Vec<f32> {
+pub(super) fn left(out: &[f32]) -> Vec<f32> {
     out.iter().step_by(2).copied().collect()
 }
 
 /// The largest change between neighbouring samples of one channel.
-fn worst_step(samples: &[f32]) -> f32 {
+pub(super) fn worst_step(samples: &[f32]) -> f32 {
     samples
         .windows(2)
         .map(|w| (w[1] - w[0]).abs())
