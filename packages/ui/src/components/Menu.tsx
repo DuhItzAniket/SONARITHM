@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type {
   MenuItemProps as AriaMenuItemProps,
   MenuProps as AriaMenuProps,
@@ -25,6 +25,7 @@ import styles from "./controls.module.css";
 import overlays from "./overlays.module.css";
 import { cx } from "./cx.ts";
 import { ownScrollKeys } from "./scroll-keys.ts";
+import { TriggerInView } from "./TriggerInView.tsx";
 
 /** Props for {@link MenuButton}. */
 export interface MenuButtonProps<T extends object> extends Omit<
@@ -65,6 +66,7 @@ export function MenuButton<T extends object>({
   // Always controlled: a press while the menu is unavailable must not open it later.
   const [own, setOwn] = useState(false);
   const open = unavailable === null && (isOpen ?? own);
+  const trigger = useRef<HTMLButtonElement>(null);
   const change = (next: boolean) => {
     if (unavailable !== null) {
       if (next) unavailable.onPress();
@@ -76,6 +78,7 @@ export function MenuButton<T extends object>({
   return (
     <MenuTrigger isOpen={open} onOpenChange={change}>
       <AriaButton
+        ref={trigger}
         className={cx(styles.control, variant === "quiet" && styles.quiet)}
         {...(unavailable === null
           ? {}
@@ -86,6 +89,7 @@ export function MenuButton<T extends object>({
       >
         {label}
       </AriaButton>
+      <TriggerInView isOpen={open} trigger={trigger} />
       <Popover className={cx(overlays.popover)} placement="bottom start">
         <AriaMenu
           {...menu}

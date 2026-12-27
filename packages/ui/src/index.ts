@@ -39,6 +39,7 @@ export {
   DataTable,
   type DataTableProps,
 } from "./components/DataTable.tsx";
+export { focusInView } from "./components/scroll-keys.ts";
 export {
   type ImageCrosshairProps,
   ImageCrosshair,

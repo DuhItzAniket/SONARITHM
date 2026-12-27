@@ -752,6 +752,48 @@ for (const rows of [600, 3000]) {
   });
 }
 
+for (const when of ["before", "after"] as const) {
+  test(`f_295_ctrl_end_stays_in_view_if_the_mouse_moves_just_${when}_the_focus`, async ({
+    page,
+  }) => {
+    await seeSystem(page, "windows");
+    // WebKit makes such a move itself when the rows change under a resting mouse.
+    await page.addInitScript((moment) => {
+      Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: 3000 });
+      let moved = false;
+      // The table scrolls to the new rows, and a frame later a cell of them has the focus.
+      window.addEventListener(
+        moment === "before" ? "scroll" : "focusin",
+        (event) => {
+          const at = event.target instanceof Element ? event.target : null;
+          const now =
+            moment === "before"
+              ? at?.getAttribute("role") === "grid"
+              : at?.closest('[aria-rowindex="1001"]') != null;
+          if (!now || moved) return;
+          moved = true;
+          document.body.dispatchEvent(
+            new PointerEvent("pointermove", {
+              bubbles: true,
+              pointerType: "mouse",
+            }),
+          );
+        },
+        { capture: true },
+      );
+    }, when);
+    await page.reload();
+    await page.getByRole("tab", { name: "Table" }).click();
+    await grid(page).getByRole("gridcell").first().click();
+    await expect.poll(async () => (await focusedCell(page)).row).toBe("1");
+    await page.keyboard.press("Control+End");
+    await expect.poll(async () => (await focusedCell(page)).row).toBe("3,000");
+    await page.waitForTimeout(400);
+    await expect.poll(() => inView(page)).toBe(true);
+    await expect(page.locator("[data-focus-visible]:focus")).toHaveCount(1);
+  });
+}
+
 for (const [system, rows] of [
   ["windows", 600],
   ["mac", 600],

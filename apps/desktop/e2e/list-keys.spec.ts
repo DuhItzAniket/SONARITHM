@@ -202,3 +202,57 @@ test("f_295_a_menu_in_a_small_window_scrolls_to_the_focused_item", async ({
   await expect(items.last()).toBeFocused();
   await expect.poll(() => inView(page)).toBe(true);
 });
+
+/** Scrolls the region around the focused button, or the page, until the button is above it. */
+async function scrollAway(page: Page): Promise<void> {
+  // WebKit scrolls to what has the focus by itself, a moment later.
+  await page.waitForTimeout(400);
+  await page.evaluate(() => {
+    const button = document.activeElement;
+    if (button === null) return;
+    let region = button.parentElement;
+    while (
+      region !== null &&
+      (getComputedStyle(region).overflowY === "visible" ||
+        region.scrollHeight <= region.clientHeight)
+    ) {
+      region = region.parentElement;
+    }
+    const top = region === null ? 0 : region.getBoundingClientRect().top;
+    (region ?? document.documentElement).scrollTop +=
+      button.getBoundingClientRect().bottom - top + 60;
+  });
+  await expect.poll(() => inView(page), "scrolled away").toBe(false);
+}
+
+test("f_297_a_menu_opens_in_view_when_the_page_has_scrolled_away_from_its_button", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await expect(page.getByRole("radio", { name: "Workspace" })).toBeVisible();
+  await page.getByRole("button", { name: "File" }).focus();
+  await scrollAway(page);
+  await page.keyboard.press("Enter");
+  const items = page.getByRole("menu", { name: "File" }).getByRole("menuitem");
+  await expect(items.first()).toBeFocused();
+  await expect.poll(() => inView(page), "opened").toBe(true);
+  await pressAll(page, items, null);
+});
+
+test("f_297_a_select_opens_in_view_when_its_button_is_scrolled_away", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 256 });
+  await run(page, "Preferences");
+  const select = page
+    .getByRole("dialog", { name: "Preferences" })
+    .getByRole("button", { name: /Theme/ });
+  await expect(select).toBeEnabled();
+  await select.focus();
+  await scrollAway(page);
+  await page.keyboard.press("Enter");
+  const options = page.getByRole("listbox").getByRole("option");
+  await expect(options.first()).toBeFocused();
+  await expect.poll(() => inView(page), "opened").toBe(true);
+  await pressAll(page, options, null);
+});
