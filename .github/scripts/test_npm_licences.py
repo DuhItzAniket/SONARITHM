@@ -8,7 +8,7 @@ import re
 import unittest
 
 import npm_licences
-from npm_licences import DEV_ONLY, allowed, problems
+from npm_licences import DEV_ONLY, DEV_ONLY_PACKAGES, allowed, problems
 
 ROOT = npm_licences.repo_root()
 SHIPPED = npm_licences.shipped(ROOT)
@@ -94,11 +94,26 @@ class Policy(unittest.TestCase):
             ["argparse@2.0.1: Python-2.0 (shipped)"],
         )
 
+    def test_owner_decision_of_2026_12_26(self):
+        # PSF-2.0 for argparse only, and only while it is development-only.
+        self.assertEqual(DEV_ONLY_PACKAGES, {"argparse": ("PSF-2.0",)})
+        self.assertNotIn("PSF-2.0", DEVELOPMENT)
+        argparse = report(("argparse", "3.0.5", "PSF-2.0"))
+        self.assertEqual(problems(argparse, {}, SHIPPED), [])
+        self.assertEqual(
+            problems(argparse, argparse, SHIPPED), ["argparse@3.0.5: PSF-2.0 (shipped)"]
+        )
+        self.assertEqual(
+            problems(report(("other", "1.0.0", "PSF-2.0")), {}, SHIPPED),
+            ["other@1.0.0: PSF-2.0 (development-only)"],
+        )
+
     def test_the_policy_table_lists_every_allowed_licence(self):
         doc = (ROOT / "docs/engineering/supply-chain-and-licensing.md").read_text(encoding="utf-8")
         table = doc[doc.index("### Allowed") : doc.index("### Denied")]
         listed = set(re.findall(r"`([A-Za-z0-9.\- ]+?)`", table))
-        for licence in SHIPPED | set(DEV_ONLY):
+        own = {licence for licences in DEV_ONLY_PACKAGES.values() for licence in licences}
+        for licence in SHIPPED | set(DEV_ONLY) | own:
             self.assertIn(licence, listed, licence)
 
 

@@ -70,7 +70,7 @@ async function commandNames(
   await openPalette(page);
   // Read one element at a time with `count`, `textContent` and `getAttribute`, which run in
   // Playwright's own world. `evaluateAll` and `allTextContents` repeat the palette's named
-  // lookup in the page's world, and that crashes Playwright 1.65's Firefox (F-226, #487).
+  // lookup in the page's world, and that crashed Playwright 1.65's Firefox (F-226).
   // An item's text is its name and then its key binding, which is hidden from the accessible
   // name, so the name is the text without it.
   const items = palette(page).getByRole("menuitem");
