@@ -230,6 +230,61 @@ for (const { name, find } of CONTROLS) {
   });
 }
 
+/**
+ * Holds back what the page is told about what is in view, as a machine does that takes long to
+ * draw a frame. In CI, WebKit took longer than {@link focusOn} waits, in the longest dialog.
+ */
+const drawSlowly = (page: Page) =>
+  page.addInitScript(() => {
+    const Real = window.IntersectionObserver;
+    window.IntersectionObserver = class extends Real {
+      constructor(
+        tell: IntersectionObserverCallback,
+        options?: IntersectionObserverInit,
+      ) {
+        super((entries, observer) => {
+          setTimeout(() => {
+            tell(entries, observer);
+          }, 2000);
+        }, options);
+      }
+    };
+  });
+
+test("a11y_05_a_change_right_after_the_focus_keeps_it_in_view", async ({
+  page,
+}) => {
+  test.slow();
+  await drawSlowly(page);
+  for (const change of CHANGES) {
+    await start(page, change.from);
+    const button = (await openPreferences(page)).getByRole("button").last();
+    await button.focus();
+    await change.make(page);
+    await settled(page);
+    await expect(button, change.name).toBeFocused();
+    expect.soft(await whole(button), change.name).toBe(true);
+  }
+});
+
+test("a11y_05_a_control_scrolled_away_from_right_after_the_focus_is_left_there", async ({
+  page,
+}) => {
+  await drawSlowly(page);
+  await start(page);
+  await openSection(page, /^Mapping/);
+  await openSection(page, /^Context cues/);
+  const field = inspector(page).getByRole("spinbutton").first();
+  await scroller(page).hover();
+  await field.focus();
+  await page.mouse.wheel(0, 3000);
+  await expect.poll(() => whole(field)).toBe(false);
+  await setText(page, 125);
+  await settled(page);
+  await expect(field).toBeFocused();
+  expect(await whole(field)).toBe(false);
+});
+
 test("a11y_05_a_change_of_size_keeps_the_caret_of_the_editor_in_view", async ({
   page,
 }) => {
