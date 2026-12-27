@@ -348,6 +348,10 @@ mod tests {
         (matches.found.map(|f| (f.position, f.field)), matches.total)
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "compared with what `search` returns"
+    )]
     fn at(position: u64, field: &str) -> Option<(u64, String)> {
         Some((position, field.to_owned()))
     }
