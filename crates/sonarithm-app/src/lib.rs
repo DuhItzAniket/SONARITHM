@@ -56,7 +56,7 @@ pub mod testing;
 mod transport;
 mod views;
 
-pub use app::{App, AppConfig};
+pub use app::{App, AppConfig, TableSearch};
 pub use events::{CollectingSink, EventSink, NullSink};
 pub use streams::StreamConnector;
 pub use transport::AudioOutput;

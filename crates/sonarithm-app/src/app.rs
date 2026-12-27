@@ -37,6 +37,7 @@ mod braille;
 mod corrections;
 pub(crate) mod cue;
 mod cursor;
+mod find;
 mod functions;
 mod listen;
 #[cfg(test)]
@@ -50,6 +51,8 @@ mod profiles;
 mod projects;
 mod raster;
 mod relink;
+
+pub use find::TableSearch;
 
 /// How the app core starts.
 #[derive(Clone, Debug)]
@@ -166,8 +169,9 @@ enum Snapshot {
 /// The headless app core: one session (open datasets, the spec, the last compiled Score
 /// and its undo history), the transport, the job queue and the settings.
 ///
-/// Every operation is a [`Request`] through [`App::dispatch`] (ADR-0017). `App` is `Send`;
-/// a host keeps it behind one lock. Its threads report through the [`EventSink`].
+/// Every operation is a [`Request`] through [`App::dispatch`] (ADR-0017), except that a host
+/// searches a table with [`App::table_search`]. `App` is `Send`; a host keeps it behind one
+/// lock. Its threads report through the [`EventSink`].
 pub struct App {
     snr: Sonarithm,
     /// Opens approved streams (`stream_connect` only; ADR-0012).
@@ -214,6 +218,8 @@ pub struct App {
     live_heard: bool,
     /// The one cursor (B04-T06).
     cursor: cursor::CursorModel,
+    /// Lets one search in a table run at a time.
+    finder: find::Finder,
     // Dropped in this order: the live worker and jobs stop before the transport.
     jobs: JobQueue,
     transport: Transport,
@@ -292,6 +298,7 @@ impl App {
             next_live: 1,
             live_heard: false,
             cursor: cursor::CursorModel::default(),
+            finder: find::Finder::default(),
             jobs,
             transport,
         };
@@ -447,6 +454,7 @@ impl App {
             Request::ChoicesReset => self.choices_reset(),
             Request::BrailleRoute { cell } => self.braille_route(cell),
             Request::NavQuery { query } => self.nav_query(&query),
+            request @ Request::TableFind { .. } => self.table_search(request)?.run(),
         }
     }
 

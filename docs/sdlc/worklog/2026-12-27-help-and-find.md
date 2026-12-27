@@ -37,6 +37,6 @@ The keyboard map promised F1 and Primary+F everywhere. F1 worked only in the cha
 
 ## Next steps
 
-- [ ] Searching the table: `table_find` in the app core, approved for ADR-0017 with limits; then F3 and Shift+F3.
+- [x] Searching the table: `table_find` in the app core, approved for ADR-0017 with limits; then F3 and Shift+F3 ([worklog](2026-12-27-table-find.md)).
 - [ ] Hear F1, Primary+F and F-294's list with NVDA, then the other screen readers.
 - [ ] B07-T01: the tutorial.

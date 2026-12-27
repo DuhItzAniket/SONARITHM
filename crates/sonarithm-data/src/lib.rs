@@ -15,6 +15,7 @@ pub mod bundle;
 pub mod codes;
 pub mod downsample;
 pub mod error;
+pub mod find;
 pub mod fingerprint;
 mod infer;
 pub mod meta;

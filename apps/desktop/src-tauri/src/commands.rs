@@ -65,17 +65,26 @@ pub(crate) fn parse(request: serde_json::Value) -> Result<Request, IpcError> {
     })
 }
 
-/// A command with a JSON reply: `App::dispatch`.
-#[tauri::command(async)]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri passes command arguments by value"
-)]
-pub(crate) fn ipc_dispatch(
+/// A command with a JSON reply: `App::dispatch`. A search in a table takes its table under the
+/// lock and searches after releasing it, on a thread for blocking work, so that no other
+/// command waits for it, stopping all audio least of all (ADR-0017 "Finding a cell").
+#[tauri::command]
+pub(crate) async fn ipc_dispatch(
     core: State<'_, Core>,
     request: serde_json::Value,
 ) -> Result<Reply, IpcError> {
     let request = parse(request)?;
+    if matches!(request, Request::TableFind { .. }) {
+        let search = core.with(|app| app.table_search(request))?;
+        return tauri::async_runtime::spawn_blocking(move || search.run())
+            .await
+            .unwrap_or_else(|_| {
+                Err(IpcError::new(
+                    &codes::CONTROL_THREAD,
+                    "The search in the table ended early.",
+                ))
+            });
+    }
     core.with(|app| app.dispatch(request))
 }
 
