@@ -25,6 +25,7 @@
 ## Next steps
 
 - [ ] Try the meter and the command with NVDA: beeps, the value text, the answer over the sound.
-- [ ] See it in the real app, with real frames.
+- [x] See it in the real app, with real frames (B05, 611fdaa6, Windows): the words come at the right time; at −40 and −20 dB each number is within 1 dB of the app core's highest peak of the last 2 seconds. The command answered in every state it was asked in, not in "Starting".
+- [ ] Limiting in the real app: the mark, and the answer.
 - [ ] After v0.4.0: frames while playback is not playing, so that a point cue shows; the answer through the app core, which can duck.
 - [ ] OD-37: limiting said without being asked.

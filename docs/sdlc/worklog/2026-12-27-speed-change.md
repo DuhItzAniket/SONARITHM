@@ -34,5 +34,5 @@
 
 ## Next steps
 
-- [ ] B05's driver, scenario `glidespeed`, on a build of the joined branches, and the glide after a live catch-up.
+- [x] B05's driver, scenario `glidespeed`, on a build of the joined branches (611fdaa6), and the glide after a live catch-up: all pass (F-287 has the numbers).
 - [ ] Decide on short soft-pad notes at high speed.
