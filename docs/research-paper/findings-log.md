@@ -2070,6 +2070,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
 
+### F-295 · In the data table, Page Up, Page Down, Home and End could leave the focused cell out of view, and one of the causes hid another
+
+- **Date:** 2026-12-27 · **Phase:** B04-T05 · **Type:** accessibility · **Status:** resolved in the UI, on the branch `table-find`; not tried in the real app, on a Mac or with a screen reader
+- **Statement:** Page Down in the table moved the focus to a cell above the visible rows (found by the PLOTSONA lane in Chromium, at 1280 × 800 and 640 × 480 px). Four faults were behind it. (1) React Aria moves the focus and scrolls to it for these four keys, but does not stop the browser from scrolling for the same key; it does for the arrows. In Chromium, End went to the row's last cell and the table to its last row, about 23,700 px further down. (2) The grid was not its own scroll container, so React Aria measured a page wrongly; this was already changed for "Find in the table". (3) The header stays in view over the rows, and a row reached upwards was scrolled to a place under it. (4) React Aria's table layout takes a row whose key is the number 0 for no row, so the first row is not rendered when it is out of view: a key that goes to it moved React Aria's own mark and left the real focus where it was.
+- **The trap:** fault 1 hid fault 4. The browser's own scroll for Ctrl+Home brought the first row back, and then the focus reached it. With fault 1 fixed alone, Ctrl+Home did nothing. The trace of every key before and after the change showed it; a test of Page Down alone would have passed.
+- **Also found:** on a Mac, React Aria's grid has no key for the first and last cell of the table: Cmd+Home and Cmd+End did nothing when the rows they go to were already loaded, so never in a table of up to 1,000 rows. Seen with a Mac's platform emulated in WebKit, not on a Mac. The app's own jump now does it.
+- **The fix:** `DataTable` stops the browser's scroll for the four keys, gives React Aria text keys and scrolls a row to below the header (`scroll-margin`); `DatasetTable` makes the jump on a Mac.
+- **Not checked:** React Aria's lists use the same code (the critical points, the problems of a spec, the lists in dialogs), so a page key may scroll them twice too. On a Mac, Cmd+Home and Cmd+End still do nothing in the points table, and in the data table while a column header has the focus.
+- **Evidence:** `apps/desktop/e2e/table.spec.ts::f_295_*`; react-aria 3.53.1, `selection/useSelectableCollection` (the page keys return `false`, the arrows do not); react-stately 3.51.0, `layout/TableLayout` (`while (layoutInfo && layoutInfo.parentKey)`)
+- **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
+- **Affects:** keyboard §5.6; A11Y-05; every use of React Aria's virtualized Table with numbers as keys
+
 ### F-294 · While a dialog, a menu or a list was open, the announcer spoke into a part of the page that no screen reader could reach
 
 - **Date:** 2026-12-27 · **Phase:** B03-T04, B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI. **No screen reader was tried, before or after the fix**

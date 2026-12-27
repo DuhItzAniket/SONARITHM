@@ -663,6 +663,103 @@ test("b04_t05_another_dataset_that_cannot_be_read_never_shows_the_last_ones_rows
   await expect(next.locator('[aria-sort="ascending"]')).toHaveCount(0);
 });
 
+/** Where the focused cell is, and whether all of it is between the header and the edge. */
+const inView = (page: Page) =>
+  page.evaluate(() => {
+    const cell = document.activeElement;
+    const grid = cell?.closest('[role="grid"]');
+    const header = grid?.querySelector('[role="columnheader"]');
+    if (!cell || !grid || !header) return null;
+    const at = cell.getBoundingClientRect();
+    return (
+      at.top >= header.getBoundingClientRect().bottom - 1 &&
+      at.bottom <= grid.getBoundingClientRect().bottom + 1
+    );
+  });
+
+for (const [system, rows] of [
+  ["windows", 600],
+  ["windows", 3000],
+  ["mac", 600],
+] as const) {
+  test(`f_295_keys_that_the_browser_scrolls_with_keep_the_cell_in_view_${system}_${String(rows)}`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      ([count, mac]) => {
+        Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: count });
+        // What React Aria asks; Playwright's WebKit has a Mac's user agent on every system.
+        const platform = mac ? "MacIntel" : "Win32";
+        const agent = mac ? "Macintosh; Intel Mac OS X" : "Windows NT 10.0";
+        const own = { platform, userAgent: agent, userAgentData: undefined };
+        for (const [key, value] of Object.entries(own)) {
+          Object.defineProperty(navigator, key, { get: () => value });
+        }
+      },
+      [rows, system === "mac"] as const,
+    );
+    await page.reload();
+    await page.getByRole("tab", { name: "Table" }).click();
+    await grid(page).getByRole("rowheader").first().focus();
+    const key = system === "mac" ? "Meta" : "Control";
+    const last = rows.toLocaleString("en-US");
+    const steps: [string, string, string][] = [
+      ["PageDown", "12", "1"],
+      ["PageDown", "23", "1"],
+      // Up to a row that the header, which stays in view, would cover.
+      ["PageUp", "12", "1"],
+      // Row 1 is out of view, and not on the page, when the key goes to it.
+      ["PageUp", "1", "1"],
+      ["PageDown", "12", "1"],
+      ["End", "12", "4"],
+      ["Home", "12", "1"],
+      [`${key}+End`, last, "4"],
+      [`${key}+Home`, "1", "1"],
+    ];
+    for (const [press, row, column] of steps) {
+      await page.keyboard.press(press);
+      await expect
+        .poll(() => focusedCell(page), press)
+        .toEqual({ row, column });
+      // The browser's own scroll is a slow one, and comes after the focus.
+      await page.waitForTimeout(400);
+      await expect.poll(() => inView(page), press).toBe(true);
+    }
+    // Within the rows already shown, only the cell is read.
+    if (rows > 1000) return;
+    expect(await rangesSaid(page)).toEqual([]);
+    // And no rows are read for it, so it cannot fail.
+    await failPages(page);
+    await page.keyboard.press(`${key}+End`);
+    await expect
+      .poll(() => focusedCell(page))
+      .toEqual({ row: last, column: "4" });
+    await expect(panel(page)).not.toContainText("could not be read");
+  });
+}
+
+test("f_295_moving_along_the_headers_does_not_scroll_the_rows", async ({
+  page,
+}) => {
+  const headers = grid(page).getByRole("columnheader");
+  await grid(page).getByRole("rowheader").first().focus();
+  await page.keyboard.press("PageDown");
+  await page.keyboard.press("PageDown");
+  await expect.poll(async () => (await focusedCell(page)).row).toBe("23");
+  await headers.first().focus();
+  // Once no scroll is on its way any more.
+  await page.waitForTimeout(400);
+  const top = () => grid(page).evaluate((element) => element.scrollTop);
+  const before = await top();
+  expect(before).toBeGreaterThan(0);
+  for (const press of ["ArrowRight", "ArrowRight", "ArrowLeft", "End"]) {
+    await page.keyboard.press(press);
+    await page.waitForTimeout(200);
+    await expect(page.locator('[role="columnheader"]:focus')).toHaveCount(1);
+    expect(await top(), press).toBe(before);
+  }
+});
+
 test("b04_t05_enter_on_a_header_sorts_and_says_so", async ({ page }) => {
   const header = grid(page).getByRole("columnheader", { name: "time (s)" });
   await header.focus();

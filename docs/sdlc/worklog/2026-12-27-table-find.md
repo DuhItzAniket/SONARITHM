@@ -41,7 +41,14 @@ Primary+F in the Table tab said that it could not search. The UI holds 1,000 row
 - On Windows: 703 tests of `sonarithm-data`, `-app`, `-i18n` and the desktop host, their doctests, clippy, types, lint and 278 frontend tests pass with the generated types.
 - A search over 1M rows × 5 columns takes about 0.27 s, and 0.28 s in a sorted table ([benchmarks log](../../research-paper/benchmarks-log.md)). The app core is free meanwhile.
 
+## Page keys in the table (F-295)
+
+- The PLOTSONA lane found that Page Down left the focused cell out of view. The causes and the fix are in [F-295](../../research-paper/findings-log.md): the browser scrolled as well, the header covered a row, and the first row's key, 0, counted as no row.
+- Four new tests, which fail without the fix. Three press the keys one after another, wait for a late scroll and check that the cell is between the header and the edge: 600 and 3,000 rows, and a Mac's platform. One checks that moving along the headers does not scroll the rows.
+
 ## Next steps
+
+- [ ] The same page keys in React Aria's lists (the critical points, the problems of a spec, lists in dialogs), and Cmd+Home in the points table on a Mac (F-295).
 
 - [x] `cargo xtask codegen`, the build and the Rust tests: see above.
 - [x] `cargo bench -p sonarithm-data --bench find_cell`: see above.

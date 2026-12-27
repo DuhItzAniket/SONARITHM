@@ -55,7 +55,7 @@ interface Move {
   readonly fromTable: boolean;
   /** Whether the person has gone elsewhere since: then it takes no focus and says nothing. */
   left: boolean;
-  /** What is said once the cell has the focus, instead of which rows are loaded. */
+  /** What is said once the cell has the focus, instead of which rows are loaded; "" for nothing. */
   say: string | undefined;
 }
 
@@ -349,6 +349,11 @@ export function DatasetTable({
       }
       const move: Move = { start, target, fromTable, left: false, say };
       moving.current = move;
+      if (say === "") {
+        // The rows are here already: only the focus moves, once they are drawn again.
+        setWindow((rows) => (rows === null ? rows : { ...rows }));
+        return;
+      }
       void load(start, sort).then(
         () => {
           // A click beside the controls gives the focus to nothing. Asked before the rows are
@@ -428,7 +433,7 @@ export function DatasetTable({
         }
       }
       moving.current = null;
-      if (move.left) return;
+      if (move.left || move.say === "") return;
       announcer.announce({
         text:
           move.say ??
@@ -456,9 +461,10 @@ export function DatasetTable({
     const lastRow = window.rows.length - 1;
     const last = lastWindowStart(dataset.rows);
     // Whether the whole-table jump to `start` is the table's to make: another window is
-    // shown, or a move is under way.
+    // shown, or a move is under way. On a Mac always, for React Aria's grid has no key for it
+    // there: Cmd does nothing, and Option goes to the ends of the row (F-295).
     const elsewhere = (start: number) =>
-      window.start !== start || under !== null;
+      window.start !== start || under !== null || platform === "mac";
     let target: CellPlace | null = null;
     if (primary && event.key === "Home" && elsewhere(0)) {
       target = { row: 0, column: 1 };
@@ -492,7 +498,12 @@ export function DatasetTable({
       event.stopPropagation();
       // A held key does not try the same rows again; pressing it again does.
       if (event.repeat && failed.current === windowStart(target.row)) return;
-      moveTo(target, true);
+      // The rows shown stay the same when the grid could not go there by itself: only the
+      // cell is read, as on the other systems.
+      const same =
+        windowStart(target.row) === window.start &&
+        (under === null || under.say === "");
+      moveTo(target, true, same ? "" : undefined);
     }
   };
 
