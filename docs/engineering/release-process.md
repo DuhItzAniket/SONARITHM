@@ -134,7 +134,7 @@ Copied into the release PR description. Items marked (UI) or (desktop) apply onl
 - [ ] (desktop) The screen-reader matrix passes: NVDA, JAWS and Narrator on Windows, VoiceOver on macOS, Orca on X11 and Wayland, including NVDA ducking and sound split, and one braille display ([A11Y-32](../research/design-rules.md)).
 - [ ] (desktop) Installers are smoke-tested on each OS, and updating from the previous release works.
 - [ ] A CycloneDX SBOM and build-provenance attestations are attached; binaries are built with `cargo auditable`.
-- [ ] Security advisories are reviewed: open GitHub advisories, cargo-deny and RustSec results, Dependabot alerts. No unaddressed High or Critical issue.
+- [ ] Security advisories are reviewed: open GitHub advisories, cargo-deny and RustSec results, Dependabot alerts. Read the alerts themselves on GitHub's security page, not only the update PRs: an `ignore` entry in `.github/dependabot.yml` could hold a PR back, but not the alert. No unaddressed High or Critical issue.
 - [ ] Licence checks pass and third-party notices are regenerated.
 - [ ] `CITATION.cff` has the new `version` and `date-released`.
 - [ ] [status.md](../sdlc/status.md) and, for milestone releases, the roadmap's release table are updated.

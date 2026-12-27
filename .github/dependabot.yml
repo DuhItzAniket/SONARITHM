@@ -46,6 +46,24 @@ updates:
         patterns: ["*"]
         exclude-patterns: ["vitest", "@vitest/*", "vitest-browser-*"]
         update-types: [minor, patch]
+    ignore:
+      # Tauri's npm packages must have the same minor versions as its Rust crates. `tauri` 2.13
+      # needs Rust 1.92 and `tauri-plugin-dialog` 2.9 needs 1.94; the desktop crate declares
+      # 1.90. Remove these entries when that crate moves to 1.94, the npm and the Rust side
+      # together, after v0.4.0 (B01-T10).
+      #
+      # Patches still come, and so do security updates, according to Dependabot's source:
+      # `ignored_versions` in common/lib/dependabot/config/ignore_condition.rb reads only
+      # `versions` for a security update (dependabot-core b6ba589ca303, read 2026-12-27).
+      # GitHub's documentation says so for `allow` and is silent for `ignore`. So do not use
+      # `versions` here. If this ever changes, the alert still shows on GitHub's security page
+      # without an update PR; the release checklist looks there (release-process.md).
+      - dependency-name: "@tauri-apps/api"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "@tauri-apps/cli"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "@tauri-apps/plugin-dialog"
+        update-types: ["version-update:semver-minor"]
 
   # The Python package's build requirement (maturin) and optional dependencies.
   - package-ecosystem: pip
