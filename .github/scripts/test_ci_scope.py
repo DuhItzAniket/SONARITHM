@@ -342,6 +342,12 @@ class Workflows(unittest.TestCase):
         self.assertIn("schedule:", triggers)
         self.assertIn("workflow_dispatch:", triggers)
 
+    def test_every_crate_is_checked_on_its_declared_rust_version(self):
+        # ci.yml leaves the desktop host out, so nightly.yml has to check it.
+        check = "cargo hack check --rust-version"
+        self.assertIn(f"{check} --workspace --exclude sonarithm-desktop ", jobs("ci.yml")["msrv"])
+        self.assertIn(f"{check} -p sonarithm-desktop ", jobs("nightly.yml")["desktop-msrv"])
+
 
 if __name__ == "__main__":
     unittest.main()
