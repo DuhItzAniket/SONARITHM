@@ -237,12 +237,25 @@ fn wasapi_opens_the_default_device_raw_and_silently() {
     wasapi_silent(sonarithm_audio::WasapiMode::SharedRaw);
 }
 
-/// ADR-0016: exclusive mode opens too (silently; it briefly takes the device from other
-/// applications).
+/// Set to `yes` to let a test take the audio device exclusively. Only the owner of the
+/// computer sets it, and only while nobody there depends on a screen reader.
+#[cfg(windows)]
+const ALLOW_EXCLUSIVE: &str = "SONARITHM_ALLOW_EXCLUSIVE_AUDIO";
+
+/// ADR-0016: exclusive mode opens too (silently). It takes the device from every other
+/// application for a second, a screen reader's speech included, so `--ignored` alone does not
+/// run it.
 #[cfg(windows)]
 #[test]
-#[ignore = "needs an audio output device and takes it exclusively"]
+#[ignore = "takes the audio device exclusively: it can silence a screen reader"]
 fn wasapi_opens_the_default_device_exclusively_and_silently() {
+    if std::env::var(ALLOW_EXCLUSIVE).as_deref() != Ok("yes") {
+        println!(
+            "skipped: this test takes the audio device from every other application, so it can \
+             silence a screen reader. The owner of the computer can set {ALLOW_EXCLUSIVE}=yes."
+        );
+        return;
+    }
     wasapi_silent(sonarithm_audio::WasapiMode::Exclusive);
 }
 
