@@ -1674,9 +1674,14 @@ export type FunctionInfo = {
  */
 canonical: string, 
 /**
- * One sentence: the expression, the domain and how many of each feature.
+ * One sentence to read: the expression, the domain and how many of each feature.
  */
 summary: string, 
+/**
+ * The same to announce: what was found first, then the function, a long expression
+ * shortened and called so.
+ */
+spoken: string, 
 /**
  * Its critical points and spans in increasing `x`: the text equivalent of its cues
  * (A11Y-24, A11Y-28).

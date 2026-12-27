@@ -560,7 +560,7 @@ fn f_316_a_search_that_ran_out_says_so_in_the_summary() {
         spoken.ends_with(&format!(
             "because this function takes too much computing. f(x), shortened, starts with \
              sin(1000*x)*{}, from x = -10 to 10, 3000 samples",
-            vec!["cos(x)"; 7].join("*")
+            ["cos(x)"; 7].join("*")
         )),
         "{spoken}"
     );
@@ -571,7 +571,7 @@ fn f_316_a_search_that_ran_out_says_so_in_the_summary() {
 #[test]
 fn a_function_with_no_critical_points_says_so_first() {
     let function = read_function(&FunctionSpec::new("x^2", [1.0, 2.0])).unwrap();
-    assert!(function.critical_points().is_empty());
+    assert_eq!(function.critical_points().len(), 0);
     assert_eq!(
         function.spoken(),
         "No critical points. f(x) = x^2 from x = 1 to 2, 1000 samples"
