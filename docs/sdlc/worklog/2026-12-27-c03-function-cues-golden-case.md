@@ -48,9 +48,9 @@ The level of the cues, for the listening check (peaks before the loudness target
 
 ## Findings to log
 
-- To be assigned: in a function with few samples, an off-screen span shorter than the distance of two rows has its cue after the function is back in the window. With 33 samples from 0 to 8, a span from 5.500 to 5.507 was cued at 5.75. With the default of 1,000 samples a cue is at most 8 ms late in 8 s. Seen while the case was made; not changed.
+- F-323: with few samples, the cue for an off-screen or undefined span sounds up to one row late. Logged, not repaired.
 
 ## Next steps
 
 - [ ] Linux and macOS: CI's `golden` and `golden-compare` jobs.
-- [ ] HP-21: listen to the case. Are the asymptote and off-screen cues, 18 to 20 dB above the glide in peak, too loud?
+- [ ] HP-21: listen to the case at normal volume and compare the cues with the glide. Are the asymptote and off-screen cues, 18 to 20 dB above the glide in peak, too loud?
