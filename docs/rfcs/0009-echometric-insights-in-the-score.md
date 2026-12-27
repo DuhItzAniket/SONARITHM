@@ -176,11 +176,15 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
 
 *Implementation note (2026-12-10, C05-T04).* The compiler appends the markers right after encoding, before the context providers, so the `echometric.insights` provider reads them from the Score. Today no shaper moves time (AUDAXIS's `Spatial` keeps pan in range, and AXONOTE's `Quantize` moves pitch), so the markers are the same as "after the shapers". A shaper that moves time must move the markers too, as `Score::offset` does. As for `curvasona.cues`, the cue track's role is `earcon` or `speech`, so speech reaches the announcer.
 
-**Known limit (2026-12-26): audification with a filter or out of time order.** An `Audify` event records its first and last rows, not the rows between them that it plays. Task C05-T13.
+*Amendment note (2026-12-28, C05-T13, approved by the coordinator under the owner's delegation): when a row of an audification sounds.* An `Audify` event records its first and last rows, not the rows between them that it plays. The compiler therefore takes the time of an audification's row from the data and the track's filter, which it still has when it makes the markers. A row sounds at its share of the time between the first and the last played row, because CURVASONA puts the series on an even grid over time; without a usable time field, at its place in the play order. The rule is `sonarithm_data::play_positions`. No Score type or field changes, and the IR version stays.
 
-- **A filter that leaves gaps in the rows:** when no other track plays the rows, its insights get no marker, so the listener gets no cue and no caption for them. The insights are still in the navigation tree and in `Compiled::annotations`.
-- **Rows whose table order is not their time order:** the markers exist, but are timed by table order, so a cue can sound at the wrong moment.
-- **Not affected:** notes and glides, and audifications of a whole table in time order.
+Before, the times came from the event alone, one sample for each row in table order. That was right only for a whole table in time order with evenly spaced rows. Wrong were:
+
+- **a filter that leaves gaps in the rows:** no insight had a marker, so there was no cue and no caption, and a configured alarm stayed silent (F-265);
+- **rows whose table order is not their time order:** the markers were at the wrong moments;
+- **rows that are not evenly spaced,** such as hourly data with a month missing: the same. This was not known when the limit was written.
+
+Scores of such audifications with ECHOMETRIC detectors change. Those of notes, of glides, and of audifications of a whole, ordered, even table stay the same to the byte.
 
 ## Drawbacks
 

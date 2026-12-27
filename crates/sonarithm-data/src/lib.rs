@@ -37,7 +37,7 @@ pub use fingerprint::{
     FINGERPRINT_SCHEME, bundle_fingerprint, table_fingerprint, table_fingerprint_v1,
 };
 pub use meta::{Concept, FieldMeta, FieldType, Role, Unit};
-pub use play::{default_series, play_rows};
+pub use play::{default_series, play_positions, play_rows};
 pub use provenance::{ProvenanceMix, RowProvenance};
 pub use source::{
     CsvKind, CsvLayout, CsvLine, CsvOptions, CsvValue, JsonOptions, Limits, Loaded, ReadOptions,

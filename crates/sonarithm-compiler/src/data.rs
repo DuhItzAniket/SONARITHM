@@ -49,6 +49,10 @@ impl CompilerData for DataBundle {
         sonarithm_data::play_rows(self.primary()?, filter, time).ok()
     }
 
+    fn play_positions(&self, filter: Option<&str>, time: Option<&str>) -> Option<Vec<(u64, f64)>> {
+        sonarithm_data::play_positions(self.primary()?, filter, time).ok()
+    }
+
     fn fingerprint_scheme(&self) -> u32 {
         sonarithm_data::FINGERPRINT_SCHEME
     }

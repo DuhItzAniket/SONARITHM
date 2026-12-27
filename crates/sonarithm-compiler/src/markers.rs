@@ -10,7 +10,8 @@
 //!
 //! A marker's time is the time of the annotation's first row on that track or, when that
 //! track does not play the row, in the first data track that does: a note's onset, or a glide's breakpoint for the row (RFC-0007 §2's rule;
-//! a glide's last breakpoint is a hold, not a row, F-203), or an audification's sample. A
+//! a glide's last breakpoint is a hold, not a row, F-203), or the place of the row in an
+//! audification, which its data and its filter tell (C05-T13). A
 //! row no event plays takes its time from the two nearest timed rows of the first data
 //! track, by the time field (by row number without one), kept within the played span.
 //! Markers are sorted by time, then analyzer ID, then label (ADR-0013). Specs without
@@ -44,15 +45,17 @@ pub(crate) fn insight_markers<D: CompilerData>(
     if ours.is_empty() {
         return Vec::new();
     }
+    let time = time_field(spec);
     let tracks: Vec<(&TrackId, RowTimes)> = score
         .tracks
         .iter()
         .filter(|t| t.role == TrackRole::Data)
-        .map(|track| (&track.id, row_times(track)))
+        .map(|track| (&track.id, row_times(track, spec, data, time.as_deref())))
         .filter(|(_, times)| !times.is_empty())
         .collect();
-    let xs = time_field(spec)
-        .and_then(|field| data.field_numbers(&field))
+    let xs = time
+        .as_deref()
+        .and_then(|field| data.field_numbers(field))
         .unwrap_or_else(|| Vec::new().into());
     let mut markers: Vec<(Marker, &str)> = Vec::new();
     for annotation in ours {
@@ -87,8 +90,14 @@ pub(crate) fn insight_markers<D: CompilerData>(
     markers.into_iter().map(|(marker, _)| marker).collect()
 }
 
-/// Row → time on one data track, from the events that name their rows.
-fn row_times(track: &ScoreTrack) -> RowTimes {
+/// Row → time on one data track, from the events that name their rows, and for an
+/// audification from the rows that its track plays.
+fn row_times<D: CompilerData>(
+    track: &ScoreTrack,
+    spec: &Spec,
+    data: &D,
+    time: Option<&str>,
+) -> RowTimes {
     let mut times = BTreeMap::new();
     for event in &track.events {
         match event {
@@ -109,15 +118,29 @@ fn row_times(track: &ScoreTrack) -> RowTimes {
                 }
             }
             ScoreEvent::Audify(audify) => {
-                // One sample per row only when the rows are contiguous (no filter).
+                // The event has as many samples as its track plays rows, but names only the
+                // first and the last of them: a filter can leave gaps, the rows can be stored
+                // out of time order, and they need not be evenly spaced (C05-T13).
                 let Some(src) = audify.src else { continue };
-                let count = u64::try_from(audify.samples.len()).unwrap_or(0);
-                if count != src.len() || audify.rate.is_nan() || audify.rate <= 0.0 {
+                if audify.rate.is_nan() || audify.rate <= 0.0 {
                     continue;
                 }
-                for (i, row) in (src.start..src.end).enumerate() {
-                    let offset = f64::from(u32::try_from(i).unwrap_or(u32::MAX)) / audify.rate;
-                    times.entry((src.table, row)).or_insert(audify.t.0 + offset);
+                let filter = spec
+                    .tracks
+                    .iter()
+                    .find(|t| t.id == track.id.as_str())
+                    .and_then(|t| t.filter.as_ref())
+                    .map(|f| f.expr.as_str());
+                let Some(rows) = data.play_positions(filter, time) else {
+                    continue;
+                };
+                if rows.len() != audify.samples.len() {
+                    continue;
+                }
+                for (row, place) in rows {
+                    times
+                        .entry((src.table, row))
+                        .or_insert(audify.t.0 + place / audify.rate);
                 }
             }
             _ => {}
