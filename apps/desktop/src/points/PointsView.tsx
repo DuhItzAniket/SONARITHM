@@ -25,6 +25,7 @@ import {
   Select,
   Switch,
   TextField,
+  focusInView,
 } from "@sonarithm/ui";
 import {
   useCallback,
@@ -373,7 +374,7 @@ export function PointsView({
           `[role="row"][aria-rowindex="${String(at + 2)}"] [role="rowheader"]`,
         );
         if (cell !== null) {
-          cell.focus();
+          focusInView(cell);
         } else if (++tries < 10) {
           // Not on the page: its place is outside the window, or out of view in the grid.
           showRow(box, order.length, at);
@@ -400,6 +401,36 @@ export function PointsView({
       assertive: false,
     });
   }, [focusRequest, points, announcer, t, focusRow]);
+
+  // The rows can change under a focused row: an undo puts a point back above it, or takes the
+  // focused one away, and React Aria gives the focus to its neighbour a little later. Either
+  // way the row with the focus could then be out of view (F-295).
+  useEffect(() => {
+    if (points === null) return;
+    let frame = 0;
+    let tries = 0;
+    const attempt = () => {
+      const active = document.activeElement;
+      const cell =
+        active instanceof HTMLElement &&
+        tableBox.current?.contains(active) === true
+          ? active.closest<HTMLElement>('[role="rowheader"], [role="gridcell"]')
+          : null;
+      if (cell !== null) {
+        focusInView(cell);
+      } else if (
+        // Nothing has the focus while the row that had it is gone.
+        (active === null || active === document.body) &&
+        ++tries < 10
+      ) {
+        frame = requestAnimationFrame(attempt);
+      }
+    };
+    frame = requestAnimationFrame(attempt);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [points]);
 
   // "Points" from the palette: the selected point's row, else the first.
   const lastFocus = useRef(tableFocusRequest);

@@ -17,6 +17,7 @@
 - `e2e/frame.spec.ts`: landmarks, F6, the Tab walk and axe at the two new sizes.
 - The points table (after the join with the table search): "Points", "Next point of lowest confidence" and a delete bring the row's place into view first, since the table renders only the rows inside the window (F-295).
 - React Aria 3.54.0: of the workarounds for F-295, the text row keys and the keyboard modality are still needed (six tests fail without either, Chromium). `preventDefault` and Cmd+Home/End now come from the library too; they stay until WebKit is tried without them.
+- The points table keeps the focused row in view, with its ring, when its rows change (F-295): an undo that puts a point back above it, or takes it away, and a delete.
 
 ## Decisions
 

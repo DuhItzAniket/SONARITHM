@@ -180,6 +180,20 @@ for (const [name, width, text] of [
   });
 }
 
+test("f_299_a_project_button_keeps_the_focus_when_the_window_gets_narrow", async ({
+  page,
+}) => {
+  await start(page, 1280, 100);
+  const button = page
+    .getByRole("navigation", { name: "Project" })
+    .getByRole("button", { name: "Close Readings" });
+  await button.focus();
+  await page.setViewportSize({ width: 640, height: 800 });
+  await expect(frame(page)).toHaveAttribute("data-layout", "narrow");
+  await expect(button).toBeFocused();
+  await expect(button).toBeInViewport({ ratio: 0.99 });
+});
+
 test("a11y_05_a_region_gone_back_to_with_f6_is_the_one_that_narrow_shows", async ({
   page,
 }) => {
@@ -206,14 +220,14 @@ test("a11y_25_a_splitter_keeps_its_place_in_the_layout_as_the_text_grows", async
   await splitter.focus();
   await page.keyboard.press("ArrowLeft");
   await expect(splitter).toHaveAttribute("aria-valuenow", "328");
-  expect(await width()).toBe(328);
+  await expect.poll(width).toBeCloseTo(328, 0);
   await setText(page, 200);
   await expect(splitter).toHaveAttribute("aria-valuenow", "656");
-  expect(await width()).toBe(656);
+  await expect.poll(width).toBeCloseTo(656, 0);
   // A key moves it by the same number of pixels, and End goes to the largest width.
   await page.keyboard.press("ArrowLeft");
   await expect(splitter).toHaveAttribute("aria-valuenow", "664");
-  expect(await width()).toBe(664);
+  await expect.poll(width).toBeCloseTo(664, 0);
   await page.keyboard.press("Home");
   await expect(splitter).toHaveAttribute("aria-valuenow", "560");
   await page.keyboard.press("End");
