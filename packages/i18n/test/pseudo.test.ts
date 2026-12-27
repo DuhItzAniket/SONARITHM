@@ -169,7 +169,7 @@ function sampleArgs(style: string): MessageArgs {
     replaces: "yes",
     audify: "yes",
     at: "4",
-    values: "a = 2, b = 0.5",
+    values: "31",
     restored: "yes",
     // Notices about the settings: the command names come from the catalogue.
     kept: "yes",

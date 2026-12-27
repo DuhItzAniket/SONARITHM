@@ -196,7 +196,7 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("replaces", "yes")
         .text("audify", "yes")
         .text("at", "4")
-        .text("values", "a = 2, b = 0.5")
+        .text("values", "31")
         .text("restored", "yes")
         // Notices about the settings: the command names come from the catalogue.
         .text("kept", "yes")
