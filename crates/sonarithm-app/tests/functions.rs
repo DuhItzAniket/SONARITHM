@@ -594,3 +594,27 @@ fn function_info_finds_each_function_by_its_dataset() {
     let id = sine["id"].as_str().unwrap().to_owned();
     assert_eq!(info(&mut h, &id)["function"], sine_open["function"]);
 }
+
+/// C03-T08: the requests that "New function…" sends for a name with a value and for a step.
+/// Two functions that differ only in a value have different names.
+#[test]
+fn c03_t08_values_and_a_step_open_a_function() {
+    let mut h = Harness::new("function-values");
+    let mut open = |a: f64| {
+        h.ok(&json!({ "command": "function_open", "args": {
+            "expr": "a*x - 1", "domain": [0, 1], "samples": null, "step": 0.25,
+            "variables": { "a": a }, "name": null } }))
+    };
+    let two = open(2.0);
+    assert_eq!(two["dataset"]["name"], "f(x) = a*x - 1 with a = 2");
+    assert_eq!(two["dataset"]["rows"], 5, "0, 0.25, 0.5, 0.75 and 1");
+    assert_eq!(
+        two["function"]["spoken"],
+        "1 zero. f(x) = a*x - 1 with a = 2 from x = 0 to 1, a step of 0.25"
+    );
+    assert_eq!(open(4.0)["dataset"]["name"], "f(x) = a*x - 1 with a = 4");
+    // What the page offers a value for: the code and the place of a name that is not known.
+    let check = h.ok(&json!({ "command": "function_check", "args": { "expr": "x + rate" } }));
+    assert_eq!(check["diagnostics"][0]["code"], "SNR-ENG-401");
+    assert_eq!(check["span"], json!([5, 4]));
+}

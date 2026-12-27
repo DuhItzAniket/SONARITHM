@@ -108,6 +108,18 @@ function-summary-cut =
         [not-listed] The list is full; there are more after that
        *[not-searched] The rest was not searched, because this function takes too much computing
     }
+## The expression of a function with names that stand for numbers, wherever a text has $expr
+## (C03-T08): a*x^2 with a = 2, b = 0.5. $values is function-value messages joined with
+## function-list-separator. An announcement and a dataset's name give only their number when
+## there are more than three.
+function-with-values = { $expr } with { $values }
+function-value = { $name } = { $value }
+function-with-many-values =
+    { $count ->
+        [one] { $expr } with { $count } value
+       *[other] { $expr } with { $count } values
+    }
+
 ## The summary as it is announced when the function opens: what was found first. $found is
 ## function-count messages joined with function-list-separator, or function-spoken-none, in
 ## function-summary-cut when the list ends early. A long expression is announced only up to

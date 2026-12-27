@@ -136,9 +136,7 @@ impl App {
         })?;
         self.next_dataset += 1;
         let id = format!("d{number}");
-        let name = request
-            .name
-            .unwrap_or_else(|| format!("f(x) = {}", function.expr()));
+        let name = request.name.unwrap_or_else(|| function.title());
         let summary = summarize(&id, &name, function.bundle(), &function.diagnostics());
         let info = info_of(&function);
         self.datasets.insert(

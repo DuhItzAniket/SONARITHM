@@ -83,7 +83,7 @@ The chart is the baseline v1 and is re-baselined at Gate A. Stage A's code was c
 | B06 | 6 of 7 | Live listening is built; checks open |
 | B07 | 0 of 11 | Only the help on F1 is built |
 | C01, C02 | 24 of 24 | Built; checks by a person open (HP-22) |
-| C03 | 6 of 9 | Functions and audification work in the app; variables, the step and the teacher pilot open |
+| C03 | 6 of 9 | Functions and audification work in the app, with variables and the step; the screen-reader checks (HP-22) and the teacher pilot are open |
 | C04 | 5 of 11 | Scales, instruments, SoundFonts, stems and live MIDI/OSC built; MIDI files wait for a licence decision |
 | C05 | 6 of 15 | Detectors, insights and lint built; descriptions, suggestions and their screens open |
 | C06 | 0 of 13 | Not started |
