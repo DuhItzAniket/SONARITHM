@@ -92,6 +92,7 @@ export const HELP: Readonly<Record<HelpTopic, HelpContent>> = {
     commands: [
       "transport.playPause",
       "transport.stopAll",
+      "transport.level",
       "transport.back",
       "transport.forward",
       "transport.goToTime",

@@ -26,6 +26,17 @@ export function speechOn(settings: readonly EffectiveSetting[]): boolean {
 }
 
 /**
+ * Whether sonification is on in the app core's effective settings (S, keyboard §5.5,
+ * B03-T09). Missing means on: the default.
+ */
+export function sonificationOn(settings: readonly EffectiveSetting[]): boolean {
+  const sonification = settings.find(
+    (setting) => setting.key === "interaction.modalities.sonification",
+  );
+  return sonification?.value !== false;
+}
+
+/**
  * Whether braille output is on in the app core's effective settings (B, keyboard §5.5,
  * B03-T10). Missing means off: the braille field then says so instead of waiting.
  */

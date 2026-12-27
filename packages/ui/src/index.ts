@@ -89,6 +89,7 @@ export {
   type ReorderableListProps,
   type ReorderLabels,
 } from "./components/ReorderableList.tsx";
+export { LevelMeter, type LevelMeterProps } from "./components/LevelMeter.tsx";
 export {
   ProgressBar,
   type ProgressBarProps,

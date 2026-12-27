@@ -11,6 +11,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 ### Added
 
 - Help on F1, everywhere: it says what the place you are in is for and which keys it has, as they are bound now. It also works while a dialog is open. In the chart explorer, H does the same, and the help says what to switch in your screen reader when the arrow keys do not move through the chart.
+- The output level in the Status region: whether sound goes out, how loud it is, and whether it is being limited, in words, a number and a bar. "Say whether sound goes out, and its level" in the command palette says it, and why nothing is heard.
 - The playhead in the plot: a solid line at the data that is heard, also when the values are unevenly spaced. It is not there when the sound is of other data or of a live stream.
 - A spec whose configured alarm can never sound, because `analysis.detect` does not name its detector, now warns (`SNR-SPEC-048`).
 - Theme: Preferences › Display lets you choose Light, Dark, High contrast light, High contrast dark or the same as the system. It changes at once and is kept. A Windows contrast theme always wins.

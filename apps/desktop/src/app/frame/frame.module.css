@@ -86,10 +86,16 @@
 /* A long list, such as the notes of an ordinary spec, scrolls here: the workspace keeps most
    of the window. */
 .status {
+  container: status / inline-size;
   flex: none;
   min-block-size: 9rem;
   max-block-size: 40%;
   overflow: auto;
+  /* A focused control scrolls to below the line that stays in view, never under it
+     (A11Y-05). */
+  scroll-padding-block-start: calc(
+    var(--space-2) + var(--type-13-line) + var(--space-1)
+  );
   padding: var(--space-2) var(--space-3);
   border-block-start: var(--border-width) solid var(--border);
   background: var(--surface-1);

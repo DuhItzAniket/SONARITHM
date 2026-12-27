@@ -501,6 +501,7 @@ command-transport-faster = Play faster
 command-transport-slower = Play slower
 command-transport-normal-speed = Play at normal speed
 command-transport-stop-all = Stop all audio
+command-transport-level = Say whether sound goes out, and its level
 command-view-next-region = Next region
 command-view-prev-region = Previous region
 command-view-menu-bar = Go to the menu bar
@@ -933,6 +934,68 @@ ui-status-mode =
        *[analysis] Analysis mode
     }
 ui-mode-no-spec = There is no spec to set the mode of. Open a file, then choose what to hear.
+
+## The output level in the Status region (F-239), and the answer of "Say whether sound goes
+## out, and its level". It is what SONARITHM sends to the output device, not what is heard.
+
+ui-level = Output level
+# $value is a level with its unit; for [low] it is the meter's lowest.
+ui-level-reading =
+    { $state ->
+        [stopped] Not playing
+        [off] Sonification is off
+        [waiting] Waiting for data
+        [starting] Starting
+        [none] No reading
+        [no-data] No new data
+        [silent] Silent
+        [low] Below { $value }
+       *[level] { $value }
+    }
+# Beside the reading while the limiter holds the output down, or did since the sound started.
+ui-level-mark =
+    { $state ->
+        [now] Limiting
+       *[earlier] Limited earlier
+    }
+# What a screen reader reads: the reading, then the mark.
+ui-level-marked =
+    { $state ->
+        [now] { $value }, limiting
+       *[earlier] { $value }, limited earlier
+    }
+ui-level-answer-sending =
+    { $state ->
+        [named] SONARITHM is sending sound to { $device }
+       *[unnamed] SONARITHM is sending sound
+    }, { $side ->
+        [left] left side only, peak { $value }
+        [right] right side only, peak { $value }
+       *[both] peak { $value }
+    }.
+ui-level-answer-low = Playing, very quiet: below { $value }.
+# $time is a number of seconds with its unit.
+ui-level-answer-silent =
+    { $state ->
+        [live] Listening live, silent for { $time }.
+       *[playing] Playing, but silent for { $time }.
+    }
+# $name is the name of the command that turns sonification on.
+ui-level-answer =
+    { $state ->
+        [off] Playing, but sonification is off. "{ $name }" in the command palette turns it on.
+        [waiting] Listening live, waiting for data.
+        [starting] The sound is starting.
+        [none] Playing, but the app gets no level from the output.
+        [no-data] Listening live, no new data.
+       *[stopped] Not playing.
+    }
+ui-level-answer-volume = The sonification volume is { $value }.
+ui-level-answer-limited =
+    { $state ->
+        [now] The output is being limited. A lower sonification volume in Preferences avoids it.
+       *[earlier] The output was limited earlier.
+    }
 
 ## The export dialog (B05-T05; FR-100, FR-101; A11Y-17, A11Y-24). The result is said once,
 ## with its length, sample rate and loudness; progress is shown, never spoken step by step.

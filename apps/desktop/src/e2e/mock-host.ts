@@ -10,6 +10,7 @@ import type {
   EffectiveSetting,
   Event,
   FunctionInfo,
+  MeterFrame,
   MockHandlers,
   NavOutcome,
   Request,
@@ -29,6 +30,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 
 import { mockExport } from "./mock-export.ts";
 import { mockLive } from "./mock-live.ts";
+import { METER_CHANNEL, meterBytes } from "./mock-meter.ts";
 import { mockProject } from "./mock-project.ts";
 import { COMPILED_S, datasetOf, mockSpec, quickText } from "./mock-spec.ts";
 
@@ -1708,7 +1710,7 @@ const host = createMockTransport(handlers, {
 
 /** A Tauri channel as the mock receives it: its handler is readable. */
 interface MockChannel {
-  readonly onmessage: (event: Event) => void;
+  readonly onmessage: (event: Event | ArrayBuffer) => void;
 }
 
 const subscribers = new Map<number, { channel: Channel; to: MockChannel }>();
@@ -1842,6 +1844,13 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     sendClock();
   },
   emit,
+  /** Sends a meter frame to the channel's subscribers, as the host does while it plays. */
+  meter(frame: Partial<MeterFrame>) {
+    const bytes = meterBytes(frame);
+    for (const { channel, to } of subscribers.values()) {
+      if (channel === METER_CHANNEL) to.onmessage(bytes);
+    }
+  },
   /** Holds back every `command` from now on, until `release` (F-246). */
   hold(command: string) {
     let open: () => void = () => undefined;

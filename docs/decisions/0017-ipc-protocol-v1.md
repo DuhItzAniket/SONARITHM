@@ -521,7 +521,7 @@ A meter frame is not an `Event`. The app core hands it to `EventSink::meters`, a
 * **Peaks.** Each peak is the maximum over the render graph's last complete 50 ms window (`sonarithm_render::METER_WINDOW`). That window is longer than the gap between two reads, so no peak is missed. The window runs on the audio thread with fixed state and no allocation (checked under `allocation-counter`). It reaches the control thread through the engine state's triple buffer, with no lock.
 * **Versioning.** A change of size, field order or meaning increments the frame version. A new flag bit does not, because readers ignore unknown bits. Adding this frame kind did not change `PROTOCOL_VERSION` (§5).
 * **Readers are strict, as for views (§6).** A buffer of another length, magic or version is refused with `SNR-APP-050` and dropped, never guessed at.
-* **Accessibility.** Meter frames are never announced through live regions: they would bury every other announcement. A meter shows limiter engagement as text or an accessible state, not by colour alone (DL-X08).
+* **Accessibility.** Meter frames are never announced through live regions: they would bury every other announcement. The UI may answer the user's own question about the level from the frames it already has, once per question (added 2026-12-27, approved by the coordinator under delegation). A meter shows limiter engagement as text or an accessible state, not by colour alone (DL-X08).
 
 Layout: `crates/sonarithm-app/src/ipc/meters.rs`. TypeScript: the generated `METERS` constants and `readMeterFrame` in `@sonarithm/ipc`.
 
