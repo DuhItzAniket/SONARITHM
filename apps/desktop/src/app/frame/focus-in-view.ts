@@ -81,6 +81,9 @@ function sightOf(shown: Element): Sight {
     : "part";
 }
 
+/** What a person does to scroll; a press or a key can also be what gave the focus. */
+const SCROLLS: ReadonlySet<string> = new Set(["wheel", "touchmove"]);
+
 /** Where the regions around the control are scrolled to, and what their sizes are. */
 interface Place {
   readonly region: Element;
@@ -135,8 +138,12 @@ export interface FocusWatch {
 /** Watches what has the focus, so that {@link FocusWatch.changed} knows what was in view. */
 export function watchFocus(): FocusWatch {
   let shown: Element | null = null;
-  /** How `shown` was seen before a change; while one is followed, before that one. */
-  let before: Sight = "none";
+  /**
+   * How `shown` was seen before a change; while one is followed, before that one. "new" has
+   * just got the focus, and the observer has not told of it yet: it needs a frame, which takes
+   * long on a slow machine or in a long dialog. The browser brings such a control into view.
+   */
+  let before: Sight | "new" = "none";
   let framesLeft = 0;
   let frame = 0;
   /** The regions as the last followed frame left them. */
@@ -162,7 +169,7 @@ export function watchFocus(): FocusWatch {
     shown = next;
     if (shown === null) return;
     // The app moves the focus itself as a layout changes; it is to be seen then.
-    if (framesLeft === 0) before = "none";
+    if (framesLeft === 0) before = "new";
     observer.observe(shown);
   };
 
@@ -205,7 +212,10 @@ export function watchFocus(): FocusWatch {
     const zooms =
       (event instanceof WheelEvent || event instanceof KeyboardEvent) &&
       (event.ctrlKey || event.metaKey);
-    if (!zooms) rest();
+    if (zooms) return;
+    rest();
+    // Scrolled before the observer could tell: perhaps away from it.
+    if (before === "new" && SCROLLS.has(event.type)) before = "none";
   };
 
   const intents = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
@@ -219,6 +229,7 @@ export function watchFocus(): FocusWatch {
   return {
     changed: () => {
       if (framesLeft === 0 && (shown === null || before === "none")) return;
+      if (before === "new") before = "whole";
       if (framesLeft === 0) left = [];
       framesLeft = FRAMES;
       cancelAnimationFrame(frame);
