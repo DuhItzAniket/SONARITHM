@@ -100,7 +100,9 @@ function sampleArgs(style: string): MessageArgs {
     min: "23",
     max: "24",
     grid: "25",
+    gap: "26",
     counts: "26",
+    found: "40",
     summary: "37",
     why: "not-searched",
     // Help and Find (keyboard §5.17, §5.18): the key is data.
@@ -133,6 +135,9 @@ function sampleArgs(style: string): MessageArgs {
     track: "31",
     // The data table (B04-T05): the row a person is still on.
     row: { number: 3 },
+    // Find in the table (keyboard §5.18).
+    where: "field",
+    wrapped: "forward",
     // The playback speed (FR-050).
     speed: { number: 1.5 },
     // The spec editor (B05-T03).

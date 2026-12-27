@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
+import { useContext, useRef } from "react";
 import type {
   ComboBoxProps as AriaComboBoxProps,
   ListBoxItemProps as AriaListBoxItemProps,
@@ -22,6 +23,7 @@ import {
   NumberField as AriaNumberField,
   Popover,
   Select as AriaSelect,
+  SelectStateContext,
   SelectValue,
   Text,
   TextField as AriaTextField,
@@ -31,6 +33,8 @@ import { Chevron } from "../icons/Chevron.tsx";
 import { cx } from "./cx.ts";
 import styles from "./fields.module.css";
 import overlays from "./overlays.module.css";
+import { ownScrollKeys } from "./scroll-keys.ts";
+import { TriggerInView } from "./TriggerInView.tsx";
 
 /** What every labelled field takes besides its own props. */
 interface FieldText {
@@ -126,19 +130,33 @@ export function Select<T extends object>({
   children,
   ...props
 }: SelectProps<T>) {
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
     <AriaSelect {...props} className={cx(styles.field)}>
       <Label className={cx(styles.label)}>{label}</Label>
-      <AriaButton className={cx(styles.trigger)}>
+      <AriaButton ref={trigger} className={cx(styles.trigger)}>
         <SelectValue />
         <Chevron className={cx(styles.chevron)} />
       </AriaButton>
       <Messages description={description} errorMessage={errorMessage} />
+      <SelectInView trigger={trigger} />
       <Popover className={cx(overlays.popover)}>
-        <AriaListBox className={cx(styles.list)}>{children}</AriaListBox>
+        <AriaListBox ref={ownScrollKeys} className={cx(styles.list)}>
+          {children}
+        </AriaListBox>
       </Popover>
     </AriaSelect>
   );
+}
+
+/** {@link TriggerInView} for the {@link Select} around it. */
+function SelectInView({
+  trigger,
+}: {
+  readonly trigger: RefObject<HTMLButtonElement | null>;
+}) {
+  const state = useContext(SelectStateContext);
+  return <TriggerInView isOpen={state?.isOpen === true} trigger={trigger} />;
 }
 
 /** Props for {@link ComboBox}. */
@@ -172,7 +190,9 @@ export function ComboBox<T extends object>({
       </Group>
       <Messages description={description} errorMessage={errorMessage} />
       <Popover className={cx(overlays.popover)}>
-        <AriaListBox className={cx(styles.list)}>{children}</AriaListBox>
+        <AriaListBox ref={ownScrollKeys} className={cx(styles.list)}>
+          {children}
+        </AriaListBox>
       </Popover>
     </AriaComboBox>
   );
@@ -193,7 +213,12 @@ export function ListBox<T extends object>({
   ...props
 }: ListBoxProps<T>) {
   return (
-    <AriaListBox {...props} aria-label={label} className={cx(styles.list)} />
+    <AriaListBox
+      {...props}
+      ref={ownScrollKeys}
+      aria-label={label}
+      className={cx(styles.list)}
+    />
   );
 }
 

@@ -5,17 +5,19 @@
 //!
 //! - **Shared mode with the RAW stream option by default.** RAW bypasses the OEM enhancement
 //!   APOs, which on the development laptop add about 38 ms and +20.6 dB after SONARITHM's
-//!   limiter (F-032). When the driver refuses RAW, the stream falls back to default
-//!   processing and [`WasapiStreamInfo::raw`] says so.
+//!   limiter (F-032). When the device refuses RAW, at any step of opening, [`WasapiBackend`]
+//!   opens it again with its default processing and [`WasapiStreamInfo::raw`] says so.
+//!   [`SystemBackend`](crate::SystemBackend) goes on to cpal after that.
 //! - **Exclusive mode as an opt-in low-latency setting.** It takes the device away from
 //!   every other application, so a screen reader speaking on the same device goes silent
 //!   (ADR-0016). Callers must say so before enabling it.
 //!
-//! The device thread runs event-driven at "Pro Audio" priority. Underruns are detected from
+//! The device thread runs event-driven at the real-time priority Windows gives to audio. Underruns are detected from
 //! the device clock: when the device has played every frame written so far, it ran dry.
+//! When the thread is not woken for a second, it asks whether the device is still there.
 //! When the default output device changes, a stream opened on the default device reports
 //! itself lost, so the [`Player`](crate::Player) rebuilds it on the new default and pauses
-//! (sound-design §12 HS-05).
+//! (sound-design §12 HS-05). The default device for calls alone does not matter.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,12 +27,19 @@ use std::time::Duration;
 
 use sonarithm_render::Processor;
 use wasapi::{
-    AudioClientProperties, DeviceEnumerator, DeviceEventCallbacks, Direction, SampleType,
-    StreamMode, StreamOption, WaveFormat,
+    AudioClientProperties, DeviceEnumerator, DeviceEventCallbacks, DeviceEventRegistration,
+    DeviceState, Direction, Role, SampleType, StreamMode, StreamOption, WaveFormat,
 };
 
-use crate::backend::{AudioBackend, AudioError, DeviceInfo, Stream, StreamConfig, StreamStatus};
+use crate::backend::{
+    AudioBackend, AudioError, DeviceInfo, OutputPath, Refused, Stream, StreamConfig, StreamStatus,
+};
 use crate::callback::{Callback, MAX_CHUNK};
+use crate::system::Output;
+
+/// How long the device thread waits for the device to wake it before it asks whether the
+/// device is still there.
+const QUIET_MS: u32 = 1_000;
 
 /// How the WASAPI stream shares the device.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,6 +53,21 @@ pub enum WasapiMode {
     /// Exclusive: lowest latency, but silences every other application on the device,
     /// including a screen reader's speech (ADR-0016). Opt-in only.
     Exclusive,
+}
+
+impl WasapiMode {
+    /// The mode to try when the device API refuses this one.
+    fn next(self) -> Option<Self> {
+        (self == Self::SharedRaw).then_some(Self::Shared)
+    }
+
+    fn output(self) -> OutputPath {
+        match self {
+            Self::SharedRaw => OutputPath::Raw,
+            Self::Shared => OutputPath::Normal,
+            Self::Exclusive => OutputPath::Exclusive,
+        }
+    }
 }
 
 /// What a WASAPI stream ended up with.
@@ -90,10 +114,36 @@ fn device(enumerator: &DeviceEnumerator, id: Option<&str>) -> Result<wasapi::Dev
         None => enumerator
             .get_default_device(&Direction::Render)
             .map_err(|_| AudioError::NoDevice),
+        // Windows still knows a device that is unplugged or switched off.
         Some(id) => enumerator
             .get_device(id)
-            .map_err(|_| AudioError::DeviceNotFound),
+            .ok()
+            .filter(|device| usable(device.get_state().ok()))
+            .ok_or(AudioError::DeviceNotFound),
     }
+}
+
+/// Whether a device in `state` can play.
+fn usable(state: Option<DeviceState>) -> bool {
+    state == Some(DeviceState::Active)
+}
+
+/// The device's client, with the RAW option set for that mode.
+fn client(device: &wasapi::Device, mode: WasapiMode) -> Result<wasapi::AudioClient, AudioError> {
+    let client = device.get_iaudioclient().map_err(backend)?;
+    if mode == WasapiMode::SharedRaw {
+        let properties = AudioClientProperties::new().set_option(StreamOption::Raw);
+        client.set_properties(properties).map_err(backend)?;
+    }
+    Ok(client)
+}
+
+/// The rate of the device's mix format in `mode`.
+fn rate_in(mode: WasapiMode, device_id: Option<&str>) -> Result<u32, AudioError> {
+    com();
+    let enumerator = DeviceEnumerator::new().map_err(backend)?;
+    let client = client(&device(&enumerator, device_id)?, mode)?;
+    Ok(client.get_mixformat().map_err(backend)?.get_samplespersec())
 }
 
 /// COM must be initialized on every thread that calls WASAPI. Repeated calls are harmless.
@@ -139,76 +189,194 @@ impl AudioBackend for WasapiBackend {
     }
 
     fn sample_rate(&self, device_id: Option<&str>) -> Result<u32, AudioError> {
-        com();
-        let enumerator = DeviceEnumerator::new().map_err(backend)?;
-        let client = device(&enumerator, device_id)?
-            .get_iaudioclient()
-            .map_err(backend)?;
-        Ok(client.get_mixformat().map_err(backend)?.get_samplespersec())
+        match (rate_in(self.mode, device_id), self.mode.next()) {
+            (Err(AudioError::Backend(_)), Some(next)) => rate_in(next, device_id),
+            (rate, _) => rate,
+        }
     }
 
     fn open(&mut self, config: &StreamConfig, processor: Processor) -> Result<Stream, AudioError> {
-        com();
-        let rate = processor.sample_rate();
-        let mode = self.mode;
-        let device_id = config.device.clone();
-        let status = Arc::new(StreamStatus::default());
-        let stop = Arc::new(AtomicBool::new(false));
-        let callback = Callback::new(processor, Arc::clone(&status));
-        let (ready_tx, ready) = mpsc::channel();
-        let (thread_status, thread_stop) = (Arc::clone(&status), Arc::clone(&stop));
-        let thread = std::thread::Builder::new()
-            .name("sonarithm-wasapi".to_owned())
-            .spawn(move || {
-                let id = device_id.as_deref();
-                match prepare(id, mode, rate.get()) {
-                    Ok(prepared) => {
-                        let _ = ready_tx.send(Ok((
-                            prepared.info,
-                            prepared.name.clone(),
-                            prepared.channels,
-                        )));
-                        run(&prepared, callback, &thread_status, &thread_stop);
-                    }
-                    Err(error) => {
-                        let _ = ready_tx.send(Err(error));
-                    }
-                }
-            })
-            .map_err(backend)?;
-        let (info, name, channels) = ready
-            .recv()
-            .map_err(|_| AudioError::Backend("the WASAPI thread ended".to_owned()))??;
-        self.last = Some(info);
-        // A stream on the default device follows the default: when it changes, report the
-        // stream lost so the player rebuilds it on the new default (06 §11).
-        let notifications = if config.device.is_none() {
-            let changed = Arc::clone(&status);
-            let mut callbacks = DeviceEventCallbacks::new();
-            callbacks.set_default_device_callback(move |direction, _role, _id| {
-                if direction == Direction::Render {
-                    changed.change_device();
-                    changed.lose_device();
-                }
-            });
-            DeviceEnumerator::new()
-                .and_then(|enumerator| enumerator.register_notification_callback(callbacks))
-                .ok()
-        } else {
-            None
+        let opened = match (open_in(self.mode, config, processor), self.mode.next()) {
+            (
+                Err(Refused {
+                    error: AudioError::Backend(_),
+                    processor: Some(processor),
+                }),
+                Some(next),
+            ) => open_in(next, config, *processor),
+            (opened, _) => opened,
         };
-        Ok(Stream {
-            status,
-            buffer_frames: Some(info.buffer_frames),
-            device: name,
-            sample_rate: rate.get(),
-            channels,
-            _keep: Box::new(WasapiStream {
-                stop,
-                thread: Some(thread),
-                _notifications: notifications.map(|n| Box::new(n) as Box<dyn std::any::Any>),
-            }),
+        let (stream, info) = opened.map_err(|refused| refused.error)?;
+        self.last = Some(WasapiStreamInfo {
+            mode: self.mode,
+            ..info
+        });
+        Ok(stream)
+    }
+}
+
+/// One shared mode of WASAPI and no other: what [`SystemBackend`](crate::SystemBackend) goes
+/// through. It cannot be exclusive.
+pub(crate) struct SharedOutput {
+    pub(crate) raw: bool,
+}
+
+impl SharedOutput {
+    fn mode(&self) -> WasapiMode {
+        if self.raw {
+            WasapiMode::SharedRaw
+        } else {
+            WasapiMode::Shared
+        }
+    }
+}
+
+impl Output for SharedOutput {
+    #[cfg(test)]
+    fn path(&self) -> OutputPath {
+        self.mode().output()
+    }
+
+    fn devices(&self) -> Result<Vec<DeviceInfo>, AudioError> {
+        WasapiBackend::new(self.mode()).devices()
+    }
+
+    fn device_id(&self, device_id: Option<&str>) -> Option<String> {
+        com();
+        let enumerator = DeviceEnumerator::new().ok()?;
+        device(&enumerator, device_id).ok()?.get_id().ok()
+    }
+
+    fn sample_rate(&self, device_id: Option<&str>) -> Result<u32, AudioError> {
+        rate_in(self.mode(), device_id)
+    }
+
+    fn open(&mut self, config: &StreamConfig, processor: Processor) -> Result<Stream, Refused> {
+        open_in(self.mode(), config, processor).map(|(stream, _)| stream)
+    }
+}
+
+/// Opens a stream in `mode`, or gives the processor back.
+fn open_in(
+    mode: WasapiMode,
+    config: &StreamConfig,
+    processor: Processor,
+) -> Result<(Stream, WasapiStreamInfo), Refused> {
+    com();
+    let wanted = Wanted::new(mode, config, processor.sample_rate().get());
+    let rate = wanted.rate;
+    let status = Arc::new(StreamStatus::default());
+    let stop = Arc::new(AtomicBool::new(false));
+    let callback = Callback::new(processor, Arc::clone(&status));
+    let (ready_tx, ready) = mpsc::channel();
+    let (thread_status, thread_stop) = (Arc::clone(&status), Arc::clone(&stop));
+    let kept = |error| Refused {
+        error,
+        processor: None,
+    };
+    let thread = std::thread::Builder::new()
+        .name("sonarithm-wasapi".to_owned())
+        .spawn(move || {
+            let refuse = |error, callback: Callback| {
+                let refused = Refused::unplayed(error, callback.into_processor());
+                let _ = ready_tx.send(Err(refused));
+            };
+            let device = match prepare(&wanted) {
+                Ok(device) => device,
+                Err(error) => return refuse(error, callback),
+            };
+            // Whatever can take a while comes before the start, or the device runs dry.
+            // Real-time priority: cpal does the same through its `realtime` feature. Failure
+            // only costs robustness, so it is not an error.
+            let _priority = audio_thread_priority::promote_current_thread_to_real_time(
+                device.info.buffer_frames,
+                device.rate,
+            );
+            let feed = Feed::new(&device);
+            let opened = (
+                device.info,
+                device.id.clone(),
+                device.name.clone(),
+                device.channels,
+            );
+            if let Err(error) = device.start() {
+                return refuse(error, callback);
+            }
+            let _ = ready_tx.send(Ok(opened));
+            let mut playing = Playing {
+                device: &device,
+                callback,
+                status: &thread_status,
+                feed,
+            };
+            serve(&mut playing, &thread_status, &thread_stop);
+            let _ = device.client.stop_stream();
         })
+        .map_err(|error| kept(backend(error)))?;
+    let (info, id, name, channels) = ready
+        .recv()
+        .map_err(|_| kept(AudioError::Backend("the WASAPI thread ended".to_owned())))??;
+    let notifications = config
+        .device
+        .is_none()
+        .then(|| follow_default(&status, &id))
+        .flatten();
+    let stream = Stream {
+        status,
+        buffer_frames: Some(info.buffer_frames),
+        device: name,
+        sample_rate: rate,
+        channels,
+        device_id: Some(id),
+        output: mode.output(),
+        _keep: Box::new(WasapiStream {
+            stop,
+            thread: Some(thread),
+            _notifications: notifications,
+        }),
+    };
+    Ok((stream, info))
+}
+
+/// Makes a stream on the default device follow the default: when it is no longer `opened`,
+/// the stream reports itself lost, so that the player rebuilds it on the new default (06 §11).
+fn follow_default(status: &Arc<StreamStatus>, opened: &str) -> Option<DeviceEventRegistration> {
+    let enumerator = DeviceEnumerator::new().ok()?;
+    let (told, id) = (Arc::clone(status), opened.to_owned());
+    let mut callbacks = DeviceEventCallbacks::new();
+    callbacks.set_default_device_callback(move |direction, role, default| {
+        new_default(&told, &id, direction, role, default.as_deref());
+    });
+    let registration = enumerator.register_notification_callback(callbacks).ok();
+    // It may have changed after the stream opened and before Windows was asked to tell.
+    let default = enumerator
+        .get_default_device(&Direction::Render)
+        .and_then(|device| device.get_id());
+    if let Ok(default) = default {
+        new_default(
+            status,
+            opened,
+            Direction::Render,
+            Role::Console,
+            Some(&default),
+        );
+    }
+    registration
+}
+
+/// Windows names a new default device. A stream on `opened` moves there if it is the default
+/// output for sound in general: the default for calls, or for recording, does not matter.
+/// Neither does a change that led to the device already open, such as one that the player has
+/// just followed. `None` when there is no default any more.
+fn new_default(
+    status: &StreamStatus,
+    opened: &str,
+    direction: Direction,
+    role: Role,
+    default: Option<&str>,
+) {
+    if direction == Direction::Render && role == Role::Console && default != Some(opened) {
+        status.lose_to_another_default();
     }
 }
 
@@ -216,7 +384,7 @@ impl AudioBackend for WasapiBackend {
 struct WasapiStream {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
-    _notifications: Option<Box<dyn std::any::Any>>,
+    _notifications: Option<DeviceEventRegistration>,
 }
 
 impl Drop for WasapiStream {
@@ -239,12 +407,41 @@ enum Encoding {
     I16,
 }
 
+/// What to open.
+struct Wanted {
+    device: Option<String>,
+    mode: WasapiMode,
+    rate: u32,
+    buffer_frames: Option<u32>,
+}
+
+impl Wanted {
+    fn new(mode: WasapiMode, config: &StreamConfig, rate: u32) -> Self {
+        Self {
+            device: config.device.clone(),
+            mode,
+            rate,
+            buffer_frames: config.buffer_frames,
+        }
+    }
+
+    /// How to open it in shared mode, on a device with this period.
+    fn shared(&self, period_hns: i64) -> StreamMode {
+        StreamMode::EventsShared {
+            autoconvert: false,
+            buffer_duration_hns: buffer_hns(self.buffer_frames, self.rate, period_hns),
+        }
+    }
+}
+
+/// A device ready to start.
 struct Prepared {
     client: wasapi::AudioClient,
     render: wasapi::AudioRenderClient,
     clock: wasapi::AudioClock,
     event: wasapi::Handle,
     info: WasapiStreamInfo,
+    id: String,
     name: String,
     channels: u16,
     encoding: Encoding,
@@ -262,20 +459,24 @@ fn encoding_of(format: &WaveFormat) -> Option<Encoding> {
     }
 }
 
-/// Opens and initializes the client on the device thread.
-fn prepare(id: Option<&str>, mode: WasapiMode, rate: u32) -> Result<Prepared, AudioError> {
+/// The buffer to ask for in 100 ns units: at least one device period. Drivers may give another
+/// (F-030).
+fn buffer_hns(frames: Option<u32>, rate: u32, period_hns: i64) -> i64 {
+    let wanted = u64::from(frames.unwrap_or(0)) * 10_000_000 / u64::from(rate.max(1));
+    i64::try_from(wanted).unwrap_or(i64::MAX).max(period_hns)
+}
+
+/// Opens the device in one mode, on the device thread.
+fn prepare(wanted: &Wanted) -> Result<Prepared, AudioError> {
     com();
+    let &Wanted { mode, rate, .. } = wanted;
     let enumerator = DeviceEnumerator::new().map_err(backend)?;
-    let device = device(&enumerator, id)?;
+    let device = device(&enumerator, wanted.device.as_deref())?;
+    let id = device.get_id().map_err(backend)?;
     let name = device
         .get_friendlyname()
         .unwrap_or_else(|_| "WASAPI device".to_owned());
-    let mut client = device.get_iaudioclient().map_err(backend)?;
-    let mut raw = false;
-    if mode == WasapiMode::SharedRaw {
-        let properties = AudioClientProperties::new().set_option(StreamOption::Raw);
-        raw = client.set_properties(properties).is_ok();
-    }
+    let mut client = client(&device, mode)?;
     let (default_period, min_period) = client.get_device_period().map_err(backend)?;
     let (format, stream_mode, period_hns) = if mode == WasapiMode::Exclusive {
         let format = exclusive_format(&client, rate)?;
@@ -289,14 +490,7 @@ fn prepare(id: Option<&str>, mode: WasapiMode, rate: u32) -> Result<Prepared, Au
         )
     } else {
         let format = client.get_mixformat().map_err(backend)?;
-        (
-            format,
-            StreamMode::EventsShared {
-                autoconvert: false,
-                buffer_duration_hns: default_period,
-            },
-            default_period,
-        )
+        (format, wanted.shared(default_period), default_period)
     };
     if format.get_samplespersec() != rate {
         return Err(AudioError::SampleRate {
@@ -322,16 +516,31 @@ fn prepare(id: Option<&str>, mode: WasapiMode, rate: u32) -> Result<Prepared, Au
         event,
         info: WasapiStreamInfo {
             mode,
-            raw,
+            raw: mode == WasapiMode::SharedRaw,
             buffer_frames,
             period_hns,
         },
+        id,
         name,
         channels: format.get_nchannels(),
         encoding,
         block_align: format.get_blockalign() as usize,
         rate,
     })
+}
+
+impl Prepared {
+    /// Starts the device with a buffer of silence: WASAPI wants it filled before the start
+    /// ("Rendering a Stream"), and the processor has not played yet if this fails.
+    fn start(&self) -> Result<(), AudioError> {
+        let frames = self.info.buffer_frames as usize;
+        // Zeros are silence in every encoding.
+        let silence = vec![0_u8; frames * self.block_align];
+        self.render
+            .write_to_device(frames, &silence, None)
+            .map_err(backend)?;
+        self.client.start_stream().map_err(backend)
+    }
 }
 
 /// The first exclusive format the device accepts at `rate`, in order of preference.
@@ -351,53 +560,62 @@ fn exclusive_format(client: &wasapi::AudioClient, rate: u32) -> Result<WaveForma
         .ok_or_else(|| AudioError::Backend("no exclusive-mode format at this rate".to_owned()))
 }
 
-/// The device loop. Any WASAPI error (such as an invalidated device) ends it and flags the
-/// stream lost, so the control thread rebuilds it.
-fn run(device: &Prepared, mut callback: Callback, status: &StreamStatus, stop: &AtomicBool) {
-    // Real-time priority for the device thread (cpal does the same through its `realtime`
-    // feature). Failure only costs robustness, so it is not an error.
-    let _priority = audio_thread_priority::promote_current_thread_to_real_time(
-        device.info.buffer_frames,
-        device.rate,
-    );
-    let channels = usize::from(device.channels);
-    let capacity = device.info.buffer_frames as usize;
-    let mut samples = vec![0.0_f32; capacity.max(MAX_CHUNK) * channels];
-    let mut bytes = vec![0_u8; capacity.max(MAX_CHUNK) * device.block_align];
-    let frequency = device.clock.get_frequency().unwrap_or(1).max(1);
-    let mut state = Feed {
-        samples: &mut samples,
-        bytes: &mut bytes,
-        channels,
-        capacity,
-        frequency,
-        written: 0,
-        underrun_at: u64::MAX,
-    };
-    // Fill the buffer before starting, so playback starts with rendered audio (WASAPI's
-    // "Rendering a Stream" procedure).
-    if state.service(device, &mut callback, status).is_err()
-        || device.client.start_stream().is_err()
-    {
-        status.lose_device();
-        return;
-    }
+/// What the device loop does with a device.
+trait Serve {
+    /// Waits until the device wants more, or for [`QUIET_MS`]; whether it does.
+    fn wait(&mut self) -> bool;
+    /// Gives it more; whether that worked.
+    fn feed(&mut self) -> bool;
+    /// Whether the device still answers.
+    fn answers(&mut self) -> bool;
+}
+
+/// Serves the device until `stop`. Any error, such as that of a device that is gone, ends it
+/// and flags the stream lost, so that the control thread rebuilds it. Windows need not wake
+/// the thread for a device that is gone, so a quiet one is asked. After a sleep of the
+/// computer a device that is still there goes on.
+fn serve(device: &mut impl Serve, status: &StreamStatus, stop: &AtomicBool) {
     while !stop.load(Ordering::Acquire) {
-        if device.event.wait_for_event(1_000).is_err() {
-            continue;
-        }
-        if state.service(device, &mut callback, status).is_err() {
-            status.lose_device();
-            break;
+        let (well, quiet) = if device.wait() {
+            (device.feed(), Duration::ZERO)
+        } else {
+            (device.answers(), Duration::from_millis(QUIET_MS.into()))
+        };
+        if !well {
+            status.lose_device_after(quiet);
+            return;
         }
     }
-    let _ = device.client.stop_stream();
+}
+
+/// A device that plays.
+struct Playing<'a> {
+    device: &'a Prepared,
+    callback: Callback,
+    status: &'a StreamStatus,
+    feed: Feed,
+}
+
+impl Serve for Playing<'_> {
+    fn wait(&mut self) -> bool {
+        self.device.event.wait_for_event(QUIET_MS).is_ok()
+    }
+
+    fn feed(&mut self) -> bool {
+        self.feed
+            .service(self.device, &mut self.callback, self.status)
+            .is_ok()
+    }
+
+    fn answers(&mut self) -> bool {
+        self.device.client.get_current_padding().is_ok()
+    }
 }
 
 /// The device-side buffers and counters of the loop.
-struct Feed<'a> {
-    samples: &'a mut [f32],
-    bytes: &'a mut [u8],
+struct Feed {
+    samples: Vec<f32>,
+    bytes: Vec<u8>,
     channels: usize,
     capacity: usize,
     frequency: u64,
@@ -405,7 +623,23 @@ struct Feed<'a> {
     underrun_at: u64,
 }
 
-impl Feed<'_> {
+impl Feed {
+    fn new(device: &Prepared) -> Self {
+        let channels = usize::from(device.channels);
+        let capacity = device.info.buffer_frames as usize;
+        let frames = capacity.max(MAX_CHUNK);
+        Self {
+            samples: vec![0.0; frames * channels],
+            bytes: vec![0; frames * device.block_align],
+            channels,
+            capacity,
+            frequency: device.clock.get_frequency().unwrap_or(1).max(1),
+            // The silence it starts with.
+            written: u64::from(device.info.buffer_frames),
+            underrun_at: u64::MAX,
+        }
+    }
+
     /// Renders and writes as many frames as the device has room for.
     fn service(
         &mut self,
@@ -427,7 +661,7 @@ impl Feed<'_> {
         } else {
             available >= device.info.buffer_frames
         };
-        if self.written > 0 && dry && self.underrun_at != self.written {
+        if dry && self.underrun_at != self.written {
             status.xrun();
             self.underrun_at = self.written;
         }
@@ -498,6 +732,151 @@ fn encode(samples: &[f32], bytes: &mut [u8], encoding: Encoding) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A device that says what it does: `w`akes and is fed, is `q`uiet and answers, or is
+    /// `g`one without a word.
+    struct Told {
+        says: std::vec::IntoIter<char>,
+        now: char,
+        fed: usize,
+        stop: Arc<AtomicBool>,
+    }
+
+    impl Serve for Told {
+        fn wait(&mut self) -> bool {
+            self.now = self.says.next().unwrap_or_else(|| {
+                self.stop.store(true, Ordering::Release);
+                'q'
+            });
+            self.now == 'w' || self.now == 'e'
+        }
+
+        fn feed(&mut self) -> bool {
+            self.fed += 1;
+            self.now == 'w'
+        }
+
+        fn answers(&mut self) -> bool {
+            self.now == 'q'
+        }
+    }
+
+    /// 06 §11: Windows need not wake the thread of a device that is gone, and a computer that
+    /// slept is no loss.
+    #[test]
+    fn a_quiet_device_is_lost_only_when_it_does_not_answer() {
+        for (says, fed, lost) in [
+            ("www", 3, false),
+            ("wqqqw", 2, false),
+            ("wqg", 1, true),
+            // An error when it is fed.
+            ("wew", 2, true),
+        ] {
+            let stop = Arc::new(AtomicBool::new(false));
+            let mut device = Told {
+                says: says.chars().collect::<Vec<_>>().into_iter(),
+                now: 'q',
+                fed: 0,
+                stop: Arc::clone(&stop),
+            };
+            let status = StreamStatus::default();
+            serve(&mut device, &status, &stop);
+            assert_eq!((device.fed, status.device_lost()), (fed, lost), "{says}");
+            // What it was silent for does not count as time that it worked.
+            let quiet = status.lost_at().map_or(Duration::ZERO, |at| at.elapsed());
+            assert_eq!(quiet >= Duration::from_secs(1), says == "wqg", "{says}");
+        }
+    }
+
+    /// HS-05: only a new default output for sound in general moves the stream, and not when the
+    /// stream is already there.
+    #[test]
+    fn only_another_default_output_moves_the_stream() {
+        use Direction::{Capture, Render};
+        use Role::{Communications, Console, Multimedia};
+        for (direction, role, default, moves) in [
+            (Render, Console, Some("headset"), true),
+            (Render, Console, None, true),
+            (Render, Console, Some("speakers"), false),
+            (Render, Communications, Some("headset"), false),
+            (Render, Multimedia, Some("headset"), false),
+            (Capture, Console, Some("microphone"), false),
+        ] {
+            let status = StreamStatus::default();
+            new_default(&status, "speakers", direction, role, default);
+            let told = (status.device_lost(), status.replaced());
+            assert_eq!(told, (moves, moves), "{direction:?} {role:?} {default:?}");
+            assert!(!status.take_device_changed(), "one message, not two");
+        }
+    }
+
+    /// Windows still knows a device that is unplugged, and it must not count as there.
+    #[test]
+    fn only_an_active_device_can_play() {
+        assert!(usable(Some(DeviceState::Active)));
+        for state in [
+            Some(DeviceState::Disabled),
+            Some(DeviceState::NotPresent),
+            Some(DeviceState::Unplugged),
+            None,
+        ] {
+            assert!(!usable(state), "{state:?}");
+        }
+        assert_eq!(
+            SharedOutput { raw: true }.device_id(Some("none such")),
+            None
+        );
+    }
+
+    /// ADR-0016: an open that fails gives the sound back, so that the next output can play it.
+    /// It opens no device: there is none of that name.
+    #[test]
+    fn a_failed_open_gives_the_processor_back() {
+        use sonarithm_render::fixtures::{BENCHMARK_SEED, benchmark_score};
+        use sonarithm_render::{Graph, GraphConfig, PlanConfig, RenderPlan, realtime};
+        let config = StreamConfig::default().on_device("none such");
+        for mode in [WasapiMode::SharedRaw, WasapiMode::Shared] {
+            let score = benchmark_score(1.0, BENCHMARK_SEED);
+            let plan = PlanConfig::new(sonarithm_core::SampleRate::HZ_48000);
+            let plan = RenderPlan::build(&score, &plan).unwrap().plan;
+            let (_control, processor) = realtime(Graph::new(plan, GraphConfig::new(256)));
+            let refused = open_in(mode, &config, processor).err().unwrap();
+            let processor = refused.processor.unwrap();
+            assert_eq!(processor.sample_rate().get(), 48_000, "{mode:?}");
+        }
+    }
+
+    /// ADR-0016: RAW, then the device's own processing; exclusive mode only when asked for.
+    #[test]
+    fn only_raw_has_another_mode_after_it() {
+        assert_eq!(WasapiMode::default(), WasapiMode::SharedRaw);
+        assert_eq!(WasapiMode::SharedRaw.next(), Some(WasapiMode::Shared));
+        assert_eq!(WasapiMode::Shared.next(), None);
+        assert_eq!(WasapiMode::Exclusive.next(), None);
+        assert_eq!(SharedOutput { raw: true }.mode(), WasapiMode::SharedRaw);
+        assert_eq!(SharedOutput { raw: false }.mode(), WasapiMode::Shared);
+    }
+
+    #[test]
+    fn a_buffer_is_at_least_one_period() {
+        // From the setting to what Windows is asked for.
+        let config = StreamConfig::default().with_buffer(960);
+        let wanted = Wanted::new(WasapiMode::SharedRaw, &config, 48_000);
+        assert!(matches!(
+            wanted.shared(100_000),
+            StreamMode::EventsShared {
+                autoconvert: false,
+                buffer_duration_hns: 200_000
+            }
+        ));
+        assert_eq!(buffer_hns(None, 48_000, 100_000), 100_000);
+        assert_eq!(buffer_hns(Some(256), 48_000, 100_000), 100_000);
+        assert_eq!(buffer_hns(Some(960), 48_000, 100_000), 200_000);
+        assert_eq!(
+            buffer_hns(Some(u32::MAX), 0, 100_000),
+            42_949_672_950_000_000
+        );
+    }
 
     #[test]
     fn samples_encode_little_endian_and_clamped() {

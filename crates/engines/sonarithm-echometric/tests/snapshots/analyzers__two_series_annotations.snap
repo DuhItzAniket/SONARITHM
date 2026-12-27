@@ -529,9 +529,12 @@ expression: json
       "endFit": "none",
       "endWindow": 10.0,
       "fallbackSeparation": 3.0,
+      "innerWindow": 9.0,
       "method": "moving-median-robust-z",
       "minValues": 5.0,
-      "robustZ": 72.846,
+      "pileShare": 0.1,
+      "robustZ": 59.227199999999996,
+      "scale": "mad-or-smaller-step",
       "threshold": 3.5,
       "window": 21.0
     }

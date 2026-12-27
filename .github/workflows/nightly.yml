@@ -8,8 +8,9 @@
 # Manual dispatch takes the seconds per target; use 3600 for an exit run. The two-minute
 # smoke fuzz of a pull request's changed crates is the `fuzz` job of ci.yml, which gates.
 # From A05: the 10-minute allocation soak on the null device; from B06: the 10-minute
-# stream soak (PB-11) (testing-strategy §9.3). Not a required check, and it does not run
-# on pull requests.
+# stream soak (PB-11) (testing-strategy §9.3). Also the desktop host on the Rust version it
+# declares, which the `msrv` job of ci.yml leaves out. Not a required check, and it does not
+# run on pull requests.
 name: nightly
 
 on:
@@ -114,6 +115,30 @@ jobs:
           name: fuzz-artifacts-${{ matrix.target }}
           path: crates/${{ matrix.crate }}/fuzz/artifacts
           if-no-files-found: ignore
+
+  # The desktop host on the Rust version that its Cargo.toml declares (Tauri's minimum). On
+  # pull requests it builds with the pinned stable only, and `msrv` in ci.yml checks every
+  # other crate. cargo-hack reads the version and installs that toolchain. `cargo check` needs
+  # WebKitGTK but not the built UI. No cache: one cold check a night is cheap, and the
+  # repository's cache space is short.
+  desktop-msrv:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux build dependencies (WebKitGTK 4.1, ALSA)
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev libasound2-dev
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+        with:
+          tool: cargo-hack
+      - run: cargo hack check --rust-version -p sonarithm-desktop --all-targets --locked
 
   # No allocation on the audio thread over 10 minutes of the benchmark Score on the
   # timer-driven null device, in a debug build (A05-T10, coding-standards §11.5). The

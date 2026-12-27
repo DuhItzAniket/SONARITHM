@@ -595,7 +595,7 @@ function ChannelControls({
         />
       )}
       {channel.polarity !== null && (
-        <div className={styles.row}>
+        <div className={styles.polarity}>
           <ToggleButtonGroup
             label={t.format("ui-inspector-polarity", { name })}
             selectionMode="single"

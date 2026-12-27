@@ -98,7 +98,8 @@ function-asymptote-value = { $label }, y = { $y }
 ## with function-list-separator.
 function-summary = f(x) = { $expr } from x = { $min } to { $max }, { $grid }: { $counts }
 function-summary-none = f(x) = { $expr } from x = { $min } to { $max }, { $grid }: no critical points
-# $summary is function-summary or function-summary-none, and its counts end at x = $to.
+# $summary is function-summary, function-summary-none, function-count messages or
+# function-spoken-none, and its counts end at x = $to.
 # Like the others, it has no full stop at its end: who shows it adds one.
 # $why is not-listed when the list is full, or not-searched when the function takes too much
 # computing.
@@ -107,6 +108,15 @@ function-summary-cut =
         [not-listed] The list is full; there are more after that
        *[not-searched] The rest was not searched, because this function takes too much computing
     }
+## The summary as it is announced when the function opens: what was found first. $found is
+## function-count messages joined with function-list-separator, or function-spoken-none, in
+## function-summary-cut when the list ends early. A long expression is announced only up to
+## one of its operators: $expr is then its start.
+function-spoken = { $found }. f(x) = { $expr } from x = { $min } to { $max }, { $grid }
+function-spoken-shortened = { $found }. f(x), shortened, starts with { $expr }, from x = { $min } to { $max }, { $grid }
+function-spoken-none = No critical points
+
+## The grid, in both summaries.
 function-grid-samples =
     { $count ->
         [one] { $count } sample
@@ -114,6 +124,41 @@ function-grid-samples =
     }
 function-grid-step = a step of { $step }
 function-list-separator = {", "}
+
+## Why data cannot be audified when the listener chose no speed-up (F-258). $gap is audify-gap;
+## in a field of plain numbers it is a number, and $field the field's name.
+audify-rows-far = The rows are too far apart for audification: { $gap } on average. Play the data as notes instead.
+audify-rows-far-in-field = The rows are too far apart for audification: { $gap } on average in { $field }. Play the data as notes instead.
+audify-rows-close = The rows are too close together for audification. Play the data as notes instead.
+## How far apart rows are, in the longest unit of time that fits.
+audify-gap =
+    { $unit ->
+        [year]
+            { $count ->
+                [one] { $count } year
+               *[other] { $count } years
+            }
+        [day]
+            { $count ->
+                [one] { $count } day
+               *[other] { $count } days
+            }
+        [hour]
+            { $count ->
+                [one] { $count } hour
+               *[other] { $count } hours
+            }
+        [minute]
+            { $count ->
+                [one] { $count } minute
+               *[other] { $count } minutes
+            }
+       *[second]
+            { $count ->
+                [one] { $count } second
+               *[other] { $count } seconds
+            }
+    }
 
 ## Insight labels in announcements (AUDAXIS): for an insight of analyzer A with label L,
 ## AUDAXIS speaks insight-A-L when the catalogue has it, else L as written (F-191).

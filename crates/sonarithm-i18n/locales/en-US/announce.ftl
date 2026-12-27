@@ -345,6 +345,8 @@ announce-audio-device-changed =
         [yes] Audio device changed to { $device }. Playback is paused.
        *[no] Audio device changed to { $device }.
     }
+# Another output was chosen in Preferences while a sound played.
+announce-audio-output-chosen = Audio output changed. Playback is paused.
 announce-audio-lost =
     { $paused ->
         [yes] Audio output stopped: { $detail }. Playback is paused.

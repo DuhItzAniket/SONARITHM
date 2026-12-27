@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use sonarithm::FunctionSpec;
 use sonarithm_core::TableId;
 use sonarithm_data::BundleId;
+use sonarithm_i18n::{Args, Number, NumberOptions};
 
 use super::{App, Open, summarize, unknown_dataset};
 use crate::codes;
@@ -202,8 +203,18 @@ impl App {
             .bundle
             .primary()
             .ok_or_else(|| unknown_dataset(dataset))?;
-        let readout = sonarithm::audify_readout(table, time, k, top_hz)
-            .map_err(|diagnostic| IpcError::from_diagnostic(&diagnostic))?;
+        let readout = sonarithm::audify_readout(table, time, k, top_hz).map_err(|diagnostic| {
+            let mut error = IpcError::from_diagnostic(&diagnostic);
+            // Nobody entered the k that is out of range, so the reason is in words (F-258).
+            let spacing = k.is_none().then(|| {
+                sonarithm::audify_unplayable_spacing(table, time)
+                    .and_then(|spacing| self.spacing_text(&spacing))
+            });
+            if let Some(text) = spacing.flatten() {
+                error.message = text;
+            }
+            error
+        })?;
         let speedup = readout.speedup;
         Ok(Reply::AudifyReadout {
             k: speedup.k,
@@ -222,11 +233,33 @@ impl App {
     }
 }
 
+impl App {
+    /// Why rows this far apart, or this close together, cannot be audified, in the listener's
+    /// language.
+    fn spacing_text(&self, spacing: &sonarithm::AudifySpacing) -> Option<String> {
+        let localizer = self.localizer.as_ref()?;
+        let format = |id, args: Args| localizer.format(id, &args).ok();
+        if !spacing.far {
+            return format("audify-rows-close", Args::new());
+        }
+        if let Some(field) = &spacing.field {
+            let gap = Number::with_options(spacing.gap, NumberOptions::fixed(0));
+            let args = Args::new().number_with("gap", gap).text("field", field);
+            return format("audify-rows-far-in-field", args);
+        }
+        let (count, unit) = spacing.time()?;
+        let args = Args::new().number("count", count).text("unit", unit);
+        let gap = format("audify-gap", args)?;
+        format("audify-rows-far", Args::new().text("gap", gap))
+    }
+}
+
 /// The protocol's view of a function: its canonical form, summary and critical points.
 fn info_of(function: &sonarithm::Function) -> FunctionInfo {
     FunctionInfo {
         canonical: function.expr().to_owned(),
         summary: function.summary(),
+        spoken: function.spoken(),
         critical_points: function
             .critical_points()
             .into_iter()

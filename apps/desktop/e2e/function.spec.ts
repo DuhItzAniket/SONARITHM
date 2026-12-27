@@ -272,6 +272,142 @@ test("open_pressed_again_while_it_is_under_way_opens_one_function", async ({
   expect(await sent(page, "function_open")).toBe(1);
 });
 
+/** Makes the next `command` fail. */
+const failNext = (page: Page, command: string) =>
+  page.evaluate((name) => {
+    (
+      Reflect.get(window, "__SONARITHM_MOCK__") as {
+        fail(command: string): void;
+      }
+    ).fail(name);
+  }, command);
+
+/** Everything said so far, oldest first. */
+const saidSoFar = (page: Page) =>
+  page.locator('[role="log"]').first().textContent();
+const COMPUTING = "Computing the function…";
+
+test("a_function_that_takes_long_is_said_to_be_computed_once_and_shown", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await page.keyboard.type("x^2");
+  await expect(expression(page)).toHaveAccessibleDescription("Reads as: x^2");
+  await answers(page, "hold", "function_open");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => waiting(page, "function_open")).toBe(1);
+  // Nothing yet: most functions open before there is anything to say.
+  await expect(dialog(page)).not.toContainText(COMPUTING);
+  await expect(dialog(page)).toContainText(COMPUTING);
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText(COMPUTING);
+  // The announcer says it: nothing in the dialog is a live region or describes the field.
+  await expect(dialog(page).locator("[aria-live], [role=alert]")).toHaveCount(
+    0,
+  );
+  await expect(expression(page)).toBeFocused();
+  await expect(expression(page)).toHaveAccessibleDescription("Reads as: x^2");
+  expect(await seriousViolations(page)).toEqual([]);
+  // Pressed again and waited on, it is not said again.
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(1500);
+  await answers(page, "release", "function_open");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText(/^2 zeros, /);
+  expect((await saidSoFar(page))?.split(COMPUTING)).toHaveLength(2);
+  // The next one starts without it.
+  await newFunction(page);
+  await expect(dialog(page)).not.toContainText(COMPUTING);
+});
+
+test("a_function_that_opens_at_once_says_nothing_of_the_wait", async ({
+  page,
+}) => {
+  await openCubic(page);
+  await page.waitForTimeout(1500);
+  const said = await saidSoFar(page);
+  expect(said).toContain("2 zeros, ");
+  expect(said).not.toContain(COMPUTING);
+});
+
+test("a_function_still_computed_after_its_dialog_was_closed_says_so_too", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await page.keyboard.type("x^2");
+  await expect(expression(page)).toHaveAccessibleDescription("Reads as: x^2");
+  await answers(page, "hold", "function_open");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => waiting(page, "function_open")).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText(COMPUTING);
+  // A dialog opened since is not the one that waits.
+  await newFunction(page);
+  await expect(dialog(page)).not.toContainText(COMPUTING);
+  await answers(page, "release", "function_open");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText(/^2 zeros, /);
+  await expect(dialog(page)).toBeVisible();
+});
+
+test("a_check_that_waits_for_the_app_core_is_a_wait_too", async ({ page }) => {
+  await newFunction(page);
+  await answers(page, "hold", "function_check");
+  await page.keyboard.type("x^2");
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toContainText(COMPUTING);
+  // Typing on stops this Open: it is no longer waited for.
+  await page.keyboard.type(" + 1");
+  await answers(page, "release", "function_check");
+  await expect(dialog(page)).not.toContainText(COMPUTING);
+  await expect(dialog(page)).toBeVisible();
+  expect(await sent(page, "function_open")).toBe(0);
+});
+
+test("a_function_refused_after_a_long_wait_shows_only_the_reason", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await page.keyboard.type("x^2");
+  await expect(expression(page)).toHaveAccessibleDescription("Reads as: x^2");
+  await answers(page, "hold", "function_open");
+  await failNext(page, "function_open");
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toContainText(COMPUTING);
+  await answers(page, "release", "function_open");
+  await expect(dialog(page).getByRole("alert")).toBeVisible();
+  await expect(dialog(page)).not.toContainText(COMPUTING);
+  // Tried again, the old reason is gone while it computes, and the same one comes anew.
+  await answers(page, "hold", "function_open");
+  await failNext(page, "function_open");
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toContainText(COMPUTING);
+  await expect(dialog(page).getByRole("alert")).toHaveCount(0);
+  await answers(page, "release", "function_open");
+  await expect(dialog(page).getByRole("alert")).toBeVisible();
+  // With the dialog closed there is no place for the reason, so it is said.
+  await answers(page, "hold", "function_open");
+  await failNext(page, "function_open");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  // The region still has the first one's text, so the log tells when it was said again.
+  await expect
+    .poll(async () => (await saidSoFar(page))?.split(COMPUTING).length)
+    .toBe(4);
+  await answers(page, "release", "function_open");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText(/The request failed/);
+});
+
 test("f_294_with_two_numbers_missing_the_focused_one_keeps_its_own_reason", async ({
   page,
 }) => {
@@ -370,10 +506,12 @@ test("a11y_24_opening_a_function_lists_its_critical_points", async ({
   await expect(
     inspector.getByText(/^f\(x\) = x\^3 - 3\*x from x = -10 to 10/),
   ).toBeVisible();
-  // Opening says the function's summary, politely.
+  // Opening says what was found, then the function, politely.
   await expect(
     page.locator('[data-announcer] [aria-live="polite"]'),
-  ).toHaveText(/^f\(x\) = x\^3 - 3\*x from x = -10 to 10/);
+  ).toHaveText(
+    /^2 zeros, 1 local maximum and 1 horizontal asymptote\. f\(x\) = x\^3 - 3\*x from x = -10 to 10/,
+  );
   await expect(points(page).getByRole("row")).toHaveText([
     "zero at x = -1",
     "local maximum at x = 0, y = 1",
@@ -533,8 +671,9 @@ test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", a
     .getByRole("button", { name: "Audification calculator" })
     .press("Enter");
   const readout = inspector.getByRole("definition");
+  // 0.025 s: the note about a click stands beside it (RFC-0007 amendment 4).
   await expect(readout).toHaveText([
-    "0.025 s",
+    "0.025 s Very short: it may be heard as a click.",
     "40 to 20,000 Hz",
     "40 to 20,000 Hz",
   ]);
@@ -550,11 +689,18 @@ test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", a
   await expect(
     page.locator('[data-announcer] [aria-live="polite"]'),
   ).toHaveText(
-    /(^|\. )k 2,200: [\d.,]+ s, [\d.,]+ to [\d.,]+ Hz, audible [\d.,]+ to [\d.,]+ Hz$/,
+    /(^|\. )k 2,200: [\d.,]+ s, [\d.,]+ to [\d.,]+ Hz, audible [\d.,]+ to [\d.,]+ Hz\. Very short: it may be heard as a click\.$/,
   );
   await expect(
     inspector.getByText(/^Part of the band is outside 20 Hz to 20 kHz/),
   ).toBeVisible();
+  // A longer sound has no such note, and the summary of its k does not say it.
+  await k.fill("40");
+  await k.press("Enter");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText(/k 40: 0\.25 s, [^k]* audible 20 to 2,000 Hz$/);
+  await expect(readout.nth(0)).toHaveText("0.25 s");
   // A tiny k puts the whole band below hearing: an error, never a normal readout.
   await k.fill("0.001");
   await k.press("Enter");
@@ -565,6 +711,44 @@ test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", a
   // Small band edges keep their digits (0.0001 Hz to 0.05 Hz, not 0 to 0.1).
   await expect(readout.nth(1)).toHaveText("0.0001 to 0.05 Hz");
   expect(await seriousViolations(page)).toEqual([]);
+});
+
+test("f_258_rows_too_far_apart_are_a_note_and_said_only_after_an_entry", async ({
+  page,
+}) => {
+  const reason =
+    "The rows are too far apart for audification: 1 hour on average. Play the data as notes instead.";
+  await page.addInitScript((text) => {
+    Reflect.set(window, "__SONARITHM_MOCK_SLOW_ROWS__", text);
+  }, reason);
+  await page.goto("/e2e.html");
+  await expect(page.getByRole("tab", { name: "Plot" })).toBeVisible();
+  await openCubic(page);
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  await inspector
+    .getByRole("button", { name: "Audification calculator" })
+    .press("Enter");
+  // The reason stands alone: no "cannot read this dataset", no k that nobody entered.
+  await expect(inspector.getByText(reason, { exact: true })).toBeVisible();
+  await expect(inspector.getByText(/cannot read this dataset/)).toHaveCount(0);
+  const k = inspector.getByRole("textbox", { name: "Speed-up k" });
+  await expect(k).toHaveValue("");
+  // Opening the calculator says nothing by itself, like the first readout.
+  const polite = page.locator('[data-announcer] [aria-live="polite"]');
+  await expect(polite).not.toContainText("too far apart");
+  expect(await seriousViolations(page)).toEqual([]);
+  // A k of the listener's own is read out as always; emptying the field says the reason.
+  await k.fill("400");
+  await k.press("Enter");
+  await expect(polite).toContainText("k 400:");
+  await expect(inspector.getByText(reason, { exact: true })).toHaveCount(0);
+  await k.fill("");
+  await k.press("Enter");
+  await expect(inspector.getByText(reason, { exact: true })).toBeVisible();
+  await expect(polite).toContainText(reason);
+  await expect(
+    page.locator('[data-announcer] [aria-live="assertive"]'),
+  ).toHaveText("");
 });
 
 test("c03_t08b_a_second_function_shows_its_own_critical_points", async ({

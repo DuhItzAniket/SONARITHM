@@ -124,7 +124,7 @@ fn sdr_31_a_target_band_sets_k() {
     assert!((audify.rate - 4000.0).abs() < 1e-6, "{}", audify.rate);
 }
 
-/// RFC-0007 amendment 3: k outside 0.001 to 1 000 000 is refused; a band wholly outside
+/// RFC-0007 amendments 3 and 4: k outside 0.001 to 10 billion is refused; a band wholly outside
 /// hearing is refused; a band partly outside is a warning.
 #[test]
 fn sdr_31_k_bounds_and_inaudible_bands() {
@@ -137,7 +137,7 @@ fn sdr_31_k_bounds_and_inaudible_bands() {
             "{audify}: {diagnostics:?}"
         );
     };
-    refused(&json!({ "k": 1e7 }), "SNR-ENG-463");
+    refused(&json!({ "k": 1.1e10 }), "SNR-ENG-463");
     refused(&json!({ "k": 0.0001 }), "SNR-ENG-463");
     // About 100 samples per unit: k = 0.01 puts the whole band below 20 Hz.
     refused(&json!({ "k": 0.01 }), "SNR-ENG-462");
@@ -147,6 +147,143 @@ fn sdr_31_k_bounds_and_inaudible_bands() {
         codes_of(&partly).contains(&"SNR-ENG-461"),
         "{:?}",
         codes_of(&partly)
+    );
+}
+
+/// F-258: when the listener gave no k, and the one chosen from the rows is out of range, the
+/// message says how far apart the rows are and what to do. It names no number that nobody
+/// entered. A k that was given keeps its message.
+#[test]
+fn f_258_rows_too_far_apart_are_named_and_not_the_k() {
+    let message = |step: f64, audify: &Value| -> String {
+        let values: Vec<Value> = (0..40)
+            .map(|i| json!({ "x": f64::from(i) * step, "y": i % 7 }))
+            .collect();
+        let mut track = json!({ "id": "a", "mark": "audify" });
+        if !audify.is_null() {
+            track["audify"] = audify.clone();
+        }
+        let spec = json!({
+            "specVersion": "0.1",
+            "data": { "source": { "kind": "inline", "values": values } },
+            "substrate": { "time": { "field": "x" } },
+            "tracks": [track]
+        });
+        let Err(Failure::Invalid(diagnostics)) = compile(&spec) else {
+            unreachable!("a step of {step} should be refused");
+        };
+        let found = diagnostics
+            .iter()
+            .find(|d| d.code.as_str() == "SNR-ENG-463");
+        let found = found.unwrap_or_else(|| unreachable!("{step}, {audify}: {diagnostics:?}"));
+        found.message.clone()
+    };
+    let far = "The rows are too far apart for audification: 2000000 on average in `x`. Play the data as notes instead.";
+    assert_eq!(message(2e6, &Value::Null), far);
+    // Rows 1,000,000 apart would play (k = 8 billion), but not in this band: it is about the
+    // band.
+    assert_eq!(
+        message(1e6, &json!({ "band": { "hz": [20, 16_000] } })),
+        "A band up to 16000 Hz needs the speed-up k = 32000000000, which is outside 0.001 to 10 billion. Choose another band, or leave it out."
+    );
+    // Rows that do not play by default either: it is about them.
+    assert_eq!(message(2e6, &json!({ "band": { "hz": [20, 8_000] } })), far);
+    assert_eq!(
+        message(1e-9, &Value::Null),
+        "The rows are too close together for audification. Play the data as notes instead."
+    );
+    assert_eq!(
+        message(2e6, &json!({ "k": 2e10 })),
+        "The speed-up k = 20000000000 is outside 0.001 to 10 billion."
+    );
+}
+
+/// RFC-0007 amendment 4: k = 10^10 passes and the next number above it does not. The output's
+/// rate is k·fs whatever the size of k.
+#[test]
+fn rfc_0007_amendment_4_k_ends_at_ten_billion() {
+    assert!(in_range(1e10) && !in_range(1e10_f64.next_up()));
+    assert!(in_range(1e-3) && !in_range(1e-3_f64.next_down()));
+    // Rows 1,250,000 apart put the default k at the bound.
+    let fs = 1.0 / 1_250_000.0;
+    assert!((choose_k(None, None, fs) - 1e10).abs() < 1e-3);
+    assert_eq!(spacing(fs, None), None);
+    for gap in [1.0, 3_600.0, 86_400.0, 604_800.0, 1_250_000.0] {
+        let fs = 1.0 / gap;
+        let speedup = calculate(fs, 4_000, choose_k(None, None, fs));
+        assert!(
+            (speedup.duration.0 - 0.5).abs() < 1e-12,
+            "{gap}: {speedup:?}"
+        );
+        assert!(
+            (speedup.band[1] - 4_000.0).abs() < 1e-9,
+            "{gap}: {speedup:?}"
+        );
+    }
+}
+
+/// RFC-0007 amendment 4 (`INFER`): an audification shorter than 0.2 s is noted as Info, by a
+/// compile and by the calculator; one of 0.2 s is not, nor one that nobody can hear.
+#[test]
+fn rfc_0007_amendment_4_a_very_short_sound_is_noted() {
+    let at_8000 = |count: usize| calculate(1.0, count, 8_000.0);
+    assert!(is_short(&at_8000(1_599)) && !is_short(&at_8000(1_600)));
+    // The sine has about 1,000 samples over 10 units: k = 100 is 0.1 s, k = 20 is 0.5 s.
+    let short = compile(&sine_spec(&json!({ "k": 100 }))).unwrap();
+    let note = short
+        .diagnostics
+        .iter()
+        .find(|d| d.code.as_str() == "SNR-ENG-467");
+    let note = note.unwrap();
+    assert_eq!(note.severity, sonarithm_core::Severity::Info);
+    assert!(
+        note.message
+            .ends_with("s long, so it may be heard as a click."),
+        "{note:?}"
+    );
+    let long = compile(&sine_spec(&json!({ "k": 20 }))).unwrap();
+    assert!(
+        !codes_of(&long).contains(&"SNR-ENG-467"),
+        "{:?}",
+        codes_of(&long)
+    );
+}
+
+/// F-258: the distance is said in the longest unit of time that fits, rounded for reading.
+#[test]
+fn f_258_the_distance_is_said_in_a_unit_that_fits() {
+    let day = 86_400.0;
+    for (seconds, count, unit) in [
+        (180.0, 3.0, "minute"),
+        (3_599.0, 1.0, "hour"),
+        (3_600.0, 1.0, "hour"),
+        (5_400.0, 1.5, "hour"),
+        (day, 1.0, "day"),
+        (7.0 * day, 7.0, "day"),
+        (30.44 * day, 30.0, "day"),
+        (365.0 * day, 1.0, "year"),
+        (4_265_000_000.0, 135.0, "year"),
+        (30.0, 30.0, "second"),
+    ] {
+        let spacing = Spacing {
+            far: true,
+            gap: seconds,
+            field: None,
+        };
+        let (found, name) = spacing.time().unwrap();
+        assert!(
+            (found - count).abs() < 1e-9 && name == unit,
+            "{seconds}: {found} {name}"
+        );
+    }
+    let hour = Spacing {
+        far: true,
+        gap: 3_600.0,
+        field: None,
+    };
+    assert_eq!(
+        hour.to_string(),
+        "The rows are too far apart for audification: 1 hour on average. Play the data as notes instead."
     );
 }
 

@@ -58,6 +58,9 @@ fn sample_args(style: UnitStyle) -> Args {
         .number("applies", 3.0)
         .number("rows", 12.0)
         .number("row", 3.0)
+        // Find in the table (keyboard §5.18).
+        .text("where", "field")
+        .text("wrapped", "forward")
         .number("speed", 1.5)
         .number("conflicts", 1.0)
         .number("duplicates", 0.0)
@@ -136,7 +139,9 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("min", "23")
         .text("max", "24")
         .text("grid", "25")
+        .text("gap", "26")
         .text("counts", "26")
+        .text("found", "40")
         .text("summary", "37")
         .text("why", "not-searched")
         // Help and Find (keyboard §5.17, §5.18): the key is data.

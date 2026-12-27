@@ -3,14 +3,34 @@
 
 //! The `outliers` detector (C05-T02; FR-080, A11Y-23): values far from their neighbours. Each
 //! value's residual is its distance from the median of a window around it (a moving median,
-//! which a single spike does not move); the robust z-score of Iglewicz and Hoaglin (1993) is
-//! taken over all residuals, from their median and median absolute deviation (MAD). Neither
-//! step uses the mean or standard deviation, which outliers would pull (ADR-0031).
+//! which a single spike does not move). It is an outlier when that is far in units of a robust
+//! scale of all residuals, the robust z-score of Iglewicz and Hoaglin (1993). Neither step uses
+//! the mean or standard deviation, which outliers would pull (ADR-0031).
 //!
 //! Both halves matter (F-205, GEN-011's sine base over 100 seeds): a robust z over the raw
 //! values let the base inflate the MAD and missed spikes that ran against it (recall 0.66);
 //! a robust z inside each small window estimated the MAD from too few values and called
 //! noise an outlier (precision 0.87). Residuals keep the base out and use every value.
+//!
+//! **The scale** (F-320) is the larger of two: the residuals' median absolute deviation (MAD),
+//! and the usual step, the median of each value's smaller step to its two neighbours. Where data
+//! rise or fall steadily, the value in the middle of a window is its median, so its residual is
+//! 0. With nearly half of them 0 the MAD alone was almost 0, and every bend of a smooth curve was
+//! an outlier. The step is not small there. It is the smaller of the two because a spike makes
+//! two large steps, but mostly only one value whose smaller step is large. (A value between two
+//! spikes, or an end next to one, has a large step too, so several spikes close together in a
+//! table of up to about 10 values can hide each other.)
+//!
+//! **Two windows** (F-320). A value must be far from the median of a wide window and of a narrow
+//! one ([`INNER_HALF_WINDOW`]). Just before a counter starts again, the wide window has many
+//! values from after it, and ordinary values are far from its median.
+//!
+//! **Rounded readings** (F-320). Whole numbers have only a few distances, so their MAD can only
+//! be 0, 1, 2 and so on, and says little about the noise. Both medians of the scale are therefore
+//! taken from the mid-distribution, which was made for tied values (Ma, Genton and Parzen 2011)
+//! and gives the usual median when none are tied; and a reading counts as far away only when all
+//! values that round to it are (`rounding_step`). Readings that pile up at one end, such as
+//! counts near 0 ([`PILE_SHARE`]), are no rounded noise and keep the usual medians.
 //!
 //! **The ends.** The windows are symmetric and shrink toward the ends, so the first and last
 //! values' windows are only themselves. With [`EndFit::Skip`] they are never judged and a
@@ -29,12 +49,16 @@ pub const THRESHOLD: f64 = 3.5;
 /// for normal data (Iglewicz & Hoaglin 1993).
 const MAD_SCALE: f64 = 0.6745;
 
-/// When the MAD is zero (more than half the values are equal), the mean absolute deviation
-/// times this factor, √(π/2), stands in for it (Iglewicz & Hoaglin 1993).
+/// When the scale is zero (more than half of the residuals and of the steps are 0), the mean
+/// absolute deviation times this factor, √(π/2), stands in for it (Iglewicz & Hoaglin 1993).
 const MEAN_AD_SCALE: f64 = 1.253_314;
 
-/// On the fallback path (a zero MAD: more than half the residuals are exactly 0, as in counts
-/// or integer readings that rarely change), a value is an outlier only if its residual is at
+/// The median of a value's smaller step to its two neighbours, for normal noise with a standard
+/// deviation of 1. Simulated with 40 million values: 0.5484, with an error below 0.0002.
+const STEP_SCALE: f64 = 0.5484;
+
+/// On the fallback path (a scale of zero, as in counts or integer readings that rarely
+/// change), a value is an outlier only if its residual is at
 /// least this many times the largest residual among the other values. Without it, the
 /// fallback's scale is tiny when few values differ, and every small step is an outlier: a
 /// flat 20 °C with two 21s, or daily counts of mostly 0 with a few 1s and a 2 (#506 review,
@@ -43,6 +67,11 @@ const MEAN_AD_SCALE: f64 = 1.253_314;
 /// (ADR-0031).
 pub const FALLBACK_SEPARATION: f64 = 3.0;
 
+/// When at least this share of the readings is at their lowest or at their highest value, they
+/// pile up there, as counts near 0 and grades do, and are not judged as rounded readings. INFER
+/// (ADR-0031, F-320).
+pub const PILE_SHARE: f64 = 0.1;
+
 /// The fewest values a series needs before any is called an outlier: with fewer, the median
 /// and MAD say little. INFER (ADR-0031).
 pub const MIN_VALUES: usize = 5;
@@ -50,6 +79,11 @@ pub const MIN_VALUES: usize = 5;
 /// The values on each side of a value whose median it is measured from (21 in all, fewer at
 /// the ends). INFER (ADR-0031, F-205).
 pub const HALF_WINDOW: usize = 10;
+
+/// The values on each side in the narrow window, 9 in all: the narrowest whose median an event
+/// of 4 values does not move. A longer shift is one for the `changepoints` detector, whose
+/// segments have at least 5 values. INFER (ADR-0031, F-320).
+pub const INNER_HALF_WINDOW: usize = 4;
 
 /// How the first and last values are judged (#507).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +120,13 @@ pub fn params() -> Params {
         ("threshold", Param::Number(THRESHOLD)),
         ("minValues", Param::Number(MIN_VALUES as f64)),
         ("window", Param::Number((2 * HALF_WINDOW + 1) as f64)),
+        (
+            "innerWindow",
+            Param::Number((2 * INNER_HALF_WINDOW + 1) as f64),
+        ),
+        ("scale", Param::Text("mad-or-smaller-step")),
         ("fallbackSeparation", Param::Number(FALLBACK_SEPARATION)),
+        ("pileShare", Param::Number(PILE_SHARE)),
         ("endFit", Param::Text(END_FIT.name())),
         ("endWindow", Param::Number(END_WINDOW as f64)),
     ])
@@ -105,6 +145,11 @@ pub fn residuals(values: &[f64]) -> Vec<f64> {
 /// [`residuals`] with the end treatment `ends`.
 #[must_use]
 pub fn residuals_with(values: &[f64], ends: EndFit) -> Vec<f64> {
+    residuals_within(values, HALF_WINDOW, ends)
+}
+
+/// [`residuals_with`] for windows of up to `widest` values on each side.
+fn residuals_within(values: &[f64], widest: usize, ends: EndFit) -> Vec<f64> {
     let n = values.len();
     (0..n)
         .map(|at| {
@@ -120,7 +165,7 @@ pub fn residuals_with(values: &[f64], ends: EndFit) -> Vec<f64> {
                     return value - line.1;
                 }
             }
-            let half = HALF_WINDOW.min(at).min(values.len() - 1 - at);
+            let half = widest.min(at).min(values.len() - 1 - at);
             let start = at - half;
             let end = at + half + 1;
             let centre = values.get(start..end).map_or(f64::NAN, median);
@@ -150,28 +195,165 @@ pub fn theil_sen(points: &[(f64, f64)]) -> Option<(f64, f64)> {
     Some((slope, median(&intercepts)))
 }
 
-/// The robust z-scores of `values` (Iglewicz & Hoaglin 1993), or `None` when there are
-/// fewer than [`MIN_VALUES`] or they have no spread.
-#[must_use]
-pub fn robust_z(values: &[f64]) -> Option<Vec<f64>> {
+/// The step to which `values` are rounded: the smallest difference between two of them that is
+/// more than the rounding of a calculation, as between 0.3 and 0.1 + 0.2. 0 when nothing
+/// shows that they are rounded, since no two are the same, and when they pile up at one end
+/// ([`PILE_SHARE`]).
+fn rounding_step(values: &[f64]) -> f64 {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let (Some(&lowest), Some(&highest)) = (sorted.first(), sorted.last()) else {
+        return 0.0;
+    };
+    let at_lowest = values.iter().filter(|v| **v <= lowest).count();
+    let at_highest = values.iter().filter(|v| **v >= highest).count();
+    let pile = at_lowest.max(at_highest) as f64 / values.len() as f64;
+    let mut neighbours = sorted.iter().zip(sorted.iter().skip(1));
+    let distinct = neighbours.all(|(a, b)| a < b);
+    if distinct || pile >= PILE_SHARE {
+        return 0.0;
+    }
+    let step = sorted
+        .iter()
+        .zip(sorted.iter().skip(1))
+        .filter(|(a, b)| *b - *a > 4.0 * f64::EPSILON * a.abs().max(b.abs()))
+        .map(|(a, b)| b - a)
+        .fold(f64::INFINITY, f64::min);
+    if step.is_finite() { step } else { 0.0 }
+}
+
+/// The median of `sizes` from their mid-distribution (Ma, Genton & Parzen 2011): tied values
+/// share their rank, and between two of them it is interpolated. Without ties it is the usual
+/// median. Sizes closer than a quarter of `step` are tied.
+fn mid_median(sizes: &[f64], step: f64) -> f64 {
+    let mut sorted = sizes.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    // Twice the rank, so that all ranks are whole numbers: the median's is the length.
+    let half = sorted.len();
+    let mut below: Option<(usize, f64)> = None;
+    let mut start = 0;
+    while let Some(&size) = sorted.get(start) {
+        let tied = sorted
+            .iter()
+            .skip(start)
+            .take_while(|other| **other - size <= step / 4.0)
+            .count();
+        let rank = 2 * start + tied;
+        if rank >= half {
+            return match below {
+                Some((before, smaller)) if rank > half => {
+                    let part = (half - before) as f64 / (rank - before) as f64;
+                    smaller + part * (size - smaller)
+                }
+                _ => size,
+            };
+        }
+        below = Some((rank, size));
+        start += tied;
+    }
+    below.map_or(f64::NAN, |(_, size)| size)
+}
+
+/// The typical size among `sizes` of readings rounded to `step`: their median, for tied values
+/// from the mid-distribution ([`mid_median`]). 0 when the median is.
+fn typical(sizes: &[f64], step: f64) -> f64 {
+    let usual = median(sizes);
+    if usual > 0.0 && step > 0.0 {
+        mid_median(sizes, step)
+    } else {
+        usual
+    }
+}
+
+/// `residuals` less their median.
+fn centred(residuals: &[f64]) -> Vec<f64> {
+    let centre = median(residuals);
+    residuals.iter().map(|r| r - centre).collect()
+}
+
+/// Each value's distance from the nearer of the medians of its wide and its narrow window; 0
+/// when it is between them.
+fn nearer(wide: &[f64], narrow: &[f64]) -> Vec<f64> {
+    wide.iter()
+        .zip(narrow)
+        .map(|(&wide, &narrow)| {
+            if narrow.partial_cmp(&0.0) != wide.partial_cmp(&0.0) {
+                0.0
+            } else if wide.abs() < narrow.abs() {
+                wide
+            } else {
+                narrow
+            }
+        })
+        .collect()
+}
+
+/// Each value's smaller step to its two neighbours; the first and the last have one.
+fn smaller_steps(values: &[f64]) -> Vec<f64> {
+    let step = |from: usize, to: usize| match (values.get(from), values.get(to)) {
+        (Some(a), Some(b)) => (b - a).abs(),
+        _ => f64::INFINITY,
+    };
+    (0..values.len())
+        .map(|at| {
+            let before = at
+                .checked_sub(1)
+                .map_or(f64::INFINITY, |other| step(other, at));
+            before.min(step(at, at + 1))
+        })
+        .collect()
+}
+
+/// How the values of a series are judged.
+struct Judged {
+    /// Each one's robust z-score.
+    scores: Vec<f64>,
+    /// Whether each one is an outlier.
+    outlier: Vec<bool>,
+}
+
+/// Judges the values of `series`. `None` when there are fewer than [`MIN_VALUES`] or they have
+/// no spread.
+fn judge(series: &Series, ends: EndFit) -> Option<Judged> {
+    let values = series.values();
     if values.len() < MIN_VALUES {
         return None;
     }
-    let centre = median(values);
-    let deviations: Vec<f64> = values.iter().map(|v| (v - centre).abs()).collect();
-    let mad = median(&deviations);
-    let scale = if mad > 0.0 {
-        mad / MAD_SCALE
-    } else {
-        let mean_ad = deviations.iter().sum::<f64>() / deviations.len() as f64;
-        mean_ad * MEAN_AD_SCALE
-    };
-    (scale.is_finite() && scale > 0.0)
-        .then(|| values.iter().map(|v| (v - centre) / scale).collect())
+    let wide = residuals_with(values, ends);
+    let far = centred(&nearer(
+        &wide,
+        &residuals_within(values, INNER_HALF_WINDOW, ends),
+    ));
+    let sizes = |of: &[f64]| -> Vec<f64> { of.iter().map(|x| x.abs()).collect() };
+    let rounded = rounding_step(values);
+    // For normal noise both are its standard deviation.
+    let spread = typical(&sizes(&centred(&wide)), rounded) / MAD_SCALE;
+    let step = typical(&smaller_steps(values), rounded) / STEP_SCALE;
+    let scale = spread.max(step);
+    if scale > 0.0 {
+        // A rounded reading stands for all values within half a step: the nearest one counts.
+        let scores: Vec<f64> = far
+            .iter()
+            .map(|r| r.signum() * (r.abs() - rounded / 2.0).max(0.0) / scale)
+            .collect();
+        let outlier = scores.iter().map(|z| z.abs() > THRESHOLD).collect();
+        return scale.is_finite().then_some(Judged { scores, outlier });
+    }
+    let sizes = sizes(&far);
+    let scale = sizes.iter().sum::<f64>() / sizes.len() as f64 * MEAN_AD_SCALE;
+    (scale.is_finite() && scale > 0.0).then(|| {
+        let scores: Vec<f64> = far.iter().map(|r| r / scale).collect();
+        let outlier = scores
+            .iter()
+            .zip(separated(&sizes))
+            .map(|(z, apart)| apart && z.abs() > THRESHOLD)
+            .collect();
+        Judged { scores, outlier }
+    })
 }
 
-/// Each value's robust z-score among the residuals from the moving median, or `None` when
-/// the series is too short or has no spread.
+/// Each value's robust z-score (`judge`), or `None` when the series is too short or has no
+/// spread. For a rounded reading it is the score of the nearest value that rounds to it.
 #[must_use]
 pub fn scores(series: &Series) -> Option<Vec<f64>> {
     scores_with(series, END_FIT)
@@ -180,23 +362,12 @@ pub fn scores(series: &Series) -> Option<Vec<f64>> {
 /// [`scores`] with the end treatment `ends`.
 #[must_use]
 pub fn scores_with(series: &Series, ends: EndFit) -> Option<Vec<f64>> {
-    robust_z(&residuals_with(series.values(), ends))
+    judge(series, ends).map(|judged| judged.scores)
 }
 
 /// Whether each residual stands apart from the others on the fallback path: at least
-/// [`FALLBACK_SEPARATION`] times the largest residual among the other values. All `true`
-/// when the residuals' MAD is not zero, since the normal path needs no such check.
-fn separated(residuals: &[f64]) -> Vec<bool> {
-    if residuals.is_empty() {
-        return Vec::new();
-    }
-    // The same centre and MAD as `robust_z`, so the two agree on which path is taken.
-    let centre = median(residuals);
-    let deviations: Vec<f64> = residuals.iter().map(|r| (r - centre).abs()).collect();
-    if median(&deviations) > 0.0 {
-        return vec![true; residuals.len()];
-    }
-    let sizes = deviations;
+/// [`FALLBACK_SEPARATION`] times the largest of the other `sizes`.
+fn separated(sizes: &[f64]) -> Vec<bool> {
     // The largest and second-largest sizes, so each value's "largest among the others" is
     // one comparison.
     let (mut first, mut second, mut at) = (0.0_f64, 0.0_f64, usize::MAX);
@@ -218,8 +389,8 @@ fn separated(residuals: &[f64]) -> Vec<bool> {
 }
 
 /// The outliers of `series`, in row order: each value whose robust z-score exceeds
-/// [`THRESHOLD`] in size, with the score. When the MAD is zero, a value must also stand
-/// apart from the other residuals ([`FALLBACK_SEPARATION`]).
+/// [`THRESHOLD`] in size, with the score. When the scale is zero, a value must also stand apart
+/// from the other residuals ([`FALLBACK_SEPARATION`]).
 #[must_use]
 pub fn detect(series: &Series) -> Vec<Finding> {
     detect_with(series, END_FIT)
@@ -228,16 +399,15 @@ pub fn detect(series: &Series) -> Vec<Finding> {
 /// [`detect`] with the end treatment `ends`, for measuring it (F-207).
 #[must_use]
 pub fn detect_with(series: &Series, ends: EndFit) -> Vec<Finding> {
-    let residuals = residuals_with(series.values(), ends);
-    let Some(scores) = robust_z(&residuals) else {
+    let Some(judged) = judge(series, ends) else {
         return Vec::new();
     };
     series
         .rows()
         .iter()
         .zip(series.values())
-        .zip(scores.into_iter().zip(separated(&residuals)))
-        .filter(|(_, (z, apart))| *apart && z.abs() > THRESHOLD)
+        .zip(judged.scores.into_iter().zip(judged.outlier))
+        .filter(|(_, (_, outlier))| *outlier)
         .map(|((&row, &value), (z, _))| Finding {
             label: "outlier",
             first: row,

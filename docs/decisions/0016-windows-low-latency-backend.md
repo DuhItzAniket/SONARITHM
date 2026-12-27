@@ -61,6 +61,8 @@ Also:
 
 **Acceptance (2026-10-19).** Accepted by the coordinator agent under the owner's standing delegation of ADR and spec approvals ("Approve them yourself", 2026-10-19). The owner reviews it with the morning report. Implementation and confirmation belong to A05 (below).
 
+**In the app since 2026-12-27.** Until then the app and the CLI opened cpal, and only the latency tool used `WasapiBackend`. `SystemBackend` now does what this decision says: RAW, then normal mode, then cpal ([06 §6](../architecture/06-audio-engine.md#6-backends)). The CLI's `study` still opens cpal (OD-39).
+
 ### Confirmation
 
 A05, with a cable loopback on a USB audio interface and on the owner's laptop:

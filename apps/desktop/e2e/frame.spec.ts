@@ -12,9 +12,19 @@ import { startOutsideRegions, tabThrough } from "./keyboard.ts";
 const ORDER = ["top", "project", "workspace", "inspector", "status"];
 
 const SIZES = [
-  { layout: "wide", width: 1440, height: 900 },
-  { layout: "medium", width: 1100, height: 800 },
-  { layout: "narrow", width: 800, height: 600 },
+  { name: "wide", layout: "wide", width: 1440, height: 900, text: "100%" },
+  { name: "medium", layout: "medium", width: 1100, height: 800, text: "100%" },
+  { name: "narrow", layout: "narrow", width: 800, height: 600, text: "100%" },
+  // The page scrolls in these two (F-248): the smallest window with large text, and what
+  // 400 % zoom leaves of a 1280 x 1024 px window.
+  {
+    name: "smallest, 200 % text",
+    layout: "narrow",
+    width: 640,
+    height: 480,
+    text: "200%",
+  },
+  { name: "320 px", layout: "narrow", width: 320, height: 256, text: "100%" },
 ] as const;
 
 /** The region that holds the focus. */
@@ -32,15 +42,20 @@ async function cycle(page: Page, key: "F6" | "Shift+F6"): Promise<string[]> {
   for (const press of ORDER.map(() => key)) {
     await page.keyboard.press(press);
     seen.push((await focusedRegion(page)) ?? "none");
+    // What has the focus is in view, also where the page scrolls.
+    await expect(page.locator(":focus")).toBeInViewport({ ratio: 0.9 });
   }
   return seen;
 }
 
 for (const size of SIZES) {
-  test.describe(`${size.layout} layout`, () => {
+  test.describe(`${size.name} layout`, () => {
     test.beforeEach(async ({ page }) => {
       await page.setViewportSize({ width: size.width, height: size.height });
       await page.goto("/e2e.html");
+      await page.addStyleTag({
+        content: `:root { font-size: ${size.text}; }`,
+      });
       await expect(
         page.getByRole("main").getByText("No dataset is open."),
       ).toBeVisible();
@@ -85,6 +100,72 @@ for (const size of SIZES) {
     });
   });
 }
+
+for (const size of SIZES.slice(-2)) {
+  test(`a11y_05_f6_scrolls_to_its_region_by_itself: ${size.name}`, async ({
+    page,
+  }) => {
+    // Browsers differ in how far they scroll for a focus: Firefox leaves a region where it is
+    // when part of it is in view. Here none scrolls at all, so what is seen is the frame's.
+    await page.addInitScript(() => {
+      const focus = Object.getOwnPropertyDescriptor(
+        HTMLElement.prototype,
+        "focus",
+      )?.value as (this: HTMLElement, options?: FocusOptions) => void;
+      HTMLElement.prototype.focus = function (options) {
+        focus.call(this, { ...options, preventScroll: true });
+      };
+    });
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.goto("/e2e.html");
+    await page.addStyleTag({ content: `:root { font-size: ${size.text}; }` });
+    await expect.poll(() => focusedRegion(page)).not.toBeNull();
+    await startOutsideRegions(page);
+    // `cycle` looks at what has the focus after each press.
+    expect(await cycle(page, "F6")).toEqual(ORDER);
+    expect(await cycle(page, "Shift+F6")).toEqual([
+      "inspector",
+      "workspace",
+      "project",
+      "top",
+      "status",
+    ]);
+  });
+}
+
+test("a11y_05_a_side_region_that_scrolls_shows_the_focus_ring_of_the_app", async ({
+  page,
+}) => {
+  // Low enough for the open Inspector to scroll. Firefox makes its scrolling part a Tab stop;
+  // here it is made one in every browser.
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: 6 });
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILED__", true);
+  });
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.goto("/e2e.html");
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const mapping = inspector.getByRole("button", { name: /^Mapping/ });
+  await mapping.focus();
+  await page.keyboard.press("Enter");
+  await expect(mapping).toHaveAttribute("aria-expanded", "true");
+  const scrolls = inspector
+    .getByRole("heading", { name: "Inspector" })
+    .locator("xpath=..");
+  await expect
+    .poll(() => scrolls.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(0);
+  await scrolls.evaluate((el) => {
+    el.tabIndex = 0;
+  });
+  await mapping.focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(scrolls).toBeFocused();
+  // Inside its edge, where the regions around it cannot cover it.
+  await expect(scrolls).toHaveCSS("outline-style", "solid");
+  await expect(scrolls).toHaveCSS("outline-width", "2px");
+  await expect(scrolls).toHaveCSS("outline-offset", "-2px");
+});
 
 test("narrow: F6 into a hidden region shows it", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 600 });

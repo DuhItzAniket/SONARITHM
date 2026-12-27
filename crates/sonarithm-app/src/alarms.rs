@@ -174,4 +174,24 @@ mod tests {
         alarms.window(Vec::new(), 1);
         assert_eq!(rows(&alarms.due(Some(6.0))), Vec::<u64>::new());
     }
+
+    /// F-320 review: an alarm that a window takes back and a later one finds again is said,
+    /// once, also when the playhead has passed it. So is one that is found only when it is many
+    /// rows old, as when its series has no value in most rows, or on a still line when an
+    /// earlier spike has left the window: a late alarm is better than a true one never said.
+    #[test]
+    fn f_320_an_alarm_found_again_or_late_is_said() {
+        let mut alarms = Alarms::default();
+        alarms.window(vec![alarm(160, 32.6)], 18);
+        assert_eq!(rows(&alarms.due(Some(31.8))), Vec::<u64>::new());
+        alarms.window(Vec::new(), 23);
+        assert_eq!(rows(&alarms.due(Some(32.8))), Vec::<u64>::new());
+        for start in [28, 33] {
+            alarms.window(vec![alarm(160, 32.6)], start);
+            let said = rows(&alarms.due(Some(33.8)));
+            assert_eq!(said, if start == 28 { vec![160] } else { Vec::new() });
+        }
+        alarms.window(vec![alarm(160, 32.6), alarm(200, 40.6)], 100);
+        assert_eq!(rows(&alarms.due(Some(60.0))), [200]);
+    }
 }

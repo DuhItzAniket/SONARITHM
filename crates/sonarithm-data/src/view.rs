@@ -110,6 +110,34 @@ pub fn axis_values(table: &Table, field: &str) -> Result<Float64Array, DataError
     })
 }
 
+/// How two rows of a table, given by index, are ordered.
+pub(crate) type RowOrder = Box<dyn Fn(usize, usize) -> std::cmp::Ordering + Send + Sync>;
+
+/// The one order of a sorted table: by the field, missing values last whatever the
+/// direction, and rows of the same value by their index. Two rows are never equal, so a
+/// page and a search ([`crate::find`]) agree on where each row is.
+///
+/// # Errors
+///
+/// [`DataError::UnknownField`] or [`DataError::FieldTypeMismatch`] for a sort field that is
+/// missing or cannot be ordered.
+pub(crate) fn row_order(table: &Table, sort: &PageSort) -> Result<RowOrder, DataError> {
+    let column = table.column(&sort.field)?;
+    let options = SortOptions {
+        descending: sort.descending,
+        nulls_first: false,
+    };
+    let compare = make_comparator(column.as_ref(), column.as_ref(), options).map_err(|_| {
+        DataError::FieldTypeMismatch {
+            op: "sort",
+            field: sort.field.clone(),
+            expected: "comparable values",
+            found: column.data_type().to_string(),
+        }
+    })?;
+    Ok(Box::new(move |a, b| compare(a, b).then(a.cmp(&b))))
+}
+
 /// Rows `offset..offset + limit` of `table` in `sort` order (stable; missing values last),
 /// or in table order.
 ///
@@ -136,21 +164,8 @@ pub fn table_page(
             (offset.min(total)..end).collect()
         }
         Some(sort) => {
-            let column = table.column(&sort.field)?;
-            let options = SortOptions {
-                descending: sort.descending,
-                nulls_first: false,
-            };
-            let compare =
-                make_comparator(column.as_ref(), column.as_ref(), options).map_err(|_| {
-                    DataError::FieldTypeMismatch {
-                        op: "sort",
-                        field: sort.field.clone(),
-                        expected: "comparable values",
-                        found: column.data_type().to_string(),
-                    }
-                })?;
-            let mut rows: Vec<usize> = (0..column.len()).collect();
+            let compare = row_order(table, sort)?;
+            let mut rows: Vec<usize> = (0..usize::try_from(total).unwrap_or(usize::MAX)).collect();
             rows.sort_by(|&a, &b| compare(a, b));
             rows.into_iter()
                 .skip(usize::try_from(offset).unwrap_or(usize::MAX))
@@ -194,7 +209,7 @@ pub fn table_page(
 }
 
 /// The values of `rows` in `column`, in one of the page types.
-fn values(column: &ArrayRef, rows: &[u64]) -> PageValues {
+pub(crate) fn values(column: &ArrayRef, rows: &[u64]) -> PageValues {
     let idx = |r: u64| usize::try_from(r).unwrap_or(usize::MAX);
     let valid = |r: u64| idx(r) < column.len() && column.is_valid(idx(r));
     macro_rules! ints {
@@ -354,6 +369,13 @@ fn text(column: &ArrayRef, rows: &[u64]) -> PageValues {
         DataType::Dictionary(_, _) => crate::table::dictionary_keys(column.as_ref()).ok(),
         _ => None,
     };
+    // Any other type that has numbers, such as a duration: converted once, not per cell.
+    let plain = match column.data_type() {
+        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View | DataType::Dictionary(_, _) => {
+            None
+        }
+        _ => numbers(column),
+    };
     let cell = |r: u64| -> Option<String> {
         let i = idx(r);
         if i >= column.len() || column.is_null(i) {
@@ -374,7 +396,9 @@ fn text(column: &ArrayRef, rows: &[u64]) -> PageValues {
                     _ => None,
                 }
             }
-            _ => numbers(column).and_then(|n| n.is_valid(i).then(|| n.value(i).to_string())),
+            _ => plain
+                .as_ref()
+                .and_then(|n| n.is_valid(i).then(|| n.value(i).to_string())),
         }
     };
     PageValues::Text(rows.iter().map(|&r| cell(r)).collect())

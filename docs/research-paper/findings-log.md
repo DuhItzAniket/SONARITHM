@@ -255,10 +255,27 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-032 · An OEM enhancement APO adds about 38 ms, 20 dB of gain and a 200 ms tail to everything the app plays
 
-- **Date:** 2026-10-19 · **Phase:** A02 · **Type:** engineering · **Status:** new
+- **Date:** 2026-10-19 · **Phase:** A02 · **Type:** engineering · **Status:** resolved in the next batch (2026-12-27) for the desktop app and the CLI's `play`, where the driver allows RAW mode; open for `sonarithm study` (OD-39)
 - **Statement:** On the development laptop the default Realtek endpoints process the output stream with an enhancement APO (Nahimic is installed). A −45 dBFS cue reached the loopback tap at −24.4 dBFS (+20.6 dB), with a reverb-like tail of about 200 ms. Opening the same endpoint with `AUDCLNT_STREAMOPTIONS_RAW` returned the cue at −45.0 dBFS and cut the trigger-to-onset time from p50 117 ms to p50 79.2 ms (p95 83.7 ms). cpal 0.18 cannot request RAW mode (cpal #1173). The gain is applied after SONARITHM's limiter, so 06 §10's level guarantees do not hold on such systems.
-- **In the desktop app (B05, 2026-12-27, same laptop, default output):** the app opens the device through cpal, in the normal mode, so this still applies to it. A test tone sent at −77.6 dB came out unchanged from 60 to 300 Hz and at 6000 Hz, 0.5 dB louder at 440 Hz, and 12 dB louder at 600, 1500 and 3000 Hz. In RAW mode it came out as sent at 440, 600, 1500 and 3000 Hz. So how loud a note is also depends on its pitch, which no data asked for. `WasapiBackend` has RAW mode, but only the latency tool uses it.
-- **Evidence:** [#9](https://github.com/DuhItzAniket/SONARITHM/pull/9) (`raw` mode, `src/direct.rs`); same results file
+- **In the desktop app before the change (B05, 2026-12-27, same laptop, default output):** the app opened the device through cpal, in the normal mode. A plain test tone sent at −77.6 dB came out unchanged from 60 to 300 Hz and at 6000 Hz, 0.5 dB louder at 440 Hz, and 12 dB louder at 600, 1500 and 3000 Hz. So how loud a note is also depended on its pitch, which no data asked for.
+- **What was changed (2026-12-27):** the app and the CLI's `play` open RAW first, then the normal mode, then cpal (ADR-0016). **Study runs are affected:** `sonarithm study` still opens cpal, so on such a computer how loud a trial is depends on its pitch (OD-39).
+- **In the app before and after the change (B05, 2026-12-27):** the app's own notes, a continuous sound within 1 % of each pitch, with the level that the app core sent and the level that Windows measured. The new build reports the output as `raw`. No underrun in either run.
+
+  | Pitch | Sent | Normal mode (611fdaa6) | Louder by | RAW mode (batch-ab614510) | Louder by |
+  |---|---|---|---|---|---|
+  | 440 Hz | −77.59 dB | −68.85 dB | 8.7 dB | −77.59 dB | 0.0 dB |
+  | 600 Hz | −77.59 dB | −65.53 dB | 12.1 dB | −77.59 dB | 0.0 dB |
+  | 1500 Hz | −77.58 dB | −66.29 dB | 11.3 dB | −77.58 dB | 0.0 dB |
+  | 3000 Hz | −77.59 dB | −68.86 dB | 8.7 dB | −77.59 dB | 0.0 dB |
+
+  At 440 Hz the app's note gained far more than the plain tone. Probably its overtones lie in the range that is made louder; this was not checked.
+- **Repeated with nobody at the laptop (B05, 2026-12-27, ff7761f0, RAW mode, no underrun):** the same four pitches again, the same result. Also from 900 to 1800 Hz, and for a live stream, Windows measured the level that was sent; from 110 to 220 Hz it was within 0.02 dB.
+- **An output chosen while playing (ff7761f0):** the sound pauses, keeps its place and goes on in RAW mode, at the level that was sent, without an underrun. It was the laptop's only active output, chosen by name and then as the default again, so a change to another output is not tested.
+- **The playhead against the sound (ff7761f0, three plays, no underrun):** between 25 ms ahead of and 21 ms behind the point where Windows measures the sound. The gain of about 38 ms that was expected from RAW mode is not confirmed: the one play that could be finished on the build before was 28 ms behind, and the plays differ too much to tell the builds apart. Windows measures before the sound leaves the device, so F-052 stays the better source for the latency.
+- **Limits of the measurements:** one laptop and its built-in output, at a volume of −60 dB. The meter is Windows' own, not a microphone, so nothing is known about the loudspeaker. In the comparison of the two builds, one run each, someone used the laptop, and other sessions' builds ran beside most runs.
+- **Not tested in RAW mode:** a second output, unplugging the output, a new default output, sleep and wake, Bluetooth, other computers, and a driver that refuses RAW mode, which only unit tests with a stand-in cover.
+- **Five minutes without a gap (462ce430, nobody at the laptop):** a sound from 110 to 220 Hz in RAW mode: no underrun, and in 19,022 readings of Windows' meter, at most 32 ms apart, none was silent.
+- **Evidence:** [#9](https://github.com/DuhItzAniket/SONARITHM/pull/9) (`raw` mode, `src/direct.rs`); same results file. In the app: B05's driver, scenarios `rawlevel`, with RAW mode off and on, `windowslevel`, `livelevel`, `rawdevice`, `rawclock` and `rawlong`
 - **Evidence level / confidence:** EV-C / Moderate (one machine and driver)
 - **Affects:** PB-01; 06 §10 (hearing safety), SDR-24 (loudness compensation); R-03; proposed new risk on platform audio processing
 - **Papers:** P07
@@ -1049,7 +1066,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-318 · One spike makes `changepoints` report false changes, and a bounded loss stops that without losing real ones
 
-- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new; a change is proposed, none is built
+- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** open; the bounded loss was built and not taken (F-322)
 - **Statement:** with one spike of 12 noise standard deviations in a series of 100 values without any change, today's detector reports a change in 95 % of 1,000 series (noise alone: 9 %). The bounded loss of Fearnhead and Rigaill, prototyped with segments of at least 5 values, reports one in 6 % (noise alone: 8 %).
 - **Size of the spike:** at 100 values, spikes of 4, 6, 8 and 20 standard deviations give 12, 27, 53 and 100 % today, and 6 to 7 % with the bounded loss.
 - **A real step of 6 with a spike of 12 within 4 values of it:** today one change at the right place in 0.4 to 94 % of the series, below 5 % in 14 of 18 positions; with the bounded loss in 94.8 to 96.2 % at every position.
@@ -1078,7 +1095,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-316 · The search for a function's features can take minutes, stop short without saying so, and call a defined function undefined
 
-- **Date:** 2026-12-27 · **Phase:** C03 (affects C03-T02, C03-T03) · **Type:** engineering (limits) · **Status:** resolved in the next batch (2026-12-27): sampling, scan and search have a budget of counted work each, and a list that is cut says up to where; numbers in F-317
+- **Date:** 2026-12-27 · **Phase:** C03 (affects C03-T02, C03-T03) · **Type:** engineering (limits) · **Status:** resolved in #547 (2026-12-27): sampling, scan and search have a budget of counted work each, and a list that is cut says up to where; numbers in F-317
 - **Statement:** the limit of 1,000,000 evaluations covers the sampling and the scan for poles, but not the search for zeros, extrema and inflections. (1) A constructed expression of about 460 characters took 2.7 s at the default 1,000 samples, 7.7 s at 3,000 and 24.9 s at 10,000; the time grows with the samples, so 100,000, the most the dialog allows, would take about 4 minutes (not run). `function_open` holds the app's only lock and cannot be cancelled, so Stop all audio waits; a project file can hold such a function. (2) The list of features is cut to its 1,000 leftmost without notice: for `sin(100*x)` on [−10, 10] at the default samples it ends at x = 0.47. (3) When the scan runs out of evaluations, its missing values count as undefined: the sum of 1/(x+11) to 1/(x+19), defined on all of [−10, 10], is reported undefined everywhere at 100,000 samples, with a note that only says that some features may be missing.
 - **Evidence:** `sample_function` in a release build on HW-01, one run each. Ordinary functions are not slow: `x^2` and `sin(x)/x` took 0.05 and 0.08 s at 100,000 samples. That (1) blocks the app was read in the code, not tried in it.
 - **Evidence level / confidence:** EV-C / Strong for (2) and (3), Moderate for (1)
@@ -1087,7 +1104,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-315 · A fuzz target failed for eight weeks, mostly on the sanitizer's memory and not the parser's
 
-- **Date:** 2026-12-27 · **Phase:** C03 (affects testing-strategy §7) · **Type:** engineering (testing) · **Status:** fixed in the next batch (2026-12-27), open until a night on Linux has passed
+- **Date:** 2026-12-27 · **Phase:** C03 (affects testing-strategy §7) · **Type:** engineering (testing) · **Status:** fixed in #547 (2026-12-27), open until a night on Linux has passed
 - **Statement:** the nightly fuzzing of `expr_parse` failed on all 56 scheduled runs from 2026-10-31 to 2026-12-26: 43 ended at the 2 GB memory limit, 12 with one panic (a written-out form longer than 1,024 characters, fixed in #528) and 1 with a stack overflow (F-192). The memory was not the parser's: 34 MB were in use at the limit on 2026-12-26. AddressSanitizer keeps the call stack of every distinct allocation, and a recursive parser makes new ones for ever; it also holds up to 256 MB of freed blocks.
 - **Fix:** 8 frames for each allocation and 16 MB of freed blocks, for this target, in the nightly and the pull-request job. The latter had been close to failing: after its two minutes, the nights had used up to 1,968 MB. The limit stays at 2 GB, and the target now fails when one input takes more than 32 MB.
 - **Evidence:** on HW-01, after about 60,000 inputs from the same start: 949 MB and rising with the defaults, 568 MB and rising with 16 MB of freed blocks alone, 116 MB and level with both changes as they are set now. 46 inputs from the nights, 20,000 made ones and the widest and deepest found took at most 11.4 MB and 10 ms each (release build) and kept nothing. Test: `f_315_an_expression_takes_little_memory_and_keeps_none`.
@@ -1098,7 +1115,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-314 · After an output was opened again, the reported position could stand still for many seconds and then jump
 
-- **Date:** 2026-12-27 · **Phase:** C05 (affects A07, B06) · **Type:** engineering (transport) · **Status:** resolved in the next batch (2026-12-27)
+- **Date:** 2026-12-27 · **Phase:** C05 (affects A07, B06) · **Type:** engineering (transport) · **Status:** resolved in #547 (2026-12-27)
 - **Statement:** after a seek the transport ignores the engine's position until the engine has played a number of blocks. The engine counts from 0 when an output opens, but the number stayed, so the position of the next sound, or of the same one after a lost device, stood still until as much had been played as before the last seek. The sound itself was right; the playhead, the position that is said and the end of the sound were late. It is as old as the app core (2026-10-21), and listening live makes it more likely, because it seeks at times.
 - **Evidence:** B05's real-app run measured 1.306 seconds of position for each second in the first file after a listening. This explains such a number; that it was the cause there is not shown. The fault itself was then seen in the real app (B05, b0993adc, Windows): in a file played after more than a minute of live listening, the meter showed sound from 0.8 s on, and the position stayed 0 for all of the 10 s that were watched. With the fix (9ceab3cb) it moved from the first second, at 0.999 of real time. Test: `the_position_moves_at_once_on_a_newly_opened_output`, which fails without either half of the fix.
 - **Evidence level / confidence:** EV-C / Strong for the fault, Weak for the link to that measurement
@@ -1107,7 +1124,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-312 · One spike stretched the suggested range of a live stream until everything else was a few notes
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T06) · **Type:** engineering (live setup) · **Status:** resolved in the next batch (2026-12-27)
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T06) · **Type:** engineering (live setup) · **Status:** resolved in #547 (2026-12-27)
 - **Statement:** the setup suggested the lowest to the highest value that had come. For a sensor that moves between 29 and 71 and once sent 400 that was 0 to 400, so what it does all the time used a tenth of the pitch range.
 - **Fix:** values far from the others are left out when they are lone, and the setup says so with the true lowest and highest (INFER). States that are mostly equal and two levels keep their whole range.
 - **Evidence:** the tests `a_lone_extreme_does_not_stretch_the_suggested_range` and `states_and_levels_keep_their_whole_range`; constructed data.
@@ -1117,12 +1134,12 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-311 · Live values outside the suggested range all sound as one note, and nothing said so
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T06, B06-T07) · **Type:** perceptual (first listening by one person) and engineering · **Status:** resolved in the next batch (2026-12-27); the range itself is still fixed for a listening
-- **Statement:** the setup can start after 2 seconds of data, and its range stays. In a run with a sensor between about 29 and 71 it was 40 to 80, so for a third of each cycle one note was repeated. The first listener described "someone clicking a piano key"; how much of that was the range is not known. In that listener's second minute the range was 20 to 80 and only two spikes were outside, and they still could not easily follow the rise and fall, so the range alone was not the problem (one listener, weak evidence). In a simulation (1,000 runs, 5 rows a second), after 2 seconds a tenth or more of the next minute was outside in 59% of the runs for noise and in all of them for a sine of 10 seconds.
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T06, B06-T07) · **Type:** perceptual (first listening by one person) and engineering · **Status:** resolved in #547 (2026-12-27); the range itself is still fixed for a listening
+- **Statement:** the setup can start after 2 seconds of data, and its range stays. In a run with a sensor between about 29 and 71 it was 40 to 80, so for a third of each cycle one note was repeated. The first listener described "someone clicking a piano key"; how much of that was the range is not known. In that listener's second minute the range was 20 to 80 and only two spikes were outside, and they still could not easily follow the rise and fall, so the range alone was not the problem (one listener, weak evidence). On 2026-12-27 the same person heard the same constructed sensor as one continuous sound for a minute (611fdaa6, range 20 to 80, two spikes), and could follow the rise and fall clearly. So single notes at 5 rows a second may be the harder form for a slow movement. It is no test of that: one person, always in this order, who knew by then what to listen for and was asked about the rise and fall. No default was changed. In a simulation (1,000 runs, 5 rows a second), after 2 seconds a tenth or more of the next minute was outside in 59% of the runs for noise and in all of them for a sine of 10 seconds.
 - **Fix:** many values outside are said once for each end while the sound plays, with the command for a new setup when that would help. The suggestion has room while the rows are young; this helps with noise (12%) and hardly with slow movement (98% for the sine).
 - **Evidence:** the coordinator's measurement on 9573900a; the simulation; the tests `listen_live_a_range_that_is_too_small_is_said_once_and_a_new_setup_mends_it`, `many_values_outside_the_range_are_reported_once_for_each_end` and `a_young_range_has_room_that_does_not_cross_zero`.
-- **Evidence level / confidence:** EV-C / Weak: one listener, one constructed sensor and a simulation
-- **Affects:** B06-T06, B06-T07, SDR-35, keyboard §9.2
+- **Evidence level / confidence:** EV-C / Weak: one listener in two sessions, one constructed sensor and a simulation
+- **Affects:** B06-T06, B06-T07, SDR-35, SDR-38, keyboard §9.2; a comparison for HP-21
 - **Papers:** none
 
 ### F-313 · Live sound skipped about two seconds of data for good after any delay of more than two seconds
@@ -1132,7 +1149,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Fix:** the playhead passes over silence only, and otherwise plays 1.5 times as fast until it has caught up, or at half speed when it is nearly at the end (INFER). A refused window is tried again.
 - **Evidence:** two tests that failed on a macOS runner whose silent output has no real-time priority. On Windows the same two failures came from stalls put in on purpose: a 4 s stop of the control thread, or an output clock 4 times too slow, lost rows in both tests. Tests: `listen_live_a_burst_of_rows_is_heard_row_by_row`, `listen_live_a_stall_of_the_control_thread_loses_nothing`, `listen_live_a_stall_of_the_output_loses_nothing`. They read what the engine passed, not what a test happened to see.
 - **In the real app** (B05, 2026-12-27, Windows debug builds on a real output at −60 dB, growing test files, single notes): before the fix (83940ca2), about 200 of 309 rows in bursts of 30 every 6 s were never passed. With it (b0993adc, and again on 9ceab3cb) every row was: 279 and 279 in such bursts, 268 and 269 with 12 s without rows and then 60 at once, 193 and 193 of an ordinary stream, 267 and 268 with the app's process stopped for some seconds. No underrun was reported.
-- **Limits:** these are positions of the engine and readings of the meter; nobody listened. Workspace tests ran beside the runs on b0993adc. With a continuous sound the position also passed every row (280 of 280), but the sound was silent for about 0.6 s after each catch-up, which was another fault (F-287). A row is still lost when it leaves the window (30 s by default) before its turn: after a delay as long as the window, or, for a sensor with one row a minute, as long as the time between two rows. That is said since the next batch (2026-12-27).
+- **Limits:** these are positions of the engine and readings of the meter; nobody listened. Workspace tests ran beside the runs on b0993adc. With a continuous sound the position also passed every row (280 of 280), but the sound was silent for about 0.6 s after each catch-up, which was another fault (F-287). A row is still lost when it leaves the window (30 s by default) before its turn: after a delay as long as the window, or, for a sensor with one row a minute, as long as the time between two rows. That is said since #547 (2026-12-27).
 - **Evidence level / confidence:** EV-C / Strong for the cause, Moderate for the speeds, which nobody has heard
 - **Affects:** B06-T07, FR-005, PB-11, SDR-19
 - **Papers:** none
@@ -1200,7 +1217,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-264 · One outlier gives two change points
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new; measured in F-318, where a change is proposed
+- **Date:** 2026-12-26 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** open; two repairs were built and not taken (F-322)
 - **Statement:** on a rising 20-row series with one spike at row 12 (95, among values near 46), `changepoints` reports a change at row 8 and one at row 13. The level never shifts.
 - **Cause (read, not tested):** a segment has at least 5 rows (`MIN_SEGMENT`), so the spike and the four rows before it become a level of their own.
 - **Consequence:** with `changepoints` on, a lone outlier gets two false insights, each with a marker and a cue. `outliers` finds the same row correctly, once.
@@ -1640,7 +1657,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-226 · Playwright 1.65's Firefox crashes when axe runs after a named lookup, so two Preferences tests skip their axe scan in Firefox
 
-- **Date:** 2026-11-26 · **Phase:** maintenance (B01-T08, B04-T04 tests) · **Type:** engineering (test tooling) · **Status:** new
+- **Date:** 2026-11-26 · **Phase:** maintenance (B01-T08, B04-T04 tests) · **Type:** engineering (test tooling) · **Status:** resolved with Playwright 1.66.1 (#548, 2026-12-27)
 - **Statement:** With `@playwright/test` 1.65.1 and its CI image, two E2E tests failed in Firefox only, with "frame.evaluate: Page crashed" in the final axe scan: `fr_118_preferences_choose_the_device_and_set_the_volume_by_keyboard` and `b04_t04_preferences_store_the_measured_latency_of_the_selected_device`.
   - **Steps before the scan:** every step before the scan passed, in Firefox too.
   - **Other browsers:** Chromium and WebKit passed.
@@ -1661,7 +1678,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
   - **Fix without a skip:** in Firefox, `seriousViolations` hides the property from the page's scripts during the scan, so axe takes the labels from the `aria-labelledby` attribute, as its own fallback does. In Chromium and WebKit the scans of 75 checks gave the same results with and without the property (six in Chromium and three in WebKit only once the page had settled), and made-up pages with a missing, empty or dangling label failed both ways. A label set only by a script would be a false alarm; the app sets none. Confirmed in Firefox by CI run 51997216389 (#546, head bca41f9f): all four browser shards passed, without retries.
   - **Skips removed:** `expectNoSeriousViolations` and the Firefox skips in the spec, export, inspector and mode tests are gone, so Firefox runs every axe scan. The scans that were skipped have not run in Firefox yet: that needs the next CI run. The property was hidden until the tests ran on Playwright 1.66 (#487).
   - **Upgrade:** Playwright 1.66.0 (2026-12-10) ships Firefox build 1586 and 1.66.1 build 1589, so the exit condition of #487 is met by either.
-  - **Workaround removed (2026-12-27):** with Playwright 1.66.1, `seriousViolations` no longer hides the property, and axe runs unchanged in all three browsers. Not yet confirmed in Firefox: that needs the next CI run, and #487 closes with it. The tests of the second trigger still read one element at a time, because that costs nothing.
+  - **Workaround removed (2026-12-27):** with Playwright 1.66.1, `seriousViolations` no longer hides the property, and axe runs unchanged in all three browsers. Confirmed in Firefox by #548's CI (run 52065511721): 376 Firefox tests passed, among them the five that #487 lists, and no page crashed. #487 is closed. The tests of the second trigger still read one element at a time, because that costs nothing.
 - **Not reproduced locally:** Firefox does not launch on the Windows development machine. The evidence is CI job 139572491722 (1.65.1) against jobs 139562988096 and 139517563060 (1.64.1), and the upstream reproductions.
 - **Evidence level / confidence:** EV-C / Strong for the upstream match (same browser build, same axe-then-lookup trigger, same error). The crash's exact read inside axe was not traced in our tests.
 - **Affects:** `apps/desktop/e2e/audio.spec.ts` and `function.spec.ts` (two tests each, through `expectNoSeriousViolations` in `e2e/axe.ts`; the function tests met it on #498, CI run 45773586383); any later E2E test that runs axe after a named lookup in Firefox until the upgrade
@@ -1816,7 +1833,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Why no test noticed:** the app core's tests send the command themselves. The UI's tests used hooks of the mock host that do what no user can: load a Score, start live monitoring. The mock also played and explored without a spec, which the app core refuses. One command had looked reachable in a text search, because the transport machine has a case for it that no control uses.
 - **Also found, outside what the test covers:** no view lists the datasets a session holds or closes one, and a save includes them all; the `theme` setting is read by nothing; the playhead's clock is in a module that nothing imports, so the plot shows no playhead; `settings_notice` is sent at the start before the page listens, so a reader alone will not show it.
 - **Fix:** `apps/desktop/test/reachability.test.ts` fails for a command without a sender or an event without a reader, and for a listed exception that is no longer needed. It reads the modules the app loads, not the mock host or the smoke run. It cannot see a control that covers only part of what a command is for, a setting without a control, or a sender in a function that nothing calls.
-- **Closed since:** the first sound and the speed (#545); live sound, the notices about settings and live windows, and the list of open data (#546); the level meter and limiting (2026-12-27, in the next batch, `src/transport/level.ts`): shown in the Status region and said on request.
+- **Closed since:** the first sound and the speed (#545); live sound, the notices about settings and live windows, and the list of open data (#546); the level meter and limiting (2026-12-27, #547, `src/transport/level.ts`): shown in the Status region and said on request.
 - **Evidence:** that test, run with an entry taken out and with an entry too many (both fail); the other gaps were read in the code and not reproduced in the app
 - **Evidence level / confidence:** EV-B / Strong for the lists; EV-C / Moderate for the other gaps
 - **Affects:** FR-032, FR-044, FR-050; SDR-15, SDR-38; A11Y-12; testing-strategy §12; the notes of v0.4.0
@@ -1967,15 +1984,23 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-248 · With text at 200 %, the frame of the desktop app cuts off or covers controls, because only its regions scroll and its toolbars do not wrap
 
-- **Date:** 2026-12-27 · **Phase:** B05 (B02-T06 code) · **Type:** engineering (accessibility, layout) · **Status:** open; a repair is described and waits for the coordinator
+- **Date:** 2026-12-27 · **Phase:** B05 (B02-T06 code) · **Type:** engineering (accessibility, layout) · **Status:** fixed: the frame in the next batch (2026-12-27), the Inspector and the column headings on `breakpoints-follow-text`
 - **Statement:** measured at 100 % and 200 % text, from 1280 px down to 320 px wide.
   - **Covered:** in a window of 640 × 480 px, the smallest the app allows, at 200 % text, the switch between Project, Workspace and Inspector lies wholly under the workspace. The top bar needs 243 px and gets 159, because the frame is as high as the window and lets the bar shrink. A mouse cannot reach the three buttons, and their focus is not seen. F6 still shows each region. The workspace is 48 px high then.
   - **Cut off, but reachable:** at 200 % text the transport toolbar is 1012 px wide, so in a window of 960 px or less its last controls are off the right edge. At 320 px the Status tabs are too: their row is 612 px wide. Both need scrolling sideways; focus brings a cut control into view. At 320 px and 100 % text, which is what 400 % zoom gives a 1280 px window, the toolbar is cut as well (513 px), which WCAG 1.4.10 does not allow.
-  - At 100 % text and 640 px or more, nothing is cut or covered.
-- **Why no test noticed:** the frame's tests use 100 % text and no window lower than 600 px. The tests at 200 % text are about dialogs and the output level.
-- **Repair, tried as a style in the page and not built:** let the toolbars, the rows of tabs and the groups of toggle buttons wrap, stop the top bar from shrinking, and let the page scroll down when the window is too low for a usable workspace. Wrapping alone makes it worse: at 640 × 800 px and 200 % text, the top bar grows to 361 px and the workspace shrinks from 217 to 99 px.
+  - At 100 % text and 640 px or more, nothing is cut or covered. **Corrected while repairing:** that measurement did not open the Points tab. There, a switch near the end was out of view when it took the focus, at 640 × 480 px and at 1280 × 800 px, and the page was higher than the window at all nine window sizes measured, up to 1920 × 1080 px.
+- **The second defect, found by the new test:** the regions scroll, but nothing said that what is positioned inside them belongs to them. The hidden input of a switch, which holds the focus, was placed against the frame's middle part instead. It made the page 1197 px high in a window of 800, and Tab to "Include notes" scrolled the page by 397 px and showed neither the switch nor its focus. Dialogs had the same fault.
+- **The third, found by a review of the repair:** a menu higher than the window did not scroll, so End put the focus on an item nobody could see.
+- **Why no test noticed:** the frame's tests used 100 % text and no window lower than 600 px. The tests at 200 % text were about dialogs and the output level.
+- **Repair:** the toolbars, the rows of tabs and the groups of toggle buttons wrap; the top bar does not shrink; the middle part keeps 8rem, and the page scrolls down when the window is too low for that. Each scrolling region and each dialog now holds what is positioned inside it, a menu scrolls, and a control that takes the focus is scrolled clear of the edge. Wrapping alone would make it worse: at 640 × 800 px and 200 % text, the top bar grows to 361 px and the workspace shrinks from 217 to 99 px.
+- **Found by CI in Firefox (#552):** F6 went to the Project region with 28 % of it in view at 640 × 480 px and 200 % text, and 40 % at 320 px. Firefox does not scroll for a focus when part of the target is in view; Chromium and WebKit do, and the frame relied on it. It now brings its target into view itself. A test in which `focus()` never scrolls gives the same two numbers on the old code, in Chromium and WebKit.
+- **Left over at first, with text at 200 %:** in a window of 960 px or more, the Inspector was 320 px wide and its fields needed 488, because the breakpoints and the side widths were in pixels and the fields grow with the text. A column heading that took two lines showed only the first ("temperature (°C)" lost its unit at 1280 px).
+- **The second repair:** the breakpoints and the widths of the side regions grow with the root font size. The breakpoints alone would not do: at 150 % text and 1920 px, the layout is still Wide, and there the Inspector was cut off too. Each column of a table is now at least as wide as its heading, up to 16rem, and the table scrolls sideways where the columns do not fit.
+- **Open:** a heading of more than about 30 characters still loses its end, at every text size.
 - **Not known:** whether the text size of Windows reaches the page in WebView2. The text was enlarged by the page's root font size.
-- **Evidence:** a temporary Playwright test in Chromium on commit `611fdaa6`, which measured every control and looked at nine points of each with the focus on it
+- **What changed at 100 % text:** every element and a picture of nine states at nine window sizes, before and after, in Chromium and WebKit. From 800 px wide nothing looks different. The polarity buttons of the Inspector needed care: they were 12 px wider than their section, 27 px where a scrollbar takes its place, and would have wrapped. At 640 × 480 px the transport takes two lines where it squeezed its labels, so the top bar is 22 px higher.
+- **In the real app (B05, 2026-12-27, Windows debug build of 462ce430):** at 640 × 480 and 1280 × 800 px with text at 200 %, in five tabs, every control that was shown is seen whole, can be reached and shows its focus, and no bar scrolls sideways. The text was enlarged in the page, not with the text size of Windows. The sections of the Inspector were closed, so this says nothing about its fields.
+- **Evidence:** before, a temporary Playwright test in Chromium on commit `611fdaa6`, which measured every control and looked at nine points of each with the focus on it. After, `apps/desktop/e2e/small-window.spec.ts`, which does the same in Chromium and WebKit at 640 × 480 px with 200 % text and at 320 × 256 px, and `apps/desktop/e2e/frame.spec.ts`; both fail on the old styles
 - **Evidence level / confidence:** EV-C / Strong for the layout; none for how often it is met
 - **Affects:** A11Y-05, A11Y-25; design-language §4.3 and §13; the notes of v0.4.0
 - **Papers:** none
@@ -2062,6 +2087,22 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong for how lychee waits (read in its source and reproduced); Moderate that this is what stopped the CI runs
 - **Affects:** `docs.yml`, `lychee.toml`, ci-cd
 
+### F-258 · The audification calculator shows an error for data whose rows are more than about two minutes apart
+
+- **Date:** 2026-12-27 · **Phase:** maintenance (affects C03-T05, C03-T08) · **Type:** engineering (audification, usability) · **Status:** fixed (the message, and the limit by RFC-0007 amendment 4)
+- **Statement:** without a chosen speed-up, the app core takes the one that puts the top of the band at 4 kHz (SDR-44). It then refuses it when it is above 1,000,000 (RFC-0007 amendment 3). For a time field with dates the rate is in rows per second, so the limit is reached when the rows are more than 125 seconds apart: hourly and daily data always reach it. The calculator in the Inspector then shows "The speed-up k = … is outside 0.001 to 1000000" for a speed-up that nobody chose.
+- **How it was found:** in B05's run in the real app (462ce430), on a file of 60 rows a minute apart but for the last, which has the date 9999-12-31. That makes the rows about 135 years apart on average, and k was 34,120,010,196,474.58. The same follows for ordinary hourly or daily data from the code (`choose_k`, `K_MAX` in `sonarithm-curvasona`); it was tried later the same day, see below.
+- **What it means:** a track with the `audify` mark and no `k` is refused in the same way, with the same code (`SNR-ENG-463`). A smaller k does not help much: at the limit, daily data reach 5.8 Hz, which nobody hears, and hourly data 139 Hz.
+- **Tried with files** (app core, 2026-12-27): rows 2 minutes apart work (k = 960,000); 3 minutes (1,440,000), hourly (28,800,000) and daily rows (691,200,000) were refused. Two more cases came up: plain numbers instead of times, 1,000 from row to row (8,000,000), and numbers so close together, 1e-9 apart, that k is below the lower limit (0.000008).
+- **The fix:** when the listener entered no k, the message says that the rows are too far apart (or too close together) for audification, how far apart they are on average, and to play the data as notes. A track with `audify` and no `k` has the same message; when its rows would play and only its `band` puts k outside, the message is about the band. A k that was entered keeps its message. In the calculator it is a note and no fault, without "cannot read this dataset", and it is announced only after the listener has emptied the field.
+- **The limit:** no reason for 10^6 is recorded, neither in RFC-0007, its commit nor ADR-0029. Amendment 4 (2026-12-27, INFER) raises it to 10^10. Hourly data of ten years now play in 10.96 s and daily data of a year in 0.046 s, with a note that so short a sound may be heard as a click (below 0.2 s, INFER). Rows more than about 14 days apart, such as monthly ones or B05's file, are still told in words.
+- **Precision at a large k:** none is lost. At the same k·fs, the resampler's output is bit-identical from k = 8,000 to 10^10. The even grid places the rows with an error of at most 6 × 10^-13 of full scale at any k; at most 6 of 87,672 samples then differ, in their last bit. Rendered at 48 kHz, ten years of hours have 526,032 frames, a peak of −21.01 dB (−18 dB, centred) and no NaN, and differ from the same values one second apart by at most 2 × 10^-14.
+- **A limit that depends on k·fs and not on k:** the resampler's kernel ends at 4,096 taps on each side, so above 12.3 million rows a second (at 48 kHz) its low-pass is too weak. With white noise the error is 0.5% at 13 million rows a second and 19% at 50 million; below the limit it is 3 × 10^-8. Such a sound lasts at most 0.34 s (2^22 rows). The old bound allowed it too, for data with more than 12 rows a second. At the default k the rate is always 8,000.
+- **Evidence:** `b05-real-app-runs.log`, scenario `libkeys`; tests `f_258_…` and `rfc_0007_amendment_4_…` in `sonarithm-curvasona`, `sonarithm-app`, `crates/sonarithm/tests/audify_slow.rs`, `apps/desktop/test/function.test.ts` and `apps/desktop/e2e/function.spec.ts`. Not yet seen in the real app
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** SDR-31, SDR-44, RFC-0007 amendments 3 and 4, ADR-0029, ADR-0030, C03-T08
+- **Papers:** none
+
 ### F-290 · A function opened in the desktop app had no critical-point insights, because Quick spec never asked for them
 
 - **Date:** 2026-12-06 · **Phase:** C03 (C03-T08c) · **Type:** engineering (integration gap) · **Status:** resolved in the app core; people could not reach it until F-291
@@ -2071,9 +2112,71 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
 
+### F-299 · When the window becomes narrow, a control in the Project region loses the focus to nothing
+
+- **Date:** 2026-12-27 · **Phase:** B02-T06 · **Type:** accessibility · **Status:** fixed (with the second repair of F-248)
+- **Statement:** In the narrow layout the frame shows one of Project, Workspace and Inspector, and starts with Workspace. If a button of the Project region has the focus while the window goes from 1280 to 640 px wide, its region is hidden and nothing has the focus any more. The app also starts with the focus in that region. A larger zoom makes the layout narrow in the same way, so a person who zooms in may lose their place; that was not tried.
+- **Fix:** Narrow shows the region that has the focus. A focus that only the start had placed does not count: Narrow shows the workspace then, and the focus goes there. Where a new layout takes the focused control away, as when a side region becomes a rail in Medium, the focus stays in the region, on "Expand".
+- **Evidence:** one throwaway test in Chromium and one in WebKit: `document.activeElement` was the button before and `body` after. Now `f_299_a_project_button_keeps_the_focus_when_the_window_gets_narrow` and its neighbours in `apps/desktop/e2e/text-size.spec.ts`, also for the Inspector and for larger text
+- **Evidence level / confidence:** EV-C / Strong for the two browsers
+- **Affects:** `Frame.tsx`; A11Y-05; WCAG 1.4.10, 2.4.3; seen while F-297 was looked into
+- **Papers:** none
+
+### F-298 · A timer in React Aria's dialogs could take the focus while a second dialog closed
+
+- **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI; not tried in the real app or with a screen reader
+- **Statement:** After "Change keys" was saved in Preferences, the focus sometimes went to the Preferences dialog itself and not back to the button (a test in CI, WebKit). Three things have to meet. (1) If the last focus came from no key and no mouse, as one that a screen reader sets, React Aria counts the input as "virtual" and gives a new dialog its focus a frame later. (2) Its dialog effect runs twice; the second time the dialog still has no focus, so the effect starts a timer of 500 ms that is not cancelled. The timer is a workaround for VoiceOver on iOS: it focuses the dialog again if the dialog or nothing has the focus. (3) When the second dialog closes, nothing has the focus until a later frame, and with "virtual" input also until no CSS transition runs. If the timer ends in that gap, the first dialog takes the focus, and React Aria then leaves it there.
+- **How wide the gap is:** 74 ms in one trace on one core. In three failed runs the timer ended 98 to 164 ms after the second dialog had gone. The second dialog has to close about 500 ms after the first opened, so a person will hardly meet it; a script, a macro or a slow machine can.
+- **The fix:** `ModalDialog` gives the dialog its focus at once. React Aria then finds it there and starts no timer.
+- **Evidence:** `apps/desktop/e2e/help.spec.ts::f_298_a_dialog_over_another_gives_the_focus_back_on_a_slow_machine`, which holds back the frames and lets the timers end, and fails in Chromium and WebKit without the fix; react-aria 3.54.0, `dialog/useDialog`, `focus/FocusScope` (`useRestoreFocus`), `interactions/focusSafely`. Numbers of the runs: [worklog](../sdlc/worklog/2026-12-27-webkit-repairs.md)
+- **Evidence level / confidence:** EV-C / Strong (the call stack of the wrong focus was recorded)
+- **Affects:** A11Y-05; WCAG 2.4.3; every dialog opened from a dialog
+- **Papers:** none
+
+### F-297 · A menu whose button was out of view opened out of view too
+
+- **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI; not tried in the real app
+- **Statement:** React Aria places a menu or a list of choices beside its button wherever the button is, and stops the page from scrolling. In a small window (320 × 256 px, 1280 × 1024 at 400 %) the page itself scrolls. If it had scrolled past the focused button, Enter opened the menu partly above the window: the first item of "File" was at -12 px and stayed there, although it had the focus. A select in a scrolled dialog did the same, with its first option as far up as -55 px. Both in Chromium and WebKit.
+- **How it was found:** a test in CI failed in WebKit only, and stayed failed for 5 s. No scroll was undone, as was suspected. While the window shrank, WebKit scrolled the page by 53 px to the region that has the focus at the start, past the "File" button, which the test then focused and pressed within 4 ms, before WebKit had scrolled to it. A person meets the same by scrolling with the wheel and then pressing Enter.
+- **Two faults in one test:** its check took the box of the page for a region that scrolls. In that state it called the last item out of view, which was visible, and so stopped before the first item, which was not.
+- **The fix:** a menu and a select bring their button into view as they open, before React Aria measures its place (`TriggerInView`). The combo box is not changed: the browser brings its text field into view while one types, and React Aria closes its list when something around it scrolls. The app does not use it yet.
+- **Evidence:** `f_297_*` in `apps/desktop/e2e/list-keys.spec.ts`, which fail in both browsers without the fix; react-aria 3.54.0, `overlays/calculatePosition`, `overlays/usePreventScroll`
+- **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
+- **Affects:** A11Y-05; WCAG 1.4.10, 2.4.7
+- **Papers:** none
+
+### F-296 · With larger text, the rows of the tables kept their height in pixels while their cells grew
+
+- **Date:** 2026-12-27 · **Phase:** B04-T05, B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI; not tried in the real app
+- **Statement:** At 200 % text the column headings of the data table and the points were cut in half, and the focus ring of a cell went around two rows (found by the PLOTSONA lane in Chromium, while it repaired F-248). React Aria's virtualized layout takes the row height in pixels, and `DataTable` gave it a fixed 24, while the cells are `--row-compact`, 1.5rem. At 100 % both are the same, which is why nothing showed it.
+- **The fix:** `DataTable` measures an element of the token's height and follows it, also when the text size changes while the app is open.
+- **Evidence:** `apps/desktop/e2e/table.spec.ts::wcag_1_4_4_the_rows_of_the_table_grow_with_the_text`, which fails without the fix
+- **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
+- **Affects:** WCAG 1.4.4, 2.4.7; F-248; any size in pixels that is handed to a layout beside tokens in rem
+
+### F-295 · In the data table, Page Up, Page Down, Home and End could leave the focused cell out of view, and one of the causes hid another
+
+- **Date:** 2026-12-27 · **Phase:** B04-T05 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI; checked in the real app on Windows, not on a Mac or with a screen reader
+- **Statement:** Page Down in the table moved the focus to a cell above the visible rows (found by the PLOTSONA lane in Chromium, at 1280 × 800 and 640 × 480 px). Four faults were behind it. (1) React Aria moves the focus and scrolls to it for these four keys, but does not stop the browser from scrolling for the same key; it does for the arrows. In Chromium, End went to the row's last cell and the table to its last row, about 23,700 px further down. (2) The grid was not its own scroll container, so React Aria measured a page wrongly; this was already changed for "Find in the table". (3) The header stays in view over the rows, and a row reached upwards was scrolled to a place under it. (4) React Aria's table layout takes a row whose key is the number 0 for no row, so the first row is not rendered when it is out of view: a key that goes to it moved React Aria's own mark and left the real focus where it was.
+- **The trap:** fault 1 hid fault 4. The browser's own scroll for Ctrl+Home brought the first row back, and then the focus reached it. With fault 1 fixed alone, Ctrl+Home did nothing. The trace of every key before and after the change showed it; a test of Page Down alone would have passed.
+- **Also found:** on a Mac, React Aria's grid has no key for the first and last cell of the table: Cmd+Home and Cmd+End did nothing when the rows they go to were already loaded, so never in a table of up to 1,000 rows. Seen with a Mac's platform emulated in WebKit, not on a Mac. The table component now does it (below).
+- **The fix:** `ownScrollKeys` (`packages/ui/src/components/scroll-keys.ts`), the `ref` of every React Aria collection we use, stops the browser's scroll for the four keys. `DataTable` gives React Aria text keys, scrolls a row to below the header (`scroll-margin`), and makes the jump on a Mac through React Aria's own table state, for the data table and the points, from a column header too.
+- **The lists had it too (checked the same day):** the browser scrolled as well in the critical points, the problems of a spec, the lists in dialogs, the options of a select and the menus; not in the command palette. In the critical points, with sections of the Inspector open above, Home left the focused point about 1,300 px below the view; in the others the focus stayed in view only because the list is all there is in its region.
+- **A fault that the first fix made:** React Aria does not count a key with Ctrl or Cmd as use of the keyboard. After a mouse click, Ctrl+End then moved the focus without scrolling to it and without a focus ring; the browser's own scroll had hidden the first half. The helper now says that the keyboard is in use (`setInteractionModality`).
+- **Also:** a menu did not scroll, so in a very small window (320 × 256 px, 1280 × 1024 at 400 %) its last items could not be seen.
+- **In a window lower than the table (found by a review in the PLOTSONA lane, then reproduced):** React Aria renders only the rows inside the browser's window. A jump to other rows looked for a row that was not rendered and gave up, but its range was said: at 1280 × 300 px, Ctrl+Home from the last rows left the focus on row 1,000, about 23,800 px out of view, with "Rows 1 to 1,000". The jump now brings the row's place into view before it looks for the row.
+- **The points table had it too, and is repaired:** with the focus in the forms below the table, in a window of 640 × 480 px with 200 % text, "Next point of lowest confidence" left the focus where it was, and after "Delete point" it was lost. The row's place is brought into view first there as well (`PointsView.tsx`).
+- **A mouse that moved during the jump (found in CI's kind of run by the PLOTSONA lane):** when other rows come, React Aria asks for a scroll to the cell that had the focus before, in the next frame, and takes that back only while the keyboard counts as in use. A mouse move ends that. The old cell was then gone, its measures were 0, and the table scrolled about 125 px away from the focused cell, which had no focus ring. WebKit makes such a move itself when the rows change under a resting mouse, so Ctrl+End after a click failed in about one of ten runs there. With the move made by the test it fails every time, in Chromium too. `focusInView` now says that the keyboard is in use and scrolls once more in the next frame. The points table had it too, and more: with the focus on the last row, a point put back above it by an undo pushed the row out of view, also without a mouse. When the focused point itself went, or after a delete, a mouse move cost the row its focus ring, and in one case its place. The points table now uses `focusInView` as well, also after its rows change under a focused row (`f_295_*` in `points.spec.ts`).
+- **With react-aria 3.54.0 and react-stately 3.52.0 (Chromium, each part switched off in turn):** the text row keys and the keyboard modality are still needed, six tests fail without either. The library now stops the browser's scroll for these keys when it has a use for them, and has Cmd+Home and Cmd+End.
+- **In the real app (B05, 2026-12-27, Windows debug build of 462ce430, nobody at the laptop):** Page Up, Page Down, Home, End, Ctrl+Home and Ctrl+End keep the focused cell of a table of 3,000 rows in view, also after a mouse click and from a heading. In the File menu, the options of "Look in", 190 critical points and 261 problems of a spec, the focused item stays in view too.
+- **Not checked:** a real Mac. In a list that does not scroll by itself, React Aria takes Page Down to the last item, so among many critical points it is the same as End.
+- **Evidence:** `f_295_*` in `apps/desktop/e2e/table.spec.ts`, `list-keys.spec.ts` and `points.spec.ts`; react-aria 3.53.1, `selection/useSelectableCollection` (the page keys return `false`, the arrows do not); react-stately 3.51.0, `layout/TableLayout` (`while (layoutInfo && layoutInfo.parentKey)`)
+- **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
+- **Affects:** keyboard §5.6; A11Y-05; every use of React Aria's virtualized Table with numbers as keys
+
 ### F-294 · While a dialog, a menu or a list was open, the announcer spoke into a part of the page that no screen reader could reach
 
-- **Date:** 2026-12-27 · **Phase:** B03-T04, B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI. **No screen reader was tried, before or after the fix**
+- **Date:** 2026-12-27 · **Phase:** B03-T04, B02 · **Type:** accessibility · **Status:** resolved in #547 (2026-12-27), in the UI. **No screen reader was tried, before or after the fix**
 - **Statement:** React Aria makes everything outside an open dialog, menu or list `inert`, and what is inert is not in the accessibility tree. The announcer's two live regions are outside. So on the live-region route, which is the default, nothing it said while something was open was given to a screen reader: the palette's "3 commands", an export's start, result and failure, the anchors and checks of a chart image, the message in the setup of Listen live that data has come, and a refused Open in New function. The app core's own announcements, errors among them, were lost the same way. Alerts inside a dialog were not affected, nor was the native route.
 - **Checked:** in Chromium, with the palette open: the region held "3 commands" and was inert, and the browser's accessibility tree did not have the text. With the fix it is there.
 - **Why the tests passed:** they read the region's text in the page, which was right. A text in the page is not a text in the accessibility tree.
@@ -2217,7 +2320,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-287 · A sound that was already playing did not follow a change of speed
 
-- **Date:** 2026-12-27 · **Phase:** C04 lane (affects A05, B06-T07) · **Type:** engineering (audio engine) · **Status:** resolved in the next batch (2026-12-27), checked in the real app
+- **Date:** 2026-12-27 · **Phase:** C04 lane (affects A05, B06-T07) · **Type:** engineering (audio engine) · **Status:** resolved in #547 (2026-12-27), checked in the real app
 - **Statement:** a change of speed moved only the transport. A glide, an audified series and a held note kept the speed they had started with, so the sound and the playhead were out of step until the sound ended. Slowed down, the end of the data came too early; sped up, it was never heard. Notes that start after the change were right. No test changed the speed while something sounded.
 - **Measured before the fix:** by B05 in the real app, a file of 13.3 s with louder rows from about 10 s. Slowed to half at 2.7 s they were heard at 6.29 s; doubled at 3.0 s, never. Live, a glide was silent for about 0.6 s after each catch-up.
 - **Fix:** the sounding voices of a track follow at the start of the next block (06 §5), also through a plan swap (06 §4). SoundFont notes were right already, because the graph releases them on the score position.
@@ -2225,8 +2328,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **In the real app with the fix** (B05, 2026-12-27, Windows build of 611fdaa6, real output at −60 dB, from the meter; changes 1 to 0.5, 1 to 2, 1 to 1.5, and 1 to 2 to 0.5 to 1): the louder rows of the continuous sound were heard at 9.86 to 9.95 s (9.88 s without a change), those of the audified series at 9.02 to 9.14 s (9.06 s), and the long note ended at 6.00 to 6.07 s (6.03 s). The background of monitoring mode kept its level to the end at 0.5 and 2. Live, in bursts of 30 rows every 6 s, the continuous sound had no silence while the position moved, and all 280 rows were passed. No underrun. Not checked there: clicks at the change, the pitch, SoundFont instruments. Other sessions' tests ran beside it.
 - **Limits:** a soft-pad note or an earcon with a long attack is silent when the speed leaves it less than its attack and release, below about 320 ms at speed 4. Notes that start at that speed already were; one that has just started now is too. What to do about it is OD-38. An audified series shorter than its two ramps (10 ms at normal speed) is read more slowly after a plan swap than before it, so that it does not run out.
 - **Evidence:** the tests `f_287_*`, `sdr_22_a_change_of_speed_does_not_click`, `issue_443_a_speed_up_does_not_stack_held_notes` and `rt_a_change_of_speed_never_allocates_on_the_audio_thread` in `sonarithm-render`, on Windows
-- **Evidence level / confidence:** EV-C / Strong for the cause; nobody has listened to the fix
+- **Evidence level / confidence:** EV-C / Strong for the cause. One person has listened to the fix (2026-12-27, 611fdaa6): a constructed wave as one continuous sound for a minute, changed from 1 to 2, to 0.5 and back to 1 while it sounded; they heard it change smoothly, without clicks or gaps. Held notes and audified data were not listened to
 - **Affects:** 06 §5, FR-050, SDR-22
+- **Papers:** none
+
+### F-288 · One page of a large sorted table keeps every other command waiting for about 0.18 s
+
+- **Date:** 2026-12-27 · **Phase:** C04 lane (affects B04-T05, B01) · **Type:** engineering (desktop app) · **Status:** open, planned after v0.4.0
+- **Statement:** The data table asks for its rows in pages. For a sorted table, `table_page` puts all rows in order for each page and then returns the few that were asked for. With 1M rows × 5 columns, sorted by a float column, a page of 1,000 rows takes 177 ms. The desktop host runs it under its lock on the app core, so every other command waits as long, "Stop all audio" too (A11Y-15), again with each page that scrolling or a jump needs. The search in the table takes longer (0.28 s in the same order) but does not hold the lock.
+- **Proposal:** the same way out as for the search (ADR-0017 "Finding a cell"): the host takes the table under the lock, which shares its data, and makes the page after releasing it, on a thread for blocking work. Keeping the order of the last sort would also save the time itself; that needs memory for one index per row and a rule for when it is out of date.
+- **Evidence:** `cargo bench -p sonarithm-data --bench find_cell`, case `page, sorted`: 165 to 184 ms, median 177 ms, criterion 0.8.2, release, 10 samples, on HW-01 with the processor about 60 % busy with other work; `apps/desktop/src-tauri/src/commands.rs` (`ipc_binary`). The wait itself was read from the code, not measured in the app.
+- **Evidence level / confidence:** EV-C / Moderate (one computer, under load)
+- **Affects:** A11Y-15, FR-046, ADR-0017
 - **Papers:** none
 
 ### F-289 · With jiff 1.0 the last day of the calendar would have been shown as a missing value
@@ -2236,6 +2349,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **How it was found:** all tests passed with the new version, and so did the regression test for the panic, which took "no text" for right. A program outside the repository then gave both versions the same millions of values through copies of our four functions. The first comparison found nothing and was wrong: it had been built with a newer `jiff-core` than our lockfile has. It was noticed because a difference that had to be there, the panic, was missing.
 - **Result of the comparison:** reading ISO dates (6 million texts, many damaged on purpose) and 14 custom formats (7 million), and writing days, are the same in both versions. Writing timestamps differs only in the last and first 26 hours of the calendar and beyond it.
 - **Repair:** `timestamp_text` in `sonarithm-data` counts in the calendar and not in `jiff::Timestamp`. It gives the old text for all of 7.3 million values in the four Arrow units, and none outside the years -9999 to 9999. The table and its search share it. Announcements use AUDAXIS's own calendar and were right.
+- **In the real app (B05, 2026-12-27, 462ce430):** the table shows 9999-12-31T23:59:59Z from a CSV file.
 - **Limits:** a timestamp or a date outside those years is still shown as "no value" in the table, although there is one, and AUDAXIS has no words for it. That was so before (the timestamp could also panic). An unsigned integer beyond 64 signed bits is shown as "no value" too.
 - **Evidence:** the tests `f_289_*` in `crates/sonarithm-data/src/view.rs`, whose expected texts are written out and not computed with jiff; jiff 0.2.38 with jiff-core 0.1.1 against jiff 1.0.3 with jiff-core 1.0.2, on Windows
 - **Evidence level / confidence:** EV-C / Strong
@@ -2290,4 +2404,103 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `f_303_*` in `crates/sonarithm-app/tests/corrections.rs` and `src/history.rs`. Another session built them on Windows: the tests in `corrections.rs` fail without their part of the fix and pass with it
 - **Evidence level / confidence:** EV-C / Strong (reproduced by the tests, then fixed)
 - **Affects:** C02-T06, B05-T09
+- **Papers:** none
+
+### F-304 · Choosing another output in Preferences paused the sound without a word
+
+- **Date:** 2026-12-27 · **Phase:** B01-T08, B05 · **Type:** engineering (accessibility, silence without a reason) · **Status:** fix written, not built or tested yet
+- **Statement:** when the output device disappears, the app core says "Audio device changed to …. Playback is paused." When a person chooses another output in Preferences, playback pauses too (HS-05), but nothing said so. HS-05 asks for an announcement. A blind user hears the sound end and the option's name, and has to guess whether the new output is broken.
+- **Cause:** the two paths are separate. `Control::service` announces a change that the device reports; `Control::configure` closed the output and paused, and announced nothing. The page did not say it either.
+- **The fix:** `configure` says "Audio output changed. Playback is paused.", once and politely, and only when it paused something. It names no device, because the new one opens only with the next sound and could still fail.
+- **A second silence:** an output that was unplugged after the dialog opened could still be chosen in the list. The app core refuses it, and Preferences dropped the refusal, so the old output stayed and nothing said why. Preferences now shows the refusal under the select and has it said, politely and with speech off too: "Headphones is no longer available. The output device is still System default." The output leaves the list. For any other refusal it says only that it could not switch, because it does not know why. The app core's own message is not shown, because it holds the device's ID.
+- **Not checked:** the second silence was read in the code and reproduced in the mock host only, without a real device being unplugged.
+- **Evidence:** `hs_05_choosing_an_output_while_it_plays_says_that_it_paused` in `crates/sonarithm-app/tests/scenarios.rs`; the four `f_304_…` browser tests in `apps/desktop/e2e/audio.spec.ts`, three of which fail with the old dialog and the fourth without the rule that only the last choice counts; in the real app (462ce430, 2026-12-27, by keyboard, reading the live region), an output chosen by name and then the system's default each paused a playing sound, and nothing was said in the 6 seconds after it or when the dialog closed; Play went on from the same place
+- **Evidence level / confidence:** EV-C / Strong for the fault (seen twice in one run, one laptop); no screen reader was running
+- **Affects:** HS-05, B01-T08, sound-design §12
+- **Papers:** none
+
+### F-305 · Parts of the window were drawn over open dialogs
+
+- **Date:** 2026-12-27 · **Phase:** B05 (B01-T07, B04-T05 and F-239 code) · **Type:** engineering (accessibility, layout) · **Status:** fixed in the batch after #552
+- **Statement:** a dialog has an opaque background over the whole window, but some parts of the window were drawn over it and hid its text and controls. In Preferences at 1280 x 720 px, the output level lay over the "Braille output" switch.
+- **Where:** the line with the output level, in a wide Status region; the header of the data table and of the points, also at 640 x 480 px with 200 % text; and, in a window of medium width, an opened Project or Inspector side: with both open at 1000 px, about a third of Preferences was hidden. The header of the data table was also drawn over the opened Project side.
+- **Who meets it:** people who see the screen, above all with a small window or large text. Clicks and the keyboard reached the covered control, because React Aria makes the page behind a dialog `inert`. A screen reader is not affected.
+- **Cause:** each of these parts has a `z-index` of 1. The frame was no stacking context, so that number counted against the whole page, where a dialog has none. The table's number comes from React Aria and is not in our CSS.
+- **The fix:** the frame and the table are stacking contexts of their own (`isolation: isolate`). A `z-index` inside them orders only what is inside them. No number was changed: the opened side still lies over the workspace, and the output level and the headers over what scrolls under them.
+- **Checked and right before too:** the File menu and the list of a select in a dialog. Help opened over a dialog was covered by the output level in some runs. React Aria gives menus and lists a `z-index` of 100,000. The app uses no tooltips of its own. CodeMirror's numbers (up to 200 in the page) stay inside its scrolling part.
+- **Testing it:** `elementFromPoint` passes through what is `inert`, so by itself it names the dialog although the person sees something else. The tests lift `inert` while they look.
+- **Evidence:** `apps/desktop/e2e/layers.spec.ts`, 12 tests in Chromium and WebKit; without the fix 10 of them fail in each, always the same ones. The other two hold what was right and must stay so
+- **Evidence level / confidence:** EV-C / Strong; not looked at in the real app
+- **Affects:** design-language §4.1 and §8, A11Y-05, B01-T07
+- **Papers:** none
+
+### F-320 · In smooth data `outliers` calls ordinary values outliers, thousands an hour in a live stream, and misses a second spike
+
+- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T02, B06) · **Type:** engineering (detector design, false alarms) · **Status:** fixed in the next batch (2026-12-27): a new scale in the detector and a stricter alarm (ADR-0031, amendment 2026-12-27); replayed in the real app
+- **Statement:** in a live wave (50 ± 20, period 10 s, 5 rows a second) an alarm named an ordinary value of 69.44 from 26 s earlier. On the recorded 323 rows, with windows of 30 s, the detector finds an outlier in 153 of 204 windows and names 81 rows, though only two are spikes. The second spike is not found until 8 rows after it came.
+- **Cause:** where data rise or fall steadily, the median of a window is the value in its middle, so the residual is exactly 0. When just under half of the residuals are 0, their MAD is almost 0 (0.13 here) and every bend of the curve is an outlier. When half or more are 0, the MAD is 0, the rule of F-208 applies, and two equal spikes hide each other. A sliding window goes from one to the other and back. Pearson et al. (2016) describe the first half as the "implosion" of this filter's scale.
+- **How often:** on one window a second, for data without any outlier, ordinary values named per hour: 3,954 in a wave of 20 with a period of 10 s and noise 1; 5,695 with 20 s; 7,842 on a ramp of 1 a row with noise 1; 162 in plain noise.
+- **The fix:** the scale is the larger of the MAD and the usual smaller step to a neighbour, and a value must be far from the medians of 21 and of 9 rows. On the recorded rows only the two spikes are named, both within 3 rows. An alarm needs a robust z-score of 5. The numbers, what it costs and the known limits are in ADR-0031.
+- **In the real app (B05, 2026-12-27, Windows debug build of 462ce430, RAW output, nobody at the laptop):** the recorded wave as one continuous sound, with its two spikes. Two alarms were said and logged, both for a spike, 4.1 s after each came (the sound runs about 2 s behind the data), and no other. One replay of a made sensor; without a screen reader.
+- **A first version was worse:** it also refused alarms for rows that an earlier window had judged, and took up to 4 neighbours on still data as one event. A review showed that the first lost true alarms (a sensor without a value in every row; a second spike on a still line) and the second made strong alarms of 20.0 to 20.1. It also missed spikes among 5 to 12 values and named the restarts of plain counters. Both rules are gone, and each case is a test.
+- **What it leaves:** counters with very uneven steps give false alarms where they start again (steps from 0 to 10: 154 an hour, none before), and so do bursts after stillness (1,143 an hour). In the two seismograms of the gallery the detector would name 28 of 72,000 and 31 of 12,000 samples, none before; all are where the first waves arrive after quieter ground. No published spec uses it there.
+- **Near the ends of a window** (150 rows, 200 seeds): a spike of 6 standard deviations in the second row is found in 91 % and in the last but one in 92 % (95 % and 95 % before), one of 20 on a wave of 20 with noise 1 everywhere in 100 % (62 to 75 % before). The first and the last row are never judged.
+- **Evidence:** tests `f_320_…` in `sonarithm-echometric` (with the recorded rows), `sonarithm` and `sonarithm-app` (a live wave with two spikes, 22 s); the Rust detector at 2b07c571 on the recorded rows; made series of two hours each at 5 rows a second. R. K. Pearson, Y. Neuvo, J. Astola & M. Gabbouj (2016), "Generalized Hampel filters", *EURASIP Journal on Advances in Signal Processing*, [doi:10.1186/s13634-016-0383-6](https://doi.org/10.1186/s13634-016-0383-6) (only extracts from a web search were read, not the paper; TODO(verify) before it is cited in ADR-0031).
+- **Evidence level / confidence:** EV-C / Strong for the cause; the rates are from made series
+- **Affects:** `detect/outliers.rs`, `sonarithm-sonotrace` (`monitor.rs`), live alarms, ADR-0031, RFC-0009, keyboard §9.1, F-205, F-208
+- **Papers:** none
+
+### F-321 · A rounding error made the player refuse live windows, and the sound stood still for seconds
+
+- **Date:** 2026-12-27 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** fixed in the next batch (2026-12-27); one replay in the real app without a standstill
+- **Statement:** in a live wave played as a glide, six windows in a row were refused with "the event ends after the Score duration". Playback came to the end of the last window it had and stood still for 4.2 s, in debug and release builds alike. It happened without any spike or alarm.
+- **Cause:** `Score::offset` moves a window's Score to its place on the stream's timeline. A note that ends exactly with the Score has its end computed as start plus length, and after the move that sum can be one rounding step larger than the moved duration. In a test, 43 of 8,000 moved Scores broke the rule that way. Which windows are hit depends on the times in the data, so it can look like a random pause.
+- **The fix:** after the move the Score is at least as long as its last note.
+- **In the real app (B05, 2026-12-27, 462ce430):** in the replay of F-320 the position moved 87.6 s in 87.6 s, and in every one of 1,982 frames of the meter, at most 59 ms apart. Which windows were hit depended on the times in the data, so one replay is weak evidence; the unit test holds the cause.
+- **Found by:** the live test of F-320, whose second alarm was logged and not spoken, because the pause had made the first one late. The app reports a window that cannot be planned in the transport's state; that this is said was not checked.
+- **Evidence:** `f_321_an_offset_score_ends_with_its_last_note` in `sonarithm-core`; `f_320_a_live_wave_with_two_spikes_has_two_alarms` in `sonarithm-app`
+- **Evidence level / confidence:** EV-C / Strong (reproduced, then fixed)
+- **Affects:** `sonarithm-core` (`Score::offset`), B06-T07
+
+### F-330 · A value beyond the calendar or beyond 64 signed bits is shown as missing, and such a date stops the sound or the speech
+
+- **Date:** 2026-12-27 · **Phase:** Maintenance (affects A04, B03, B04) · **Type:** engineering (data, accessibility) · **Status:** open, planned after v0.4.0 (B04-T09)
+- **Statement:** The data layer has no text for a date or a timestamp outside the years -9999 to 9999, and no value in a page for an unsigned integer above 9,223,372,036,854,775,807. Both are there, and both are shown as missing. AUDAXIS has no words for a date after the year 9999 either. What happens then depends on where the value is used:
+
+| Where | What happens |
+|---|---|
+| Data table | The cell says "no value". The search does not find it, and finds it as a missing one |
+| Sound, such a date in the time field, spoken legend on (the default) | The spec does not compile: `SNR-COMP-020`, "the spoken legend cannot be composed: 10000-01-01 is not a valid date." Nothing of the data can be heard |
+| Chart explorer, the same with the legend off | The sound plays. On such a point nothing is announced, "where am I" says nothing, and the braille line is empty. `nav.rs` drops the error of the composer |
+| Sound and explorer, such an integer | Right: "9,223,372,036,854,780,000", rounded as every number of that size |
+
+- **Who meets it:** people with files whose columns have types, such as Parquet and Arrow. Dates written as text, as in CSV, are only read with a year of four digits. 9999-12-31, the usual "no end", is inside and is right (F-289).
+- **Why it matters:** "no value" for a value that is there is a wrong statement about the data. A point without any speech is worse for a blind user than an error, because nothing says that something is wrong.
+- **Proposal:** never "missing" and never silence for a value that is there. Beyond the calendar, show and say the number with its unit since 1970, or the year alone; for large integers, carry them to the page as text. An announcement that cannot be composed says so. The IPC has no unsigned 64-bit column (ADR-0017 §6), so the integers may need an addition there.
+- **Evidence:** a Parquet file with values on both sides of each limit, opened in the app core at ff7761f0 (Windows): `table_page`, `compile`, `cursor_set`, `nav_move` and `nav_where`. The search was read from the code. Not tried in the desktop window or with a screen reader. Dates before the year -9999 were not tried in sound or speech.
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 03 §7, 08 §4, ADR-0017, A11Y-08, A11Y-10, FR-046
+- **Papers:** none
+
+### F-322 · Two repairs of `changepoints` for spikes each lost real steps in exact data, so PELT stays as it is
+
+- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design, negative result) · **Status:** open: the detector is unchanged and F-264 remains
+- **Statement:** a single large spike still gives false change points (F-264). Two ways to repair that were built and measured. Both nearly end the false changes, and both lost real steps that PELT finds in data without noise. The rule was that no such step may be lost, so neither was taken.
+- **First way, a bounded cost in the search itself** (F-318, after Fearnhead & Rigaill 2019):
+  - **Where it failed:** the slope of the trend was then chosen by the bounded cost, and a tilted line through an exact staircase costs less than its levels. The levels 10, 20, 30 and 40 for 12 values each had no change at all. Each of three repairs failed in another shape.
+- **Second way, a second look at PELT's changes with the bounded cost.** When a spike is large, PELT also runs without it, and the result that explains the values better is kept.
+  - **What it gains:** one spike of 12 standard deviations among 100 values gives a false change in 6 % of series (PELT 95 %, noise alone 8 to 9 %). A step with a spike within 4 values of it is found at its place in 94 to 97 % (PELT 0 to 94 %). Real steps in normal or rounded noise without spikes are missed at most 1.1 points more often.
+  - **Exact levels:** in 35,900 made staircases (level ones in whole numbers and tenths, and on a ramp of 1 a row) it finds just what PELT finds.
+  - **Where it failed:** staircases on a ramp whose slope has no exact binary form. `round(-3 + 1.1·i + 5 (from row 15) - 8 (from row 54), 1)` for 66 rows has changes at 15 and 54; PELT finds both, the second look only 54. The same numbers times 10 are found. In 600 made series with slopes of 0.7, 1.1 and 1/3 and levels of 10 to 39 rows it lost 24 of 1,755 true changes; with a slope of 0.5 none of 591.
+  - **Cause (read in the code):** steps of 1.1 differ from each other by rounding errors. Their MAD is then about 1e-15 and not 0, the rounding counts as noise, every value is far beyond 3 of such deviations, and no change is worth its penalty.
+- **Not tried, by the stop rule:** taking departures of a few rounding steps for 0, as `outliers` does. That would also change the noise that PELT itself uses.
+- **Also seen, in PELT as it is today:**
+  - **On such ramps it names as many false changes as true ones:** 2,196 beside 1,755 true ones in the 600 series.
+  - **A spike in the first or the last row** gives a false change in 97 to 100 % of series, with a shift of 0 in exact data. The second look does not always help there either.
+- **For another attempt:**
+  - Tests need decimal slopes, spikes in the end rows, and two equal spikes in exact levels. The second look could take out the true change there and keep the false ones.
+  - PELT keeps exact staircases partly by accident: after a slope is taken off, what is left is rounding noise, and that makes every other slope dear.
+- **Evidence:** branch `changepoints-spikes-unfinished` (e130e034; not merged, its texts are wrong about decimal ramps) with tests and prototypes; two independent reviews; release builds on HW-01, mostly 300 to 600 seeds a row
+- **Evidence level / confidence:** EV-C / Strong for the failures (reproduced); all data are made, none are real level shifts
+- **Affects:** `detect/changepoints.rs` (unchanged), F-261, F-264, F-318
 - **Papers:** none

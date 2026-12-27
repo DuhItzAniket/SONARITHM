@@ -811,8 +811,8 @@ mod tests {
     }
 
     /// The same with a window of 25 rows (1.25 s) that slides: an alarm's row has another
-    /// number in each window, and has left the window when the playhead, 2 s behind, comes
-    /// to it. It is still said, and once: a true alarm is never dropped (08 §4).
+    /// number in each window, and has left the window when the playhead comes to it. It is
+    /// still said, and once: a true alarm is never dropped (08 §4).
     #[test]
     fn sdr_35_an_alarm_is_said_after_its_row_has_left_the_window() {
         live_alarms("nav-live-alarms-sliding", "tone", Some(25));
@@ -822,6 +822,123 @@ mod tests {
     #[test]
     fn sdr_35_alarms_on_glides_are_spoken_too() {
         live_alarms("nav-live-alarms-glide", "glide", None);
+    }
+
+    /// The alarms announced so far, spoken or only logged.
+    fn alarms_of(sink: &CollectingSink) -> Vec<crate::ipc::AnnouncementInfo> {
+        sink.events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Announcement(info) if info.speech.starts_with("Alarm") => Some(info),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// F-320: a live wave of 50 ± 20 with a period of 10 s, a little noise and a value of 400
+    /// twice has exactly two alarms, both about a 400. Both are spoken: the second comes more
+    /// than 10 s after the first, when that condition is over (keyboard §9.1). An alarm is spoken
+    /// with speech off too, and then nothing else delays the start.
+    #[test]
+    fn f_320_a_live_wave_with_two_spikes_has_two_alarms() {
+        let dir = TempDir::new("nav-live-wave");
+        let (mut app, sink) = on_the_first_filter(&dir);
+        let file = dir.path().join("wave.ndjson");
+        std::fs::write(&file, "").unwrap();
+        let stream = json!({ "kind": "stream", "transport": "tail", "path": file,
+            "window": { "s": 30 } });
+        let spec = json!({
+            "specVersion": "0.1",
+            "mode": "monitoring",
+            "data": { "source": stream },
+            "substrate": { "time": { "field": "t", "pace": { "secondsPerUnit": 1 } } },
+            "tracks": [{ "id": "load", "mark": "glide", "channels": { "pitch": {
+                "field": "load", "scale": { "domain": [0, 100] } } } }],
+            "analysis": { "detect": ["outliers"] },
+            "playback": { "monitor": { "alarms": [
+                { "detector": "outliers", "salience": "high" }] } }
+        });
+        let offer =
+            json!({ "command": "stream_offer", "args": { "transport": "tail", "path": file } });
+        let token = send(&mut app, &offer)["token"].clone();
+        for request in [
+            json!({ "command": "modality_toggle", "args": { "modality": "speech" } }),
+            json!({ "command": "stream_connect", "args": { "token": token } }),
+            json!({ "command": "spec_set", "args": { "text": spec.to_string() } }),
+            json!({ "command": "live_start", "args": { "stream": "s1" } }),
+        ] {
+            send(&mut app, &request);
+        }
+        let list = json!({ "command": "stream_list" });
+        let begin = Instant::now();
+        while send(&mut app, &list)["streams"][0]["connection"] != "connected" {
+            assert!(begin.elapsed() < Duration::from_secs(10), "no connection");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut out = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
+        let value = |row: u32| {
+            let wave =
+                20.0 * sonarithm_core::math::sin(std::f64::consts::TAU * f64::from(row) / 50.0);
+            let noise = f64::from(row * 37 % 101) / 101.0 - 0.5;
+            ((50.0 + wave + noise) * 100.0).round() / 100.0
+        };
+        let said = || -> Vec<(String, bool)> {
+            alarms_of(&sink)
+                .into_iter()
+                .map(|info| (info.speech, info.muted))
+                .collect()
+        };
+        // Five rows are a second. After 25 s of them the rows come 3 s before the playhead, so
+        // that a slow machine only takes longer. The first spike comes when it plays, the
+        // second when the first has been said for more than 10 s. Both are in the window then.
+        // Three seconds of data follow the last alarm.
+        let start = Instant::now();
+        let (mut written, mut spikes, mut playing) = (0_u32, 0, false);
+        let mut until = 25.0;
+        let mut heard: Vec<Instant> = Vec::new();
+        let mut end = u32::MAX;
+        while written < end {
+            assert!(start.elapsed() < Duration::from_secs(40), "{:?}", said());
+            while f64::from(written) / 5.0 < until {
+                let row = written;
+                written += 1;
+                let ready = match spikes {
+                    0 => playing,
+                    1 => heard
+                        .first()
+                        .is_some_and(|at| at.elapsed() > Duration::from_millis(10_100)),
+                    _ => false,
+                };
+                spikes += u32::from(ready);
+                let load = if ready { 400.0 } else { value(row) };
+                writeln!(
+                    out,
+                    "{}",
+                    json!({ "t": f64::from(row) / 5.0, "load": load })
+                )
+                .unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            let state = send(&mut app, &json!({ "command": "transport_state" }));
+            until = state["positionS"].as_f64().unwrap() + 3.0;
+            if state["status"] != "playing" && state["positionS"].as_f64().unwrap() > 0.5 {
+                send(&mut app, &json!({ "command": "transport_play" }));
+            }
+            // The sound waits until the app has said that it starts.
+            playing = state["status"] == "playing" && state["liveWaiting"] == false;
+            if said().len() > heard.len() {
+                heard.push(Instant::now());
+                if heard.len() == 2 {
+                    end = written + 15;
+                }
+            }
+        }
+        send(&mut app, &json!({ "command": "live_stop" }));
+        let alarm = || ("Alarm: outlier. load. 400".to_owned(), false);
+        assert_eq!(said(), [alarm(), alarm()]);
     }
 
     /// Plays a live stream with alarms as `mark`, with the newest `window` rows or all of
@@ -866,45 +983,59 @@ mod tests {
             assert!(begin.elapsed() < Duration::from_secs(10), "no connection");
             std::thread::sleep(Duration::from_millis(10));
         }
-        // 20 rows a second, as the pace plays them, after three seconds at once. `temp` has
-        // outliers at rows 5, before playback starts, 130 and 170, `rain` at row 130 too: two
-        // conditions start in the same window, at the same moment.
+        // The rows wait for the app, not for a clock, so that the test is the same on a slow
+        // machine: a window is compiled about once a second, and the next 20 rows are written
+        // when the newest one has the rows before them. So every row is in a window, with rows
+        // on both sides. `temp` has outliers at rows 5, 30 and 36, `rain` at row 30 too: two
+        // conditions start at the same moment.
         let mut out = std::fs::OpenOptions::new()
             .append(true)
             .open(&file)
             .unwrap();
-        let alarms = || -> Vec<_> {
-            sink.events()
-                .into_iter()
-                .filter_map(|event| match event {
-                    Event::Announcement(info) if info.speech.starts_with("Alarm") => Some(info),
-                    _ => None,
-                })
-                .collect()
-        };
+        let alarms = || alarms_of(&sink);
         let start = Instant::now();
         let mut written = 0_u32;
-        let mut playing = false;
-        // Two more windows after the last alarm, in which nothing may be said again.
-        let mut all_said = None;
-        while all_said.is_none_or(|at: Instant| at.elapsed() < Duration::from_millis(2_200)) {
-            assert!(start.elapsed() < Duration::from_secs(25), "{:?}", alarms());
-            let due = 60 + u32::try_from(start.elapsed().as_millis() / 50).unwrap();
-            for day in written..due {
+        // Writes the rows before `end` and waits until the newest window has them. A row is
+        // 0.05 s of the timeline.
+        let mut rows_to = |app: &mut App, end: u32| -> Value {
+            for day in written..end {
                 let spike = |at: &[u32]| if at.contains(&day) { 1_000 } else { day % 3 };
-                let (temp, rain) = (spike(&[5, 130, 170]), spike(&[130]));
+                let (temp, rain) = (spike(&[5, 30, 36]), spike(&[30]));
                 writeln!(out, "{}", json!({ "day": day, "temp": temp, "rain": rain })).unwrap();
             }
-            written = due;
-            std::thread::sleep(Duration::from_millis(20));
-            let state = send(&mut app, &json!({ "command": "transport_state" }));
-            if !playing && state["positionS"].as_f64().unwrap() > 0.5 {
-                send(&mut app, &json!({ "command": "transport_play" }));
-                playing = true;
+            written = end;
+            loop {
+                assert!(start.elapsed() < Duration::from_secs(25), "{:?}", alarms());
+                let state = send(app, &json!({ "command": "transport_state" }));
+                if state["durationS"].as_f64().unwrap() > f64::from(end - 1) * 0.05 - 1e-6 {
+                    return state;
+                }
+                std::thread::sleep(Duration::from_millis(20));
             }
-            if all_said.is_none() && alarms().len() >= 3 {
-                all_said = Some(Instant::now());
-            }
+        };
+        // The timeline begins with the first window, so that one must have the first row.
+        for end in [20, 40, 60] {
+            rows_to(&mut app, end);
+        }
+        // Until it plays, the playhead is 2 s behind the newest window: before row 30, and
+        // after row 5. The window has only rows after 36 by now, if it is one of 25.
+        let state = rows_to(&mut app, 65);
+        let place = |name: &str| state[name].as_f64().unwrap() / 0.05;
+        assert!((6.0..30.0).contains(&place("positionS")), "{state}");
+        if let Some(rows) = window {
+            assert!(place("durationS") - f64::from(rows) > 37.0, "{state}");
+        }
+        assert!(alarms().is_empty(), "{:?}", alarms());
+        let playing = send(&mut app, &json!({ "command": "transport_play" }));
+        assert_eq!(playing["status"], "playing", "{playing}");
+        // Rows go on while the alarms are said, and for two windows more, in which nothing may
+        // be said again.
+        let mut end = 65;
+        let mut more = 0;
+        while more < 2 {
+            more += u32::from(alarms().len() >= 3);
+            end += 20;
+            rows_to(&mut app, end);
         }
         send(&mut app, &json!({ "command": "live_stop" }));
         let alarms = alarms();

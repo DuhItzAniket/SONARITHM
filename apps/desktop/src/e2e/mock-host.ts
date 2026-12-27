@@ -14,6 +14,7 @@ import type {
   MockHandlers,
   NavOutcome,
   Request,
+  RequestFor,
   Settings,
   SettingsNotice,
   SettingsNoticeInfo,
@@ -57,6 +58,7 @@ let transport: TransportState = {
   loopRange: null,
   loaded: false,
   device: null,
+  output: null,
   live: false,
   liveBand: null,
   liveStream: null,
@@ -241,7 +243,7 @@ function toggle(target: ToggleTarget) {
   return { reply: "effective" as const, settings: effective() };
 }
 
-const DEVICES = [
+let devices = [
   { id: "speakers", name: "Speakers", isDefault: true },
   { id: "headphones", name: "Headphones", isDefault: false },
 ];
@@ -272,16 +274,21 @@ function mockDataset(): DatasetSummary | null {
   });
   // `{ rows, chart: true }`: the dataset was read from a chart, so it has points to correct
   // (C02-T11) and carries the extraction summary.
-  const chart =
+  const option = (name: string) =>
     typeof wanted === "object" &&
     wanted !== null &&
-    Reflect.get(wanted, "chart") === true;
+    Reflect.get(wanted, name) === true;
+  const chart = option("chart");
+  // `{ rows, wide: true }`: 40 fields, more than a window shows side by side.
+  const sensors = option("wide")
+    ? Array.from({ length: 38 }, (_, i) => field(`sensor ${String(i + 1)}`, ""))
+    : [];
   return {
     id: "mock-1",
     name: "Readings",
     rows,
     chartSpec: null,
-    fields: [field("time", "s"), field("temperature", "°C")],
+    fields: [field("time", "s"), field("temperature", "°C"), ...sensors],
     diagnostics: chart
       ? [
           {
@@ -460,6 +467,19 @@ const mockPoints: MockPoint[] = [0.9, 0.85, 0.3, 0.25, 0.35, 0.8].map(
     lowest: i >= 2 && i <= 4,
   }),
 );
+// `{ rows, chart: true }` with more than six rows: more of them, all certain, so that the
+// table scrolls and the lowest-confidence stretch stays where it is.
+for (let i = mockPoints.length; i < (dataset?.rows ?? 0); i++) {
+  mockPoints.push({
+    id: `Series 1#${String(i)}`,
+    series: "Series 1",
+    x: String(i),
+    y: i,
+    provenance: "cv_estimate",
+    confidence: 0.95,
+    lowest: false,
+  });
+}
 const mockEdits: { id: string }[] = [];
 // Edit IDs are never reused in a session, as the app core numbers them (ADR-0017).
 let mockNextEdit = 1;
@@ -526,6 +546,87 @@ function valueOn(id: string, i: number): number {
   return (chart ? mockPoints[i]?.y : null) ?? 15 + (i % 7);
 }
 
+/** The fields after the first two of a wide dataset: sensor 3 has 3000 on row 0, then 3001. */
+const sensorsOf = (id: string) =>
+  (openDataset(id)?.fields ?? []).flatMap(({ name }) => {
+    const number = /^sensor (\d+)$/.exec(name)?.[1];
+    return number === undefined
+      ? []
+      : [{ name, at: (i: number) => Number(number) * 1000 + i }];
+  });
+const dayOn = (id: string, i: number) =>
+  new Date(xOn(id, i) * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * `table_find` over what {@link tablePage} shows, by the app core's rules (ADR-0017 "Finding
+ * a cell"). The mock has no booleans and no missing values.
+ */
+function findCell({
+  dataset: id,
+  query,
+  field,
+  sort,
+  from,
+  backward,
+}: RequestFor<"table_find">["args"]) {
+  const total = requireOpen(id).rows;
+  const wanted = query.text.toLowerCase();
+  const number = query.number === null ? null : Number(query.number);
+  const same = (value: number) =>
+    number !== null && Math.abs(value - number) <= 5e-7;
+  const fields = [
+    hasDays(id)
+      ? { name: "day", has: (i: number) => dayOn(id, i).includes(wanted) }
+      : { name: "time", has: (i: number) => same(xOn(id, i)) },
+    { name: "temperature", has: (i: number) => same(valueOn(id, i)) },
+    ...sensorsOf(id).map(({ name, at }) => ({
+      name,
+      has: (i: number) => same(at(i)),
+    })),
+  ].map((each, i) => ({ ...each, column: i + 1 }));
+  const searched = fields.filter(({ name }) => (field ?? name) === name);
+  if (searched.length === 0) {
+    throw new IpcFailure({
+      code: "SNR-DATA-050",
+      message: "The table has no such field.",
+      hint: null,
+      pointer: null,
+    });
+  }
+  // A row's place in the order shown, and the row at a place, are each other's inverse.
+  const flip = (row: number) =>
+    sort?.descending === true ? total - 1 - row : row;
+  const cells: { position: number; column: number; field: string }[] = [];
+  for (let position = 0; position < total; position += 1) {
+    for (const { name, has, column } of searched) {
+      if (has(flip(position))) cells.push({ position, column, field: name });
+    }
+  }
+  const start = from === null ? null : flip(from.row);
+  const after = (cell: { position: number; column: number }) =>
+    start === null || from === null
+      ? 1
+      : cell.position - start || cell.column - from.column;
+  const next = backward
+    ? cells.findLastIndex((cell) => start === null || after(cell) < 0)
+    : cells.findIndex((cell) => after(cell) > 0);
+  const at = next >= 0 ? next : backward ? cells.length - 1 : 0;
+  const cell = wanted.trim() === "" ? undefined : cells[at];
+  return {
+    reply: "table_match" as const,
+    found:
+      cell === undefined
+        ? null
+        : {
+            position: cell.position,
+            field: cell.field,
+            index: at + 1,
+            wrapped: next < 0,
+          },
+    matches: cell === undefined ? 0 : cells.length,
+  };
+}
+
 /** A table page of the mock dataset, encoded as the app core does (ADR-0017 §6). */
 function tablePage(args: {
   readonly dataset: string;
@@ -553,11 +654,7 @@ function tablePage(args: {
         ? {
             name: "day",
             dataType: "utf8",
-            values: index.map((i) =>
-              new Date(xOn(args.dataset, i) * 86_400_000)
-                .toISOString()
-                .slice(0, 10),
-            ),
+            values: index.map((i) => dayOn(args.dataset, i)),
           }
         : {
             name: "time",
@@ -569,6 +666,11 @@ function tablePage(args: {
         dataType: "f64",
         values: index.map((i) => valueOn(args.dataset, i)),
       },
+      ...sensorsOf(args.dataset).map(({ name, at }) => ({
+        name,
+        dataType: "f64" as const,
+        values: index.map(at),
+      })),
       {
         name: "__snr_prov",
         dataType: "provenance",
@@ -1089,6 +1191,25 @@ function checkExpression(expr: string): {
 /** The functions opened so far, by dataset ID, for `function_info`. */
 const functions = new Map<string, FunctionInfo>();
 
+/**
+ * `window.__SONARITHM_MOCK_POINTS__`: how many zeros a function has besides, for a list that
+ * is longer than its region.
+ */
+function morePoints(): FunctionInfo["criticalPoints"] {
+  const more: unknown = Reflect.get(window, "__SONARITHM_MOCK_POINTS__");
+  return Array.from(
+    { length: typeof more === "number" ? more : 0 },
+    (_, i) => ({
+      kind: "zero",
+      x: i + 2,
+      end: null,
+      y: 0,
+      row: 31 + i,
+      text: `zero at x = ${String(i + 2)}`,
+    }),
+  );
+}
+
 function openFunction(args: {
   readonly expr: string;
   readonly domain: readonly [number, number];
@@ -1119,6 +1240,7 @@ function openFunction(args: {
     function: {
       canonical,
       summary: `f(x) = ${canonical} from x = ${String(min)} to ${String(max)}: 2 zeros, 1 local maximum and 1 horizontal asymptote.`,
+      spoken: `2 zeros, 1 local maximum and 1 horizontal asymptote. f(x) = ${canonical} from x = ${String(min)} to ${String(max)}`,
       criticalPoints: [
         {
           kind: "zero",
@@ -1145,6 +1267,7 @@ function openFunction(args: {
           row: null,
           text: "horizontal asymptote y = 0",
         },
+        ...morePoints(),
       ],
     },
   };
@@ -1159,6 +1282,16 @@ function openFunction(args: {
  * The default k is 400, whose band, 40 Hz to 20 kHz, is all audible.
  */
 function audifyReadout(wanted: number | null) {
+  // Data whose rows are too far apart for a speed-up of the app's own (F-258).
+  const slow: unknown = Reflect.get(window, "__SONARITHM_MOCK_SLOW_ROWS__");
+  if (wanted === null && typeof slow === "string") {
+    throw new IpcFailure({
+      code: "SNR-ENG-463",
+      message: slow,
+      hint: null,
+      pointer: null,
+    });
+  }
   const fsHz = 100;
   const samples = 1000;
   const seconds = samples / fsHz;
@@ -1173,6 +1306,8 @@ function audifyReadout(wanted: number | null) {
       : band[0] < 20 || band[1] > 20_000
         ? ["SNR-ENG-461"]
         : [];
+  // As on the host: below 0.2 s it may be heard as a click (RFC-0007 amendment 4).
+  if (audibleHz !== null && seconds / k < 0.2) codes.push("SNR-ENG-467");
   return {
     reply: "audify_readout" as const,
     k,
@@ -1516,6 +1651,7 @@ const handlers: MockHandlers = {
     if (!saysNotWhileLive()) explored();
     return { reply: "announce" as const, queued: true };
   },
+  table_find: ({ args }) => findCell(args),
   announce_repeat: () => ({ reply: "announce" as const, queued: true }),
   cursor_set: (request) => ({
     reply: "cursor" as const,
@@ -1596,12 +1732,22 @@ const handlers: MockHandlers = {
   },
   devices_list: () => ({
     reply: "devices" as const,
-    devices: DEVICES.map((device) => ({
+    devices: devices.map((device) => ({
       ...device,
       selected: device.id === (settings.audio.device ?? "speakers"),
     })),
   }),
+  // An output that is gone is refused before anything changes, as the app core does it.
   device_select: (request) => {
+    const { id } = request.args;
+    if (id !== null && !devices.some((device) => device.id === id)) {
+      throw new IpcFailure({
+        code: "SNR-APP-006",
+        message: `No output device has the ID ${id}.`,
+        hint: null,
+        pointer: null,
+      });
+    }
     settings = {
       ...settings,
       audio: { ...settings.audio, device: request.args.id },
@@ -1729,8 +1875,19 @@ async function whileHeld(command: string): Promise<void> {
   hold.waiting += 1;
   await hold.until;
 }
-// Binary commands whose next requests fail (`fail`), with the error's code.
+// Commands whose next requests fail (`fail`), with the error's code.
 const failing = new Map<string, { code: string; times: number }>();
+function failNow(command: string, message: string): void {
+  const fault = failing.get(command);
+  if (fault === undefined || fault.times === 0) return;
+  fault.times -= 1;
+  throw new IpcFailure({
+    code: fault.code,
+    message,
+    hint: null,
+    pointer: null,
+  });
+}
 
 mockIPC(async (command, payload) => {
   const args = (payload ?? {}) as {
@@ -1744,6 +1901,7 @@ mockIPC(async (command, payload) => {
       const { request } = args;
       if (request === undefined) return null;
       await whileHeld(request.command);
+      failNow(request.command, "The request failed.");
       const answer = await host.invoke(request);
       // A slow answer to `settings_get`: what it holds can be old when it arrives.
       const slow: unknown = Reflect.get(window, "__SONARITHM_MOCK_SLOW_GET__");
@@ -1760,17 +1918,11 @@ mockIPC(async (command, payload) => {
     case "ipc_binary": {
       if (args.request === undefined) return null;
       await whileHeld(args.request.command);
-      const fault = failing.get(args.request.command);
-      if (fault !== undefined && fault.times > 0) {
-        fault.times -= 1;
-        throw new IpcFailure({
-          code: fault.code,
-          // What a system's message can hold, and the UI must never show (AGENTS rule 9).
-          message: "C:/private/readings.csv cannot be read.",
-          hint: null,
-          pointer: null,
-        });
-      }
+      failNow(
+        args.request.command,
+        // What a system's message can hold, and the UI must never show (AGENTS rule 9).
+        "C:/private/readings.csv cannot be read.",
+      );
       return host.binary(args.request);
     }
     case "ipc_subscribe": {
@@ -1868,9 +2020,13 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     held.get(command)?.open();
     held.delete(command);
   },
-  /** Makes the next `times` requests of `command` for rows fail with `code`. */
+  /** Makes the next `times` requests of `command` fail with `code`. */
   fail(command: string, times = 1, code = "SNR-DATA-001") {
     failing.set(command, { code, times });
+  },
+  /** Takes an output device away, as pulling its cable does. */
+  unplug(id: string) {
+    devices = devices.filter((device) => device.id !== id);
   },
   /** Closes all data behind the UI's back, so its next close is refused. */
   forgetData() {
@@ -1921,6 +2077,12 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   /** The commands the UI sent through `ipc_dispatch`, oldest first. */
   commands(): string[] {
     return host.requests.map((request) => request.command);
+  },
+  /** The table's searches, oldest first, as JSON. */
+  finds(): string[] {
+    return host.requests.flatMap((request) =>
+      request.command === "table_find" ? [JSON.stringify(request.args)] : [],
+    );
   },
   /** The questions of the explorer's `nav_query` requests, oldest first, as JSON. */
   navQueries(): string[] {

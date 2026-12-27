@@ -19,6 +19,7 @@ const PLAYING: TransportState = {
   loopRange: null,
   loaded: true,
   device: "Speakers",
+  output: "raw",
   live: false,
   liveBand: null,
   liveStream: null,

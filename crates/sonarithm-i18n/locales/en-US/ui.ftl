@@ -161,6 +161,35 @@ ui-table-unread-column = The column the rows are sorted by cannot be used.
 ui-go-to-row = Go to row
 ui-go-to-row-number = Row number
 ui-go-to-row-action = Go
+# "Find in the table" (Ctrl+F or Cmd+F, then F3 and Shift+F3; keyboard §5.18).
+ui-find-title = Find in the table
+ui-find-text = Find
+ui-find-hint = Text matches part of a cell. A number matches the whole value. Row numbers and provenance are not searched.
+ui-find-in = Look in
+ui-find-all-fields = All fields
+ui-find-action = Find
+ui-find-searching = Searching…
+ui-find-empty = Type what to find first.
+# $limit is a number of characters.
+ui-find-too-long = This text is too long. Search for at most { $limit } characters.
+# $where is whether one field was searched or all of them, $field the heading of that one, and
+# $text what was typed.
+ui-find-none =
+    { $where ->
+        [field] No cell in { $field } matches { $text }.
+       *[all] No cell matches { $text }.
+    }
+# Said once the found cell has the focus and has been read. $index is which match it is, in the
+# order of the table, and $total how many there are. $wrapped is whether the search went past
+# an end of the table, and which way it went.
+ui-find-match =
+    { $wrapped ->
+        [forward] Match { $index } of { $total }, from the top again.
+        [backward] Match { $index } of { $total }, from the end again.
+       *[no] Match { $index } of { $total }.
+    }
+ui-find-only = This is the only match.
+ui-find-failed = The table could not be searched.
 
 ## The cursor (B04-T06, B03-T09; 08 §1). Level words name the breadcrumb's levels; $name is
 ## a data name, shown as it is, and empty for a group (axes, insights, filters). A level
@@ -294,11 +323,10 @@ ui-explorer-number-needed = Type a number first.
 # without data, and `not-started` anywhere before the app is ready or when it cannot start.
 ui-find-refused =
     { $place ->
-        [table] Find does not work in the Table tab yet. To go to a row by its number, use "Go to row…" in the command palette.
         [points] Find does not work in the Points tab yet.
         [no-rows] There are no rows to search.
         [not-started] There is nothing to search: SONARITHM has not started.
-       *[elsewhere] There is nothing to search here. Find works in the Plot and Spec tabs.
+       *[elsewhere] There is nothing to search here. Find works in the Plot, Table and Spec tabs.
     }
 # The query menu (Q; keyboard §7): answers are announced and never move the cursor.
 ui-explorer-query = Ask
@@ -359,6 +387,10 @@ ui-preferences = Preferences
 ui-audio = Audio
 ui-output-device = Output device
 ui-system-default-device = System default
+# The output chosen was refused (F-304). $name is the one chosen, $device the one that stays.
+ui-output-device-gone = { $name } is no longer available.
+ui-output-device-gone-kept = { $name } is no longer available. The output device is still { $device }.
+ui-output-device-failed = SONARITHM could not switch the output to { $name }.
 ui-sonification-volume = Sonification volume
 ui-volume-note = Sets the level of SONARITHM's sound only; the system volume does not change.
 # ADR-0016, B04-T04: a latency measured for the selected device, used for the playhead.
@@ -428,6 +460,8 @@ ui-function-to = To x
 ui-function-domain-hint = The x range the function is sampled over.
 ui-function-samples = Samples
 ui-function-open = Open the function
+# Said once, and shown in the dialog, when opening the function takes longer than a second.
+ui-function-computing = Computing the function…
 ui-function-section = Function
 ui-function-points = Critical points
 ui-function-points-none = No critical points in this range.
@@ -452,6 +486,9 @@ ui-audify-audible-none = None
 ui-audify-summary = k { $k }: { $seconds } s, { $low } to { $high } Hz, audible { $audibleLow } to { $audibleHigh } Hz
 # The same when none of the band is audible.
 ui-audify-summary-inaudible = k { $k }: { $seconds } s, { $low } to { $high } Hz, none of it audible
+# Beside the duration, when it is shorter than 0.2 s; the second is the summary with it.
+ui-audify-short = Very short: it may be heard as a click.
+ui-audify-summary-short = { ui-audify-summary }. { ui-audify-short }
 ui-audify-partly = Part of the band is outside 20 Hz to 20 kHz, so not all of it will be heard.
 ui-audify-will-not-compile = Will not compile: the whole band is outside 20 Hz to 20 kHz. Choose another speed-up.
 # $detail is the app core's message.
@@ -508,6 +545,9 @@ command-view-menu-bar = Go to the menu bar
 command-view-context-menu = Context menu
 command-view-toggle-region = Collapse or expand this region
 command-table-go-to-row = Go to row…
+command-table-find = Find in the table…
+command-table-find-next = Find the next match
+command-table-find-previous = Find the previous match
 # The chart explorer (B03-T09; keyboard-and-navigation §4.2, §5.4, §5.5).
 command-nav-next = Next at this level
 command-nav-previous = Previous at this level

@@ -9,7 +9,9 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { inView } from "./in-view.ts";
 import { startListening, stopListening } from "./live.ts";
+import { seeSystem } from "./platform.ts";
 
 async function primary(page: Page): Promise<"Meta" | "Control"> {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
@@ -285,7 +287,7 @@ const release = (page: Page, command: string) =>
 const points = (page: Page) =>
   page.getByRole("grid", { name: "Points of Readings" });
 const header = (page: Page, id: string) =>
-  points(page).getByRole("rowheader", { name: id });
+  points(page).getByRole("rowheader", { name: id, exact: true });
 const form = (page: Page) =>
   page.getByRole("region", { name: "Selected point" });
 
@@ -687,28 +689,50 @@ test("c02_t11_f246_play_right_after_a_correction_has_the_new_value_and_keeps_pla
   await expect(polite(page)).toHaveText("Series 1#3: 50, edited");
 });
 
-test("c02_t11_f246_stop_all_audio_wins_over_a_play_that_waits_for_the_compile", async ({
-  page,
-}) => {
-  await openWithSpec(page);
-  await correct(page, "Series 1#3", "50");
-  await page.evaluate(() => {
-    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).hold("compile");
+// Corrections compile by themselves after a rest, so Play finds the compile either still to
+// come or already under way. It is held back before the correction: a slow browser could take
+// longer than the rest to get there, and find it done.
+for (const [when, waiting] of [
+  ["still_rests", 0],
+  ["has_started", 1],
+] as const) {
+  test(`c02_t11_f246_stop_all_audio_wins_over_a_play_that_waits_for_the_compile_that_${when}`, async ({
+    page,
+  }) => {
+    await openWithSpec(page);
+    await page.evaluate(() => {
+      (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).hold("compile");
+    });
+    await correct(page, "Series 1#3", "50");
+    const started = () =>
+      page.evaluate(() =>
+        (
+          Reflect.get(window, "__SONARITHM_MOCK__") as {
+            waiting(command: string): number;
+          }
+        ).waiting("compile"),
+      );
+    if (waiting > 0) await expect.poll(started).toBe(waiting);
+    await page
+      .getByRole("button", { name: "Play", exact: true })
+      .press("Enter");
+    // Play now waits for the held compile.
+    await expect.poll(started).toBe(1);
+    await page.waitForTimeout(200);
+    expect(await commands(page)).not.toContain("transport_play");
+    await run(page, "Stop all audio");
+    await expect.poll(() => commands(page)).toContain("stop_all");
+    await page.evaluate(() => {
+      (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).release(
+        "compile",
+      );
+    });
+    await expect.poll(() => compiles(page)).toBe(1);
+    await page.waitForTimeout(300);
+    expect(await commands(page)).not.toContain("transport_play");
+    expect(await status(page)).not.toBe("playing");
   });
-  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
-  // Play now waits for the held compile.
-  await page.waitForTimeout(200);
-  expect(await commands(page)).not.toContain("transport_play");
-  await run(page, "Stop all audio");
-  await expect.poll(() => commands(page)).toContain("stop_all");
-  await page.evaluate(() => {
-    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).release("compile");
-  });
-  await expect.poll(() => compiles(page)).toBe(1);
-  await page.waitForTimeout(300);
-  expect(await commands(page)).not.toContain("transport_play");
-  expect(await status(page)).not.toBe("playing");
-});
+}
 
 test("c02_t11_f246_a_burst_of_undos_compiles_once", async ({ page }) => {
   await openWithSpec(page);
@@ -1060,3 +1084,181 @@ test("b06_relinking_a_file_never_ends_live_sound", async ({ page }) => {
     .press("Enter");
   await expectWaitsForLive(page, said, before);
 });
+
+for (const system of ["windows", "mac"] as const) {
+  test(`f_295_the_first_and_the_last_cell_of_the_points_${system}`, async ({
+    page,
+  }) => {
+    await seeSystem(page, system);
+    await page.reload();
+    await expect(
+      page.getByRole("application", { name: /^Chart explorer/ }),
+    ).toBeVisible();
+    await run(page, "Points");
+    const table = page.getByRole("grid", { name: "Points of Readings" });
+    const key = system === "mac" ? "Meta" : "Control";
+    const cells = table.getByRole("row").last().locator("[aria-colindex]");
+    const header = table.getByRole("columnheader").nth(1);
+    const start = table.getByRole("rowheader").first();
+    for (const from of [start, header]) {
+      await from.focus();
+      await page.keyboard.press(`${key}+End`);
+      await expect(cells.last()).toBeFocused();
+    }
+    for (const from of [cells.last(), header]) {
+      await from.focus();
+      await page.keyboard.press(`${key}+Home`);
+      await expect(
+        table.getByRole("row").nth(1).locator("[aria-colindex]").first(),
+      ).toBeFocused();
+    }
+  });
+}
+
+for (const count of [6, 60]) {
+  test(`f_295_a_row_outside_a_low_window_takes_the_focus_${String(count)}`, async ({
+    page,
+  }) => {
+    // The table is above the window while the focus is in the forms below it, so its rows are
+    // not on the page: the smallest window, with the text at 200 %.
+    await page.addInitScript((rows) => {
+      Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows, chart: true });
+    }, count);
+    await page.setViewportSize({ width: 640, height: 480 });
+    await page.reload();
+    await page.addStyleTag({ content: ":root { font-size: 200%; }" });
+    await expect(
+      page.getByRole("application", { name: /^Chart explorer/ }),
+    ).toBeVisible();
+    await openPoints(page);
+    const below = page.getByRole("textbox", { name: "Export to" });
+    const away = async () => {
+      await below.focus();
+      await below.evaluate((field) => {
+        field.scrollIntoView({ block: "center" });
+      });
+      await expect(below).toBeInViewport();
+    };
+    const seen = async (id: string) => {
+      await expect(header(page, id)).toBeFocused();
+      await expect.poll(() => inView(page), id).toBe(true);
+    };
+    await away();
+    await run(page, "Points");
+    await seen("Series 1#0");
+    await away();
+    await run(page, "Next point of lowest confidence");
+    await seen("Series 1#2");
+    // The last row, then back to the first with the grid scrolled to its end.
+    const last = `Series 1#${String(count - 1)}`;
+    await page.evaluate((row) => {
+      (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).moveCursor(
+        row,
+        "plot",
+      );
+    }, count - 1);
+    // Its row may not be on the page yet; the form names the point.
+    await expect(form(page)).toContainText(`${last}: `);
+    await away();
+    await run(page, "Points");
+    await seen(last);
+    // After a delete, the row before it has the focus.
+    await press(page, "Delete point");
+    await seen(`Series 1#${String(count - 2)}`);
+    await expectChosen(page, `Series 1#${String(count - 2)}`);
+  });
+}
+
+for (const mouse of ["rests", "moves"] as const) {
+  // WebKit makes a mouse move itself when the rows change under a resting mouse; React Aria
+  // then no longer counts the keyboard as in use (F-295).
+  const start = async (page: Page) => {
+    await page.addInitScript((moves) => {
+      Reflect.set(window, "__SONARITHM_MOCK_DATASET__", {
+        rows: 60,
+        chart: true,
+      });
+      if (!moves) return;
+      const move = () => {
+        if (Reflect.get(window, "__MOUSE_MOVES__") !== true) return;
+        document.body.dispatchEvent(
+          new PointerEvent("pointermove", {
+            bubbles: true,
+            pointerType: "mouse",
+          }),
+        );
+      };
+      for (const type of ["scroll", "focusin"]) {
+        window.addEventListener(type, move, { capture: true });
+      }
+      new MutationObserver(move).observe(document, {
+        subtree: true,
+        childList: true,
+      });
+    }, mouse === "moves");
+    await page.reload();
+    await expect(
+      page.getByRole("application", { name: /^Chart explorer/ }),
+    ).toBeVisible();
+    await openPoints(page);
+  };
+  /** From here on the mouse moves whenever something on the page does, if it moves. */
+  const moveNow = (page: Page) =>
+    page.evaluate(() => {
+      Reflect.set(window, "__MOUSE_MOVES__", true);
+    });
+  const toLastRow = async (page: Page, id: string) => {
+    await header(page, "Series 1#0").focus();
+    await page.keyboard.press(`${await primary(page)}+End`);
+    await page.keyboard.press("Home");
+    await expect(header(page, id)).toBeFocused();
+    await expect.poll(() => inView(page)).toBe(true);
+  };
+  const seen = async (page: Page, id: string) => {
+    await expect(header(page, id)).toBeFocused();
+    // React Aria's own scroll comes a frame later.
+    await page.waitForTimeout(400);
+    await expect.poll(() => inView(page)).toBe(true);
+    await expect(page.locator("[data-focus-visible]:focus")).toHaveCount(1);
+  };
+
+  test(`f_295_a_point_put_back_above_the_focused_row_leaves_it_in_view_mouse_${mouse}`, async ({
+    page,
+  }) => {
+    await start(page);
+    await header(page, "Series 1#1").focus();
+    await press(page, "Delete point");
+    await expect(header(page, "Series 1#2")).toBeFocused();
+    await toLastRow(page, "Series 1#59");
+    await moveNow(page);
+    await undoElsewhere(page);
+    await expect(points(page)).toHaveAttribute("aria-rowcount", "61");
+    await seen(page, "Series 1#59");
+  });
+
+  test(`f_295_the_neighbour_of_a_focused_point_that_goes_is_seen_mouse_${mouse}`, async ({
+    page,
+  }) => {
+    await start(page);
+    const form = page.getByRole("region", { name: "Add a point" });
+    await form.getByRole("textbox", { name: "x", exact: true }).fill("60");
+    await form.getByRole("textbox", { name: "Value" }).fill("5");
+    await press(page, "Add point");
+    await expect(points(page)).toHaveAttribute("aria-rowcount", "62");
+    await toLastRow(page, "+e1");
+    await moveNow(page);
+    await undoElsewhere(page);
+    await expect(points(page)).toHaveAttribute("aria-rowcount", "61");
+    await seen(page, "Series 1#59");
+  });
+
+  test(`f_295_the_row_after_a_delete_shows_its_focus_mouse_${mouse}`, async ({
+    page,
+  }) => {
+    await start(page);
+    await toLastRow(page, "Series 1#59");
+    await moveNow(page);
+    await press(page, "Delete point");
+    await seen(page, "Series 1#58");
+  });
+}

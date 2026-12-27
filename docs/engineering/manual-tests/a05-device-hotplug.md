@@ -4,7 +4,7 @@
 
 ## What it checks
 
-When the output device disappears or the system default changes, playback continues on the new default device at the same transport position, and it is paused until you resume it (HS-05). The program reports "Audio device changed to …", which is the text the app will announce.
+The program plays as the app does: on Windows in RAW mode, else in normal mode or through cpal ([ADR-0016](../../decisions/0016-windows-low-latency-backend.md)), and it names the mode. When the output device disappears or the system default changes, playback continues on the new default device at the same transport position, and it is paused until you resume it (HS-05). The program reports "Audio device changed to …", which is the text the app will announce.
 
 ## You need
 

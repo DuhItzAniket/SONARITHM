@@ -72,7 +72,7 @@ Rules:
 1. The F6 order is the same in every layout and theme. Shift+F6 reverses it. F6 lands on the last focused element in the region, or on its first control the first time ([keymap §3](keyboard-and-navigation.md)).
 2. Regions never overlap content at the wide breakpoint. Splitters follow the APG window-splitter pattern (focusable, arrow keys resize, Enter collapses) and have a keyboard alternative to dragging (A11Y-26).
 3. Collapsing a region keeps it in the F6 cycle as a single labelled "Expand" control.
-4. Popovers, menus and dialogs are the only layers above the regions. They are anchored, never free-floating, and return focus on close.
+4. Popovers, menus and dialogs are the only layers above the regions. They are anchored, never free-floating, and return focus on close. The frame is a stacking context of its own (`isolation: isolate`), so a `z-index` in a region never lies over them ([F-305](../research-paper/findings-log.md)).
 
 ### 4.2 Main workspace at 1440×900
 
@@ -118,13 +118,17 @@ Notes on the wireframe:
 
 ### 4.3 Narrow-window variant
 
-Three breakpoints, measured in CSS pixels after UI zoom (proposal):
+Three breakpoints, measured in CSS pixels after UI zoom, for text at 100 % (proposal):
 
 | Breakpoint | Width | Behaviour |
 |---|---|---|
 | Wide | ≥ 1280 px | All five regions visible (§4.2). |
 | Medium | 960–1279 px | Project and Inspector collapse to labelled rails; expanding one overlays the Workspace edge as an anchored side sheet, still a landmark, still in the F6 cycle. |
 | Narrow | < 960 px | One of Project, Workspace or Inspector is visible at a time, chosen with a region switcher (tabs). The top bar wraps to two rows. The status panel collapses to its last announcement. This is the layout at 200–400 % zoom on common displays. |
+
+**The breakpoints grow with the text** (A11Y-25, [F-248](../research-paper/findings-log.md)): at 150 % text they are 1440 and 1920 px, at 200 % 1920 and 2560 px. So do the widths of the Project and Inspector regions and their limits (§4.1), which hold fields that grow with the text. Smaller text moves neither breakpoint. When a change of the window or the text changes the layout, the focus stays in its region: Narrow shows that region, and Medium puts the focus on the "Expand" control of its rail. A focus that the app placed at the start, and nobody has moved, does not choose the region: Narrow shows the workspace then, and the focus goes there.
+
+At every breakpoint, toolbars, rows of tabs and groups of toggle buttons that do not fit in one line go on in the next; none scrolls sideways (WCAG 1.4.10). The frame is as high as the window and only its regions scroll. In a window too low for the bars and a usable middle part, such as 640 × 480 px with text at 200 %, the middle part keeps 8rem and the page scrolls down (A11Y-25, [F-248](../research-paper/findings-log.md)).
 
 At every breakpoint the F6 order from §4.1 is unchanged. In Narrow, moving to a region with F6 makes that region the visible one, so keyboard and screen-reader users do not need to learn a second model.
 

@@ -107,6 +107,30 @@ fn an_offset_moves_every_event_and_the_end() {
     }
 }
 
+/// F-321: a note that ends exactly with the Score still does after the move, though the sums
+/// round differently. Otherwise the player refused the live window, and the sound stood still.
+#[test]
+fn f_321_an_offset_score_ends_with_its_last_note() {
+    let mut refused = 0;
+    for step in 1..=2_000 {
+        for dur in [0.1, 0.15, 0.2, 0.3] {
+            let mut score = fixture();
+            let duration = score.header.duration.0;
+            let ScoreEvent::Note(note) = first_event_mut(&mut score) else {
+                unreachable!("the fixture starts with a note")
+            };
+            note.t = Seconds(duration - dur);
+            note.dur = Seconds(dur);
+            score.header.duration = Seconds(note.t.0 + dur);
+            score.tracks[0].events.truncate(1);
+            assert_eq!(score.check(), Ok(()));
+            score.offset(Seconds(0.2 * f64::from(step)));
+            refused += u32::from(score.check().is_err());
+        }
+    }
+    assert_eq!(refused, 0, "of 8,000 moved Scores");
+}
+
 #[test]
 fn canonical_hash_is_identical_on_every_platform() {
     let score = fixture();

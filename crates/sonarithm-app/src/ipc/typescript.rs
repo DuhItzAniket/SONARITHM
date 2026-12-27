@@ -124,6 +124,7 @@ pub fn typescript() -> String {
     declare::<PlaybackStatus>(&mut out, &cfg);
     declare::<LoopSpan>(&mut out, &cfg);
     declare::<crate::ipc::LiveBand>(&mut out, &cfg);
+    declare::<crate::ipc::OutputMode>(&mut out, &cfg);
     declare::<TransportState>(&mut out, &cfg);
     declare::<ClockAnchor>(&mut out, &cfg);
     declare::<crate::ipc::CursorState>(&mut out, &cfg);
@@ -177,6 +178,9 @@ pub fn typescript() -> String {
     declare::<ViewRange>(&mut out, &cfg);
     declare::<ViewMethod>(&mut out, &cfg);
     declare::<TableSort>(&mut out, &cfg);
+    declare::<crate::ipc::TableQuery>(&mut out, &cfg);
+    declare::<crate::ipc::TableCell>(&mut out, &cfg);
+    declare::<crate::ipc::FoundCell>(&mut out, &cfg);
     declare::<Settings>(&mut out, &cfg);
     declare::<AudioSettings>(&mut out, &cfg);
     declare::<Theme>(&mut out, &cfg);

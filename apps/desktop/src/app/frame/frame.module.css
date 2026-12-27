@@ -4,12 +4,28 @@
 /* Fixed regions separated by hairlines (design-language §4, §8). Only Medium's expanded
    side rails overlay the workspace, as anchored sheets with the overlay shadow. */
 
-/* The frame is the whole window: the page itself never scrolls. */
+/* The frame is the whole window, and its regions scroll. In a window too low for the bars and a
+   usable body, as with large text in a small one, the body keeps a least height, the frame
+   runs over the window's end, and the page scrolls down to it (A11Y-25, F-248). */
 :global(body) {
   margin: 0;
+  /* Behind the part of the frame that runs over the window. Not on `.body`: that would cover
+     the lower side of a focus ring in the top bar. */
+  background: var(--surface-0);
+}
+
+/* A control that takes the focus is scrolled clear of the edge, with its ring and, where only
+   a hidden input has the focus, with the rest of its row (A11Y-05). */
+:global(html),
+.sideContent,
+.workspace {
+  scroll-padding-block: var(--space-4);
 }
 
 .frame {
+  /* Whatever in it lies over something else does so within the frame: a dialog, a menu or a
+     list is beside it in the page, and so over all of it (design-language §4.1, F-305). */
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   block-size: 100vh;
@@ -22,6 +38,7 @@
 
 .top {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   gap: var(--space-3);
   align-items: center;
@@ -35,7 +52,7 @@
   position: relative;
   display: flex;
   flex: 1;
-  min-block-size: 0;
+  min-block-size: 8rem;
 }
 
 .side {
@@ -57,6 +74,15 @@
 .side[data-collapsed] {
   align-items: flex-start;
   padding: var(--space-1);
+}
+
+/* Each scrolling part holds what is positioned inside it. A switch's or radio button's hidden
+   input would otherwise be placed against the body, make the page longer, and scroll the page
+   instead of its region when it takes the focus (F-248). */
+.sideContent,
+.workspace,
+.status {
+  position: relative;
 }
 
 .sideContent {
@@ -101,9 +127,12 @@
   background: var(--surface-1);
 }
 
-/* Regions take focus when F6 lands on them with nothing to focus inside. */
+/* Regions take focus when F6 lands on them with nothing to focus inside. The part of a side
+   region that scrolls is a Tab stop of its own while it does: always in Firefox, and in
+   Chromium when nothing in it takes the focus. */
 .top:focus-visible,
 .side:focus-visible,
+.sideContent:focus-visible,
 .workspace:focus-visible,
 .status:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus);
@@ -137,6 +166,14 @@
 .frame[data-layout="narrow"] .side {
   flex: 1;
   border: none;
+}
+
+/* As high as the root font size, to see it change. */
+.textSize {
+  position: absolute;
+  inline-size: 0;
+  block-size: 1rem;
+  visibility: hidden;
 }
 
 .visuallyHidden {

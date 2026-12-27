@@ -1,13 +1,53 @@
 /* SPDX-FileCopyrightText: 2026 SONARITHM contributors */
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
 
+/* React Aria draws the header, which stays in view, over the rows with a z-index of its own.
+   That is a matter within the table: it is not over what lies over the table (F-305). */
 .scroller {
-  block-size: 18rem;
-  overflow: auto;
+  isolation: isolate;
   border: var(--border-width) solid var(--border);
 }
 
+/* As high as a row, for the layout, which wants pixels. */
+.measure {
+  position: absolute;
+  inline-size: 0;
+  block-size: var(--row-compact);
+  visibility: hidden;
+}
+
+/* Every heading in one line, for the width of the columns: with room for the arrow of the
+   sorted one, and at most 16rem, so that one long name does not widen a whole table. It takes
+   no room itself. */
+.headings {
+  position: absolute;
+  inline-size: 0;
+  block-size: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.headings > div {
+  display: grid;
+  justify-items: start;
+  inline-size: max-content;
+  font-size: var(--type-12-size);
+  line-height: var(--type-12-line);
+}
+
+.headings [data-heading] {
+  max-inline-size: 16rem;
+}
+
+.headings [data-heading]::before {
+  content: attr(data-heading) " \2191";
+  white-space: nowrap;
+}
+
+/* The grid itself scrolls: React Aria measures what is in view by it, sideways too. */
 .table {
+  block-size: 18rem;
+  overflow: auto;
   inline-size: 100%;
   outline: none;
   color: var(--text-1);
@@ -39,6 +79,13 @@
   border-block-end: var(--border-width) solid var(--border-strong);
   color: var(--text-2);
   font-weight: var(--weight-medium);
+}
+
+/* The header stays in view over the rows, so a focused row is scrolled to below it. Not
+   room in the grid itself, which would scroll the rows for a focused header too. */
+.row,
+.cell {
+  scroll-margin-block-start: var(--row-compact);
 }
 
 .sort {

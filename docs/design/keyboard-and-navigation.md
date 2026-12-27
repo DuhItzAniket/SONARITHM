@@ -17,7 +17,7 @@
 | KB-06 | One modifier at most for frequent chart commands. No command depends on timing (no double-press, no long-press). | Motor access; WCAG 2.2.1 |
 | KB-07 | Platform conventions apply: **Primary** = Ctrl on Windows and Linux, Cmd on macOS; **Jump** = Ctrl on Windows and Linux, Option on macOS (the platforms' word-jump modifiers). On macOS, Ctrl+arrows belong to Mission Control and Spaces, so Jump uses Option there. | Section 12 |
 | KB-08 | Letters bind by character (an X is X on any layout). Punctuation and digits bind by physical key and display the localised label. Essential commands have a non-punctuation alternative. | Section 13 |
-| KB-09 | Every shortcut is discoverable: menus and tooltips show the current binding, Shift+F1 lists all bindings for the focused scope, and help (F1, or H in the explorer) explains them. | A11Y-30; WCAG 3.2.6 |
+| KB-09 | Every shortcut is discoverable: menus and tooltips show the current binding, Shift+F1 lists all bindings for the focused scope, each key once with the command it runs there, and help (F1, or H in the explorer) explains them. | A11Y-30; WCAG 3.2.6 |
 
 ## 2. Scopes and focus
 
@@ -226,11 +226,12 @@ The Table tab is a React Aria `Table` following the APG grid pattern (A11Y-03).
 |---|---|
 | Arrows | Move between cells; row and column headers are announced |
 | Home / End | First / last cell in the row |
-| Primary+Home / Primary+End | First / last cell of the whole table, loading that window. The last one pressed wins, also while a window is still loading. The arrows, Page Up, Page Down, Home and End pressed while it loads start from the cell it goes to, and only the cell they end on is read. Leaving the table meanwhile keeps the focus where you went, and nothing is said |
+| Primary+Home / Primary+End | First / last cell of the whole table, loading that window; from a column header too. The last one pressed wins, also while a window is still loading. The arrows, Page Up, Page Down, Home and End pressed while it loads start from the cell it goes to, and only the cell they end on is read. Leaving the table meanwhile keeps the focus where you went, and nothing is said |
 | PageUp / PageDown | Previous / next page of rows; on the first or last loaded row, the previous or next window of rows (B04-T05) |
 | Space | Play or pause from the focused row |
 | Enter (on a column header) | Sort |
-| Primary+F | Search the table (planned; says so until then, §5.18) |
+| Primary+F | Find in the table (§5.18) |
+| F3 / Shift+F3 (macOS also Primary+G / Shift+Primary+G) | Next / previous match (`table.findNext`, `table.findPrevious`) [CHECK] |
 | Go to row… (command palette) | Load the window that holds a row number and focus that row, in the same column |
 
 The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). When rows cannot be read, the table, its order and the focus stay where they are: "Rows 1,001 to 2,000 could not be read. You are still on row 1,000.", with a plain reason where one is known. It is an error, so it is spoken with speech off too, once per press; pressing the key again tries again. A person on no row (a column header, another region) hears the first sentence only. When no rows can be shown at all, the tab says "The table could not be read." and has a Try again button, which keeps the focus until the rows are there; then the first cell has it. The app core's own message is never shown.
@@ -344,7 +345,7 @@ The **Points** tab of the Workspace, after Plot, Table and Spec, is there for a 
 The Tab order is:
 
 1. **The overlay** (raster charts only): the image with a mark per point. A hollow circle is an estimate, a square an edited point, a filled circle any other, and the cursor's point is ringed. The image is not focusable: its text alternative names the chart and the points marked, and a click chooses the nearest point (A11Y-26).
-2. **The points table:** a React Aria `Table` (APG grid), with the keys of §5.6.
+2. **The points table:** a React Aria `Table` (APG grid), with the keys of §5.6 but those of Find and "Go to row…" (§5.18).
    - **Columns:** point (`Series 1#3`, the row header), series, x, value, provenance in the words speech uses, and lowest confidence.
    - **Sorting:** Enter on a header sorts; by provenance, the least certain points come first.
    - **The cursor:** the focused row is the shared cursor. Focusing it plays the point's cue, and the screen reader reads the row.
@@ -382,6 +383,8 @@ What follows an open:
 - **A project** replaces the session, so unsaved changes are asked about first (§5.14), over this dialog. Cancel there leaves the dialog open with its path.
 - **A chart:** its extraction summary ("36 points: 0 exact, 36 calibrated, 0 estimated, median confidence 0.99") is said once by the app core and kept in the announcement history (A11Y-24). The chart's chart-type spec is applied as one undoable step, so the explorer (§5.4) opens on the chart, and the Plot tab is selected. The focus stays where it was; "Go to the chart explorer" reaches it.
 - **A data file:** "temps.csv opened: 3 rows. To hear it, use "Choose what to hear" in the File menu." The spec is not changed. Data with nothing to hear says so instead (§5.15). A function made with "New function…" says the same after its summary.
+- **A function** says what was found first, then what it is: "3 zeros, 1 local maximum, 1 inflection point, 1 local minimum. f(x) = x^3 - 3*x from x = -3 to 3, 1000 samples." An expression of more than 60 characters is said up to one of its operators, never within a number or a name, and called shortened: "f(x), shortened, starts with sin(1000*x)*cos(x), from x = …". The whole one is in the dialog ("Reads as: …") and in the Inspector (INFER, ours; to be heard with HP-22).
+- **A function that takes long:** when Open has not finished after one second, "Computing the function…" is said once, politely, and stays in the dialog until it closes (INFER). It is said also when the dialog was closed meanwhile, because the function still opens; if it then fails, that is said too. A function that opens sooner says nothing of it.
 - **A chart image read after Cancel** (§5.11): the app core may already have said its summary; the dataset is closed again and "Read cancelled: rain.png was not opened." is said last.
 
 The table (§5.6) shows each value's provenance in its own column.
@@ -473,15 +476,27 @@ Primary+F (`edit.find`; also "Find in this region" in the palette) is never sile
 |---|---|
 | Chart explorer, or anywhere else in the Plot tab | "Find a value" (`nav.findValue`, §4.2). Afterwards the focus is where it was |
 | Spec editor, or anywhere else in the Spec tab | The editor's search panel (`spec.find`, §5.9) |
-| Table tab | "Find does not work in the Table tab yet.", and how to go to a row; without data, "There are no rows to search." Searching the table needs a command of the app core |
+| Table tab | "Find in the table", below; without data, "There are no rows to search." |
 | Points tab | "Find does not work in the Points tab yet." |
-| Top bar, Project, Inspector, Status | "There is nothing to search here. Find works in the Plot and Spec tabs." The filter of the project tree comes with the tree (§5.7) |
+| Top bar, Project, Inspector, Status | "There is nothing to search here. Find works in the Plot, Table and Spec tabs." The filter of the project tree comes with the tree (§5.7) |
 | Nowhere | What the shown tab does |
 | An open dialog, menu or list | Nothing. Only "Stop all audio" works there, and help in a dialog (§2) |
 
 A refusal keeps the focus, is polite, and is spoken with speech off too, since it answers a key (§5.5).
 
 **"Find a value"** searches the data the explorer's keys move through. When there is none (no spec, nothing compiled, a live stream), the reason is said at once instead of after a value has been typed. When another dataset is shown than the one that plays, the field's description names the one it searches: "This searches a.csv, the data that plays now." It starts with the value found last, selected: Enter alone goes on to its next point, and typing replaces it. Enter on an empty field says "Type a number first.", each time, and the focus stays in the field; the same holds for "Go to an x value" and "Value at x" with a number axis.
+
+**"Find in the table"** (`table.find`) searches the whole table, not only the rows loaded, in the order it is sorted in ([ADR-0017 "Finding a cell"](../decisions/0017-ipc-protocol-v1.md#finding-a-cell)). The dialog has **Find**, **Look in** (all fields, or one by its heading), Cancel and Find. It starts with the last search, its text selected, also after another tab or other data was shown; a field that the data does not have becomes all fields.
+
+- **What matches:** text and dates when the cell contains what was typed, ignoring case; numbers when the whole value is the number typed, as the locale writes it, with the six decimals the table shows; "yes", "no" and "no value" the cells that say so. Row numbers and provenance are not searched. The field's description gives the main rules.
+- **Where it starts:** after the focused cell. From a column heading it starts at the top; from elsewhere in the tab at the cursor's row if that is loaded, else at the top. It goes on from the other end.
+- **Found:** the dialog closes and the focus goes to the cell, which the screen reader reads. Then "Match 3 of 37." is said, politely, with "from the top again" or "from the end again" after going around. The range of rows is not said as well. The cell's row becomes the cursor, as with the arrows.
+- **Nothing found:** the dialog stays, the focus stays where it is, and an alert in it says "No cell in temperature (°C) matches 28.", again for each press. So do an empty field, a text over 256 characters and a table that could not be searched.
+- **Escape or Cancel** gives the focus back to where the dialog was opened from, and drops a search that is running.
+- **F3 and Shift+F3** go to the next and the previous match without the dialog, from where the focus is, or from where a move that is still loading goes. Before any search F3 opens the dialog. When nothing matches, or the focused cell is the only match, that is said and the focus stays; as the answers to a key they are spoken with speech off too.
+- **One search at a time:** a press while one is running does nothing; opening the dialog drops a search by F3. Sorting the table, or showing other data, drops it too, since its answer is a place in the old order. After a second the dialog says "Searching…" (INFER). An answer that comes after the person has left the table moves nothing.
+
+[CHECK] in B07: that the old cell is not read before the found one, since the closing dialog gives the focus back to it for a moment, and that no screen reader takes F3.
 
 ## 6. Where am I
 
@@ -586,6 +601,7 @@ The estimate wording is always the Provenance part, never a prefix on the value,
 1. **Once.** An alarm is spoken after its `E-ALARM` has sounded (600 ms; cue, then speech), or at once if it was first found when the playhead had passed it. The same alarm in a later window of the stream is not said again. One whose row has already left a short window is still said. Alarms from before playback started are not said.
 2. **A condition can stay on.** A condition is one detector on one series. Its first alarm is spoken. While it stays on, each alarm within 10 s of the one before, the next ones are written to the log with their full text and are not spoken; `E-ALARM` still sounds for each. After 10 s without one, the next is spoken again. An alarm that could not be spoken, because self-voicing failed, does not count: the next one is spoken.
 3. **Always.** Speech off, a hidden or paused stream and an excluded series change none of this. Several conditions that start together are each spoken; no other text replaces one.
+4. **Only clear outliers (2026-12-27, F-320, INFER, approved by the coordinator).** An outlier is an alarm from a robust z-score of 5. The `outliers` detector itself names values from 3.5: one in between is heard as the calm cue (`E-STREAM` on notes, `E-LANDMARK` on a glide or audified data) and is not said. In plain noise at 5 rows a second no false alarm came in two hours, where from 3.5 there would be about 50 an hour; a spike of 6 standard deviations is then an alarm within 3 s in about 75 % of cases instead of more than 95 %. An alarm can come late: a spike near the threshold may play the calm cue first and be said seconds later, when the window has moved on, and on a line that is still but for the spikes, a second spike less than three times as high as the first is found, and said, only when the first has left the window (known limits, ADR-0031).
 
 Both times are the stream values above, not validated. R repeats the last announcement, so after a position text it repeats the position, not the alarm.
 
@@ -663,6 +679,7 @@ Reserved for the C02 experiment: `E-ESTIMATE` (low-confidence region).
 | Jump+arrows (explorer) | Ctrl+arrows: paragraph navigation in browse mode only | Same | Scan mode only | Option+arrows: not VO keys | Browse mode only | Same as above |
 | Escape (explorer) | May leave focus mode [CHECK] | Usually passed in forms mode [CHECK] | — | Passed | — | Stop also on Ctrl+Period and toolbar |
 | F6, Shift+F6, F1, Shift+F1 | No default conflict known | No default conflict known (JAWS help is Insert+F1) | No default conflict known | No default conflict known; Fn may be needed | No default conflict known | — |
+| F3, Shift+F3 (table) | [CHECK] | [CHECK] | [CHECK] | [CHECK], also Cmd+G and Shift+Cmd+G | [CHECK] | "Find the next match" in the palette |
 | Ctrl+Shift+Space, Ctrl+Period, Ctrl+Shift+C/H/P | No default conflict known | No default conflict known [CHECK] | No default conflict known | Cmd variants [CHECK] | No default conflict known | Verified in B03 |
 
 "No default conflict known" means no conflict was found in the research or the AT's well-known defaults; it is not a test result. B07 runs the full matrix ([conformance plan](accessibility-conformance-plan.md)).
@@ -724,6 +741,7 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-11-01 | KB-04's "no Alt+arrows" scoped to Windows and Linux: Alt+arrows are webview history in WebView2 and WebKitGTK only (WKWebView uses Cmd), and on macOS Option+arrows are Jump (KB-07). The keymap lint follows. Option+arrows with VoiceOver added to the B07 [CHECK] items. No default binding changed. Approved by the coordinator (B03-T09). | Lane U |
 | 2026-12-26 | §5.5: speech off also covers the announcements the UI makes itself, as the text already said; which of them count as errors is stated (INFER, OD-30). B05-T09, asked for by the coordinator. | B05 UI session |
 | 2026-12-26 | §9.1: when a live stream's alarms are spoken, and what happens while a condition stays on (INFER). §15: the open question about a spoken reminder. Approved by the coordinator. | ECHOMETRIC lane |
+| 2026-12-27 | §9.1: an outlier is an alarm from a robust z-score of 5 (INFER, F-320). Approved by the coordinator. | ECHOMETRIC lane |
 | 2026-12-26 | §5.15 added: choosing what to hear, and what Play and the explorer say before there is a sound; §3 and §5.13 follow. Asked for by the coordinator (F-291). | Lane U session |
 | 2026-12-26 | §5.7 as built: the list of open data with Show and Close. §5.14: saves name the files they include or link to, and a plain Save asks before it copies a new one (F-300, F-301). Asked for by the coordinator. | B05 UI session |
 | 2026-12-26 | §6: dates are shown and typed as dates everywhere. §7: every question is answered at every level, and a refusal is spoken in terse mode (F-293). Asked for by the coordinator. | Lane U session |
@@ -733,3 +751,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-27 | §5.17 added: help for the focused element. §2: F1 also works in a dialog. The explorer's hint names F1. Approved by the coordinator. | Lane U session |
 | 2026-12-27 | §5.18 added: what Primary+F does in each region; §4.2's "Find a value" is refused before it asks when there is nothing to find. Approved by the coordinator. | Lane U session |
 | 2026-12-27 | §5.3: `transport.level`, without a default key. §9.2 item 4: its answer is said over the sound (INFER). Approved by the coordinator. | PLOTSONA lane |
+| 2026-12-27 | §5.18 and §5.6: "Find in the table", with F3 and Shift+F3 (macOS also Cmd+G and Shift+Cmd+G) as new default keys, [CHECK] with every screen reader. Approved by the coordinator. | Lane U session |

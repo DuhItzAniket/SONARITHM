@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 use rtrb::{Consumer, Producer, RingBuffer};
 use sonarithm_render::Processor;
 
-use crate::backend::{AudioBackend, AudioError, DeviceInfo, Stream, StreamConfig, StreamStatus};
+use crate::backend::{
+    AudioBackend, AudioError, DeviceInfo, OutputPath, Stream, StreamConfig, StreamStatus,
+};
 use crate::callback::Callback;
 
 /// The null device's identifier and name.
@@ -45,6 +47,9 @@ pub struct NullConfig {
     /// Once, before this block, the paced device stops for this long, as when the machine is
     /// busy: for tests of what is played after that. None by default.
     pub stall: Option<(u32, Duration)>,
+    /// Once, before this block, the device goes away, and the one that takes its place has this
+    /// sample rate: for tests of what plays on. None by default.
+    pub replaced: Option<(u32, u32)>,
 }
 
 impl NullConfig {
@@ -59,6 +64,7 @@ impl NullConfig {
             capture: 0,
             driver_delay: Duration::ZERO,
             stall: None,
+            replaced: None,
         }
     }
 
@@ -164,6 +170,9 @@ impl AudioBackend for NullBackend {
             return Err(AudioError::DeviceNotFound);
         }
         let device = self.config;
+        if let Some((_, next)) = self.config.replaced.take() {
+            self.config.sample_rate = next;
+        }
         if processor.sample_rate().get() != device.sample_rate {
             return Err(AudioError::SampleRate {
                 plan_rate: processor.sample_rate(),
@@ -190,6 +199,8 @@ impl AudioBackend for NullBackend {
             device: NULL_DEVICE.to_owned(),
             sample_rate: device.sample_rate,
             channels: device.channels,
+            device_id: Some(NULL_DEVICE.to_owned()),
+            output: OutputPath::Silent,
             _keep: Box::new(NullStream {
                 control,
                 thread: Some(thread),
@@ -224,6 +235,10 @@ fn run(
     let mut anchored_at = 0_u32;
     let mut blocks = 0_u32;
     while !control.stop.load(Ordering::Acquire) {
+        if device.replaced.is_some_and(|(block, _)| block == blocks) {
+            control.unplug();
+            break;
+        }
         // The device's clock: block n starts at n periods.
         let now = period * blocks;
         callback.fill(&mut buffer, channels, Some(now), Some(now + period));

@@ -8,6 +8,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { inView as seen } from "./in-view.ts";
+import { seeSystem } from "./platform.ts";
 
 const TOTAL = 1_000_000;
 
@@ -509,7 +511,10 @@ test("b04_t05_rows_that_cannot_be_read_are_said_once_per_press_with_speech_off_t
   await page.keyboard.press(`${key}+Shift+P`);
   await page.keyboard.type("speech on or off");
   await page.keyboard.press("Enter");
-  await expect.poll(said).toContain("Speech off");
+  // On a slow machine it comes with the palette's count, in one text (08 §4).
+  await expect
+    .poll(async () => (await said()).join(" "))
+    .toContain("Speech off");
   await grid(page).getByRole("rowheader").first().focus();
 
   await failPages(page, 2);
@@ -658,6 +663,295 @@ test("b04_t05_another_dataset_that_cannot_be_read_never_shows_the_last_ones_rows
   const next = page.getByRole("grid", { name: "Rows of temps.csv" });
   await expect(next).toBeVisible();
   await expect(next.locator('[aria-sort="ascending"]')).toHaveCount(0);
+});
+
+/** Where the focused cell is, and whether all of it is between the header and the edge. */
+const inView = (page: Page) =>
+  page.evaluate(() => {
+    const cell = document.activeElement;
+    const grid = cell?.closest('[role="grid"]');
+    const header = grid?.querySelector('[role="columnheader"]');
+    if (!cell || !grid || !header) return null;
+    const at = cell.getBoundingClientRect();
+    return (
+      at.top >= header.getBoundingClientRect().bottom - 1 &&
+      at.bottom <= grid.getBoundingClientRect().bottom + 1
+    );
+  });
+
+for (const [system, rows] of [
+  ["windows", 600],
+  ["windows", 3000],
+  ["mac", 600],
+] as const) {
+  test(`f_295_keys_that_the_browser_scrolls_with_keep_the_cell_in_view_${system}_${String(rows)}`, async ({
+    page,
+  }) => {
+    await seeSystem(page, system);
+    await page.addInitScript((count) => {
+      Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: count });
+    }, rows);
+    await page.reload();
+    await page.getByRole("tab", { name: "Table" }).click();
+    await grid(page).getByRole("rowheader").first().focus();
+    const key = system === "mac" ? "Meta" : "Control";
+    const last = rows.toLocaleString("en-US");
+    const steps: [string, string, string][] = [
+      ["PageDown", "12", "1"],
+      ["PageDown", "23", "1"],
+      // Up to a row that the header, which stays in view, would cover.
+      ["PageUp", "12", "1"],
+      // Row 1 is out of view, and not on the page, when the key goes to it.
+      ["PageUp", "1", "1"],
+      ["PageDown", "12", "1"],
+      ["End", "12", "4"],
+      ["Home", "12", "1"],
+      [`${key}+End`, last, "4"],
+      [`${key}+Home`, "1", "1"],
+    ];
+    for (const [press, row, column] of steps) {
+      await page.keyboard.press(press);
+      await expect
+        .poll(() => focusedCell(page), press)
+        .toEqual({ row, column });
+      // The browser's own scroll is a slow one, and comes after the focus.
+      await page.waitForTimeout(400);
+      await expect.poll(() => inView(page), press).toBe(true);
+    }
+    // Within the rows already shown, only the cell is read.
+    if (rows > 1000) return;
+    expect(await rangesSaid(page)).toEqual([]);
+    // And no rows are read for it, so it cannot fail.
+    await failPages(page);
+    await page.keyboard.press(`${key}+End`);
+    await expect
+      .poll(() => focusedCell(page))
+      .toEqual({ row: last, column: "4" });
+    await expect(panel(page)).not.toContainText("could not be read");
+  });
+}
+
+for (const rows of [600, 3000]) {
+  test(`f_295_ctrl_end_after_a_click_is_seen_with_its_focus_ring_${String(rows)}`, async ({
+    page,
+  }) => {
+    await seeSystem(page, "windows");
+    await page.addInitScript((count) => {
+      Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: count });
+    }, rows);
+    await page.reload();
+    await page.getByRole("tab", { name: "Table" }).click();
+    await grid(page).getByRole("gridcell").first().click();
+    await expect.poll(async () => (await focusedCell(page)).row).toBe("1");
+    await page.keyboard.press("Control+End");
+    await expect
+      .poll(async () => (await focusedCell(page)).row)
+      .toBe(rows.toLocaleString("en-US"));
+    await expect.poll(() => inView(page)).toBe(true);
+    await expect(page.locator("[data-focus-visible]:focus")).toHaveCount(1);
+  });
+}
+
+for (const when of ["before", "after"] as const) {
+  test(`f_295_ctrl_end_stays_in_view_if_the_mouse_moves_just_${when}_the_focus`, async ({
+    page,
+  }) => {
+    await seeSystem(page, "windows");
+    // WebKit makes such a move itself when the rows change under a resting mouse.
+    await page.addInitScript((moment) => {
+      Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: 3000 });
+      let moved = false;
+      // The table scrolls to the new rows, and a frame later a cell of them has the focus.
+      window.addEventListener(
+        moment === "before" ? "scroll" : "focusin",
+        (event) => {
+          const at = event.target instanceof Element ? event.target : null;
+          const now =
+            moment === "before"
+              ? at?.getAttribute("role") === "grid"
+              : at?.closest('[aria-rowindex="1001"]') != null;
+          if (!now || moved) return;
+          moved = true;
+          document.body.dispatchEvent(
+            new PointerEvent("pointermove", {
+              bubbles: true,
+              pointerType: "mouse",
+            }),
+          );
+        },
+        { capture: true },
+      );
+    }, when);
+    await page.reload();
+    await page.getByRole("tab", { name: "Table" }).click();
+    await grid(page).getByRole("gridcell").first().click();
+    await expect.poll(async () => (await focusedCell(page)).row).toBe("1");
+    await page.keyboard.press("Control+End");
+    await expect.poll(async () => (await focusedCell(page)).row).toBe("3,000");
+    await page.waitForTimeout(400);
+    await expect.poll(() => inView(page)).toBe(true);
+    await expect(page.locator("[data-focus-visible]:focus")).toHaveCount(1);
+  });
+}
+
+for (const [system, rows] of [
+  ["windows", 600],
+  ["mac", 600],
+  ["windows", 3000],
+  ["mac", 3000],
+] as const) {
+  test(`f_295_the_whole_table_keys_work_from_a_header_${system}_${String(rows)}`, async ({
+    page,
+  }) => {
+    await seeSystem(page, system);
+    await page.addInitScript((count) => {
+      Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: count });
+    }, rows);
+    await page.reload();
+    await page.getByRole("tab", { name: "Table" }).click();
+    const key = system === "mac" ? "Meta" : "Control";
+    const header = grid(page).getByRole("columnheader").nth(1);
+    await expect(header).toBeVisible();
+    for (const [press, row, column] of [
+      ["End", rows.toLocaleString("en-US"), "4"],
+      ["Home", "1", "1"],
+    ] as const) {
+      await header.focus();
+      await page.keyboard.press(`${key}+${press}`);
+      await expect
+        .poll(() => focusedCell(page), press)
+        .toEqual({ row, column });
+      await expect.poll(() => inView(page), press).toBe(true);
+    }
+  });
+}
+
+test("f_295_cmd_home_works_in_a_wide_table_scrolled_sideways", async ({
+  page,
+}) => {
+  await seeSystem(page, "mac");
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_DATASET__", {
+      rows: 600,
+      wide: true,
+    });
+  });
+  await page.reload();
+  await page.getByRole("tab", { name: "Table" }).click();
+  await grid(page).getByRole("rowheader").first().focus();
+  await page.keyboard.press("Meta+End");
+  await expect
+    .poll(() => focusedCell(page))
+    .toEqual({ row: "600", column: "42" });
+  // Other rows, with the first headers out of view.
+  await grid(page).getByRole("columnheader", { name: "sensor 38" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toHaveText(/^Sorted by/);
+  await page.keyboard.press("Meta+End");
+  await expect.poll(async () => (await focusedCell(page)).column).toBe("42");
+  await page.keyboard.press("Meta+Home");
+  await expect.poll(() => focusedCell(page)).toEqual({ row: "1", column: "1" });
+  await expect.poll(() => inView(page)).toBe(true);
+});
+
+for (const [width, height, size] of [
+  [1280, 300, "100%"],
+  [640, 260, "100%"],
+  [1280, 420, "200%"],
+] as const) {
+  test(`f_295_a_jump_to_other_rows_is_seen_in_a_window_lower_than_the_table_${String(height)}`, async ({
+    page,
+  }) => {
+    await seeSystem(page, "windows");
+    await page.setViewportSize({ width, height });
+    await page.reload();
+    await page.addStyleTag({ content: `:root { font-size: ${size}; }` });
+    await page.getByRole("tab", { name: "Table" }).click();
+    await grid(page).getByRole("rowheader").first().focus();
+    // Each goes to another window of rows, whose place in the grid is out of view.
+    for (const [press, row] of [
+      ["Control+End", "1,000,000"],
+      ["Control+Home", "1"],
+      ["Control+End", "1,000,000"],
+    ] as const) {
+      await page.keyboard.press(press);
+      await expect
+        .poll(async () => (await focusedCell(page)).row, press)
+        .toBe(row);
+      await expect.poll(() => seen(page), press).toBe(true);
+    }
+    await page.keyboard.press("Control+Shift+P");
+    await page.keyboard.type("Go to row");
+    await page.keyboard.press("Enter");
+    await page
+      .getByRole("dialog", { name: "Go to row" })
+      .getByRole("textbox", { name: "Row number" })
+      .fill("1996");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await focusedCell(page)).row).toBe("1,996");
+    await expect.poll(() => seen(page)).toBe(true);
+  });
+}
+
+test("wcag_1_4_4_the_rows_of_the_table_grow_with_the_text", async ({
+  page,
+}) => {
+  /** The heights of the header's cell, of a cell, and from one row to the next. */
+  const heights = () =>
+    grid(page).evaluate((element) => {
+      const box = (selector: string, at = 0) =>
+        element.querySelectorAll(selector)[at]?.getBoundingClientRect();
+      const [first, second] = [
+        box('[role="rowheader"]'),
+        box('[role="rowheader"]', 1),
+      ];
+      const heading = box('[role="columnheader"]');
+      return {
+        heading: heading?.height,
+        cell: first?.height,
+        fromHeading: (first?.top ?? 0) - (heading?.top ?? 0),
+        toNext: (second?.top ?? 0) - (first?.top ?? 0),
+      };
+    });
+  const even = (px: number) => ({
+    heading: px,
+    cell: px,
+    fromHeading: px,
+    toNext: px,
+  });
+  await expect.poll(heights).toEqual(even(24));
+  const larger = await page.addStyleTag({
+    content: ":root { font-size: 200%; }",
+  });
+  await expect.poll(heights).toEqual(even(48));
+  expect(await seriousViolations(page)).toEqual([]);
+  // And back, as the text size can change while the app is open.
+  await larger.evaluate((style) => {
+    (style as HTMLStyleElement).remove();
+  });
+  await expect.poll(heights).toEqual(even(24));
+});
+
+test("f_295_moving_along_the_headers_does_not_scroll_the_rows", async ({
+  page,
+}) => {
+  const headers = grid(page).getByRole("columnheader");
+  await grid(page).getByRole("rowheader").first().focus();
+  await page.keyboard.press("PageDown");
+  await page.keyboard.press("PageDown");
+  await expect.poll(async () => (await focusedCell(page)).row).toBe("23");
+  await headers.first().focus();
+  // Once no scroll is on its way any more.
+  await page.waitForTimeout(400);
+  const top = () => grid(page).evaluate((element) => element.scrollTop);
+  const before = await top();
+  expect(before).toBeGreaterThan(0);
+  for (const press of ["ArrowRight", "ArrowRight", "ArrowLeft", "End"]) {
+    await page.keyboard.press(press);
+    await page.waitForTimeout(200);
+    await expect(page.locator('[role="columnheader"]:focus')).toHaveCount(1);
+    expect(await top(), press).toBe(before);
+  }
 });
 
 test("b04_t05_enter_on_a_header_sorts_and_says_so", async ({ page }) => {

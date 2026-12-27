@@ -1,14 +1,17 @@
 /* SPDX-FileCopyrightText: 2026 SONARITHM contributors */
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
 
+/* Controls that do not fit in one line go on in the next, never off the edge (WCAG 1.4.10,
+   F-248). */
 .row {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
   align-items: center;
 }
 
 .row[data-orientation="vertical"] {
-  flex-direction: column;
+  flex-flow: column nowrap;
   align-items: stretch;
 }
 

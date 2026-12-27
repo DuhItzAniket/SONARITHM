@@ -145,6 +145,39 @@ fn sdr_35_only_configured_alarms_sound_urgent() {
     assert_eq!(configured[1].salience, Salience::Medium);
 }
 
+/// SDR-35, F-320: an outlier sounds as the configured alarm from a robust z-score of 5. A weaker
+/// one is an event as if no alarm were configured, on a glide too, where it has its landmark.
+#[test]
+fn sdr_35_a_weak_outlier_is_no_alarm() {
+    let score = score_with_rows(Mode::Monitoring);
+    let outlier = |row, z: f64| {
+        let mut found = annotation("outliers", row);
+        let z = AnnotationParam::Number(z);
+        found.params.insert("robustZ".to_owned(), z);
+        found
+    };
+    let annotations = [outlier(3, 4.9), outlier(5, 5.0), outlier(7, -12.0)];
+    let high = [(Detector::Outliers, Salience::High)];
+    let found = events(&score, &annotations, &high);
+    let alarms: Vec<bool> = found.iter().map(|event| event.alarm).collect();
+    assert_eq!(alarms, [false, true, true]);
+    assert_eq!(found[0].salience, Salience::Low);
+    let kinds = earcon_kinds(&soundscape(&ENGINE, Seconds(10.0), &found));
+    assert_eq!(
+        kinds,
+        [EarconKind::Stream, EarconKind::Alarm, EarconKind::Alarm]
+    );
+    // The score of another detector means something else.
+    let mut other = annotation("changepoints", 3);
+    other.params = outlier(3, 1.0).params;
+    let found = events(
+        &score,
+        &[other],
+        &[(Detector::Changepoints, Salience::High)],
+    );
+    assert!(found[0].alarm);
+}
+
 /// F-316 review: the place where a list of critical points ends is no event, also with an
 /// alarm for its detector.
 #[test]

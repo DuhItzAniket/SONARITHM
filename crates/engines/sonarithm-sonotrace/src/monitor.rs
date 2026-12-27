@@ -30,7 +30,7 @@ use std::collections::BTreeSet;
 
 use sonarithm_core::diagnostic::Diagnostic;
 use sonarithm_core::engine::{
-    Annotation, CompileContext, CompileError, ContextProvider, SpecFragment,
+    Annotation, AnnotationParam, CompileContext, CompileError, ContextProvider, SpecFragment,
 };
 use sonarithm_core::score::{MarkerKind, Mode, TrackRole};
 use sonarithm_core::{
@@ -61,6 +61,12 @@ pub const EVENTS_TRACK: &str = "monitor-events";
 pub const DEFAULT_SOUNDSCAPE: &str = "default";
 /// Brightness above which the bed counts as bright for the comfort report (SDR-39, INFER).
 pub const COMFORT_BRIGHT: f64 = 0.5;
+
+/// The robust z-score an outlier must have to sound as a configured alarm; the detector itself
+/// names a value from 3.5. In five values a second of plain noise about 50 an hour are beyond
+/// 3.5, and in two hours none was beyond 5 (F-320). An outlier in between plays as one without an alarm. INFER
+/// (ADR-0031).
+pub const ALARM_ROBUST_Z: f64 = 5.0;
 
 /// A detector event the soundscape reacts to.
 #[derive(Clone, Debug, PartialEq)]
@@ -253,8 +259,21 @@ fn bright_share(curve: &[Breakpoint], end: f64) -> f64 {
     (bright / end).clamp(0.0, 1.0)
 }
 
+/// Whether `annotation` is strong enough for an alarm ([`ALARM_ROBUST_Z`]).
+fn alarming(annotation: &Annotation) -> bool {
+    if annotation.source.as_str() != detector_name(Detector::Outliers) {
+        return true;
+    }
+    match annotation.params.get("robustZ") {
+        Some(AnnotationParam::Number(z)) => z.abs() >= ALARM_ROBUST_Z,
+        _ => true,
+    }
+}
+
 /// The events of `annotations`: each at the time of the first data note of its first
 /// row, with the salience its detector's configured alarm gives (`low` when none does).
+/// A finding that is not strong enough for its configured alarm ([`ALARM_ROBUST_Z`]) is an
+/// event as if none were configured.
 ///
 /// Where no note plays that row, as on a glide or an audification, only a configured alarm
 /// is an event: it is at the time of its insight's marker, because an alarm is never left
@@ -274,7 +293,8 @@ pub fn events(
             let configured = alarms
                 .iter()
                 .find(|(detector, _)| detector_name(*detector) == annotation.source.as_str())
-                .map(|(_, salience)| *salience);
+                .map(|(_, salience)| *salience)
+                .filter(|salience| *salience != Salience::High || alarming(annotation));
             let alarm = configured == Some(Salience::High);
             let played = score
                 .tracks

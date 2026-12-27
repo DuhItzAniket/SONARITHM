@@ -27,6 +27,7 @@ const state = (
     loopRange: null,
     loaded: true,
     device: null,
+    output: null,
     live: liveBand !== null,
     liveBand,
     liveStream: liveBand === null ? null : "s1",

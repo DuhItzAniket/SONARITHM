@@ -423,10 +423,19 @@ test("a11y_05_the_line_that_stays_in_view_never_covers_the_focus", async ({
   // From each place the region can be scrolled to, back to the tab by keyboard.
   for (const top of [10, 25, 40, 60, 400]) {
     await page.keyboard.press("Tab");
-    await region.evaluate((element, y) => {
-      element.scrollTop = y;
-    }, top);
-    expect(await region.evaluate((element) => element.scrollTop)).toBe(top);
+    // Tab scrolls the region too, and on a slow machine only after this has set its place: set
+    // it until it stays for two frames.
+    await expect
+      .poll(() =>
+        region.evaluate(async (element, y) => {
+          element.scrollTop = y;
+          for (let frame = 0; frame < 2; frame += 1) {
+            await new Promise(requestAnimationFrame);
+          }
+          return element.scrollTop;
+        }, top),
+      )
+      .toBe(top);
     await page.keyboard.press("Shift+Tab");
     await expect(tab).toBeFocused();
     expect(await covered(), String(top)).toBe(false);

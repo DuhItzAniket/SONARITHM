@@ -54,6 +54,12 @@ impl Callback {
         }
     }
 
+    /// Gives the processor back, for a stream that never started.
+    #[cfg(windows)]
+    pub(crate) fn into_processor(self) -> Processor {
+        self.processor
+    }
+
     /// Fills interleaved `out` with `channels` channels. `callback_time` is the device's
     /// timestamp for this callback and `playback_time` its estimate of when the first frame
     /// is heard; both come from the backend, never from a clock read here.

@@ -56,7 +56,7 @@ pub enum AnnotationParam { Number(f64), Text(String) }
 ```
 
 - Every ECHOMETRIC annotation records its method and every parameter:
-  - `method: "mad"`, `threshold: 3.5` for outliers;
+  - `method: "moving-median-robust-z"`, `scale`, `threshold: 3.5`, `window`, `innerWindow` and the rest of 07's list for outliers (the names of 2026-12-27);
   - `method: "pelt"`, `penalty`, `minSegment` for change points.
 - Other analyzers may leave `params` empty. CURVASONA's `critical-points` does, until it has a reason not to.
 - **Annotations stay out of the Score.** The facade exposes them as `Compiled::annotations()`, a public API that is not persisted. `sonarithm inspect` and the app's insight list print them.
@@ -130,7 +130,7 @@ ECHOMETRIC registers a context provider that joins a compile only when the spec 
 
 1. **Monitoring.** In `mode: "monitoring"`, the track adds no earcon for an insight that the Score already sounds as `E-STREAM` or `E-ALARM`. SONOTRACE's soundscape carries the salience of events (SDR-35), and two earcons at once mask each other.
    - **How it is decided:** from the Score. An insight counts as sounded when an `E-STREAM` or `E-ALARM` earcon's `src` is the insight's first row. ECHOMETRIC does not depend on SONOTRACE, and does not assume from the mode that a soundscape is there: only a live stream's compile has one.
-   - **What the soundscape leaves out keeps its landmark.** SONOTRACE sounds an annotation of any detector, but only when a *note* plays the annotation's first row. Insights on glides, on audifications and on rows no note plays keep `E-LANDMARK`, so nothing becomes silent. Cues merge after the sounded insights are taken out. A configured alarm is never left out. When no note plays its first row, it sounds at the time of its insight's marker (C05, F-265; approved by the coordinator under the owner's delegation, 2026-12-26).
+   - **What the soundscape leaves out keeps its landmark.** SONOTRACE sounds an annotation of any detector, but only when a *note* plays the annotation's first row. Insights on glides, on audifications and on rows no note plays keep `E-LANDMARK`, so nothing becomes silent. Cues merge after the sounded insights are taken out. A configured alarm is never left out. When no note plays its first row, it sounds at the time of its insight's marker (C05, F-265; approved by the coordinator under the owner's delegation, 2026-12-26). An outlier counts as a configured alarm only from a `robustZ` of 5; one between 3.5 and 5 is treated as if no alarm were configured, so it keeps `E-STREAM` or `E-LANDMARK` (INFER, F-320; approved by the coordinator under the owner's delegation, 2026-12-27).
    - **Order:** the host registers SONOTRACE before ECHOMETRIC, so its earcons are in the Score when ECHOMETRIC reads it. In the other order both would sound.
    - **Text equivalents (A11Y-08, A11Y-24):** SONOTRACE's earcon now carries the event's first row in `src`, which leads to the insight's marker and its label.
    - **Unchanged:** markers, navigation, captions, `"cue": "speech"` and every other mode.
