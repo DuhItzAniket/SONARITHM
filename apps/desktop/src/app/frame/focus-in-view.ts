@@ -233,7 +233,9 @@ export function watchFocus(): FocusWatch {
       if (framesLeft === 0) left = [];
       framesLeft = FRAMES;
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(follow);
+      // At once, in the frame of the change: waiting for the next one shows a frame without the
+      // control, and a long dialog took WebKit half a second for one on a slow machine (F-353).
+      follow();
     },
     stop: () => {
       framesLeft = 0;

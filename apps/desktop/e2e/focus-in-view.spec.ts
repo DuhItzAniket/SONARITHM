@@ -232,7 +232,7 @@ for (const { name, find } of CONTROLS) {
 
 /**
  * Holds back what the page is told about what is in view, as a machine does that takes long to
- * draw a frame. In CI, WebKit took longer than {@link focusOn} waits, in the longest dialog.
+ * draw a frame.
  */
 const drawSlowly = (page: Page) =>
   page.addInitScript(() => {
@@ -264,6 +264,27 @@ test("a11y_05_a_change_right_after_the_focus_keeps_it_in_view", async ({
     await settled(page);
     await expect(button, change.name).toBeFocused();
     expect.soft(await whole(button), change.name).toBe(true);
+  }
+});
+
+test("a11y_05_no_frame_is_drawn_without_the_focused_control", async ({
+  page,
+}) => {
+  await start(page);
+  const button = (await openPreferences(page)).getByRole("button").last();
+  await focusOn(page, { control: button });
+  for (const size of ["150%", "100%", "200%"]) {
+    // The frame after the change, before the app has had its turn in it, is what was drawn.
+    const below = await button.evaluate(async (el, text) => {
+      const frame = () => new Promise((done) => requestAnimationFrame(done));
+      document.documentElement.style.fontSize = text;
+      await frame();
+      await frame();
+      const dialog = el.closest('[role="dialog"]')?.getBoundingClientRect();
+      return el.getBoundingClientRect().bottom - (dialog?.bottom ?? 0);
+    }, size);
+    expect.soft(below, size).toBeLessThanOrEqual(1);
+    await settled(page);
   }
 });
 
