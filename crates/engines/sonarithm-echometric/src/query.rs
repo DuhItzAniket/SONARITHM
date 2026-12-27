@@ -5,7 +5,9 @@
 //! median, mode, standard deviation, sum and count over one field's values in a scope of
 //! rows: the series under the cursor today, a selection later (A11Y-22). Each answer cites
 //! its rows and says how many of its values are estimates, so the wording can qualify it
-//! (AGENTS rule 7). AUDAXIS words the answer; the app core's `nav_query` joins the two.
+//! (AGENTS rule 7). [`extremes`] gives the smallest and the largest value with every row that
+//! holds them. AUDAXIS words the answers; the facade joins the two, for the app core's
+//! `nav_query` and for `sonarithm query`.
 //!
 //! Sums run in row order on IEEE arithmetic, so an answer is the same on every platform
 //! (ADR-0013, ADR-0031).
@@ -13,23 +15,10 @@
 use std::collections::BTreeMap;
 
 use sonarithm_core::ids::{Generation, RowRange, TableId};
+pub use sonarithm_core::query::Scale;
 use sonarithm_core::query::{Measure, StatAnswer, Statistic, Unavailable};
 
 use crate::detect::median;
-
-/// Whether a field's values are measurements on a continuum or take repeated values, which
-/// decides whether a mode means anything (keyboard §7: "Not meaningful for continuous
-/// values"). The app core decides from the field's semantic type: nominal and ordinal
-/// fields are discrete; quantitative, temporal and untyped fields are continuous, counts
-/// and bins included, so a mode is never stated for an untyped column of numbers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum Scale {
-    /// Continuous measurements.
-    Continuous,
-    /// Categories or ranks.
-    Discrete,
-}
 
 /// One row in a query's scope: its value (`None` when missing) and whether that value is an
 /// estimate (not `exact`, `vector` or `user_edited`, 03 §4).
@@ -127,6 +116,51 @@ pub fn answer(scope: &Scope<'_>, statistic: Statistic) -> StatAnswer {
     out.estimated = estimated;
     out.measure = scope.measure;
     out
+}
+
+/// The smallest or the largest value of a scope, with every row that holds it (A11Y-24): the
+/// chart explorer lands on one of them, the table has them all.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Extreme {
+    /// The value.
+    pub value: f64,
+    /// Every row with this value, as ranges.
+    pub rows: Vec<RowRange>,
+}
+
+/// The smallest and the largest value of a scope, which are also its range.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Extremes {
+    /// The smallest value.
+    pub minimum: Extreme,
+    /// The largest value.
+    pub maximum: Extreme,
+}
+
+/// The extremes of `scope`, or `None` when it has no values.
+#[must_use]
+pub fn extremes(scope: &Scope<'_>) -> Option<Extremes> {
+    let used: Vec<(u64, f64)> = scope
+        .values
+        .iter()
+        .filter_map(|v| Some((v.row, v.value.filter(|x| x.is_finite())?)))
+        .collect();
+    let low = used.iter().map(|&(_, x)| x).reduce(f64::min)?;
+    let high = used.iter().map(|&(_, x)| x).reduce(f64::max)?;
+    let at = |value: f64| Extreme {
+        value,
+        rows: scope.ranges(
+            used.iter()
+                .filter(|&&(_, x)| x.partial_cmp(&value) == Some(std::cmp::Ordering::Equal))
+                .map(|&(row, _)| row),
+        ),
+    };
+    Some(Extremes {
+        minimum: at(low),
+        maximum: at(high),
+    })
 }
 
 fn mean(numbers: &[f64]) -> f64 {
@@ -330,6 +364,25 @@ mod tests {
             (None, Some(Unavailable::NonFinite))
         );
         assert_eq!(a.count, 2);
+    }
+
+    /// A11Y-24: an extreme cites every row that holds it, and a missing value is neither.
+    #[test]
+    fn a11y_24_the_extremes_cite_every_row_that_holds_them() {
+        let v = values(&[Some(4.0), Some(1.0), None, Some(1.0), Some(4.0), Some(4.0)]);
+        let found = extremes(&scope(&v, Scale::Continuous)).unwrap();
+        let rows =
+            |e: &Extreme| -> Vec<(u64, u64)> { e.rows.iter().map(|r| (r.start, r.end)).collect() };
+        assert_eq!(
+            (found.minimum.value, rows(&found.minimum)),
+            (1.0, vec![(1, 2), (3, 4)])
+        );
+        assert_eq!(
+            (found.maximum.value, rows(&found.maximum)),
+            (4.0, vec![(0, 1), (4, 6)])
+        );
+        let none = values(&[None, Some(f64::NAN)]);
+        assert_eq!(extremes(&scope(&none, Scale::Continuous)), None);
     }
 
     #[test]

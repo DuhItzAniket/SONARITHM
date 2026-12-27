@@ -21,9 +21,11 @@ use arrow_ord::ord::make_comparator;
 use arrow_schema::{DataType, SortOptions, TimeUnit};
 
 use sonarithm_core::provenance::{Confidence, ProvenanceClass};
+use sonarithm_core::query::{Measure, Scale, ValueKind};
 
 use crate::error::DataError;
 use crate::infer::semantic::numbers;
+use crate::meta::FieldType;
 use crate::provenance::{CLASS_CODES, CONF_COLUMN, PROV_COLUMN, RowProvenance};
 use crate::table::Table;
 
@@ -358,6 +360,30 @@ pub fn category_count(table: &Table, field: &str) -> Option<usize> {
             .collect::<std::collections::BTreeSet<_>>()
             .len(),
     )
+}
+
+/// What `field`'s values are, for the statistics over them (C05-T06, keyboard §7): `declared`
+/// (the spec's type for the field) wins over the field's own metadata (03 §3). A nominal or
+/// ordinal field is discrete, and any other continuous, one without a type included. A date
+/// column holds days, another date or time column seconds, and a temporal field of plain
+/// numbers (years) values that do not add up; anything else is an amount. `None` when the
+/// table has no such field.
+#[must_use]
+pub fn value_kind(table: &Table, field: &str, declared: Option<FieldType>) -> Option<ValueKind> {
+    let column = table.column(field).ok()?;
+    let own = || table.field_meta(field).ok().and_then(|meta| meta.ftype);
+    let ftype = declared.or_else(own);
+    let scale = match ftype {
+        Some(FieldType::Nominal | FieldType::Ordinal) => Scale::Discrete,
+        _ => Scale::Continuous,
+    };
+    let measure = match column.data_type() {
+        DataType::Date32 => Measure::Days,
+        dtype if dtype.is_temporal() => Measure::Seconds,
+        _ if ftype == Some(FieldType::Temporal) => Measure::Interval,
+        _ => Measure::Amount,
+    };
+    Some(ValueKind::new(scale, measure))
 }
 
 /// Text columns, dictionaries of text (provenance) and anything else, as text.

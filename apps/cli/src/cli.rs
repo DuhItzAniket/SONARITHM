@@ -42,9 +42,14 @@ pub(crate) enum Command {
     Validate(Checked),
     /// Compile a spec; print the Score summary, a description and the diagnostics.
     Inspect(Inspect),
-    /// Compile a spec and report its warnings with rule IDs (a stub until the perceptual
-    /// lint arrives in C05).
+    /// Compile a spec and report the perceptual lint's findings with their rule IDs.
     Lint(Checked),
+    /// Answer questions about a spec's data: minimum, maximum, range, mean, median, mode,
+    /// standard deviation, sum, count, and the value at an x.
+    ///
+    /// Each answer names the table rows it comes from, counted from 0, and says when it
+    /// rests on estimated values.
+    Query(Query),
     /// Sonify one data file with the default design (x along time, y as pitch) and play it,
     /// or render it with -o.
     Quick(Quick),
@@ -72,6 +77,46 @@ pub(crate) struct Checked {
     /// Also list the applied defaults and automatic choices (Info diagnostics).
     #[arg(long, short)]
     pub(crate) verbose: bool,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct Query {
+    #[command(flatten)]
+    pub(crate) checked: Checked,
+    /// Only this series: a track's ID, or its field's name or label. By default every
+    /// series.
+    #[arg(long, value_name = "NAME")]
+    pub(crate) series: Option<String>,
+    /// Only these statistics, separated by commas. By default all of them.
+    #[arg(long, value_name = "NAMES", value_enum, value_delimiter = ',')]
+    pub(crate) stat: Vec<StatArg>,
+    /// The value at the point nearest this x, written as the x field's values are: 1980,
+    /// 2026-03-01, 2026-03-01T12:00 or a category. Without --stat, only this is answered.
+    #[arg(long, value_name = "X", allow_hyphen_values = true)]
+    pub(crate) at: Option<String>,
+}
+
+/// The statistics `query` answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub(crate) enum StatArg {
+    /// The smallest value, and where it is.
+    Minimum,
+    /// The largest value, and where it is.
+    Maximum,
+    /// The smallest and the largest value, and the span between them.
+    Range,
+    /// The arithmetic mean.
+    Mean,
+    /// The middle value, or the mean of the two middle values.
+    Median,
+    /// The most frequent value, of a nominal or ordinal field.
+    Mode,
+    /// The sample standard deviation (n - 1).
+    StandardDeviation,
+    /// The sum, of values that add up.
+    Sum,
+    /// How many values there are, and how many are missing.
+    Count,
 }
 
 /// Output settings shared by `render` and `quick -o`.

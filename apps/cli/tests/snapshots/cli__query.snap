@@ -1,0 +1,17 @@
+---
+source: apps/cli/tests/cli.rs
+expression: all.transcript()
+---
+exit code: 0
+--- stdout
+Minimum of anomaly: 0.85 K at 2018. Rows 3 and 6.
+Maximum of anomaly: 1.29 K at 2024. Row 9.
+Range of anomaly: 0.85 K to 1.29 K, span 0.44 K. Rows 3, 6 and 9.
+Mean of anomaly, 10 points: 0.987 K. Rows 0 to 9.
+Median of anomaly, 10 points: 0.95 K. Rows 2 and 4.
+Mode of anomaly: not meaningful for continuous values.
+Standard deviation of anomaly: 0.144 K. Rows 0 to 9.
+Sum of anomaly: 9.87 K. Rows 0 to 9.
+Count of anomaly: 10 points. Rows 0 to 9.
+--- stderr
+note: --verbose lists the applied defaults and automatic choices.

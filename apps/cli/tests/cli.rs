@@ -309,6 +309,81 @@ fn lint_reports_the_perceptual_rules_with_their_exit_codes() {
     );
 }
 
+/// C05-T06: `query` answers the query menu's questions about each series as one line each,
+/// with the rows it cites (A11Y-24), and gives the same numbers with `--json`.
+#[test]
+fn a11y_24_query_answers_with_the_rows_it_cites() {
+    let all = run(&["--plain", "query", "temps.spec.json"]);
+    assert_eq!(all.code, 0, "{}", all.transcript());
+    assert_linear(&all);
+    snapshot!("query", all);
+    assert_eq!(all.stdout.lines().count(), 9, "{}", all.stdout);
+    for line in all.stdout.lines() {
+        // The mode of measurements has no value, so it has no rows to cite.
+        assert_ne!(line.contains("Row"), line.starts_with("Mode"), "{line}");
+    }
+
+    let json = run(&[
+        "--json",
+        "query",
+        "temps.spec.json",
+        "--stat",
+        "mean,maximum",
+        "--at",
+        "2019",
+    ]);
+    assert_eq!(json.code, 0, "{}", json.transcript());
+    assert!(json.stderr.is_empty(), "{}", json.stderr);
+    let value = json.json();
+    let answers = value["answers"].as_array().unwrap();
+    let names: Vec<&str> = answers
+        .iter()
+        .map(|a| a["question"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["mean", "maximum", "value-at"]);
+    assert!((answers[0]["value"].as_f64().unwrap() - 0.987).abs() < 1e-12);
+    assert_eq!(
+        answers[0]["rows"],
+        serde_json::json!([{ "start": 0, "end": 10 }])
+    );
+    assert_eq!(answers[1]["value"], 1.29);
+    assert_eq!(answers[1]["x"], 2024.0);
+    assert_eq!(answers[2]["value"], 0.98);
+    assert_eq!(
+        answers[2]["rows"],
+        serde_json::json!([{ "start": 4, "end": 5 }])
+    );
+}
+
+/// AGENTS rule 7: `query` says when an answer rests on estimated values.
+#[test]
+fn query_qualifies_estimates() {
+    let plain = run(&["--plain", "query", "estimated.spec.json", "--stat", "mean"]);
+    assert_eq!(plain.code, 0, "{}", plain.transcript());
+    assert!(
+        plain.stdout.contains("1 of them estimated"),
+        "{}",
+        plain.stdout
+    );
+    let json = run(&["--json", "query", "estimated.spec.json", "--stat", "mean"]);
+    assert_eq!(json.json()["answers"][0]["estimated"], 1);
+}
+
+#[test]
+fn query_says_what_it_cannot_answer() {
+    let series = run(&["--plain", "query", "temps.spec.json", "--series", "rain"]);
+    assert_eq!(series.code, 1, "{}", series.transcript());
+    assert!(series.stderr.contains("`anomaly`"), "{}", series.stderr);
+    let x = run(&["--json", "query", "temps.spec.json", "--at", "soon"]);
+    assert_eq!(x.code, 1, "{}", x.transcript());
+    assert_eq!(x.json()["ok"], false);
+    let stat = run(&["query", "temps.spec.json", "--stat", "variance"]);
+    assert_eq!(stat.code, 2, "{}", stat.transcript());
+    let invalid = run(&["--plain", "query", "invalid.spec.json"]);
+    assert_eq!(invalid.code, 1, "{}", invalid.transcript());
+    assert!(invalid.stdout.contains("did not compile"));
+}
+
 #[test]
 fn quick_sonifies_a_data_file_with_the_defaults() {
     let quick = run(&[

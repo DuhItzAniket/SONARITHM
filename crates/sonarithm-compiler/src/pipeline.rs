@@ -19,8 +19,9 @@ use sonarithm_core::engine::{
     CompileContext, CompileError, Engine, InstrumentInfo, MarkKind, Registry, SourceKind,
     SpecFragment, TrackRequest,
 };
-use sonarithm_core::ids::{AnalyzerId, EngineId, RuleId, TrackId};
+use sonarithm_core::ids::{AnalyzerId, EngineId, RuleId, TableId, TrackId};
 use sonarithm_core::nav::NavTree;
+use sonarithm_core::query::ValueKind;
 use sonarithm_core::score::{EngineVersion, Score, ScoreHeader, ShaperStage};
 use sonarithm_core::units::Seconds;
 use sonarithm_spec::data::Source;
@@ -106,6 +107,18 @@ pub trait CompilerData {
     fn field_concept(&self, _field: &str) -> Option<String> {
         None
     }
+
+    /// What the values of `field` in `table` (the primary table for `None`) are, for the
+    /// statistics over them (C05-T06); `declared` is the type the spec gives the field.
+    /// `None` when this data type cannot tell.
+    fn value_kind(
+        &self,
+        _table: Option<TableId>,
+        _field: &str,
+        _declared: Option<sonarithm_spec::data::FieldType>,
+    ) -> Option<ValueKind> {
+        None
+    }
 }
 
 /// A successful compile.
@@ -124,6 +137,9 @@ pub struct Compiled {
     /// The navigation tree (05 §8), when a registered context provider builds one
     /// (AUDAXIS). It is not part of the Score and never changes its hash.
     pub nav: Option<NavTree>,
+    /// What the values of each series of [`Compiled::nav`] are, by track, for the statistics
+    /// over them (C05-T06); empty without a tree. Not part of the Score.
+    pub value_kinds: BTreeMap<TrackId, ValueKind>,
     /// The keys of the experimental switches that are on (RFC-0006), sorted, for the
     /// render manifest and the description.
     pub experiments: Vec<String>,
@@ -215,6 +231,7 @@ impl<D: CompilerData> Compiler<D> {
                 score,
                 provenance,
                 nav,
+                value_kinds,
                 annotations,
                 instruments,
             }) => {
@@ -229,6 +246,7 @@ impl<D: CompilerData> Compiler<D> {
                     diagnostics,
                     provenance,
                     nav,
+                    value_kinds,
                     experiments,
                     annotations,
                     instruments,
@@ -255,6 +273,7 @@ struct Finished {
     score: Score,
     provenance: BTreeMap<String, f64>,
     nav: Option<NavTree>,
+    value_kinds: BTreeMap<TrackId, ValueKind>,
     annotations: Vec<Annotation>,
     instruments: Vec<InstrumentInfo>,
 }
@@ -350,10 +369,15 @@ impl<D: CompilerData> Run<'_, D> {
         // The lint pass reads the finished Score and records nothing in it (ADR-0032).
         self.lint(spec, &data, &score, &annotations)?;
         let nav = self.navigate(spec, &score, &data, &annotations)?;
+        let value_kinds = nav
+            .as_ref()
+            .map(|tree| crate::kinds::of_series(spec, tree, &data))
+            .unwrap_or_default();
         Ok(Finished {
             provenance: data.provenance_mix(),
             score,
             nav,
+            value_kinds,
             annotations,
             instruments,
         })
