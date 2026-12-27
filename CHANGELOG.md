@@ -94,6 +94,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- A change of speed while something is playing now reaches the sound that is already heard: a continuous sound, a held note and audified data go on at the new speed, in step with the playhead, and end where the data ends. Before, they kept their old speed, so a slowed sound ended too early and the end of a faster one was never heard.
 - Listen live says it when many values are outside the range that is heard, so that they all sound as the same note, and when some values were not played. The first suggested range is no longer stretched by a single spike, and the setup says which values it leaves out.
 - The playhead and the position that is said no longer stand still at the start of a sound when another one was played before it, or after the audio device changed.
 - Live sound no longer leaves data out when the computer is busy for a few seconds or a sensor sends its values in bursts. It plays a little faster until it has caught up. Before, about two seconds could be skipped without a word.
