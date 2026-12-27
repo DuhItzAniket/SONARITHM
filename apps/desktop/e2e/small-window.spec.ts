@@ -135,15 +135,8 @@ async function faults(page: Page, scope = "body") {
         return view;
       };
       const found = new Set<string>();
-      for (const el of [...controls, ...controls.toReversed()]) {
-        el.focus();
-        // A group of controls first gives the focus to the one that had it last.
-        if (!el.contains(document.activeElement)) el.focus();
-        if (helps) document.activeElement?.scrollIntoView({ block: "nearest" });
-        // A frame for the scrolling, and one for the ring.
-        for (let i = 0; i < 2; i++) {
-          await new Promise((done) => requestAnimationFrame(done));
-        }
+      /** What is wrong with a control that has just been given the focus. */
+      const look = (el: HTMLElement) => {
         // A radio button or switch is hidden; its label is what is seen and clicked.
         // So is the input of a slider: its thumb is what is seen.
         const label =
@@ -155,13 +148,14 @@ async function faults(page: Page, scope = "body") {
         const name = (
           el.getAttribute("aria-label") ?? shown.textContent
         ).trim();
+        const wrong: string[] = [];
         const say = (what: string) =>
-          found.add(
+          wrong.push(
             `${el.closest("[data-region]")?.getAttribute("data-region") ?? "page"}: ${el.getAttribute("role") ?? el.tagName.toLowerCase()} "${name.slice(0, 40)}" ${what}`,
           );
         if (!el.contains(document.activeElement)) {
           say("does not take the focus");
-          continue;
+          return wrong;
         }
         const view = viewOf(shown);
         const box = shown.getBoundingClientRect();
@@ -210,7 +204,7 @@ async function faults(page: Page, scope = "body") {
         });
         if (ringed === null || ringed === undefined) {
           say("shows no focus");
-          continue;
+          return wrong;
         }
         const style = getComputedStyle(ringed);
         const reach =
@@ -238,6 +232,24 @@ async function faults(page: Page, scope = "body") {
         if (gone || (cut.length > 0 && !atEdge && !around && !high)) {
           say(`has its ring cut off: ${cut.join(", ")}`);
         }
+        return wrong;
+      };
+      for (const el of [...controls, ...controls.toReversed()]) {
+        el.focus();
+        // A group of controls first gives the focus to the one that had it last.
+        if (!el.contains(document.activeElement)) el.focus();
+        if (helps) document.activeElement?.scrollIntoView({ block: "nearest" });
+        // A frame for the scrolling, and one for the ring.
+        for (let i = 0; i < 2; i++) {
+          await new Promise((done) => requestAnimationFrame(done));
+        }
+        let wrong = look(el);
+        if (wrong.length > 0) {
+          // WebKit can still be scrolling. What counts is the page once it is still.
+          await new Promise((done) => setTimeout(done, 400));
+          wrong = look(el);
+        }
+        for (const each of wrong) found.add(each);
       }
       return { count: controls.length, found: [...found] };
     },
@@ -459,6 +471,10 @@ for (const size of SIZES) {
       await expect(page.getByRole("menu")).toBeVisible();
       await seen("questions");
       await expect(page.getByRole("menu")).toBeHidden();
+      // Closing it gives the focus back a frame later.
+      await expect(
+        page.getByRole("application", { name: /^Chart explorer/ }),
+      ).toBeFocused();
       await page.getByRole("button", { name: "File", exact: true }).focus();
       await scrolled(page);
       await page.keyboard.press("Enter");
