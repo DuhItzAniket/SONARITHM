@@ -93,10 +93,6 @@ const NO_SENDER: Readonly<Record<string, Unreached>> = {
 
 /** Events, and the meter frames, that no code of the UI reads. */
 const NO_READER: Readonly<Record<string, Unreached>> = {
-  meters: gap(
-    "B01-T04",
-    "The output level and limiting are not shown, so nobody can see that sound is going out.",
-  ),
   device_changed: deliberate(
     "B01-T05",
     "The app core says it and the clock event carries the new state.",

@@ -242,6 +242,15 @@ const CASES: readonly Case[] = [
     first: null,
   },
   {
+    // As the reference: the focus is on the dialog itself.
+    name: "help",
+    open: async (page) => {
+      await run(page, "Help for the chart explorer");
+      return dialog(page, "Help: Chart explorer");
+    },
+    first: null,
+  },
+  {
     name: "preferences",
     open: async (page) => {
       await run(page, "Preferences");

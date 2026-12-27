@@ -11,7 +11,10 @@
 //! **Score time and device time.** The transport maps score frames (the plan's frames) to
 //! device frames: one device frame advances the score by `speed` frames. Speed changes only
 //! the mapping, never the pitch (06 §5). The score position is computed from an anchor,
-//! never accumulated, so it does not drift.
+//! never accumulated, so it does not drift. The voices that are sounding follow a change of
+//! speed too (F-287): once a block, before anything is rendered, so of several changes only
+//! the last counts, and one that is taken back changes no voice. External voices need nothing:
+//! their notes are released on the transport's score position.
 //!
 //! **Sample-accurate dispatch.** Each block is split at every event onset inside it, and
 //! each event starts at its exact sample. The output is therefore the same for any block
@@ -48,8 +51,10 @@ use sonarithm_dsp::{LinearSmoother, PanGains, TruePeakLimiter};
 use crate::earcon::{EarconSound, splitmix};
 use crate::meter::{MeterLevels, MeterWindow};
 use crate::plan::{Bus, EventKind, Instrument, PlannedEvent, RenderPlan, Tone, TrackPlan};
-use crate::voice::{Start, VoicePool};
+use crate::voice::{Start, VoicePool, frames_into};
 
+#[cfg(test)]
+mod speed_tests;
 #[cfg(test)]
 mod tests;
 
@@ -84,7 +89,8 @@ pub enum Command {
     Stop,
     /// Move the playhead to a score frame, crossfading.
     Seek(Frames),
-    /// Change the playback speed, limited to [`SPEED_RANGE`]; pitch is unchanged.
+    /// Change the playback speed, limited to [`SPEED_RANGE`]; pitch is unchanged, except for
+    /// audified data, which is read faster or slower. Voices that sound follow it (F-287).
     SetSpeed(f64),
     /// Loop a score range, or stop looping with `None`.
     SetLoop(Option<LoopRange>),
@@ -486,6 +492,8 @@ pub struct Graph {
     /// Device frames since the anchor.
     since_anchor: u64,
     speed: f64,
+    /// The speed changed, and voices that sound have yet to follow (F-287).
+    speed_changed: bool,
     looping: Option<LoopRange>,
     /// Where the last seek went, when that is past the end of the plan: the next plan may be
     /// long enough (F-269).
@@ -577,6 +585,7 @@ impl Graph {
             anchor: 0.0,
             since_anchor: 0,
             speed: 1.0,
+            speed_changed: false,
             looping: None,
             ran_out: false,
             beyond: None,
@@ -730,10 +739,14 @@ impl Graph {
             }
             Command::Seek(frame) => self.seek(frame.0),
             Command::SetSpeed(speed) => {
-                if speed.is_finite() {
+                let limited = speed.clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+                // The speed that is already set changes nothing, not even the rounding of the
+                // position.
+                if speed.is_finite() && limited.to_bits() != self.speed.to_bits() {
                     let position = self.position();
-                    self.speed = speed.clamp(SPEED_RANGE.0, SPEED_RANGE.1);
+                    self.speed = limited;
                     self.reanchor(position);
+                    self.speed_changed = true;
                 }
             }
             Command::SetLoop(range) => {
@@ -746,6 +759,24 @@ impl Graph {
             }
             Command::Cue(cue) => self.cue(&cue),
             Command::Earcon(sound) => self.earcon(sound),
+        }
+    }
+
+    /// Lets the voices of the tracks that sound at another speed than the transport's go on at
+    /// that speed, from the position they are at (F-287). Live cues and earcons have no place
+    /// in the score and run on. While the transport stands still, so does this: what still
+    /// sounds is fading out or ringing on past the end, and finishes as it is.
+    ///
+    /// RT-safe: once per block at most, and bounded by the voice pools.
+    fn voices_follow_speed(&mut self) {
+        if !core::mem::take(&mut self.speed_changed) || !self.playing {
+            return;
+        }
+        let position = self.position();
+        for (state, track) in self.tracks.iter_mut().zip(&self.plan.tracks) {
+            for voice in state.pool.iter_mut() {
+                voice.change_speed(self.speed, position, track, self.declick);
+            }
         }
     }
 
@@ -817,13 +848,7 @@ impl Graph {
                 let external = state.external.is_some()
                     && matches!(event.kind, EventKind::Tone(tone) if tone.external);
                 if event.end() > target && !external {
-                    #[expect(
-                        clippy::cast_possible_truncation,
-                        clippy::cast_sign_loss,
-                        clippy::cast_precision_loss,
-                        reason = "frame counts below 2^53; speed is positive"
-                    )]
-                    let offset = ((position - event.start as f64) / speed).max(1.0) as u64;
+                    let offset = frames_into(event.start, position, speed);
                     let (voice, stolen) = state.pool.allocate();
                     if stolen {
                         state.residual.add(voice.last_output(), self.declick);
@@ -840,7 +865,7 @@ impl Graph {
                         },
                     );
                     if let Some(before) = &mut before {
-                        before.hand_over(voice);
+                        before.hand_over(voice, self.declick);
                     }
                     self.age += 1;
                     self.stats.dispatched += 1;
@@ -948,6 +973,7 @@ impl Graph {
     pub fn process(&mut self, out: &mut [f32]) {
         let (frames, rest) = out.as_chunks_mut::<2>();
         rest.fill(0.0);
+        self.voices_follow_speed();
         let mut peak = [0.0_f32; 2];
         for chunk in frames.chunks_mut(self.max_block) {
             self.process_block(chunk, &mut peak);

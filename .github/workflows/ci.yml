@@ -670,8 +670,11 @@ jobs:
           workspaces: crates/${{ matrix.crate }}/fuzz -> target
           save-if: false
       - run: cargo install --locked cargo-fuzz@0.13.2
+      # The options for `expr_parse` are explained in nightly.yml, which sets the same ones.
       - name: Fuzz ${{ matrix.target }}
         working-directory: crates/${{ matrix.crate }}
+        env:
+          ASAN_OPTIONS: ${{ matrix.target == 'expr_parse' && 'malloc_context_size=8:quarantine_size_mb=16' || '' }}
         run: >-
           cargo +nightly fuzz run ${{ matrix.target }} --
           -max_total_time="$FUZZ_SECONDS"

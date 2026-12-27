@@ -31,6 +31,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Arc;
 
 use exmex::{Express, FlatEx};
 use sonarithm_core::Diagnostic;
@@ -376,6 +377,38 @@ impl Func1 {
             Self::Trunc => "trunc",
         }
     }
+
+    /// Its value, for the cost of an expression ([`Node::work`]).
+    fn apply(self, v: f64) -> f64 {
+        match self {
+            Self::Sin => libm::sin(v),
+            Self::Cos => libm::cos(v),
+            Self::Tan => libm::tan(v),
+            Self::Sec => 1.0 / libm::cos(v),
+            Self::Csc => 1.0 / libm::sin(v),
+            Self::Cot => 1.0 / libm::tan(v),
+            Self::Asin => libm::asin(v),
+            Self::Acos => libm::acos(v),
+            Self::Atan => libm::atan(v),
+            Self::Sinh => libm::sinh(v),
+            Self::Cosh => libm::cosh(v),
+            Self::Tanh => libm::tanh(v),
+            Self::Asinh => libm::asinh(v),
+            Self::Acosh => libm::acosh(v),
+            Self::Atanh => libm::atanh(v),
+            Self::Exp => libm::exp(v),
+            Self::Ln => libm::log(v),
+            Self::Log2 => libm::log2(v),
+            Self::Log10 => libm::log10(v),
+            Self::Sqrt => libm::sqrt(v),
+            Self::Cbrt => libm::cbrt(v),
+            Self::Abs => libm::fabs(v),
+            Self::Floor => libm::floor(v),
+            Self::Ceil => libm::ceil(v),
+            Self::Round => libm::round(v),
+            Self::Trunc => libm::trunc(v),
+        }
+    }
 }
 
 impl Func2 {
@@ -384,6 +417,14 @@ impl Func2 {
             Self::Min => "min",
             Self::Max => "max",
             Self::Atan2 => "atan2",
+        }
+    }
+
+    fn apply(self, a: f64, b: f64) -> f64 {
+        match self {
+            Self::Min => libm::fmin(a, b),
+            Self::Max => libm::fmax(a, b),
+            Self::Atan2 => libm::atan2(a, b),
         }
     }
 }
@@ -406,6 +447,16 @@ impl Op {
             Self::Mul => "*",
             Self::Div => "/",
             Self::Pow => "^",
+        }
+    }
+
+    fn apply(self, a: f64, b: f64) -> f64 {
+        match self {
+            Self::Add => a + b,
+            Self::Sub => a - b,
+            Self::Mul => a * b,
+            Self::Div => a / b,
+            Self::Pow => libm::pow(a, b),
         }
     }
 }
@@ -1060,6 +1111,8 @@ pub enum NoDerivative {
     Unsupported,
     /// The derivative is longer than [`Limits::max_derivative_chars`].
     TooLarge,
+    /// There is one, but it takes too much computing for the number of samples (F-316).
+    TooMuchWork,
 }
 
 /// A parsed, sandboxed expression in `x`.
@@ -1072,6 +1125,10 @@ pub struct Expr {
     /// stack (F-198).
     compiled: Box<Compiled>,
     max_derivative_chars: usize,
+    /// What one evaluation costs ([`Expr::work`]).
+    work: u64,
+    /// Where its slow operations are counted, for the cost ([`Expr::on`]).
+    places: Option<Arc<Places>>,
     /// The parsed tree, with the sorted variable names it indexes; `None` for a derivative,
     /// which exists only in exmex's form.
     tree: Option<(Node, Vec<String>)>,
@@ -1115,7 +1172,7 @@ impl Expr {
         }
         let names: Vec<String> = names.into_iter().map(str::to_owned).collect();
         let values: Vec<f64> = variables.values().copied().collect();
-        let expr = Self::from_node(node, names, &values, limits.max_derivative_chars)?;
+        let expr = Self::from_node(node, names, &values, limits.max_derivative_chars, None)?;
         // The canonical form must read back under the same limits. It can be longer than the
         // text it came from: `e` and `pi` are written as their digits, `1e20` in full, and
         // `+` and `-` get spaces. An expression whose canonical form would pass the character
@@ -1136,6 +1193,7 @@ impl Expr {
         names: Vec<String>,
         values: &[f64],
         max_derivative_chars: usize,
+        places: Option<Arc<Places>>,
     ) -> Result<Self, ExprError> {
         let borrowed: Vec<&str> = names.iter().map(String::as_str).collect();
         let mut canonical = String::new();
@@ -1156,6 +1214,8 @@ impl Expr {
             compiled: Box::new(Compiled::bind(flat, &slots)),
             slots,
             max_derivative_chars,
+            work: EVALUATION_WORK + node.work(places.as_deref(), values),
+            places,
             tree: Some((node, names)),
         })
     }
@@ -1176,8 +1236,13 @@ impl Expr {
         let values = &self.slots.variables;
         let mut guards = Vec::new();
         for (kind, guard) in found {
-            let Ok(expr) = Self::from_node(guard, names.clone(), values, self.max_derivative_chars)
-            else {
+            let Ok(expr) = Self::from_node(
+                guard,
+                names.clone(),
+                values,
+                self.max_derivative_chars,
+                self.places.clone(),
+            ) else {
                 continue;
             };
             if expr.reads_x() && seen.insert((kind, expr.canonical.clone())) {
@@ -1198,6 +1263,26 @@ impl Expr {
     #[must_use]
     pub fn eval(&self, x: f64) -> f64 {
         self.compiled.eval(x)
+    }
+
+    /// The same expression, and its derivatives and guards, with the cost it has when it is
+    /// sampled at `xs` and searched between them.
+    #[must_use]
+    pub(crate) fn on(mut self, xs: &[f64]) -> Self {
+        let places = Places::of(xs);
+        if let Some((node, _)) = &self.tree {
+            self.work = EVALUATION_WORK + node.work(places.as_ref(), &self.slots.variables);
+        }
+        self.places = places.map(Arc::new);
+        self
+    }
+
+    /// What one evaluation costs, in units of one node (about 4 ns on HW-01): its nodes, a
+    /// fixed part, and more for a call that takes longer, such as the sine of a very large
+    /// number. Counted from measurements, so it is the same on every machine (F-316).
+    #[must_use]
+    pub const fn work(&self) -> u64 {
+        self.work
     }
 
     /// Whether the expression reads `x` at all.
@@ -1236,6 +1321,7 @@ impl Expr {
             names.clone(),
             &self.slots.variables,
             self.max_derivative_chars,
+            self.places.clone(),
         )
         .map_err(|_| NoDerivative::TooLarge)?;
         if expr.canonical.len() > self.max_derivative_chars {
@@ -1244,6 +1330,63 @@ impl Expr {
         Ok(expr)
     }
 }
+
+/// What an evaluation costs besides its nodes: about 45 ns, against 4 ns for a node (F-316;
+/// all of these were measured on HW-01 in a release build).
+const EVALUATION_WORK: u64 = 10;
+/// What `sin`, `cos` and `tan` cost more than a node: 5 to 10 ns.
+const TRIG_WORK: u64 = 3;
+/// ... and with an argument beyond [`LARGE_ANGLE`], 50 to 100 ns: this much more.
+const LARGE_ANGLE_WORK: u64 = 22;
+/// From about here libm reduces an angle with many more digits of pi.
+const LARGE_ANGLE: f64 = 1e6;
+/// What a multiplication or division costs more when a number in it is subnormal (below about
+/// 2e-308): about 50 ns.
+const SUBNORMAL_WORK: u64 = 13;
+/// At how many places of the domain the slow operations are counted.
+const PLACES: usize = 61;
+/// Where slow operations are counted: some of the samples, because a function can be slow at
+/// just those (at whole numbers, for one), and as many places between them, where it is searched.
+#[derive(Clone, Debug)]
+struct Places {
+    sampled: [f64; PLACES],
+    between: [f64; PLACES],
+}
+
+impl Places {
+    /// The places for the increasing samples `xs`; `None` without any.
+    fn of(xs: &[f64]) -> Option<Self> {
+        let (&min, &max) = (xs.first()?, xs.last()?);
+        let mut places = Self {
+            sampled: [min; PLACES],
+            between: [min; PLACES],
+        };
+        // Multiples of the golden ratio spread evenly, and no function of the language is
+        // special at all of them, as `x - floor(x)` is at the quarters of a domain.
+        let mut part = 0.5;
+        for (sampled, between) in places.sampled.iter_mut().zip(&mut places.between) {
+            #[expect(
+                clippy::cast_precision_loss,
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a part of a count far below 2^52, never negative"
+            )]
+            let at = (part * xs.len() as f64) as usize;
+            *sampled = xs.get(at).copied().unwrap_or(max);
+            *between = min * (1.0 - part) + max * part;
+            part += GOLDEN;
+            part -= libm::floor(part);
+        }
+        Some(places)
+    }
+}
+
+/// The golden ratio's part after the point.
+const GOLDEN: f64 = 0.618_033_988_749_894_9;
+/// What a power costs more: 10 to 45 ns.
+const POWER_WORK: u64 = 10;
+/// What any other function costs more: up to 16 ns.
+const CALL_WORK: u64 = 3;
 
 /// The deepest tree a derivative is taken of; a derivative may be twice as deep. Its
 /// lowered form then nests under 800 parentheses, which exmex parses and evaluates on a
@@ -1337,6 +1480,78 @@ impl Node {
             Self::Num(_) | Self::X | Self::Var(_) => 1,
             Self::Neg(a) | Self::Call1(_, a) => 1 + a.depth(),
             Self::Bin(_, a, b) | Self::Call2(_, a, b) => 1 + a.depth().max(b.depth()),
+        }
+    }
+
+    /// What evaluating the tree costs, in nodes ([`Expr::work`]): the same everywhere, and what
+    /// is slow at `places` besides, whichever is more of their two means.
+    fn work(&self, places: Option<&Places>, variables: &[f64]) -> u64 {
+        let slow = |xs: &[f64]| {
+            let mut slow = 0;
+            for &x in xs {
+                self.walk(x, variables, &mut slow);
+            }
+            slow.div_ceil(PLACES as u64)
+        };
+        let most = places.map_or(0, |places| slow(&places.sampled).max(slow(&places.between)));
+        self.fixed_work() + most
+    }
+
+    /// What every evaluation of the tree costs.
+    fn fixed_work(&self) -> u64 {
+        1 + match self {
+            Self::Num(_) | Self::X | Self::Var(_) => 0,
+            Self::Neg(a) => a.fixed_work(),
+            Self::Bin(op, a, b) => {
+                let own = if matches!(op, Op::Pow) { POWER_WORK } else { 0 };
+                own + a.fixed_work() + b.fixed_work()
+            }
+            Self::Call1(func, a) => {
+                let own = match func {
+                    Func1::Sin | Func1::Cos | Func1::Tan => TRIG_WORK,
+                    // Written as 1/cos and so on.
+                    Func1::Sec | Func1::Csc | Func1::Cot => TRIG_WORK + 2,
+                    _ => CALL_WORK,
+                };
+                own + a.fixed_work()
+            }
+            Self::Call2(_, a, b) => CALL_WORK + a.fixed_work() + b.fixed_work(),
+        }
+    }
+
+    /// The tree's value at `x`; adds to `slow` what its slow operations there cost more than
+    /// [`fixed_work`](Self::fixed_work) counts.
+    fn walk(&self, x: f64, variables: &[f64], slow: &mut u64) -> f64 {
+        match self {
+            Self::Num(value) => *value,
+            Self::X => x,
+            Self::Var(index) => variables.get(*index).copied().unwrap_or(f64::NAN),
+            Self::Neg(a) => -a.walk(x, variables, slow),
+            Self::Bin(op, a, b) => {
+                let (a, b) = (a.walk(x, variables, slow), b.walk(x, variables, slow));
+                let value = op.apply(a, b);
+                if matches!(op, Op::Mul | Op::Div)
+                    && (a.is_subnormal() || b.is_subnormal() || value.is_subnormal())
+                {
+                    *slow += SUBNORMAL_WORK;
+                }
+                value
+            }
+            Self::Call1(func, a) => {
+                let v = a.walk(x, variables, slow);
+                let trig = matches!(
+                    func,
+                    Func1::Sin | Func1::Cos | Func1::Tan | Func1::Sec | Func1::Csc | Func1::Cot
+                );
+                if trig && v.abs() > LARGE_ANGLE {
+                    *slow += LARGE_ANGLE_WORK;
+                }
+                func.apply(v)
+            }
+            Self::Call2(func, a, b) => {
+                let (a, b) = (a.walk(x, variables, slow), b.walk(x, variables, slow));
+                func.apply(a, b)
+            }
         }
     }
 
@@ -1563,10 +1778,13 @@ pub fn numeric_derivative(expr: &Expr, x: f64) -> f64 {
     // The step that balances truncation and rounding error for central differences.
     // libm's cube root: `std`'s may differ in the last bit by platform (ADR-0013 §1).
     let h = libm::cbrt(f64::EPSILON) * x.abs().max(1.0);
-    let (left, mid, right) = (expr.eval(x - h), expr.eval(x), expr.eval(x + h));
+    let (left, right) = (expr.eval(x - h), expr.eval(x + h));
     if left.is_finite() && right.is_finite() {
-        (right - left) / (2.0 * h)
-    } else if mid.is_finite() && right.is_finite() {
+        return (right - left) / (2.0 * h);
+    }
+    // Rarely needed, so evaluated only here.
+    let mid = expr.eval(x);
+    if mid.is_finite() && right.is_finite() {
         (right - mid) / h
     } else if mid.is_finite() && left.is_finite() {
         (mid - left) / h

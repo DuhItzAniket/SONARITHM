@@ -2826,7 +2826,9 @@ fields: Array<StreamFieldInfo>,
 /**
  * What the setup starts with. `None` when no field has numbers, and until rows have
  * come long enough to tell how fast and which field is the time: about 2 seconds, at
- * most 10 after the first row. A setup that fills its fields once waits for it.
+ * most 10 after the first row. A setup that fills its fields once waits for it. When the
+ * session's spec plays this stream already, it is what that spec plays, in the range of
+ * what has come; not for a spec the setup cannot show, such as one with two tracks.
  */
 suggested: LiveSound | null, };
 
@@ -2847,8 +2849,9 @@ kind: StreamFieldKind,
  */
 range: [number, number] | null, 
 /**
- * The lowest and highest value to start with when this field is heard: `range`,
- * rounded outwards, and never empty. `None` when `range` is.
+ * The lowest and highest value to start with when this field is heard: `range` without
+ * lone values far from all others, with some room while few seconds of rows have come,
+ * rounded outwards, and never empty (F-311, F-312). `None` when `range` is.
  */
 domain: [number, number] | null, 
 /**
@@ -2885,7 +2888,18 @@ domain: [number, number],
 /**
  * Whether unusual values also chime (the `outliers` detector).
  */
-events: boolean, };
+events: boolean, 
+/**
+ * How the value is heard: single notes or one continuous sound (SDR-38). Omitted, the
+ * app core chooses it. A suggestion always has it. Added in protocol 1 (additive,
+ * approved by the coordinator on 2026-12-27).
+ */
+mark: LiveMark | null, };
+
+/**
+ * How a value of a stream is heard (`LiveSound`).
+ */
+export type LiveMark = "tone" | "glide";
 
 /**
  * What happens to a stream's notices (A11Y-16).

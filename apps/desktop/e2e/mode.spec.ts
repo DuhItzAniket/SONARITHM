@@ -62,7 +62,6 @@ test.beforeEach(async ({ page }) => {
 
 test("sdr_36_the_mode_switch_by_keyboard_is_said_logged_and_undoable", async ({
   page,
-  browserName,
 }) => {
   // The Status region always shows the mode; a spec without one is in analysis.
   await expect(status(page)).toHaveText("Analysis mode");
@@ -103,9 +102,7 @@ test("sdr_36_the_mode_switch_by_keyboard_is_said_logged_and_undoable", async ({
   await expect(status(page)).toHaveText("Analysis mode");
   await expect(analysis).toBeChecked();
 
-  if (browserName !== "firefox") {
-    expect(await seriousViolations(page)).toEqual([]);
-  }
+  expect(await seriousViolations(page)).toEqual([]);
 });
 
 test("sdr_36_the_palette_sets_the_mode_and_says_nothing_when_it_is_already_set", async ({

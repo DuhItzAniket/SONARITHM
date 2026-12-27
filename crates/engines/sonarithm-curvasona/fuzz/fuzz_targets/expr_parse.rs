@@ -3,7 +3,9 @@
 
 //! Fuzzes the `expr` facade (C03-T01, C03-T03): parsing under the limits, the exmex
 //! lowering, evaluation and the first and second symbolic derivatives. Every error must be a CURVASONA expression code,
-//! the canonical form must parse back to itself, and nothing may panic.
+//! the canonical form must parse back to itself, and nothing may panic or take more than
+//! [`MOST_BYTES`] at once. The limit on the whole process cannot tell that: it counts the
+//! sanitizer's records of all inputs so far (F-315).
 
 #![no_main]
 
@@ -12,7 +14,20 @@ use std::collections::BTreeMap;
 use libfuzzer_sys::fuzz_target;
 use sonarithm_curvasona::expr::{Expr, Limits, numeric_derivative};
 
+/// The most memory one input may hold at once. The most found so far is 11.4 MB, for `sec`
+/// nested 17 deep (`tests/fuzz_regressions.rs`).
+const MOST_BYTES: u64 = 32 << 20;
+
 fuzz_target!(|data: &[u8]| {
+    let used = allocation_counter::measure(|| one(data));
+    assert!(
+        used.bytes_max <= MOST_BYTES,
+        "an expression took {} bytes at once",
+        used.bytes_max
+    );
+});
+
+fn one(data: &[u8]) {
     let text = String::from_utf8_lossy(data);
     let variables = BTreeMap::from([("a".to_owned(), 1.5), ("k".to_owned(), -2.0)]);
     let limits = Limits::DEFAULT;
@@ -43,4 +58,4 @@ fuzz_target!(|data: &[u8]| {
             );
         }
     }
-});
+}

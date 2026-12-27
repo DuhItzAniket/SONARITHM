@@ -145,6 +145,19 @@ fn sdr_35_only_configured_alarms_sound_urgent() {
     assert_eq!(configured[1].salience, Salience::Medium);
 }
 
+/// F-316 review: the place where a list of critical points ends is no event, also with an
+/// alarm for its detector.
+#[test]
+fn f_316_the_end_of_a_list_is_no_event() {
+    let score = score_with_rows(Mode::Monitoring);
+    let mut rest = annotation("critical-points", 1);
+    rest.label = sonarithm_core::engine::NOT_LISTED.to_owned();
+    let alarms = [(Detector::CriticalPoints, Salience::High)];
+    assert_eq!(events(&score, &[rest.clone()], &alarms), []);
+    rest.label = "zero".to_owned();
+    assert_eq!(events(&score, &[rest], &alarms).len(), 1);
+}
+
 /// A11Y-08, A11Y-24 (RFC-0009 §3 amendment 2026-12-26): an event's earcon carries the
 /// event's first row, which leads to the insight marker whose label is its text.
 #[test]

@@ -1052,6 +1052,7 @@ fn follow_rows(live: &mut Live, rows: u32, burst: u32, mut meanwhile: impl FnMut
     let last = f64::from(rows - 1) / 5.0;
     let heard = live.wait_heard(|heard| heard.iter().any(|h| h.at > last - 0.01));
     assert_every_row(&heard, 5.0, rows);
+    assert!(notices(live).is_empty(), "nothing was lost");
 }
 
 /// Every row from the first one played to the last of `rows` was played, once and in order,
@@ -1195,4 +1196,137 @@ fn listen_live_is_heard_again_after_a_gap() {
         let heard = live.wait_heard(|heard| heard.iter().any(|h| h.at > last - 0.01));
         assert_every_row(&heard, 20.0, to);
     }
+}
+
+/// The owner's sensor of 2026-12-26 for `seconds`: 5 rows a second of a slow rise and fall
+/// from about 29 to 71, and once in a while 400.
+fn owners_sensor(file: PathBuf, seconds: u32) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut out = std::fs::OpenOptions::new().append(true).open(file).unwrap();
+        let begin = Instant::now();
+        for row in 1..=seconds * 5 {
+            let due = begin + Duration::from_millis(200) * row;
+            std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            let t = f64::from(row) / 5.0;
+            let load = if row % 60 == 0 {
+                400.0
+            } else {
+                50.0 + 21.0 * (t * std::f64::consts::TAU / 10.0).sin()
+            };
+            writeln!(out, "{}", json!({ "t": t, "load": load })).unwrap();
+        }
+    })
+}
+
+/// F-311 and F-312 from start to end: a listening that starts after two seconds has too small
+/// a range, which is said once, while the sound plays; a new setup takes the range of what
+/// came, without the 400, and nothing more is said.
+#[test]
+fn listen_live_a_range_that_is_too_small_is_said_once_and_a_new_setup_mends_it() {
+    let mut live = Live::new("live-range");
+    let feed = owners_sensor(live.file.clone(), 50);
+    let set_up = |live: &mut Live| -> Value {
+        let sound = live.wait("no sound is suggested", |live| {
+            let info = live.ok(&json!({ "command": "stream_fields", "args": { "id": "s1" } }));
+            (!info["suggested"].is_null()).then(|| info["suggested"].clone())
+        });
+        live.ok(&json!({ "command": "spec_live", "args": { "stream": "s1", "sound": sound } }));
+        live.start(true);
+        sound["domain"].clone()
+    };
+    let about = |live: &Live| -> Vec<(String, bool)> {
+        live.said()
+            .into_iter()
+            .filter(|(text, _)| text.starts_with("Many values"))
+            .collect()
+    };
+    let first = set_up(&mut live);
+    assert!(first[0].as_f64().unwrap() > 32.0, "{first}");
+
+    let start = Instant::now();
+    while about(&live).is_empty() {
+        assert!(
+            start.elapsed() < Duration::from_secs(25),
+            "{:?}",
+            live.said()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let state = live.state();
+    assert_eq!(state["status"], "playing", "said while it plays: {state}");
+    let said = about(&live);
+    let (text, spoken) = &said[0];
+    assert!(*spoken);
+    assert_eq!(
+        *text,
+        format!(
+            "Many values of load are below the range you hear, {} to {}, and sound the same. To \
+             change the range, use \"Set up live listening…\" in the command palette.",
+            first[0], first[1]
+        )
+        .replace(".0", "")
+    );
+    // The same text for the stream's row, once.
+    std::thread::sleep(Duration::from_secs(4));
+    let shown: Vec<(String, String)> = notices(&live)
+        .into_iter()
+        .map(|error| (error.code, error.message))
+        .collect();
+    assert_eq!(shown, [("SNR-APP-103".to_owned(), text.clone())]);
+    assert_eq!(about(&live).len(), 1);
+
+    // The sound that is kept has the old range; a new setup has a better one.
+    live.ok(&json!({ "command": "spec_live", "args": { "stream": "s1", "sound": null } }));
+    let kept: Value =
+        serde_json::from_str(live.command("spec_get")["text"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        kept["tracks"][0]["channels"]["pitch"]["scale"]["domain"],
+        first
+    );
+    assert_eq!(set_up(&mut live), json!([20.0, 80.0]));
+    std::thread::sleep(Duration::from_secs(24));
+    assert_eq!(about(&live).len(), 1, "{:?}", live.said());
+    assert_eq!(live.state()["status"], "playing");
+    feed.join().unwrap();
+}
+
+/// F-313: rows that no window can hold any more when their turn comes are lost, and that is
+/// said once, while the sound plays.
+#[test]
+fn listen_live_rows_that_were_not_played_are_reported_once() {
+    let mut live = Live::new("live-not-played");
+    let source = json!({ "kind": "stream", "transport": "tail", "path": "live.ndjson",
+        "window": { "s": 3 } });
+    let time = json!({ "field": "t", "pace": { "secondsPerUnit": 1 } });
+    live.spec(&source, &time, "temp");
+    live.start(true);
+    let rows = |live: &Live, from: u32, to: u32| {
+        timed(
+            live,
+            (from..to).map(|row| (f64::from(row) / 5.0, f64::from(row % 7))),
+        );
+    };
+    rows(&live, 0, 15);
+    live.wait_heard(|heard| heard.iter().any(|h| h.at > 2.7));
+    // Twice 8 seconds of rows at once, of which a window holds 3.
+    for from in [15, 55] {
+        rows(&live, from, from + 40);
+        live.wait_heard(|heard| {
+            heard
+                .iter()
+                .any(|h| h.at > f64::from(from + 39) / 5.0 - 0.1)
+        });
+    }
+    let lost =
+        "Some values from live.ndjson were not played, because the sound was too far behind.";
+    live.wait("the loss is not said", |live| {
+        live.said().contains(&(lost.to_owned(), true)).then_some(())
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(
+        live.said().iter().filter(|(text, _)| text == lost).count(),
+        1
+    );
+    let codes: Vec<String> = notices(&live).into_iter().map(|error| error.code).collect();
+    assert_eq!(codes, ["SNR-APP-104"]);
 }

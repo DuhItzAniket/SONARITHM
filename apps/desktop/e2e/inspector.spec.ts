@@ -77,7 +77,6 @@ test.beforeEach(async ({ page }) => {
 
 test("t_08_flip_polarity_and_change_the_pitch_range_by_keyboard", async ({
   page,
-  browserName,
 }) => {
   const mod = await primary(page);
   await openMapping(page);
@@ -179,9 +178,7 @@ test("t_08_flip_polarity_and_change_the_pitch_range_by_keyboard", async ({
   );
   await expect(negative).toBeChecked();
 
-  if (browserName !== "firefox") {
-    expect(await seriousViolations(page)).toEqual([]);
-  }
+  expect(await seriousViolations(page)).toEqual([]);
 });
 
 test("an_inspector_edit_shows_in_the_editor_and_an_applied_spec_in_the_inspector", async ({

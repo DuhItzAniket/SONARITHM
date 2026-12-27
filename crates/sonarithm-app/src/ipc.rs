@@ -1337,7 +1337,9 @@ pub enum Event {
     Announcement(AnnouncementInfo),
     /// A live window did not compile (`SNR-APP-074`); playback goes on with the last one
     /// that did. Sent once per distinct problem. Also a warning about the spec when listening
-    /// starts, sent once: that it has no window (`SNR-SPEC-049`).
+    /// starts, sent once: that it has no window (`SNR-SPEC-049`). While it plays, also that
+    /// many values are outside the range that is heard (`SNR-APP-103`, once for each end) and
+    /// that some were not played (`SNR-APP-104`, once): the app core says these two itself.
     LiveNotice {
         /// What happened.
         error: IpcError,
@@ -1881,7 +1883,9 @@ pub struct StreamFieldsInfo {
     pub fields: Vec<StreamFieldInfo>,
     /// What the setup starts with. `None` when no field has numbers, and until rows have
     /// come long enough to tell how fast and which field is the time: about 2 seconds, at
-    /// most 10 after the first row. A setup that fills its fields once waits for it.
+    /// most 10 after the first row. A setup that fills its fields once waits for it. When the
+    /// session's spec plays this stream already, it is what that spec plays, in the range of
+    /// what has come; not for a spec the setup cannot show, such as one with two tracks.
     pub suggested: Option<LiveSound>,
 }
 
@@ -1896,8 +1900,9 @@ pub struct StreamFieldInfo {
     pub kind: StreamFieldKind,
     /// Its smallest and largest finite value so far; `None` for a field without one.
     pub range: Option<[f64; 2]>,
-    /// The lowest and highest value to start with when this field is heard: `range`,
-    /// rounded outwards, and never empty. `None` when `range` is.
+    /// The lowest and highest value to start with when this field is heard: `range` without
+    /// lone values far from all others, with some room while few seconds of rows have come,
+    /// rounded outwards, and never empty (F-311, F-312). `None` when `range` is.
     pub domain: Option<[f64; 2]>,
     /// Whether it can be the time: numbers in seconds that only rise, about one for each
     /// second in which rows come. Milliseconds and dates as text cannot: the spec's
@@ -1933,6 +1938,21 @@ pub struct LiveSound {
     pub domain: [f64; 2],
     /// Whether unusual values also chime (the `outliers` detector).
     pub events: bool,
+    /// How the value is heard: single notes or one continuous sound (SDR-38). Omitted, the
+    /// app core chooses it. A suggestion always has it. Added in protocol 1 (additive,
+    /// approved by the coordinator on 2026-12-27).
+    #[serde(default)]
+    pub mark: Option<LiveMark>,
+}
+
+/// How a value of a stream is heard (`LiveSound`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum LiveMark {
+    /// A single note for each row (the `tone` mark).
+    Tone,
+    /// One continuous sound, whose pitch slides from row to row (the `glide` mark).
+    Glide,
 }
 
 /// Where a stream's connection is.

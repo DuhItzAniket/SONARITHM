@@ -5,7 +5,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { expectNoSeriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 import { startOutsideRegions } from "./keyboard.ts";
 
 const fileButton = (page: Page) =>
@@ -28,7 +28,6 @@ test.beforeEach(async ({ page }) => {
 
 test("b05_t09_the_file_menu_runs_a_command_and_gets_the_focus_back", async ({
   page,
-  browserName,
 }) => {
   await fileButton(page).focus();
   await page.keyboard.press("Enter");
@@ -44,7 +43,7 @@ test("b05_t09_the_file_menu_runs_a_command_and_gets_the_focus_back", async ({
   await expect(open).toBeFocused();
   // The current key is the item's description, not part of its name.
   await expect(open).toHaveAccessibleDescription(/^(Ctrl\+O|⌘O|Cmd\+O)$/);
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", {
@@ -227,7 +226,6 @@ test("b05_t09_a_project_opens_by_path_and_is_named_everywhere", async ({
 
 test("b05_t09_cancel_keeps_the_open_dialog_and_changes_nothing", async ({
   page,
-  browserName,
 }) => {
   await makeWork(page);
   const before = await mock(page, "specText");
@@ -235,7 +233,7 @@ test("b05_t09_cancel_keeps_the_open_dialog_and_changes_nothing", async ({
   await openFile(page, "C:/work/Rainfall.sonarithm");
   const ask = question(page, "Save the changes to Untitled project?");
   await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(ask).toHaveCount(0);
   // Back in the dialog, with the path still there.
@@ -253,7 +251,6 @@ test("b05_t09_cancel_keeps_the_open_dialog_and_changes_nothing", async ({
 
 test("b05_t09_new_offers_to_save_and_a_cancelled_save_as_keeps_the_project", async ({
   page,
-  browserName,
 }) => {
   await makeWork(page);
   await press(page, "N");
@@ -263,7 +260,7 @@ test("b05_t09_new_offers_to_save_and_a_cancelled_save_as_keeps_the_project", asy
   await page.keyboard.press("Enter");
   const saveAs = page.getByRole("dialog", { name: "Save the project as" });
   await expect(saveAs).toBeVisible();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(saveAs).toHaveCount(0);
   expect(await acts(page)).toEqual([]);
@@ -289,7 +286,6 @@ test("b05_t09_new_offers_to_save_and_a_cancelled_save_as_keeps_the_project", asy
 
 test("b05_t09_save_as_says_what_each_choice_means_and_never_replaces_unasked", async ({
   page,
-  browserName,
 }) => {
   await page.evaluate(() => {
     Reflect.set(window, "__SONARITHM_MOCK_EXISTING__", ["taken.sonarithm"]);
@@ -307,7 +303,7 @@ test("b05_t09_save_as_says_what_each_choice_means_and_never_replaces_unasked", a
   const link = saveAs.getByRole("radio", { name: "Link to the data files" });
   await expect(link).toBeChecked();
   await expect(link).toHaveAccessibleDescription(/stay where they are/);
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await saveAs.getByRole("textbox", { name: "File" }).focus();
   await page.keyboard.type("C:/work/taken");
   await page.keyboard.press("Enter");
@@ -333,7 +329,6 @@ test("b05_t09_save_as_says_what_each_choice_means_and_never_replaces_unasked", a
 
 test("b05_t09_save_asks_once_before_data_goes_into_a_project_without_any", async ({
   page,
-  browserName,
 }) => {
   await makeWork(page);
   await press(page, "S");
@@ -350,7 +345,7 @@ test("b05_t09_save_asks_once_before_data_goes_into_a_project_without_any", async
     name: "Include the new data in empty.sonarithm?",
   });
   await expect(ask).toBeVisible();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(ask).toHaveCount(0);
   expect(await acts(page)).toEqual(["project_save_as"]);
@@ -457,7 +452,6 @@ test("b05_t09_a_dropped_project_opens_and_one_that_cannot_leaves_the_session", a
 
 test("b05_t09_recent_projects_open_from_the_menu_and_the_palette", async ({
   page,
-  browserName,
 }) => {
   await page.addInitScript(() => {
     Reflect.set(window, "__SONARITHM_MOCK_RECENT__", [
@@ -481,7 +475,7 @@ test("b05_t09_recent_projects_open_from_the_menu_and_the_palette", async ({
   await run(page, "Open a recent project");
   const pick = page.getByRole("dialog", { name: "Open a recent project" });
   await expect(pick).toBeVisible();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   const rows = pick.getByRole("row");
   await expect(rows.first()).toContainText("b.sonarithm");
   await rows.first().focus();
@@ -498,7 +492,6 @@ const CRASHED = [
 
 test("b05_t09_recovered_work_is_offered_once_without_taking_the_focus", async ({
   page,
-  browserName,
 }) => {
   await page.addInitScript(
     (offers) => {
@@ -522,7 +515,7 @@ test("b05_t09_recovered_work_is_offered_once_without_taking_the_focus", async ({
       "SONARITHM did not close properly last time. The Project region offers the work it had not saved.",
     ]);
   await expect(first).toBeFocused();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await work.getByRole("button", { name: /^Recover the work from / }).focus();
   await page.keyboard.press("Enter");
   await expect(work).toHaveCount(0);
@@ -535,10 +528,7 @@ test("b05_t09_recovered_work_is_offered_once_without_taking_the_focus", async ({
   expect((await said()).length).toBe(2);
 });
 
-test("b05_t09_discarding_recovered_work_asks_first", async ({
-  page,
-  browserName,
-}) => {
+test("b05_t09_discarding_recovered_work_asks_first", async ({ page }) => {
   await page.addInitScript((offers) => {
     Reflect.set(window, "__SONARITHM_MOCK_RECOVERY__", offers);
     // The app core may answer after a closing dialog has given the focus back.
@@ -555,7 +545,7 @@ test("b05_t09_discarding_recovered_work_asks_first", async ({
   const ask = question(page, "Discard the recovered work?");
   await expect(ask).toContainText("The work of 2 sessions is deleted");
   await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("Enter");
   await expect(ask).toHaveCount(0);
   await expect(discard).toBeFocused();
@@ -600,7 +590,6 @@ test("b05_t09_the_discard_question_stays_open_when_the_window_gets_narrow", asyn
 
 test("b05_t09_changed_linked_data_is_checked_then_relinked", async ({
   page,
-  browserName,
 }) => {
   const said = await listen(page);
   await openFile(page, "C:/work/unavailable.sonarithm");
@@ -615,7 +604,7 @@ test("b05_t09_changed_linked_data_is_checked_then_relinked", async ({
   await expect(region(page)).toContainText(
     "The linked data sensor.csv has changed since the project was saved",
   );
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await relink.focus();
   await page.keyboard.press("Enter");
   const ask = question(page, "Relink sensor.csv?");
@@ -623,7 +612,7 @@ test("b05_t09_changed_linked_data_is_checked_then_relinked", async ({
     "This file has changed since the project was saved. It has 4 rows now; the project recorded 3. The number of rows has changed.",
   );
   await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("Enter");
   await expect(relink).toBeFocused();
   expect(await mock(page, "commands")).not.toContain("dataset_relink");
@@ -646,7 +635,6 @@ test("b05_t09_changed_linked_data_is_checked_then_relinked", async ({
 
 test("rfc_0008_unchanged_linked_data_that_is_read_differently_is_not_called_changed", async ({
   page,
-  browserName,
 }) => {
   await page.addInitScript(() => {
     Reflect.set(window, "__SONARITHM_MOCK_RELINK_REASON__", "readDifferently");
@@ -667,7 +655,7 @@ test("rfc_0008_unchanged_linked_data_that_is_read_differently_is_not_called_chan
   );
   await expect(ask).not.toContainText("has changed");
   await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await ask.getByRole("button", { name: "Relink" }).focus();
   await page.keyboard.press("Enter");
   await expect(relink).toHaveCount(0);
@@ -676,7 +664,6 @@ test("rfc_0008_unchanged_linked_data_that_is_read_differently_is_not_called_chan
 
 test("rfc_0008_a_missing_file_that_is_back_unchanged_is_said_to_be_so", async ({
   page,
-  browserName,
 }) => {
   await page.addInitScript(() => {
     Reflect.set(window, "__SONARITHM_MOCK_RELINK_REASON__", "unchanged");
@@ -698,7 +685,7 @@ test("rfc_0008_a_missing_file_that_is_back_unchanged_is_said_to_be_so", async ({
     "If you relink it, SONARITHM uses the file again. Save the project to keep the link, or close it without saving to undo.",
   ]);
   await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await ask.getByRole("button", { name: "Relink" }).focus();
   await page.keyboard.press("Enter");
   await expect(relink).toHaveCount(0);

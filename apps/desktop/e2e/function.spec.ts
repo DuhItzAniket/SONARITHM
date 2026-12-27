@@ -5,10 +5,10 @@
 // with live expression checks, the critical-point list on Rust's one cursor (A11Y-10,
 // A11Y-24) and the audification calculator, whose all-inaudible readout is "will not
 // compile" (SDR-31). Keyboard only; axe on every state.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { expectNoSeriousViolations, seriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 
 interface Mock {
   commands(): string[];
@@ -66,7 +66,6 @@ test.beforeEach(async ({ page }) => {
 
 test("c03_t08b_the_expression_is_checked_after_a_pause_and_marks_where_it_stops", async ({
   page,
-  browserName,
 }) => {
   await newFunction(page);
   await page.keyboard.type("x^2 +");
@@ -81,8 +80,7 @@ test("c03_t08b_the_expression_is_checked_after_a_pause_and_marks_where_it_stops"
     /at character.*at character/,
   );
   await expect(dialog(page).getByRole("alert")).toHaveCount(0);
-  // Named lookups precede this scan: F-226 (Firefox skips it).
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   // Enter with the mark says it and opens nothing.
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toBeVisible();
@@ -101,6 +99,17 @@ test("c03_t08b_the_expression_is_checked_after_a_pause_and_marks_where_it_stops"
   );
 });
 
+/** What a screen reader reads again by itself when it changes on the focused field (F-238). */
+const readAgain = (control: Locator) =>
+  control.evaluate((field) => ({
+    invalid: field.getAttribute("aria-invalid"),
+    description: (field.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ")
+      .trim(),
+  }));
+
 test("b03_t09_with_speech_off_typing_an_expression_changes_nothing_a_screen_reader_reads", async ({
   page,
 }) => {
@@ -110,16 +119,7 @@ test("b03_t09_with_speech_off_typing_an_expression_changes_nothing_a_screen_read
     page.locator('[data-announcer] [aria-live="polite"]'),
   ).toHaveText("Speech off");
   await newFunction(page);
-  // What a screen reader reads again by itself when it changes on the focused field (F-238).
-  const read = () =>
-    expression(page).evaluate((field) => ({
-      invalid: field.getAttribute("aria-invalid"),
-      description: (field.getAttribute("aria-describedby") ?? "")
-        .split(" ")
-        .map((id) => document.getElementById(id)?.textContent ?? "")
-        .join(" ")
-        .trim(),
-    }));
+  const read = () => readAgain(expression(page));
   const before = await read();
   expect(before.description).not.toBe("");
   await page.keyboard.type("x^2 +");
@@ -128,18 +128,168 @@ test("b03_t09_with_speech_off_typing_an_expression_changes_nothing_a_screen_read
     "The expression does not read here (at character 6).",
   );
   expect(await read()).toEqual(before);
-  // Open refuses it: that is said, and only now is the field marked, with the reason.
+  // Open refuses it, and that is said.
   await page.keyboard.press("Enter");
   await expect(
     page.locator('[data-announcer] [aria-live="polite"]'),
   ).toHaveText(/The expression does not read here \(at character 6\)\.$/);
+  // The focused field stays as it is, or the reason would come twice (F-294). It is marked
+  // and described for someone who comes back to it.
+  expect(await read()).toEqual(before);
+  await page.keyboard.press("Tab");
   await expect(expression(page)).toHaveAttribute("aria-invalid", "true");
   await expect(expression(page)).toHaveAccessibleDescription(
     /The expression does not read here \(at character 6\)\./,
   );
+  await page.keyboard.press("Shift+Tab");
+  await expect(expression(page)).toBeFocused();
+  await page.keyboard.press("End");
   await page.keyboard.type(" 1");
   await expect(dialog(page)).toContainText("Reads as: x^2 + 1");
   expect(await read()).toEqual(before);
+});
+
+test("f_294_a_reason_is_there_after_the_dialog_was_closed_on_it", async ({
+  page,
+}) => {
+  await page.getByRole("application", { name: /^Chart explorer/ }).focus();
+  await page.keyboard.press("t");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText("Speech off");
+  await newFunction(page);
+  await page.keyboard.type("x^2 +");
+  await expect(dialog(page)).toContainText("The expression does not read here");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await newFunction(page);
+  await expect(expression(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(expression(page)).toHaveAccessibleDescription(
+    /The expression does not read here/,
+  );
+});
+
+test("f_294_enter_before_the_check_says_the_reason_by_one_route", async ({
+  page,
+}) => {
+  await newFunction(page);
+  const before = await readAgain(expression(page));
+  // At once: the check of what was typed waits for a pause.
+  await page.keyboard.type("x^2 +");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText(/The expression does not read here \(at character 6\)\.$/);
+  await expect(dialog(page)).toContainText("The expression does not read here");
+  await expect(dialog(page).getByRole("alert")).toHaveCount(0);
+  expect(await readAgain(expression(page))).toEqual(before);
+  await page.keyboard.press("Tab");
+  await expect(expression(page)).toHaveAccessibleDescription(
+    /The expression does not read here/,
+  );
+});
+
+/** Holds back every `command` from now on, or answers those held and later ones. */
+const answers = (
+  page: Page,
+  method: "hold" | "release",
+  command: "function_check" | "function_open",
+) =>
+  page.evaluate(
+    ([name, held]) => {
+      const mock = Reflect.get(window, "__SONARITHM_MOCK__") as Record<
+        "hold" | "release",
+        (command: string) => void
+      >;
+      mock[name](held);
+    },
+    [method, command] as const,
+  );
+const waiting = (page: Page, command: string) =>
+  page.evaluate(
+    (name) =>
+      (
+        Reflect.get(window, "__SONARITHM_MOCK__") as {
+          waiting(command: string): number;
+        }
+      ).waiting(name),
+    command,
+  );
+const sent = async (page: Page, command: string) =>
+  (await (await host(page)).evaluate((mock) => mock.commands())).filter(
+    (name) => name === command,
+  ).length;
+
+test("open_waiting_for_the_check_opens_nothing_once_the_dialog_is_closed_or_the_text_changed", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await answers(page, "hold", "function_check");
+  await page.keyboard.type("x^2");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => waiting(page, "function_check")).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await answers(page, "release", "function_check");
+  await newFunction(page);
+  await expect(expression(page)).toHaveAccessibleDescription("Reads as: x^2");
+
+  await answers(page, "hold", "function_check");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" + 1");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("0");
+  await answers(page, "release", "function_check");
+  await expect(expression(page)).toHaveAccessibleDescription(
+    "Reads as: x^2 + 10",
+  );
+  await expect(dialog(page)).toBeVisible();
+  expect(await sent(page, "function_open")).toBe(0);
+});
+
+test("open_pressed_again_while_it_is_under_way_opens_one_function", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await page.keyboard.type("x^2");
+  await expect(expression(page)).toHaveAccessibleDescription("Reads as: x^2");
+  await answers(page, "hold", "function_open");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => waiting(page, "function_open")).toBe(1);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  expect(await waiting(page, "function_open")).toBe(1);
+  // Closed meanwhile, it is still opened, and leaves a dialog opened since alone.
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await newFunction(page);
+  await answers(page, "release", "function_open");
+  await expect(
+    page.locator('[role="log"]').getByText("x^2").first(),
+  ).toBeAttached();
+  await expect(dialog(page)).toBeVisible();
+  expect(await sent(page, "function_open")).toBe(1);
+});
+
+test("f_294_with_two_numbers_missing_the_focused_one_keeps_its_own_reason", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await page.keyboard.type("x^2");
+  await expect(expression(page)).toHaveAccessibleDescription("Reads as: x^2");
+  for (const name of ["From x", "To x"]) {
+    await dialog(page).getByRole("textbox", { name }).focus();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+  }
+  await page.keyboard.press("Enter");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText("Enter a number for From x.");
+  await expect(
+    dialog(page).getByRole("textbox", { name: "To x" }),
+  ).toHaveAccessibleDescription(/Enter a number for To x\./);
 });
 
 test("c03_t08b_an_error_with_no_place_names_no_character", async ({ page }) => {
@@ -172,10 +322,19 @@ test("c03_t08b_an_empty_number_field_is_refused_in_words", async ({ page }) => {
   await from.focus();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Backspace");
+  const before = await readAgain(from);
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toBeVisible();
+  // Said once: beside the field while it has the focus, its description after that (F-294).
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText("Enter a number for From x.");
+  await expect(dialog(page)).toContainText("Enter a number for From x.");
+  expect(await readAgain(from)).toEqual(before);
+  await expression(page).focus();
   await expect(from).toHaveAttribute("aria-invalid", "true");
   await expect(from).toHaveAccessibleDescription(/Enter a number for From x\./);
+  await from.focus();
   expect(
     (await (await host(page)).evaluate((mock) => mock.commands())).filter(
       (command) => command === "function_open",
@@ -264,7 +423,6 @@ test("a11y_10_enter_on_a_point_moves_the_one_cursor_and_the_list_marks_it", asyn
 
 test("t_18_find_a_functions_zeros_and_extrema_with_n_and_shift_n", async ({
   page,
-  browserName,
 }) => {
   // T-18 by keyboard alone: open a function, choose what to hear, go to the explorer, and N
   // walks its critical points in x order, each said; the list marks the one under the cursor
@@ -308,12 +466,11 @@ test("t_18_find_a_functions_zeros_and_extrema_with_n_and_shift_n", async ({
   await expect(rows.nth(1)).toHaveAttribute("aria-current", "true");
   // The explorer kept the focus throughout.
   await expect(explorer).toBeFocused();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 });
 
 test("c03_t08c_k_applies_to_the_audification_track_as_one_edit", async ({
   page,
-  browserName,
 }) => {
   await openCubic(page);
   await page.getByRole("button", { name: "Audification calculator" }).click();
@@ -364,12 +521,11 @@ test("c03_t08c_k_applies_to_the_audification_track_as_one_edit", async ({
     };
   });
   expect(applied.tracks[0]?.audify?.k).toBe(2200);
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 });
 
 test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", async ({
   page,
-  browserName,
 }) => {
   await openCubic(page);
   const inspector = page.getByRole("complementary", { name: "Inspector" });
@@ -408,8 +564,7 @@ test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", a
   await expect(readout.nth(2)).toHaveText("None");
   // Small band edges keep their digits (0.0001 Hz to 0.05 Hz, not 0 to 0.1).
   await expect(readout.nth(1)).toHaveText("0.0001 to 0.05 Hz");
-  // Named lookups precede this scan: F-226 (Firefox skips it).
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 });
 
 test("c03_t08b_a_second_function_shows_its_own_critical_points", async ({

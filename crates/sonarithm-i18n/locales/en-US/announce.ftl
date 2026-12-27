@@ -112,6 +112,19 @@ announce-insight-count =
         [one] { $count } insight
        *[other] { $count } insights
     }
+# The same when the list ends before the data does. $to is the place where it ends, as x is
+# said elsewhere.
+announce-insight-count-cut =
+    { $count ->
+        [one] { $count } insight
+       *[other] { $count } insights
+    } up to { $to }, not all
+# The insights of several kinds together, when the list of one of them ends early.
+announce-insight-count-part =
+    { $count ->
+        [one] { $count } insight
+       *[other] { $count } insights
+    }, not all
 announce-insight = Insight
 # A periodicity insight's value: the period, in points of the series (play order).
 announce-insight-period =

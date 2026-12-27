@@ -65,7 +65,7 @@ The workspace uses fixed regions with resizable splitters, not free docking. doc
 | 2 | **Project** (left) | `navigation`, "Project" | Project and data tree: project, data sources, series, specs, exports | 264 px wide | 200–400 px; collapsible |
 | 3 | **Workspace** (centre) | `main` | Tabs **Plot · Table · Spec**. Plot holds the canvas and the chart explorer; Table is the accessible data grid (A11Y-03); Spec is the CodeMirror 6 editor | Remaining width (856 px) | Never collapses |
 | 4 | **Inspector** (right) | `complementary`, "Inspector" | Settings grouped by engine, under functional names with the engine as secondary label ([engine identity](engine-identity.md)) | 320 px wide | 280–480 px; collapsible |
-| 5 | **Status** (bottom) | `contentinfo` with a `log` | Panel with tabs **Announcements · Diagnostics** (the announcement history is the text record of everything spoken or sounded; A11Y-24), and a 24 px status bar (mode, active modalities, audio device and buffer, lint count, save state) | Panel 144 px + status bar 24 px | Panel collapsible to the status bar |
+| 5 | **Status** (bottom) | `contentinfo` with a `log` | Panel with tabs **Announcements · Diagnostics** (the announcement history is the text record of everything spoken or sounded; A11Y-24), and a 24 px status bar (mode, output level, active modalities, audio device and buffer, lint count, save state) | Panel 144 px + status bar 24 px | Panel collapsible to the status bar |
 
 Rules:
 
@@ -322,7 +322,7 @@ Nothing in the UI exceeds 4 px (DL-X03). Engine tiles are a brand mark, not UI c
 | Allowed motion | Playhead, meters, and state transitions (open/close, expand/collapse, selection change). |
 | Duration | `motion-fast` 80 ms, `motion-base` 120 ms; 120 ms is the maximum (DL-P09). |
 | Idle | Nothing moves while the app is idle. No shimmer skeletons for local data (DL-X09). |
-| Reduced motion | `prefers-reduced-motion: reduce` sets transitions to 0 ms and replaces continuous plot auto-scroll with page jumps. The playhead still moves during playback because it is content the user started. |
+| Reduced motion | `prefers-reduced-motion: reduce` sets transitions to 0 ms and replaces continuous plot auto-scroll with page jumps. The playhead still moves during playback because it is content the user started. A level meter's bar changes only together with its number, at most every 2 s. |
 | Flashing | No element flashes more than three times per second (WCAG 2.3.1). Clip and over-range indicators latch until cleared instead of blinking. |
 | Performance | The playhead lives on its own layer, extrapolated from audio-clock anchors in `requestAnimationFrame`, so it never re-renders the data layer ([05 §6](../research/notes/05-desktop-frontend-stack.md)). |
 
@@ -359,7 +359,7 @@ React Aria Components (RAC) is the single primitive layer; mixing Radix, Base UI
 | Dialog, Modal **B02** | `Dialog`, `Modal`, `ModalOverlay` | Dialog (modal) | Focus starts on the first control, or on Cancel in an alert dialog; a dialog that is only read starts at its top. Focus returns to the invoker. A dialog is as wide as its content asks for, up to the window; nothing in it may be cut off sideways, down to 320 px and at 200 % text (F-236). |
 | Popover, Tooltip | `Popover`, `TooltipTrigger`, `Tooltip` | Tooltip | Tooltips never hold information that is not also reachable by keyboard and AT. |
 | Disclosure | `Disclosure`, `DisclosureGroup` | Disclosure | Engine sections in the inspector. |
-| Meter, ProgressBar | `Meter`, `ProgressBar` | Meter, Progressbar | Level meter values are throttled for AT; render jobs report progress. |
+| Meter, ProgressBar | `Meter`, `ProgressBar` | Meter, Progressbar | Level meter values are throttled for AT; render jobs report progress. The `LevelMeter` (F-239) has a label, a bar, the reading and a limiter mark in words. Its parts have fixed widths, so no text moves the layout. |
 | DropZone, FileTrigger | `DropZone`, `FileTrigger` | — | Drag-and-drop always has a FileTrigger alternative. |
 | Command palette **B02** | `Autocomplete` or `ComboBox` with `Menu` | Combobox | Keep one primitive layer; evaluate cmdk only if the RAC composition fails, checking its dependencies against the single-layer rule. Results must be announced ([05 §7](../research/notes/05-desktop-frontend-stack.md)). Check the stability of `Autocomplete` at B02. |
 | Splitter | Custom | Window splitter | Not provided by RAC. |
@@ -459,3 +459,4 @@ Use this list for every design review and for the B02 exit review. Each item cit
 | 2026-10-18 | Baseline created from research notes 05 §8, §10, §11. | Kickoff |
 | 2026-10-25 | B02-T01: §5.2 and §5.3 replaced with the generator's output, including the light high-contrast theme; §5.4 theme selection; spacing tokens are `space-1` to `space-6`; the overlay shadow token. | AI agent (Claude Code), for review |
 | 2026-10-25 | B02-T02: §7.1 records the bundled Plex files, the type and numeric tokens, and the verified figures (no `tnum` needed; `zero` in every weight). | AI agent (Claude Code), for review |
+| 2026-12-27 | §4.1: the output level is on the status line. §9: a level meter with reduced motion. §11: `LevelMeter`. Approved by the coordinator. | AI agent (Claude Code), for review |

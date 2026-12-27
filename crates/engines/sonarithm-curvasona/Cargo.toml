@@ -25,6 +25,7 @@ serde_json.workspace = true
 sonarithm-spec.workspace = true
 
 [dev-dependencies]
+allocation-counter.workspace = true
 insta = { workspace = true, features = ["json"] }
 proptest.workspace = true
 # Tests check that critical points reach the navigation tree (C03-T03). A dev-dependency

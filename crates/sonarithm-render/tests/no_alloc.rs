@@ -249,6 +249,91 @@ fn rt_audification_never_allocates_on_the_audio_thread() {
     blocks(&mut audio, &mut out, 50, "audify speed");
 }
 
+/// F-287, AGENTS rule 2: sounding glides, notes and audifications that follow changes of
+/// speed, some so close to their end that the release is shortened, several in one block and
+/// during a plan swap, allocate nothing.
+#[test]
+fn rt_a_change_of_speed_never_allocates_on_the_audio_thread() {
+    use sonarithm_core::score::{Audify, Score, ScoreEvent, ScoreHeader, ScoreTrack};
+    use sonarithm_core::{
+        Breakpoint, Cents, EngineId, Glide, InstrumentRef, Mode, Note, SpecVersion, TrackId,
+        TrackRole,
+    };
+    let mut header = ScoreHeader::new(SpecVersion::V0_1, Mode::Analysis, 7);
+    header.duration = Seconds(8.0);
+    let mut score = Score::new(header);
+    let curve = (0..=800_u32)
+        .map(|k| {
+            Breakpoint::new(
+                Seconds(f64::from(k) / 100.0),
+                Cents(f64::from(k % 24) * 100.0),
+            )
+        })
+        .collect();
+    let notes = (0..156_u32)
+        .map(|k| {
+            let start = Seconds(f64::from(k) * 0.05);
+            ScoreEvent::Note(Note::new(start, Seconds(0.2), Cents(0.0)))
+        })
+        .collect();
+    let series = Audify::new(Seconds::ZERO, 48_000.0, vec![0.25; 384_000]);
+    for (id, events) in [
+        (
+            "saw",
+            vec![ScoreEvent::Glide(Glide::new(
+                Seconds::ZERO,
+                Seconds(8.0),
+                curve,
+            ))],
+        ),
+        ("mallet", notes),
+        ("sine", vec![ScoreEvent::Audify(series)]),
+    ] {
+        let mut track = ScoreTrack::new(
+            TrackId::new(id),
+            TrackRole::Data,
+            EngineId::from_static("numisona"),
+            InstrumentRef(id.to_owned()),
+        );
+        track.events = events;
+        score.tracks.push(track);
+    }
+    let plan = RenderPlan::build(&score, &PlanConfig::new(SampleRate::HZ_48000))
+        .unwrap()
+        .plan;
+    let (mut control, mut audio) = realtime(Graph::new(plan.clone(), GraphConfig::new(256)));
+    let mut out = vec![0.0; 512];
+    control.send(Command::Play);
+    for (round, speed) in [1.5, 0.25, 4.0, 1.0, 0.5, 2.0].into_iter().enumerate() {
+        for block in 0..20 {
+            control.send(Command::SetSpeed(speed + f64::from(block) / 1_000.0));
+            blocks(&mut audio, &mut out, 1, "a change in every block");
+        }
+        for step in 0..40 {
+            control.send(Command::SetSpeed(1.0 + f64::from(step) / 40.0));
+        }
+        blocks(&mut audio, &mut out, 1, "many changes in one block");
+        if round % 2 == 0 {
+            control
+                .swap(Graph::new(plan.clone(), GraphConfig::new(256)))
+                .map_err(|_| "swap ring full")
+                .unwrap();
+            for speed in [2.0, 0.5, 1.0] {
+                control.send(Command::SetSpeed(speed));
+                blocks(&mut audio, &mut out, 1, "a change during a plan swap");
+            }
+            blocks(&mut audio, &mut out, 5, "the end of the swap");
+            control.collect();
+        }
+    }
+    let state = control.state();
+    assert!(
+        state.graph.playing && state.graph.active_voices >= 3,
+        "{state:?}"
+    );
+    assert_eq!(state.swaps, 3);
+}
+
 /// C04-T04, AGENTS rule 2: an external instrument's voices are built in `Graph::new`, off
 /// the audio thread; note on and off, the slot table, release, reset on seek, loop and
 /// Stop, Pause, a plan swap and skipped notes allocate nothing on it. The instrument here

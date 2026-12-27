@@ -195,6 +195,16 @@ function ListenForm({
   };
 
   const times = timeFields(info);
+  // Lone values far from the others are left out of the suggested range. Someone who does not
+  // see a chart learns it here.
+  const range =
+    sound === null
+      ? null
+      : (info.fields.find(({ name }) => name === sound.y)?.range ?? null);
+  const outside =
+    range !== null &&
+    sound !== null &&
+    (range[0] < sound.domain[0] || range[1] > sound.domain[1]);
   const ready = keep || sound !== null;
   const summary = [
     ...(keep || sound === null
@@ -203,6 +213,16 @@ function ListenForm({
           sound.time === null
             ? t.format("ui-listen-plays-arriving", { field: sound.y })
             : t.format("ui-listen-plays", { field: sound.y, x: sound.time }),
+          ...(range !== null && outside
+            ? [
+                t.format("ui-listen-outside", {
+                  low: { number: sound.domain[0] },
+                  high: { number: sound.domain[1] },
+                  from: { number: range[0] },
+                  to: { number: range[1] },
+                }),
+              ]
+            : []),
         ]),
     ...(replaces && !keep ? [t.format("ui-listen-replaces")] : []),
     t.format("ui-listen-saves"),
@@ -263,6 +283,26 @@ function ListenForm({
               noField: t.format("ui-listen-as-it-arrives"),
             }}
           />
+          <RadioGroup
+            label={t.format("ui-listen-mark")}
+            value={sound.mark}
+            onChange={(value) => {
+              change({ mark: value === "glide" ? "glide" : "tone" });
+            }}
+          >
+            <Radio
+              value="tone"
+              description={t.format("ui-listen-mark-tone-note")}
+            >
+              {t.format("ui-listen-mark-tone")}
+            </Radio>
+            <Radio
+              value="glide"
+              description={t.format("ui-listen-mark-glide-note")}
+            >
+              {t.format("ui-listen-mark-glide")}
+            </Radio>
+          </RadioGroup>
           <NumberField
             label={t.format("ui-listen-low")}
             description={t.format("ui-listen-range-hint")}

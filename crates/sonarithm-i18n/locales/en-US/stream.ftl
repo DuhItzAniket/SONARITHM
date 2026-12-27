@@ -80,6 +80,24 @@ stream-live-started =
 stream-live-stopped = Stopped listening to { $stream }.
 # Once each time data stops coming while the stream is connected.
 stream-live-quiet = No new data from { $stream }.
+# Said once for each end, while the sound plays, and shown beside the stream: many values are
+# outside the range that is heard. $field is the value that is heard, $low and $high its range.
+# $side is whether they are below it, above it or both. $better is whether a new setup would
+# suggest a range that holds most of them. The command is the one named by
+# command-stream-set-up. "Sound the same" and not "as the lowest note", because low values can
+# be the high notes. Short, because the sound is lowered meanwhile.
+stream-live-out-of-range =
+    Many values of { $field } are { $side ->
+        [below] below the range you hear, { $low } to { $high }, and sound the same.
+        [above] above the range you hear, { $low } to { $high }, and sound the same.
+       *[both] below or above the range you hear, { $low } to { $high }. Those below sound the same, and so do those above.
+    }{ $better ->
+        [yes] { " " }To change the range, use "Set up live listening…" in the command palette.
+       *[no] { "" }
+    }
+# Said once for a listening, while the sound plays: rows came or left faster than they could
+# be played.
+stream-live-not-played = Some values from { $stream } were not played, because the sound was too far behind.
 # The newest data cannot be played. $problem says why in a sentence; $before is whether
 # sound from before goes on.
 stream-live-failed =

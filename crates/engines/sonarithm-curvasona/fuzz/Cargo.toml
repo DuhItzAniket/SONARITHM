@@ -2,7 +2,9 @@
 # expression is untrusted input (12 §6). Not part of the main workspace: it needs the
 # nightly toolchain. Run from the parent crate with
 #   cargo +nightly fuzz run expr_parse -- -max_total_time=3600
-# CI runs every target in .github/workflows/nightly.yml.
+# with ASAN_OPTIONS=malloc_context_size=8:quarantine_size_mb=16, or AddressSanitizer's own
+# records fill the memory limit after about half a million inputs (F-315). CI runs every
+# target in .github/workflows/nightly.yml.
 
 [package]
 name = "sonarithm-curvasona-fuzz"
@@ -15,6 +17,7 @@ publish = false
 cargo-fuzz = true
 
 [dependencies]
+allocation-counter = "0.8.1"
 libfuzzer-sys = "0.4.13"
 sonarithm-curvasona = { path = ".." }
 

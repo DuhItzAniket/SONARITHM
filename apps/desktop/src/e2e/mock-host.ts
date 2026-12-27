@@ -10,6 +10,7 @@ import type {
   EffectiveSetting,
   Event,
   FunctionInfo,
+  MeterFrame,
   MockHandlers,
   NavOutcome,
   Request,
@@ -29,6 +30,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 
 import { mockExport } from "./mock-export.ts";
 import { mockLive } from "./mock-live.ts";
+import { METER_CHANNEL, meterBytes } from "./mock-meter.ts";
 import { mockProject } from "./mock-project.ts";
 import { COMPILED_S, datasetOf, mockSpec, quickText } from "./mock-spec.ts";
 
@@ -1708,7 +1710,7 @@ const host = createMockTransport(handlers, {
 
 /** A Tauri channel as the mock receives it: its handler is readable. */
 interface MockChannel {
-  readonly onmessage: (event: Event) => void;
+  readonly onmessage: (event: Event | ArrayBuffer) => void;
 }
 
 const subscribers = new Map<number, { channel: Channel; to: MockChannel }>();
@@ -1716,7 +1718,17 @@ let nextId = 1;
 
 // Commands a test holds back (`hold`): each request waits until the test releases it, as an
 // app core that is busy answers late. Held requests are answered in the order they came.
-const held = new Map<string, { until: Promise<void>; open: () => void }>();
+const held = new Map<
+  string,
+  { until: Promise<void>; open: () => void; waiting: number }
+>();
+/** Waits while a test holds `command` back. */
+async function whileHeld(command: string): Promise<void> {
+  const hold = held.get(command);
+  if (hold === undefined) return;
+  hold.waiting += 1;
+  await hold.until;
+}
 // Binary commands whose next requests fail (`fail`), with the error's code.
 const failing = new Map<string, { code: string; times: number }>();
 
@@ -1731,7 +1743,7 @@ mockIPC(async (command, payload) => {
     case "ipc_dispatch": {
       const { request } = args;
       if (request === undefined) return null;
-      await held.get(request.command)?.until;
+      await whileHeld(request.command);
       const answer = await host.invoke(request);
       // A slow answer to `settings_get`: what it holds can be old when it arrives.
       const slow: unknown = Reflect.get(window, "__SONARITHM_MOCK_SLOW_GET__");
@@ -1747,7 +1759,7 @@ mockIPC(async (command, payload) => {
       return null;
     case "ipc_binary": {
       if (args.request === undefined) return null;
-      await held.get(args.request.command)?.until;
+      await whileHeld(args.request.command);
       const fault = failing.get(args.request.command);
       if (fault !== undefined && fault.times > 0) {
         fault.times -= 1;
@@ -1832,13 +1844,24 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     sendClock();
   },
   emit,
+  /** Sends a meter frame to the channel's subscribers, as the host does while it plays. */
+  meter(frame: Partial<MeterFrame>) {
+    const bytes = meterBytes(frame);
+    for (const { channel, to } of subscribers.values()) {
+      if (channel === METER_CHANNEL) to.onmessage(bytes);
+    }
+  },
   /** Holds back every `command` from now on, until `release` (F-246). */
   hold(command: string) {
     let open: () => void = () => undefined;
     const until = new Promise<void>((resolve) => {
       open = resolve;
     });
-    held.set(command, { until, open });
+    held.set(command, { until, open, waiting: 0 });
+  },
+  /** How many `command` requests wait for `release`. */
+  waiting(command: string): number {
+    return held.get(command)?.waiting ?? 0;
   },
   /** Answers the held `command` requests, and later ones at once. */
   release(command: string) {
@@ -1945,6 +1968,8 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   silence: live.silence,
   lose: live.lose,
   breakWindow: live.breakWindow,
+  leaveRange: live.leaveRange,
+  fallBehind: live.fallBehind,
   /** The settings as the UI last saved them. */
   settings(): Settings {
     return settings;

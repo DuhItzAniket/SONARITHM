@@ -16,11 +16,14 @@ use arrow_array::{Array, BooleanArray, Float64Array};
 use serde_json::{Value, json};
 use sonarithm::Snapshot;
 use sonarithm_spec::data::Transport;
-use sonarithm_spec::{Mark, Source};
+use sonarithm_spec::sections::{Cue, Detector};
+use sonarithm_spec::{Mark, Pace, Source};
 use sonarithm_stream::ConnectionState;
 
 use crate::codes;
-use crate::ipc::{IpcError, LiveSound, StreamFieldInfo, StreamFieldKind, StreamFieldsInfo};
+use crate::ipc::{
+    IpcError, LiveMark, LiveSound, StreamFieldInfo, StreamFieldKind, StreamFieldsInfo,
+};
 
 /// How far back the arrival rate looks, in seconds.
 const RATE_SPAN_S: f64 = 30.0;
@@ -50,6 +53,19 @@ const WINDOW_S: u32 = sonarithm_spec::defaults::DEFAULT_LIVE_WINDOW_S;
 /// Up to this many rows a second each is a tone of its own; above it, a glide (SDR-19:
 /// single tones blur above about 8 points per second).
 const TONES_UP_TO: f64 = 8.0;
+/// A value more than this many interquartile ranges outside the middle half of a field's
+/// values is far from the others, and is left out of the suggested range (F-312, INFER).
+const FAR: f64 = 3.0;
+/// …unless more than this share of the values are far, or more than one: then they are a
+/// second level, not lone extremes (INFER).
+const FAR_SHARE: f64 = 0.05;
+/// Fewer values than this have no middle half worth the name.
+const FAR_MIN: usize = 10;
+/// Room on each side of the suggested range, as a share of its width, while the rows span
+/// less than [`YOUNG_S`]: the lowest and highest value have hardly come yet (F-311, INFER).
+const ROOM: f64 = 0.25;
+/// See [`ROOM`], in seconds.
+const YOUNG_S: f64 = 10.0;
 /// The pace before a rate can be measured: one row a second.
 const UNMEASURED_RATE: f64 = 1.0;
 
@@ -64,6 +80,8 @@ pub(crate) struct Arrivals {
     rows: u64,
     /// When the first row came.
     first: Option<f64>,
+    /// When the last row came.
+    last: Option<f64>,
     /// When the last row came, or the stream connected; `None` while it is not connected.
     since: Option<f64>,
     /// When the last row came, since the stream last connected.
@@ -93,6 +111,7 @@ impl Arrivals {
         self.rows = rows;
         self.since = Some(now);
         self.first.get_or_insert(now);
+        self.last = Some(now);
         if let Some(before) = self.row.replace(now) {
             if self.gaps.len() == GAPS {
                 self.gaps.pop_front();
@@ -151,6 +170,11 @@ impl Arrivals {
         self.rows > 0 && self.quiet()
     }
 
+    /// Whether the rows have come for so short a time that their range says little yet.
+    fn young(&self) -> bool {
+        !matches!((self.first, self.last), (Some(first), Some(last)) if last - first >= YOUNG_S)
+    }
+
     /// Whether enough is known to suggest a sound.
     fn settled(&self) -> bool {
         self.ends(SETTLED_S).is_some()
@@ -168,6 +192,8 @@ fn count(rows: u64) -> f64 {
 /// What the rows of a number field show.
 #[derive(Debug, Default)]
 struct Numbers {
+    /// The finite values, oldest first.
+    values: Vec<f64>,
     range: Option<[f64; 2]>,
     /// The value on each row where the arrivals begin and end, for the rise between them.
     ends: [Option<f64>; 2],
@@ -189,6 +215,7 @@ fn numbers(rows: &Snapshot, column: usize, ends: Option<(u64, u64)>) -> Numbers 
             if let Some(v) = value {
                 let [low, high] = found.range.unwrap_or([v, v]);
                 found.range = Some([low.min(v), high.max(v)]);
+                found.values.push(v);
             }
             steady &= value.is_some() && !matches!((last, value), (Some(a), Some(b)) if b < a);
             last = value.or(last);
@@ -249,7 +276,7 @@ fn read(rows: &Snapshot, arrivals: &Arrivals) -> Vec<Read> {
                     name: field.name().clone(),
                     kind,
                     range: found.range,
-                    domain: found.range.map(rounded),
+                    domain: suggested_range(found.values, arrivals.young()),
                     time,
                 },
                 rises: found.rises,
@@ -263,9 +290,15 @@ pub(crate) fn describe(
     id: String,
     rows: Option<&Snapshot>,
     arrivals: &Arrivals,
+    preferred: Option<LiveMark>,
+    playing: Option<LiveSound>,
 ) -> StreamFieldsInfo {
     let fields = rows.map_or_else(Vec::new, |rows| read(rows, arrivals));
-    let suggested = suggest(&fields).filter(|_| arrivals.settled());
+    let mark = mark(None, preferred, arrivals.rate());
+    let suggested = playing
+        .and_then(|sound| chosen_before(sound, &fields))
+        .or_else(|| suggest(&fields, mark))
+        .filter(|_| arrivals.settled());
     StreamFieldsInfo {
         id,
         rows: rows.map_or(0, Snapshot::num_rows),
@@ -275,10 +308,66 @@ pub(crate) fn describe(
     }
 }
 
+/// How a value is heard: as the listener chose in the setup, or before, else as the profile prefers
+/// (SDR-38), else single notes up to [`TONES_UP_TO`] rows a second and one continuous sound
+/// above (SDR-19).
+fn mark(chosen: Option<LiveMark>, preferred: Option<LiveMark>, rate: Option<f64>) -> LiveMark {
+    chosen.or(preferred).unwrap_or(match rate {
+        Some(rate) if rate > TONES_UP_TO => LiveMark::Glide,
+        _ => LiveMark::Tone,
+    })
+}
+
+/// What `text`, a spec that plays a stream, lets be heard, as far as the setup can show it:
+/// `None` for one with several tracks or another mark, which was written by hand. Its domain
+/// is not read, because the setup takes that from the data.
+pub(crate) fn sound_of(text: &str) -> Option<LiveSound> {
+    let spec = sonarithm_spec::parse(text).ok()?;
+    let [track] = spec.tracks.as_slice() else {
+        return None;
+    };
+    let mark = match track.mark {
+        Mark::Tone => LiveMark::Tone,
+        Mark::Glide => LiveMark::Glide,
+        _ => return None,
+    };
+    let time = spec.substrate.and_then(|substrate| substrate.time);
+    Some(LiveSound {
+        y: track.channels.pitch.as_ref()?.field.clone()?,
+        // Any other pace plays the rows as they arrive.
+        time: time
+            .filter(|time| matches!(time.pace, Some(Pace::SecondsPerUnit(_))))
+            .and_then(|time| time.field),
+        domain: [0.0; 2],
+        events: spec.analysis.is_some_and(|analysis| {
+            analysis.detect == [Detector::Outliers]
+                && matches!(analysis.cue, None | Some(Cue::Earcon))
+        }),
+        mark: Some(mark),
+    })
+}
+
+/// `playing`, what the session's spec plays of this stream, with the range of what has come:
+/// someone who sets it up again keeps what they chose. `None` when the stream does not have
+/// its fields.
+fn chosen_before(playing: LiveSound, fields: &[Read]) -> Option<LiveSound> {
+    let of = |name: &str| {
+        fields
+            .iter()
+            .find(|read| read.info.name == name)
+            .and_then(|read| read.info.domain)
+    };
+    let domain = of(&playing.y)?;
+    if let Some(time) = &playing.time {
+        of(time)?;
+    }
+    Some(LiveSound { domain, ..playing })
+}
+
 /// The first field with numbers that moves both ways, along the time if there is one. A
 /// field that only rises is a time or a counter, so it is heard only when nothing else is
 /// there.
-fn suggest(fields: &[Read]) -> Option<LiveSound> {
+fn suggest(fields: &[Read], mark: LiveMark) -> Option<LiveSound> {
     let heard = |read: &&Read| read.info.domain.is_some();
     let value = fields
         .iter()
@@ -294,7 +383,62 @@ fn suggest(fields: &[Read]) -> Option<LiveSound> {
         time: time.map(|read| read.info.name.clone()),
         domain: value.info.domain?,
         events: false,
+        mark: Some(mark),
     })
+}
+
+/// The range to hear `values` in. Lone values far from all others do not stretch it, so that
+/// one spike does not press everything else into a few notes; it sounds at the range's end
+/// (F-312). While the rows are `young` there is room on both sides, but not across zero: a
+/// field without a negative value is not offered one. `None` without values.
+pub(crate) fn suggested_range(mut values: Vec<f64>, young: bool) -> Option<[f64; 2]> {
+    values.sort_by(f64::total_cmp);
+    let full = [*values.first()?, *values.last()?];
+    let [mut low, mut high] = without_far(&values).unwrap_or(full);
+    if young && high > low {
+        let room = (high - low) * ROOM;
+        // The sign of all values counts, also of those left out.
+        let (least, most) = (
+            if full[0] >= 0.0 { 0.0 } else { f64::MIN },
+            if full[1] <= 0.0 { 0.0 } else { f64::MAX },
+        );
+        low = (low - room).max(least);
+        high = (high + room).min(most);
+    }
+    Some(rounded([low, high]))
+}
+
+/// The range of `sorted` without its lone extremes; `None` when there are none to leave out.
+fn without_far(sorted: &[f64]) -> Option<[f64; 2]> {
+    let count = sorted.len();
+    if count < FAR_MIN {
+        return None;
+    }
+    let (lower, upper) = (*sorted.get(count / 4)?, *sorted.get(count - 1 - count / 4)?);
+    let middle = upper - lower;
+    // Most values are equal: how far another one is cannot be told.
+    if middle <= 0.0 {
+        return None;
+    }
+    let from = sorted.partition_point(|v| *v < lower - FAR * middle);
+    let to = sorted.partition_point(|v| *v <= upper + FAR * middle);
+    let far = count - (to - from);
+    #[expect(clippy::cast_precision_loss, reason = "row counts stay far below 2^52")]
+    let few = far == 1 || far as f64 <= FAR_SHARE * count as f64;
+    (far > 0 && few).then_some([*sorted.get(from)?, *sorted.get(to - 1)?])
+}
+
+/// The finite numbers of `field` in `rows`, oldest first.
+pub(crate) fn values_of(rows: &Snapshot, field: &str) -> Vec<f64> {
+    let Some((column, _)) = rows.schema().column_with_name(field) else {
+        return Vec::new();
+    };
+    rows.batches()
+        .iter()
+        .filter_map(|batch| batch.column(column).as_any().downcast_ref::<Float64Array>())
+        .flat_map(|values| values.iter().flatten())
+        .filter(|value| value.is_finite())
+        .collect()
 }
 
 /// `range` rounded outwards to a step of 1, 0.1, 10 and so on that fits its width, so the
@@ -438,20 +582,20 @@ fn check(sound: &LiveSound, fields: &[StreamFieldInfo]) -> Result<(), IpcError> 
 ///   rows (finding 4), so playback neither runs dry nor falls behind.
 /// - **Mode:** monitoring (SDR-35, SDR-36), which uses no ticks, reference tone or legend
 ///   (sound-design §2).
-/// - **Mark:** the profile's preference (SDR-38), else tones up to 8 rows a second and a
-///   glide above (SDR-19).
+/// - **Mark:** the one chosen, else the profile's preference (SDR-38), else tones up to 8 rows
+///   a second and a glide above (SDR-19).
 pub(crate) fn spec_text(
     stream: &Named,
     sound: &LiveSound,
     fields: &StreamFieldsInfo,
-    preferred: Option<Mark>,
+    preferred: Option<LiveMark>,
 ) -> Result<String, IpcError> {
     check(sound, &fields.fields)?;
     let rate = fields.rows_per_s.filter(|rate| *rate > 0.0);
-    let mark = preferred.unwrap_or(match rate {
-        Some(rate) if rate > TONES_UP_TO => Mark::Glide,
-        _ => Mark::Tone,
-    });
+    let mark = match mark(sound.mark, preferred, rate) {
+        LiveMark::Tone => Mark::Tone,
+        LiveMark::Glide => Mark::Glide,
+    };
     let time = if let Some(field) = &sound.time {
         json!({ "field": field, "pace": { "secondsPerUnit": 1 } })
     } else {
@@ -562,6 +706,7 @@ mod tests {
             time: time.map(str::to_owned),
             domain: [0.0, 10.0],
             events: false,
+            mark: None,
         }
     }
 
@@ -668,12 +813,18 @@ mod tests {
 
     #[test]
     fn listen_live_setup_starts_with_the_value_over_the_seconds() {
-        let messages: Vec<Value> = (0_u32..10)
+        let messages: Vec<Value> = (0_u32..12)
             .zip([15.2, 21.7, 18.0].into_iter().cycle())
             .map(|(i, v)| json!({ "n": i, "t": f64::from(i) + 100.0, "v": v }))
             .collect();
-        let info = describe("s1".to_owned(), Some(&rows(&messages)), &arrived(10, 1.0));
-        assert_eq!(info.rows, 10);
+        let info = describe(
+            "s1".to_owned(),
+            Some(&rows(&messages)),
+            &arrived(12, 1.0),
+            None,
+            None,
+        );
+        assert_eq!(info.rows, 12);
         assert!((info.rows_per_s.unwrap() - 1.0).abs() < 1e-9);
         assert_eq!(field(&info, "v").range, Some([15.2, 21.7]));
         // `n` counts the rows, so at one row a second it cannot be told from seconds.
@@ -695,7 +846,13 @@ mod tests {
                     "v": f64::from(i % 4) })
             })
             .collect();
-        let info = describe("s1".to_owned(), Some(&rows(&messages)), &arrived(10, 1.0));
+        let info = describe(
+            "s1".to_owned(),
+            Some(&rows(&messages)),
+            &arrived(10, 1.0),
+            None,
+            None,
+        );
         assert_eq!(field(&info, "at").kind, StreamFieldKind::Text);
         assert_eq!(field(&info, "ok").kind, StreamFieldKind::Boolean);
         assert_eq!(field(&info, "at").range, None);
@@ -707,22 +864,84 @@ mod tests {
     #[test]
     fn listen_live_setup_suggests_nothing_without_numbers_or_before_it_can_tell() {
         let text = rows(&[json!({ "state": "open" }), json!({ "state": "shut" })]);
-        let info = describe("s1".to_owned(), Some(&text), &arrived(20, 1.0));
+        let info = describe("s1".to_owned(), Some(&text), &arrived(20, 1.0), None, None);
         assert_eq!(info.suggested, None);
-        let none = describe("s1".to_owned(), None, &Arrivals::default());
+        let none = describe("s1".to_owned(), None, &Arrivals::default(), None, None);
         assert_eq!((none.rows, none.fields.len()), (0, 0));
         assert_eq!((none.rows_per_s, none.suggested), (None, None));
         // The first row alone does not tell the time from the value…
         let one = rows(&[json!({ "v": 3.0 })]);
         let mut first = arrived(1, 1.0);
         assert_eq!(
-            describe("s1".to_owned(), Some(&one), &first).suggested,
+            describe("s1".to_owned(), Some(&one), &first, None, None).suggested,
             None
         );
         // …but nobody waits more than ten seconds.
         first.observe(11.0, 1, ConnectionState::Connected);
-        let suggested = describe("s1".to_owned(), Some(&one), &first).suggested;
+        let suggested = describe("s1".to_owned(), Some(&one), &first, None, None).suggested;
         assert_eq!(suggested.unwrap().domain, [2.0, 4.0]);
+    }
+
+    /// F-312: lone values far from the others do not stretch the suggested range.
+    #[test]
+    fn a_lone_extreme_does_not_stretch_the_suggested_range() {
+        let sine = |every: u32| -> Vec<f64> {
+            (1..=300_u32)
+                .map(|n| match n % every {
+                    0 => 400.0,
+                    _ => 50.0 + 21.0 * (f64::from(n) * 0.125).sin(),
+                })
+                .collect()
+        };
+        for every in [20, 50, 300] {
+            assert_eq!(
+                suggested_range(sine(every), false),
+                Some([20.0, 80.0]),
+                "one in {every}"
+            );
+        }
+        // One value in ten is not lone: the listener is to hear it as what it is.
+        assert_eq!(suggested_range(sine(10), false), Some([0.0, 400.0]));
+        // Nor can one be told among a few values.
+        let few = vec![50.0, 51.0, 52.0, 400.0];
+        assert_eq!(suggested_range(few, false), Some([0.0, 400.0]));
+        assert_eq!(suggested_range(Vec::new(), true), None);
+    }
+
+    /// F-312: a state that is mostly the same, and two levels, keep their whole range.
+    #[test]
+    fn states_and_levels_keep_their_whole_range() {
+        let of = |common: f64, other: f64, others: usize| {
+            let mut values = vec![common; 100 - others];
+            values.extend(std::iter::repeat_n(other, others));
+            suggested_range(values, false).unwrap()
+        };
+        // Most values are equal, so nothing says how far another one is.
+        assert_eq!(of(0.0, 1.0, 1), [0.0, 1.0]);
+        assert_eq!(of(0.0, 1.0, 20), [0.0, 1.0]);
+        assert_eq!(of(20.0, 90.0, 50), [20.0, 90.0]);
+        // Two noisy levels, one of them much rarer.
+        let levels: Vec<f64> = (0..100_u32)
+            .map(|n| f64::from(n % 5) * 0.1 + if n % 8 == 0 { 100.0 } else { 10.0 })
+            .collect();
+        assert_eq!(suggested_range(levels, false), Some([10.0, 110.0]));
+    }
+
+    /// F-311: while few seconds of rows have come there is room on both sides, but none beyond
+    /// zero for a field that has no value there.
+    #[test]
+    fn a_young_range_has_room_that_does_not_cross_zero() {
+        let young = |low: f64, high: f64| suggested_range(vec![low, high], true).unwrap();
+        assert_eq!(young(40.0, 80.0), [30.0, 90.0]);
+        assert_eq!(young(2.0, 42.0), [0.0, 60.0]);
+        assert_eq!(young(-42.0, -2.0), [-60.0, 0.0]);
+        assert_eq!(young(-10.0, 30.0), [-20.0, 40.0]);
+        // A single value gets its room from the rounding, young or not.
+        assert_eq!(young(5.0, 5.0), [4.0, 6.0]);
+        // Rows count for ten seconds, whatever their number.
+        assert!(arrived(40, 0.2).young());
+        assert!(!arrived(60, 0.2).young());
+        assert!(!arrived(2, 60.0).young());
     }
 
     #[test]
@@ -748,7 +967,7 @@ mod tests {
     #[test]
     fn listen_live_2_the_spec_always_writes_the_domain() {
         for time in [None, Some("t")] {
-            let fields = describe("s1".to_owned(), None, &Arrivals::default());
+            let fields = describe("s1".to_owned(), None, &Arrivals::default(), None, None);
             let text = spec_text(&file(), &sound(time), &fields, None).unwrap();
             assert!(crate::live::plan(&text).is_ok(), "{text}");
             let spec = spec(&text);
@@ -764,7 +983,7 @@ mod tests {
     #[test]
     fn listen_live_4_the_pace_and_the_mark_follow_the_stream() {
         let written = |time: Option<&str>, every: f64, preferred| {
-            let fields = describe("s1".to_owned(), None, &arrived(40, every));
+            let fields = describe("s1".to_owned(), None, &arrived(40, every), None, None);
             let spec = spec(&spec_text(&file(), &sound(time), &fields, preferred).unwrap());
             (
                 spec["substrate"]["time"]["pace"].clone(),
@@ -782,12 +1001,130 @@ mod tests {
             (json!({ "secondsPerUnit": 1 }), json!("glide"))
         );
         // SDR-38: the profile's preference wins.
-        assert_eq!(written(None, 0.1, Some(Mark::Tone)).1, "tone");
+        assert_eq!(written(None, 0.1, Some(LiveMark::Tone)).1, "tone");
+    }
+
+    /// SDR-38: the listener chooses between single notes and one continuous sound. The setup
+    /// starts with what the app core chose before there was a choice, so nothing changes for
+    /// a request without one, nor for a suggestion that is sent back as it came.
+    #[test]
+    fn sdr_38_the_choice_of_the_mark_wins_and_starts_with_the_default() {
+        let messages: Vec<Value> = (0_u32..40)
+            .map(|n| json!({ "v": f64::from(n % 7) }))
+            .collect();
+        let rows = rows(&messages);
+        let (tone, glide) = (LiveMark::Tone, LiveMark::Glide);
+        for (every, preferred, default) in [
+            (0.5, None, tone),
+            // SDR-19: above 8 rows a second single tones blur.
+            (0.1, None, glide),
+            (0.1, Some(tone), tone),
+            (0.5, Some(glide), glide),
+        ] {
+            let fields = describe(
+                "s1".to_owned(),
+                Some(&rows),
+                &arrived(40, every),
+                preferred,
+                None,
+            );
+            let mark = |mark: Option<LiveMark>| {
+                let sound = LiveSound {
+                    mark,
+                    ..fields.suggested.clone().unwrap()
+                };
+                let text = spec_text(&file(), &sound, &fields, preferred).unwrap();
+                spec(&text)["tracks"][0]["mark"].clone()
+            };
+            let case = format!("a row every {every} s, preferred {preferred:?}");
+            assert_eq!(
+                fields.suggested.as_ref().unwrap().mark,
+                Some(default),
+                "{case}"
+            );
+            assert_eq!(mark(None), json!(default), "{case}");
+            for chosen in [tone, glide] {
+                assert_eq!(mark(Some(chosen)), json!(chosen), "{case}");
+            }
+        }
+    }
+
+    /// SDR-38: a setup that is opened again starts with what was chosen before, in the range of
+    /// what has come since. A spec that the setup cannot show is no choice.
+    #[test]
+    fn sdr_38_a_setup_starts_again_with_what_was_chosen() {
+        let messages: Vec<Value> = (0_u32..12)
+            .map(|n| json!({ "t": f64::from(n), "a": f64::from(n % 4), "b": f64::from(n % 5) }))
+            .collect();
+        let rows = rows(&messages);
+        let arrivals = arrived(12, 1.0);
+        let info = |playing| {
+            describe(
+                "s1".to_owned(),
+                Some(&rows),
+                &arrivals,
+                Some(LiveMark::Tone),
+                playing,
+            )
+        };
+        let first = info(None).suggested.unwrap();
+        assert_eq!((first.y.as_str(), first.mark), ("a", Some(LiveMark::Tone)));
+        let chosen = LiveSound {
+            y: "b".to_owned(),
+            time: None,
+            domain: [1.0, 2.0],
+            events: true,
+            mark: Some(LiveMark::Glide),
+        };
+        let text = spec_text(&file(), &chosen, &info(None), None).unwrap();
+        let again = info(sound_of(&text)).suggested.unwrap();
+        let expected = LiveSound {
+            domain: field(&info(None), "b").domain.unwrap(),
+            ..chosen.clone()
+        };
+        assert_eq!(again, expected);
+        // With a time it is kept too.
+        let timed = LiveSound {
+            time: Some("t".to_owned()),
+            events: false,
+            ..chosen
+        };
+        let text = spec_text(&file(), &timed, &info(None), None).unwrap();
+        let again = info(sound_of(&text)).suggested.unwrap();
+        assert_eq!((again.time.as_deref(), again.events), (Some("t"), false));
+
+        // Written by hand: more tracks, another mark, or fields that the stream does not have.
+        let written: Value = serde_json::from_str(&text).unwrap();
+        let by_hand = |change: &dyn Fn(&mut Value)| {
+            let mut spec = written.clone();
+            change(&mut spec);
+            info(sound_of(&spec.to_string())).suggested.unwrap()
+        };
+        assert_eq!(
+            by_hand(&|spec| {
+                let mut second = spec["tracks"][0].clone();
+                second["id"] = json!("second");
+                spec["tracks"].as_array_mut().unwrap().push(second);
+            }),
+            first
+        );
+        assert_eq!(
+            by_hand(&|spec| spec["tracks"][0]["mark"] = json!("grain")),
+            first
+        );
+        assert_eq!(
+            by_hand(&|spec| spec["tracks"][0]["channels"]["pitch"]["field"] = json!("gone")),
+            first
+        );
+        assert_eq!(
+            by_hand(&|spec| spec["substrate"]["time"]["field"] = json!("gone")),
+            first
+        );
     }
 
     #[test]
     fn listen_live_chimes_are_the_outliers_detector() {
-        let fields = describe("s1".to_owned(), None, &Arrivals::default());
+        let fields = describe("s1".to_owned(), None, &Arrivals::default(), None, None);
         let text = |events| {
             let sound = LiveSound {
                 events,
@@ -802,7 +1139,7 @@ mod tests {
     #[test]
     fn a_sound_the_stream_cannot_play_is_refused_by_name() {
         let rows = rows(&[json!({ "v": 1.0, "name": "a" })]);
-        let fields = describe("s1".to_owned(), Some(&rows), &arrived(1, 1.0));
+        let fields = describe("s1".to_owned(), Some(&rows), &arrived(1, 1.0), None, None);
         let refusal = |sound: LiveSound| {
             let err = spec_text(&file(), &sound, &fields, None).unwrap_err();
             assert_eq!(err.code, "SNR-APP-073");
@@ -813,6 +1150,7 @@ mod tests {
             time: time.map(str::to_owned),
             domain,
             events: false,
+            mark: None,
         };
         assert!(refusal(with("w", None, [0.0, 1.0])).contains("no field `w`"));
         assert!(refusal(with("name", None, [0.0, 1.0])).contains("`name` does not hold numbers"));

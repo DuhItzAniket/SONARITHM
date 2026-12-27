@@ -189,7 +189,7 @@ fn errors_point_at_the_key_they_are_about() {
 #[test]
 fn snr_eng_404_the_evaluation_budget_holds() {
     let budgets = Budgets {
-        max_evaluations: 100,
+        max_sampling_work: 100,
         ..Budgets::DEFAULT
     };
     let error = sample_function(
@@ -427,25 +427,430 @@ fn poles_between_samples_get_an_empty_row() {
     assert_eq!(sampled.scan.singularities.len(), 2);
 }
 
-#[test]
-fn snr_eng_407_a_scan_that_runs_out_says_so() {
-    let budgets = Budgets {
-        max_evaluations: 4100,
-        ..Budgets::DEFAULT
-    };
-    let sampled = sample_function(
-        &FunctionSpec::new("tan(x) + 1/(x - 0.3) + floor(3*x)", [-5.0, 5.0]).with_samples(1000),
-        &budgets,
-        (BundleId(0), FUNCTION_TABLE),
-    )
-    .unwrap();
-    assert!(sampled.scan.truncated);
-    let codes: Vec<&str> = sampled
+fn sampled(text: &str, domain: [f64; 2], samples: u32, budgets: &Budgets) -> Sampled {
+    let function = FunctionSpec::new(text, domain).with_samples(samples);
+    sample_function(&function, budgets, (BundleId(0), FUNCTION_TABLE)).unwrap()
+}
+
+fn codes_of(sampled: &Sampled) -> Vec<&str> {
+    sampled
         .diagnostics
         .iter()
         .map(|d| d.code.as_str())
+        .collect()
+}
+
+/// Budgets that end a search early, so that the tests are quick.
+fn small(scan: u64, search: u64) -> Budgets {
+    Budgets {
+        scan: ScanBudget {
+            max_work: scan,
+            ..ScanBudget::DEFAULT
+        },
+        search: SearchBudget {
+            max_work: search,
+            ..SearchBudget::DEFAULT
+        },
+        ..Budgets::DEFAULT
+    }
+}
+
+#[test]
+fn snr_eng_407_a_scan_that_runs_out_says_so() {
+    let sampled = sampled(
+        "tan(x) + 1/(x - 0.3) + floor(3*x)",
+        [-5.0, 5.0],
+        1000,
+        &small(50_000, 1_000_000_000),
+    );
+    assert!(sampled.scan.stopped.is_some());
+    assert!(
+        codes_of(&sampled).contains(&"SNR-ENG-407"),
+        "{:?}",
+        codes_of(&sampled)
+    );
+}
+
+/// The one entry for the rest of the domain. What is known of the rest without a search, such
+/// as an asymptote to the right, may follow it.
+fn the_rest(sampled: &Sampled) -> (Feature, Reason) {
+    let found: Vec<(Feature, Reason)> = sampled
+        .features
+        .iter()
+        .filter_map(|feature| match feature.kind {
+            FeatureKind::Rest { reason } => Some((*feature, reason)),
+            _ => None,
+        })
         .collect();
-    assert!(codes.contains(&"SNR-ENG-407"), "{codes:?}");
+    assert_eq!(found.len(), 1, "{:?}", sampled.features);
+    found[0]
+}
+
+/// F-316 (1): an expression that costs a lot to search ends at the work it may take, says up
+/// to where, and what it found is the start of the whole list, the same on a second run.
+#[test]
+fn f_316_a_costly_search_ends_at_its_budget() {
+    let text = "sin(30*x)*cos(x)*cos(2*x)*cos(3*x)*cos(4*x)";
+    let whole = sampled(text, [-3.0, 3.0], 1000, &Budgets::DEFAULT);
+    assert!(
+        !whole
+            .features
+            .iter()
+            .any(|f| f.kind.label().starts_with("not "))
+    );
+    let budgets = small(90_000_000, 1_500_000);
+    let cut = sampled(text, [-3.0, 3.0], 1000, &budgets);
+    let (rest, reason) = the_rest(&cut);
+    assert_eq!(reason, Reason::WorkUsed);
+    assert_eq!(rest.end, 3.0);
+    assert!(rest.x > -3.0 && rest.x < 3.0, "{rest:?}");
+    let listed = &cut.features[..cut.features.len() - 1];
+    assert_ne!(listed, []);
+    let start: Vec<Feature> = whole
+        .features
+        .iter()
+        .filter(|f| f.x < rest.x)
+        .copied()
+        .collect();
+    assert_eq!(listed, start);
+    assert_eq!(codes_of(&cut), ["SNR-ENG-407"]);
+    let again = sampled(text, [-3.0, 3.0], 1000, &budgets);
+    assert_eq!(cut.features, again.features);
+    assert_eq!(cut.scan, again.scan);
+}
+
+/// F-316 (2): a full list says that it is cut, how many are in it and up to which x.
+#[test]
+fn f_316_snr_eng_408_a_full_list_says_where_it_ends() {
+    let cut = sampled("sin(100*x)", [-10.0, 10.0], 1000, &Budgets::DEFAULT);
+    let (rest, reason) = the_rest(&cut);
+    assert_eq!(reason, Reason::ListFull);
+    // The 1000th and the 1001st are at one place, so the list ends before both.
+    assert_eq!(cut.features.len(), 1000);
+    assert!((rest.x - 0.4555).abs() < 0.001, "{rest:?}");
+    assert_eq!(codes_of(&cut), ["SNR-ENG-408"]);
+    let message = &cut.diagnostics.first().unwrap().message;
+    assert!(
+        message.contains("999 entries") && message.contains("x = 0.4555;"),
+        "{message}"
+    );
+}
+
+/// F-316 (3): a function that is defined everywhere is never called undefined, however
+/// little work the scan may take.
+#[test]
+fn f_316_running_out_of_work_is_not_undefined() {
+    let text = (11..20)
+        .map(|k| format!("1/(x+{k})"))
+        .collect::<Vec<_>>()
+        .join("+");
+    for work in [0, 1000, 100_000, 300_000] {
+        let cut = sampled(&text, [-10.0, 10.0], 5000, &small(work, 250_000_000));
+        assert_eq!(cut.undefined, 0);
+        assert_eq!(cut.scan.undefined, []);
+        assert!(
+            cut.features
+                .iter()
+                .all(|f| f.kind != FeatureKind::Undefined)
+        );
+        assert_eq!(the_rest(&cut).1, Reason::WorkUsed);
+        assert_eq!(codes_of(&cut), ["SNR-ENG-407"]);
+    }
+    // And one that is undefined somewhere is still said to be, from its samples.
+    let cut = sampled("sqrt(x)", [-10.0, 10.0], 1001, &small(0, 0));
+    assert_eq!(cut.undefined, 500);
+    assert!(codes_of(&cut).contains(&"SNR-ENG-406"));
+}
+
+/// F-316: the largest sample count costs an ordinary function nothing.
+#[test]
+fn f_316_ordinary_functions_are_whole_at_100_000_samples() {
+    for text in [
+        "x^2",
+        "sin(x)/x",
+        "exp(-x^2)*cos(3*x)",
+        "tan(x)",
+        "x^5 - 4*x^3 + 2*x - 1",
+        "ln(x^2 + 1)/sqrt(x^2 + 4)",
+        // Short, with a second derivative of more than 1300 nodes (F-316 review).
+        "sqrt((1+sin(x)^2)/(1+cos(x)^2))/(1+x^2)",
+        "x*exp(-x^2/4)*sin(5*x)/sqrt(1+x^2)/(1+exp(-x))",
+    ] {
+        let whole = sampled(text, [-10.0, 10.0], 100_000, &Budgets::DEFAULT);
+        let codes = codes_of(&whole);
+        assert!(
+            !codes.contains(&"SNR-ENG-407") && !codes.contains(&"SNR-ENG-408"),
+            "{text}: {codes:?}"
+        );
+        assert_eq!(whole.derivative, Derivative::Symbolic, "{text}");
+    }
+}
+
+/// F-316: a compile of a function source says once that the list is cut.
+#[test]
+fn f_316_a_compile_says_once_that_the_list_is_cut() {
+    let mut spec = example_6_3();
+    spec["data"]["source"]["expr"] = json!("sin(100*x)");
+    let compiled = compile(&spec).unwrap();
+    let codes: Vec<&str> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.code.as_str())
+        .filter(|code| ["SNR-ENG-407", "SNR-ENG-408"].contains(code))
+        .collect();
+    assert_eq!(codes, ["SNR-ENG-408"]);
+}
+
+/// F-316 review: the analyzer itself says it, for a function that was sampled before, such as
+/// the desktop app's datasets: there is no source to say it.
+#[test]
+fn f_316_the_analyzer_says_that_the_list_is_cut() {
+    let cut = sampled("sin(100*x)", [-10.0, 10.0], 1000, &Budgets::DEFAULT);
+    let analysis = json!({ "detect": ["critical-points"] });
+    let params = SpecFragment::new(SpecPointer::root().key("analysis"), &analysis).unwrap();
+    let mut cx = context();
+    let analyzer = CriticalPoints {
+        budgets: Budgets::DEFAULT,
+    };
+    let annotations = analyzer
+        .analyze(&cut.bundle, &AnalysisRequest::new(&params, &[]), &mut cx)
+        .unwrap();
+    assert_eq!(annotations.iter().filter(|a| a.is_rest()).count(), 1);
+    let codes: Vec<&str> = cx.diagnostics().iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, ["SNR-ENG-408"]);
+}
+
+/// F-316 review: the compile lists what the function lists, although its table has a row more
+/// at each feature: the same points, ending at the same place, with the same derivatives.
+#[test]
+fn f_316_the_compile_lists_what_the_function_lists() {
+    let product = (1..=12)
+        .map(|k| format!("sin({k}*x)"))
+        .collect::<Vec<_>>()
+        .join("*");
+    let sampling = |max| Budgets {
+        max_sampling_work: max,
+        ..Budgets::DEFAULT
+    };
+    let mut limited = 0;
+    for (text, domain, budgets) in [
+        ("x^3 - 3*x", [-3.0, 3.0], Budgets::DEFAULT),
+        ("tan(x) + sqrt(x)", [-5.0, 5.0], Budgets::DEFAULT),
+        ("sin(100*x)", [-10.0, 10.0], Budgets::DEFAULT),
+        // The scan ends early, the search ends early, or both derivatives are numerical.
+        (
+            "tan(x) + 1/(x - 0.3) + floor(3*x)",
+            [-5.0, 5.0],
+            small(300_000, 250_000_000),
+        ),
+        (product.as_str(), [0.1, 3.0], small(90_000_000, 1_500_000)),
+        (product.as_str(), [0.1, 3.0], small(90_000_000, 600_000)),
+        (product.as_str(), [0.1, 3.0], sampling(600_000)),
+    ] {
+        let shown = sampled(text, domain, 1000, &budgets);
+        let (compiled, _) = table_features(&shown.bundle, &budgets).unwrap();
+        let rows = feature_rows(&shown.bundle, &shown.features, &budgets);
+        let listed: Vec<(&str, Option<f64>, Option<u64>)> = shown
+            .features
+            .iter()
+            .zip(rows)
+            .map(|(feature, row)| {
+                // The rest has its place for a value.
+                let place = matches!(feature.kind, FeatureKind::Rest { .. }).then_some(feature.x);
+                (feature.kind.label(), feature.y.or(place), row)
+            })
+            .collect();
+        let found: Vec<(&str, Option<f64>, Option<u64>)> = compiled
+            .iter()
+            .map(|a| (a.label.as_str(), a.value, Some(a.range.start)))
+            .collect();
+        assert_eq!(listed, found, "{text} with {budgets:?}");
+        limited += usize::from(
+            shown
+                .features
+                .iter()
+                .any(|f| f.kind.label().starts_with("not ")),
+        );
+    }
+    assert_eq!(limited, 3);
+    // A step grid can end before its domain does, and slow places cost more on one of the two.
+    let step = FunctionSpec {
+        step: Some(0.0111),
+        ..FunctionSpec::new(
+            "exp(x)*sin(9*x)+sin(2000000*sin(1000000000*x))*0.00001",
+            [0.0, 10.0],
+        )
+    };
+    for work in [100_000, 200_000, 300_000] {
+        let budgets = small(90_000_000, work);
+        let shown = sample_function(&step, &budgets, (BundleId(0), FUNCTION_TABLE)).unwrap();
+        let (compiled, _) = table_features(&shown.bundle, &budgets).unwrap();
+        let listed: Vec<&str> = shown.features.iter().map(|f| f.kind.label()).collect();
+        let found: Vec<&str> = compiled.iter().map(|a| a.label.as_str()).collect();
+        assert_eq!(listed, found);
+        assert!(the_rest(&shown).0.x < 10.0);
+    }
+    let last = sampled(&product, [0.1, 3.0], 1000, &sampling(600_000));
+    assert_eq!(
+        last.derivative,
+        Derivative::Numeric(NoDerivative::TooMuchWork)
+    );
+}
+
+/// F-316 review: far from 0, a costly second derivative still gives the inflections where they
+/// are: it is evaluated at fewer points, and never replaced.
+#[test]
+fn f_316_a_costly_second_derivative_places_the_inflections() {
+    let text = "exp(-(x-100000)/5)*sin(3*(x-100000))*cos(x-100000)/(1+(x-100000)^2)";
+    let whole = sampled(text, [100_000.0, 100_010.0], 5000, &Budgets::DEFAULT);
+    // Too little to look at f'' at every point.
+    let budgets = small(90_000_000, 3_000_000);
+    let calculus = Calculus::new(whole.expr.clone());
+    assert!(calculus.d2_work() * 5000 > budgets.search.looking());
+    let few = sampled(text, [100_000.0, 100_010.0], 5000, &budgets);
+    assert!(
+        whole
+            .features
+            .iter()
+            .filter(|f| f.kind == FeatureKind::Inflection)
+            .count()
+            > 8
+    );
+    assert_eq!(whole.features.len(), few.features.len());
+    for (a, b) in whole.features.iter().zip(&few.features) {
+        assert!(a.kind == b.kind && (a.x - b.x).abs() < 1e-6, "{a:?}, {b:?}");
+    }
+}
+
+/// F-316 review: nothing is spent on f'' where the function is undefined or flat, so what
+/// comes after such a stretch is still found.
+#[test]
+fn f_316_undefined_and_flat_stretches_cost_no_search() {
+    let budgets = small(90_000_000, 20_000_000);
+    for (text, domain) in [
+        (
+            "sqrt(x)*sin(x)*cos(2*x)*cos(5*x)*exp(-x/5)*tanh(x)/(1+x^2)/sqrt(1+cos(x)^2)",
+            [-90.0, 10.0],
+        ),
+        (
+            "exp(-x^4)*sin(3*x)*cos(2*x)*cos(5*x)*tanh(x)/(1+x^2)/sqrt(1+cos(x)^2)",
+            [-100.0, 100.0],
+        ),
+    ] {
+        let whole = sampled(text, domain, 5000, &Budgets::DEFAULT);
+        let calculus = Calculus::new(whole.expr.clone());
+        assert!(
+            calculus.d2_work() * 4500 > budgets.search.looking(),
+            "{text}"
+        );
+        let few = sampled(text, domain, 5000, &budgets);
+        assert!(whole.features.len() > 20, "{text}");
+        let kinds = |s: &Sampled| {
+            s.features
+                .iter()
+                .map(|f| f.kind.label())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kinds(&few), kinds(&whole), "{text}");
+        for (a, b) in whole.features.iter().zip(&few.features) {
+            assert!((a.x - b.x).abs() < 1e-6, "{text}: {a:?}, {b:?}");
+        }
+    }
+}
+
+/// F-316 review: the message says where a list ends also on a narrow or a far domain.
+#[test]
+fn f_316_the_place_has_the_digits_of_its_domain() {
+    assert_eq!(place(0.455_530_9, [-10.0, 10.0]), "0.4555");
+    assert_eq!(place(1.623_4e-5, [0.0, 1e-4]), "0.00001623");
+    assert_eq!(place(10_000_010.51, [1e7, 1e7 + 20.0]), "10000010.51");
+    assert_eq!(place(-0.000_001, [-1.0, 1.0]), "0");
+    assert_eq!(place(-1e200, [-1e200, 1e200]), "-1.00000e200");
+}
+
+/// F-316 review: more jumps than a list holds do not end the spans outside the pitch window.
+#[test]
+fn f_316_many_jumps_do_not_end_the_offscreen_spans() {
+    let jumps = sampled("floor(x)", [0.0, 1500.0], 6001, &Budgets::DEFAULT);
+    let spans = offscreen_features(&jumps.bundle, [0.0, 1200.0], &Budgets::DEFAULT);
+    let kinds: Vec<&str> = spans.iter().map(|f| f.kind.label()).collect();
+    assert_eq!(kinds, ["above the window"]);
+    let many = sampled("sin(400*x)", [-10.0, 10.0], 20_000, &Budgets::DEFAULT);
+    let spans = offscreen_features(&many.bundle, [-0.5, 0.5], &Budgets::DEFAULT);
+    assert_eq!(spans.len(), 1001);
+    let rest = spans.last().unwrap();
+    assert_eq!(rest.kind.label(), "not listed");
+    let said = offscreen_diagnostic(&spans, [-10.0, 10.0]).unwrap();
+    assert_eq!(said.code.as_str(), "SNR-ENG-408");
+}
+
+/// F-316 review: a table with rows left out has another domain, so it is searched at its own
+/// rows, and the note about its grid is not part of the data's fingerprint.
+#[test]
+fn f_316_a_table_with_rows_left_out_is_searched_at_its_own_rows() {
+    let whole = sampled("x^2 - 1", [-2.0, 2.0], 401, &Budgets::DEFAULT);
+    let table = whole.bundle.primary().unwrap();
+    let note = &table.schema().metadata()[META_GRID];
+    assert!(!META_GRID.starts_with("snr."));
+    let xs: Vec<f64> = table
+        .column("x")
+        .unwrap()
+        .as_primitive::<Float64Type>()
+        .values()
+        .to_vec();
+    assert_eq!(noted_grid(note, &xs, &Budgets::DEFAULT).unwrap().len(), 401);
+    let right: Vec<f64> = xs.iter().copied().filter(|x| *x >= 0.5).collect();
+    let gap: Vec<f64> = xs
+        .iter()
+        .copied()
+        .filter(|x| (x - 0.5).abs() > 0.1)
+        .collect();
+    for rows in [&right, &gap, &Vec::new()] {
+        assert_eq!(noted_grid(note, rows, &Budgets::DEFAULT), None);
+    }
+    for text in ["", "[]", r#"{"domain":["0","NaN"]}"#, r#"{"domain":[0,1]}"#] {
+        assert_eq!(noted_grid(text, &xs, &Budgets::DEFAULT), None, "{text}");
+    }
+    let step = FunctionSpec {
+        step: Some(0.1),
+        ..FunctionSpec::new("x", [0.0, 0.3])
+    };
+    let points: Vec<f64> = Grid::new([0.0, 0.3], None, Some(0.1), &Budgets::DEFAULT)
+        .unwrap()
+        .points()
+        .collect();
+    assert_eq!(
+        noted_grid(&grid_note(&step), &points, &Budgets::DEFAULT),
+        Some(points)
+    );
+}
+
+/// F-316 review: the price of an expression does not depend on a few round places of its
+/// domain, and counts what is slow there.
+#[test]
+fn f_316_slow_operations_are_priced_wherever_they_are() {
+    let work = |text: &str, domain: [f64; 2]| {
+        let expr = Expr::parse(text, &BTreeMap::new(), &Limits::DEFAULT).unwrap();
+        let xs: Vec<f64> = Grid::new(domain, Some(1001), None, &Budgets::DEFAULT)
+            .unwrap()
+            .points()
+            .collect();
+        (expr.work(), expr.on(&xs).work())
+    };
+    // Slow at the samples, which are whole numbers, and fast between them.
+    let (fixed, there) = work(
+        "sin(1000000000*exp(-1000000000*(x-floor(x))))",
+        [0.0, 1000.0],
+    );
+    assert_eq!(there, fixed + 22);
+    // 0 at every quarter of the domain, and far beyond a million between them.
+    let (fixed, there) = work("sin(1000000000*(x - floor(x)))", [0.0, 4.0]);
+    assert_eq!(there, fixed + 22);
+    // Products of numbers below the normal range.
+    let (fixed, there) = work("1e-310*x*x*x", [0.97, 1.0]);
+    assert_eq!(there, fixed + 3 * 13);
+    let (fixed, there) = work("sin(100*x)*x/7", [-10.0, 10.0]);
+    assert_eq!(there, fixed);
 }
 
 #[test]

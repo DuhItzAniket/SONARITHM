@@ -207,9 +207,9 @@ Design rules:
 | Setting | Value | Why |
 |---|---|---|
 | Mode | Monitoring | Section 2; ticks, reference tone and legend are off |
-| Domain | Always written: the range seen, rounded outwards | Otherwise the scale is fitted to each window, and the same value changes pitch about once a second |
+| Domain | Always written: the range seen without lone extremes, with room while less than 10 seconds of rows have come, rounded outwards ([ADR-0017](../decisions/0017-ipc-protocol-v1.md); F-311, F-312) | Otherwise the scale is fitted to each window, and the same value changes pitch about once a second |
 | Pace | 1 second per second of the time field, else the measured rate of the rows | A fixed pace runs dry or falls behind |
-| Mark | The profile's preference (SDR-38), else tones up to 8 rows per second and a glide above | SDR-19 |
+| Mark | The listener's choice in the setup (SDR-38), which starts with the profile's preference, else tones up to 8 rows per second and a glide above | SDR-38, SDR-19 |
 | Window | 30 seconds | Bounds what each compile reads |
 | Unusual values | No chime until the person asks (the `outliers` detector) | Rule 4 |
 

@@ -409,3 +409,169 @@ fn f_191_critical_point_insights_are_announced_from_the_catalogue() {
         .unwrap();
     assert!(!said.speech.contains("local minimum"), "{}", said.speech);
 }
+
+/// F-316: where the list ends is said where the numbers are: in the summary, in the list's
+/// last entry and by the explorer, whose count leaves that entry out.
+#[test]
+fn f_316_a_cut_list_says_so_where_it_counts() {
+    use sonarithm_audaxis::announce::{Composer, Settings, Verbosity};
+    use sonarithm_core::nav::NavKind;
+    use sonarithm_i18n::{Localizer, PSEUDO_LOCALE, SOURCE_LOCALE};
+
+    let function = read_function(&FunctionSpec::new("sin(100*x)", [-10.0, 10.0])).unwrap();
+    let points = function.critical_points();
+    let last = points.last().unwrap();
+    assert_eq!(last.kind, "not listed");
+    assert_eq!(last.text, "not listed from x = 0.4555 to 10");
+    let summary = function.summary();
+    assert!(
+        summary.ends_with(", only up to x = 0.4555. The list is full; there are more after that"),
+        "{summary}"
+    );
+    assert!(!summary.contains("1 not listed"), "{summary}");
+    let pseudo = function.summary_in(PSEUDO_LOCALE).unwrap();
+    sonarithm_i18n::check_pseudo(&pseudo).unwrap_or_else(|issue| panic!("{issue}: {pseudo}"));
+
+    let snr = Sonarithm::builder()
+        .with_default_engines()
+        .with_navigation()
+        .build()
+        .unwrap();
+    let compiled = snr.compile(&function.spec()).unwrap();
+    let tree = compiled.nav().unwrap();
+    let english = Localizer::new(SOURCE_LOCALE).unwrap();
+    // Verbose says the positions too.
+    let settings = Settings {
+        verbosity: Verbosity::Verbose,
+        ..Settings::default()
+    };
+    let mut composer = Composer::new(&english, settings);
+    let mut say = |found: &dyn Fn(&sonarithm_core::nav::NavNode) -> bool| {
+        let (id, _) = tree.iter().find(|(_, node)| found(node)).unwrap();
+        composer.node(tree, id).unwrap().speech
+    };
+    let group = say(&|n| matches!(n.kind, NavKind::InsightGroup(_)));
+    assert!(group.contains("999 insights up to"), "{group}");
+    let all = say(&|n| matches!(n.kind, NavKind::Insights));
+    assert!(all.contains("999 insights up to"), "{all}");
+    let rest =
+        say(&|n| matches!(n.kind, NavKind::Insight(_)) && n.label.as_deref() == Some("not listed"));
+    assert!(rest.contains("more from here on, not listed"), "{rest}");
+    assert!(!rest.contains("no value"), "{rest}");
+    // The entry is not counted in the positions either, and has none.
+    assert!(!rest.contains(" of "), "{rest}");
+    let first = say(&|n| {
+        matches!(n.kind, NavKind::Insight(_)) && n.label.as_deref() == Some("local maximum")
+    });
+    assert!(first.contains(" of 999"), "{first}");
+}
+
+/// F-316 review: with a second detector, whose list is whole, the heading over both does not
+/// give the place where the first one ends.
+#[test]
+fn f_316_two_lists_of_insights_have_no_common_end() {
+    use sonarithm_audaxis::announce::{Composer, Settings};
+    use sonarithm_core::nav::NavKind;
+    use sonarithm_i18n::{Localizer, SOURCE_LOCALE};
+
+    let snr = Sonarithm::builder()
+        .with_default_engines()
+        .with_navigation()
+        .build()
+        .unwrap();
+    let function = read_function(&FunctionSpec::new("sin(100*x)", [-10.0, 10.0])).unwrap();
+    let mut spec: serde_json::Value = serde_json::from_str(function.spec().text()).unwrap();
+    spec["analysis"]["detect"] = serde_json::json!(["critical-points", "extrema"]);
+    let compiled = snr.compile(&Spec::from_value(&spec)).unwrap();
+    let tree = compiled.nav().unwrap();
+    let english = Localizer::new(SOURCE_LOCALE).unwrap();
+    let (id, _) = tree
+        .iter()
+        .find(|(_, node)| matches!(node.kind, NavKind::Insights))
+        .unwrap();
+    let said = Composer::new(&english, Settings::default())
+        .node(tree, id)
+        .unwrap()
+        .speech;
+    assert!(said.contains("insights, not all"), "{said}");
+    assert!(!said.contains("up to"), "{said}");
+}
+
+/// F-316 review: the counts in the summary are of what comes before the end of the list, spans
+/// outside the pitch window included.
+#[test]
+fn f_316_the_summary_counts_no_span_after_the_end() {
+    let spec = FunctionSpec::new("sin(100*x)", [-10.0, 10.0]).with_samples(10_000);
+    let function = read_function(&spec).unwrap().with_window(Some([-0.5, 0.5]));
+    let points = function.critical_points();
+    let rest = points.iter().find(|p| p.kind == "not listed").unwrap();
+    assert!(points.iter().all(|p| p.x <= rest.x), "{rest:?}");
+    let above = points
+        .iter()
+        .filter(|p| p.kind == "above the window")
+        .count();
+    assert!((160..=172).contains(&above), "{above}");
+    let summary = function.summary();
+    assert!(
+        summary.contains(&format!("{above} spans above the window")),
+        "{summary}"
+    );
+}
+
+/// F-316: a function that needs more computing than a search may take says where the search
+/// ended and why.
+#[test]
+fn f_316_a_search_that_ran_out_says_so_in_the_summary() {
+    let text = format!("sin(1000*x)*{}", vec!["cos(x)"; 60].join("*"));
+    let spec = FunctionSpec::new(&text, [-10.0, 10.0]).with_samples(3000);
+    let function = read_function(&spec).unwrap();
+    let points = function.critical_points();
+    let rest = points.iter().find(|p| p.kind == "not searched").unwrap();
+    assert!(rest.text.starts_with("not searched from x = "), "{rest:?}");
+    assert_eq!(rest.end, Some(10.0));
+    let summary = function.summary();
+    assert!(summary.contains(", only up to x = "), "{summary}");
+    assert!(
+        summary
+            .ends_with("The rest was not searched, because this function takes too much computing"),
+        "{summary}"
+    );
+    assert!(!summary.contains("1 not searched"), "{summary}");
+}
+
+/// F-316 review: the explorer says where the list ends, whatever a filter or a sort leaves of
+/// the points there.
+#[test]
+fn f_316_the_end_of_the_list_is_said_with_a_filter_or_a_sort() {
+    use sonarithm_audaxis::announce::{Composer, Settings};
+    use sonarithm_core::nav::NavKind;
+    use sonarithm_i18n::{Localizer, SOURCE_LOCALE};
+
+    let snr = Sonarithm::builder()
+        .with_default_engines()
+        .with_navigation()
+        .build()
+        .unwrap();
+    let function = read_function(&FunctionSpec::new("sin(100*x)", [-10.0, 10.0])).unwrap();
+    let plain: serde_json::Value = serde_json::from_str(function.spec().text()).unwrap();
+    let mut right = plain.clone();
+    right["tracks"][0]["filter"] = serde_json::json!({ "expr": "x > 5" });
+    let mut left = plain.clone();
+    left["tracks"][0]["filter"] = serde_json::json!({ "expr": "x < 0" });
+    let english = Localizer::new(SOURCE_LOCALE).unwrap();
+    let mut sorted = plain.clone();
+    sorted["transform"] = serde_json::json!([{ "op": "sort", "field": "y" }]);
+    for spec in [plain, right, left, sorted] {
+        let compiled = snr.compile(&Spec::from_value(&spec)).unwrap();
+        let tree = compiled.nav().unwrap();
+        let (id, _) = tree
+            .iter()
+            .find(|(_, node)| matches!(node.kind, NavKind::InsightGroup(_)))
+            .unwrap();
+        let said = Composer::new(&english, Settings::default())
+            .node(tree, id)
+            .unwrap()
+            .speech;
+        assert!(said.contains("999 insights up to 0.45"), "{said}: {spec}");
+    }
+}

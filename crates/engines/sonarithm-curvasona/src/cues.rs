@@ -27,7 +27,7 @@ use sonarithm_core::engine::{
 use sonarithm_core::score::{
     Earcon, EarconKind, InstrumentRef, Score, ScoreEvent, ScoreTrack, Speech, TrackRole,
 };
-use sonarithm_core::{RowRange, RowRef, Seconds, TrackId};
+use sonarithm_core::{Diagnostic, RowRange, RowRef, Seconds, TrackId};
 use sonarithm_data::DataBundle;
 
 use crate::critical::FeatureKind;
@@ -74,7 +74,8 @@ pub const fn earcon_for(kind: FeatureKind) -> Option<EarconKind> {
         FeatureKind::VerticalAsymptote => Some(EarconKind::Asymptote),
         FeatureKind::Undefined => Some(EarconKind::Undefined),
         FeatureKind::Offscreen { .. } => Some(EarconKind::Offscreen),
-        FeatureKind::HorizontalAsymptote { .. } => None,
+        // Nor is the rest of the domain that is not in the list.
+        FeatureKind::HorizontalAsymptote { .. } | FeatureKind::Rest { .. } => None,
         _ => Some(EarconKind::Landmark),
     }
 }
@@ -152,27 +153,30 @@ pub fn window(spec: &Value) -> Option<[f64; 2]> {
 }
 
 /// Off-screen spans as annotations of the `critical-points` analyzer, so they cue like the
-/// others.
-fn offscreen(data: &DataBundle, window: [f64; 2]) -> Vec<Annotation> {
+/// others; and what to report when they do not reach the end of the domain.
+fn offscreen(data: &DataBundle, window: [f64; 2]) -> (Vec<Annotation>, Option<Diagnostic>) {
     let Ok(function) = FunctionTable::read(data, &Budgets::DEFAULT) else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
-    function
-        .offscreen(window, &Budgets::DEFAULT)
-        .into_iter()
-        .map(|(_, above, row)| {
-            Annotation::new(
+    let spans = function.offscreen(window, &Budgets::DEFAULT);
+    let cued = spans
+        .iter()
+        .filter(|span| matches!(span.kind, FeatureKind::Offscreen { .. }))
+        .filter_map(|span| {
+            let row = function.row_from(span.x)?;
+            Some(Annotation::new(
                 CRITICAL_POINTS,
-                FeatureKind::Offscreen { above }.label(),
+                span.kind.label(),
                 RowRange {
                     table: function.table.id(),
                     generation: function.table.generation(),
                     start: row,
                     end: row + 1,
                 },
-            )
+            ))
         })
-        .collect()
+        .collect();
+    (cued, crate::offscreen_diagnostic(&spans, function.domain()))
 }
 
 /// Row → time, from the first data track's events that name their rows: a glide has one
@@ -339,7 +343,7 @@ impl ContextProvider<DataBundle> for FunctionCues {
         score: &Score,
         data: &DataBundle,
         annotations: &[Annotation],
-        _cx: &mut CompileContext,
+        cx: &mut CompileContext,
     ) -> Result<Vec<ScoreTrack>, CompileError> {
         let spec: Value = spec.parse()?;
         let Some(delivery) = delivery(&spec) else {
@@ -347,7 +351,11 @@ impl ContextProvider<DataBundle> for FunctionCues {
         };
         let mut all = annotations.to_vec();
         if let Some(window) = window(&spec) {
-            all.extend(offscreen(data, window));
+            let (spans, cut) = offscreen(data, window);
+            all.extend(spans);
+            if let Some(cut) = cut {
+                cx.report(cut);
+            }
         }
         let found = cues(score, data, &all);
         if found.is_empty() {

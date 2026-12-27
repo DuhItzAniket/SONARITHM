@@ -257,6 +257,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 - **Date:** 2026-10-19 · **Phase:** A02 · **Type:** engineering · **Status:** new
 - **Statement:** On the development laptop the default Realtek endpoints process the output stream with an enhancement APO (Nahimic is installed). A −45 dBFS cue reached the loopback tap at −24.4 dBFS (+20.6 dB), with a reverb-like tail of about 200 ms. Opening the same endpoint with `AUDCLNT_STREAMOPTIONS_RAW` returned the cue at −45.0 dBFS and cut the trigger-to-onset time from p50 117 ms to p50 79.2 ms (p95 83.7 ms). cpal 0.18 cannot request RAW mode (cpal #1173). The gain is applied after SONARITHM's limiter, so 06 §10's level guarantees do not hold on such systems.
+- **In the desktop app (B05, 2026-12-27, same laptop, default output):** the app opens the device through cpal, in the normal mode, so this still applies to it. A test tone sent at −77.6 dB came out unchanged from 60 to 300 Hz and at 6000 Hz, 0.5 dB louder at 440 Hz, and 12 dB louder at 600, 1500 and 3000 Hz. In RAW mode it came out as sent at 440, 600, 1500 and 3000 Hz. So how loud a note is also depends on its pitch, which no data asked for. `WasapiBackend` has RAW mode, but only the latency tool uses it.
 - **Evidence:** [#9](https://github.com/DuhItzAniket/SONARITHM/pull/9) (`raw` mode, `src/direct.rs`); same results file
 - **Evidence level / confidence:** EV-C / Moderate (one machine and driver)
 - **Affects:** PB-01; 06 §10 (hearing safety), SDR-24 (loudness compensation); R-03; proposed new risk on platform audio processing
@@ -1046,20 +1047,99 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-318 · One spike makes `changepoints` report false changes, and a bounded loss stops that without losing real ones
+
+- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new; a change is proposed, none is built
+- **Statement:** with one spike of 12 noise standard deviations in a series of 100 values without any change, today's detector reports a change in 95 % of 1,000 series (noise alone: 9 %). The bounded loss of Fearnhead and Rigaill, prototyped with segments of at least 5 values, reports one in 6 % (noise alone: 8 %).
+- **Size of the spike:** at 100 values, spikes of 4, 6, 8 and 20 standard deviations give 12, 27, 53 and 100 % today, and 6 to 7 % with the bounded loss.
+- **A real step of 6 with a spike of 12 within 4 values of it:** today one change at the right place in 0.4 to 94 % of the series, below 5 % in 14 of 18 positions; with the bounded loss in 94.8 to 96.2 % at every position.
+- **Real shifts without a spike:** a shift of 4 or more standard deviations over at least 5 values is found nearly as often as today (91 to 96 %, today 94 to 96 %). A shift of 3 over 5 values falls from 91 to 77 %. Shifts of only 3 values, which today finds as two changes with wider segments (90 % at 6 standard deviations), are taken as outliers.
+- **GEN-012 with 3 spikes:** precision 39 % today and 99 % with the bounded loss; recall 100 % for both.
+- **Two simpler repairs fail:** replacing values far from their segment's median finds a step with a spike 3 values before it in 4 to 84 % of the series, and replacing values far from both neighbours' medians one with a spike 2 values before it in 35 to 88 %.
+- **Time:** today a level series of 100,000 values takes 93 s, because PELT prunes nothing without changes; the prototype takes 0.2 s. 10,000 values: 0.8 to 1.0 s and 0.01 s.
+- **Also seen:** in 15 of 500 series with five spikes, PELT with its pruning finds another result than without. The pruning rule does not hold with a shortest segment of 5, so "exactly" in the module's text is not right.
+- **Evidence:** Fearnhead & Rigaill (2019), *JASA* 114(525):169–183, [doi:10.1080/01621459.2017.1385466](https://doi.org/10.1080/01621459.2017.1385466), read in the [arXiv version](https://arxiv.org/abs/1609.07363): threshold 3 standard deviations. Measured on HW-01 in a release build with Gaussian noise, 500 or 1,000 seeds a row (120 at 1,000 values). The prototype is not in the repository and copies no code of the authors.
+- **Evidence level / confidence:** EV-C / Strong for the comparison on made series; nothing was measured on real data
+- **Affects:** `detect/changepoints.rs`, ADR-0031, F-264
+- **Papers:** none
+
+### F-317 · Counting nodes instead of evaluations keeps the slowest function near 2 seconds and costs ordinary ones nothing
+
+- **Date:** 2026-12-27 · **Phase:** C03 (affects C03-T02, C03-T03) · **Type:** benchmark · **Status:** new
+- **Statement:** with work counted in nodes, the slowest of 29 constructed expressions took 1.7 to 1.9 s to sample and search at 100,000 samples, on seven domains (before: 24.9 s at 10,000 samples). A comparison set of 6,232 cases, up to 100,000 samples, gives the same rows, values and critical points as before to the last bit, except for the 7 whose list was already cut at 1,000: they now say so, and the table of `sin(100*x)` has one row less, because its list now ends before a place that it could not list completely.
+- **Cost model:** an evaluation takes about 45 ns and 4 ns for each node; a power 10 to 45 ns, a sine 3 to 10 ns, but 50 to 100 ns when its argument is very large; a product with a subnormal number about 50 ns more. How often the slow cases occur must be counted at places that are not special, and at the samples too: `x - floor(x)` is 0 at the quarters of [0, 4] and at every whole number, and expressions 4 times as expensive as counted passed.
+- **What it costs:** an expression that is long and sampled very densely can now be refused, with the number of samples that are possible, such as 100 terms of `x^x` at 100,000 samples (70,972).
+- **Found by review:** three versions, whose tests all passed, broke their own rules, among others in these ways: short functions lost their last extremum at 100,000 samples, because their second derivative has more than 1,300 nodes; undefined samples were joined to a span over places where the function is defined; a compile could list less than the function had shown, because it searched the table's rows and not the grid; and a cheaper, numerical second derivative gave inflections at wrong places near x = 100,000 (worked out by the reviewer from the code, not run).
+- **Evidence:** release builds on HW-01, one run each while other programs ran, so the times vary (one case 0.9 to 1.8 s). The counts do not: the same function stops at the same x on every run. Tests: those named `f_316_…`.
+- **Limits:** the budgets are a choice (`INFER`). A function so long that its first derivative is too costly for its samples (about 2,900 nodes at 100,000 samples, such as a product of 20 sines) gets numerical derivatives, whose extrema and inflections are approximate far from 0; before, they came from the expression. A slower computer waits longer, the wait still holds the app's lock, and opening a project with such a function can search it up to three times.
+- **Evidence level / confidence:** EV-C / Strong for the unchanged results, Moderate for the times
+- **Affects:** 07 CURVASONA, ADR-0028, ADR-0013
+- **Papers:** none
+
+### F-316 · The search for a function's features can take minutes, stop short without saying so, and call a defined function undefined
+
+- **Date:** 2026-12-27 · **Phase:** C03 (affects C03-T02, C03-T03) · **Type:** engineering (limits) · **Status:** resolved in the next batch (2026-12-27): sampling, scan and search have a budget of counted work each, and a list that is cut says up to where; numbers in F-317
+- **Statement:** the limit of 1,000,000 evaluations covers the sampling and the scan for poles, but not the search for zeros, extrema and inflections. (1) A constructed expression of about 460 characters took 2.7 s at the default 1,000 samples, 7.7 s at 3,000 and 24.9 s at 10,000; the time grows with the samples, so 100,000, the most the dialog allows, would take about 4 minutes (not run). `function_open` holds the app's only lock and cannot be cancelled, so Stop all audio waits; a project file can hold such a function. (2) The list of features is cut to its 1,000 leftmost without notice: for `sin(100*x)` on [−10, 10] at the default samples it ends at x = 0.47. (3) When the scan runs out of evaluations, its missing values count as undefined: the sum of 1/(x+11) to 1/(x+19), defined on all of [−10, 10], is reported undefined everywhere at 100,000 samples, with a note that only says that some features may be missing.
+- **Evidence:** `sample_function` in a release build on HW-01, one run each. Ordinary functions are not slow: `x^2` and `sin(x)/x` took 0.05 and 0.08 s at 100,000 samples. That (1) blocks the app was read in the code, not tried in it.
+- **Evidence level / confidence:** EV-C / Strong for (2) and (3), Moderate for (1)
+- **Affects:** 07 CURVASONA, 12 §6, A11Y-15, ADR-0028
+- **Papers:** none
+
+### F-315 · A fuzz target failed for eight weeks, mostly on the sanitizer's memory and not the parser's
+
+- **Date:** 2026-12-27 · **Phase:** C03 (affects testing-strategy §7) · **Type:** engineering (testing) · **Status:** fixed in the next batch (2026-12-27), open until a night on Linux has passed
+- **Statement:** the nightly fuzzing of `expr_parse` failed on all 56 scheduled runs from 2026-10-31 to 2026-12-26: 43 ended at the 2 GB memory limit, 12 with one panic (a written-out form longer than 1,024 characters, fixed in #528) and 1 with a stack overflow (F-192). The memory was not the parser's: 34 MB were in use at the limit on 2026-12-26. AddressSanitizer keeps the call stack of every distinct allocation, and a recursive parser makes new ones for ever; it also holds up to 256 MB of freed blocks.
+- **Fix:** 8 frames for each allocation and 16 MB of freed blocks, for this target, in the nightly and the pull-request job. The latter had been close to failing: after its two minutes, the nights had used up to 1,968 MB. The limit stays at 2 GB, and the target now fails when one input takes more than 32 MB.
+- **Evidence:** on HW-01, after about 60,000 inputs from the same start: 949 MB and rising with the defaults, 568 MB and rising with 16 MB of freed blocks alone, 116 MB and level with both changes as they are set now. 46 inputs from the nights, 20,000 made ones and the widest and deepest found took at most 11.4 MB and 10 ms each (release build) and kept nothing. Test: `f_315_an_expression_takes_little_memory_and_keeps_none`.
+- **Limits:** measured on Windows for two minutes. Linux collects call stacks in another way, through frame pointers; if memory still climbs there, build the target with `-Cforce-frame-pointers=yes`.
+- **Evidence level / confidence:** EV-C / Strong for the parser, Moderate for a whole night on Linux
+- **Affects:** testing-strategy §7, ADR-0028
+- **Papers:** none
+
+### F-314 · After an output was opened again, the reported position could stand still for many seconds and then jump
+
+- **Date:** 2026-12-27 · **Phase:** C05 (affects A07, B06) · **Type:** engineering (transport) · **Status:** resolved in the next batch (2026-12-27)
+- **Statement:** after a seek the transport ignores the engine's position until the engine has played a number of blocks. The engine counts from 0 when an output opens, but the number stayed, so the position of the next sound, or of the same one after a lost device, stood still until as much had been played as before the last seek. The sound itself was right; the playhead, the position that is said and the end of the sound were late. It is as old as the app core (2026-10-21), and listening live makes it more likely, because it seeks at times.
+- **Evidence:** B05's real-app run measured 1.306 seconds of position for each second in the first file after a listening. This explains such a number; that it was the cause there is not shown. The fault itself was then seen in the real app (B05, b0993adc, Windows): in a file played after more than a minute of live listening, the meter showed sound from 0.8 s on, and the position stayed 0 for all of the 10 s that were watched. With the fix (9ceab3cb) it moved from the first second, at 0.999 of real time. Test: `the_position_moves_at_once_on_a_newly_opened_output`, which fails without either half of the fix.
+- **Evidence level / confidence:** EV-C / Strong for the fault, Weak for the link to that measurement
+- **Affects:** 06 §9, FR-050
+- **Papers:** none
+
+### F-312 · One spike stretched the suggested range of a live stream until everything else was a few notes
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T06) · **Type:** engineering (live setup) · **Status:** resolved in the next batch (2026-12-27)
+- **Statement:** the setup suggested the lowest to the highest value that had come. For a sensor that moves between 29 and 71 and once sent 400 that was 0 to 400, so what it does all the time used a tenth of the pitch range.
+- **Fix:** values far from the others are left out when they are lone, and the setup says so with the true lowest and highest (INFER). States that are mostly equal and two levels keep their whole range.
+- **Evidence:** the tests `a_lone_extreme_does_not_stretch_the_suggested_range` and `states_and_levels_keep_their_whole_range`; constructed data.
+- **Evidence level / confidence:** EV-C / Moderate for the fault, Weak for the limits (3 interquartile ranges, 5%)
+- **Affects:** B06-T06, sound-design §10
+- **Papers:** none
+
+### F-311 · Live values outside the suggested range all sound as one note, and nothing said so
+
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T06, B06-T07) · **Type:** perceptual (first listening by one person) and engineering · **Status:** resolved in the next batch (2026-12-27); the range itself is still fixed for a listening
+- **Statement:** the setup can start after 2 seconds of data, and its range stays. In a run with a sensor between about 29 and 71 it was 40 to 80, so for a third of each cycle one note was repeated. The first listener described "someone clicking a piano key"; how much of that was the range is not known. In that listener's second minute the range was 20 to 80 and only two spikes were outside, and they still could not easily follow the rise and fall, so the range alone was not the problem (one listener, weak evidence). In a simulation (1,000 runs, 5 rows a second), after 2 seconds a tenth or more of the next minute was outside in 59% of the runs for noise and in all of them for a sine of 10 seconds.
+- **Fix:** many values outside are said once for each end while the sound plays, with the command for a new setup when that would help. The suggestion has room while the rows are young; this helps with noise (12%) and hardly with slow movement (98% for the sine).
+- **Evidence:** the coordinator's measurement on 9573900a; the simulation; the tests `listen_live_a_range_that_is_too_small_is_said_once_and_a_new_setup_mends_it`, `many_values_outside_the_range_are_reported_once_for_each_end` and `a_young_range_has_room_that_does_not_cross_zero`.
+- **Evidence level / confidence:** EV-C / Weak: one listener, one constructed sensor and a simulation
+- **Affects:** B06-T06, B06-T07, SDR-35, keyboard §9.2
+- **Papers:** none
+
 ### F-313 · Live sound skipped about two seconds of data for good after any delay of more than two seconds
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved on `live-tests-macos`
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved (#546)
 - **Statement:** when the playhead was more than 4 s behind the newest data it jumped to 2 s behind, and the rows between were never heard, without a word. One stop of 2.3 s of the output or of the app's control thread, or of 3 s of the compiling thread, was enough, and so was an output clock 1.2 times too slow. A sensor that sends its rows in bursts more than about 4 s apart lost some of each burst, on an idle machine too: of 30 rows every 6 s, 21 to 25 were never heard. The first row after a gap was lost too when the last sound rang on past its time. A window that the engine refused because two swaps were waiting was dropped, so a slow sensor's row could be lost. In the other direction, a playhead nearly at the end jumped back and played up to 1.5 s twice.
 - **Fix:** the playhead passes over silence only, and otherwise plays 1.5 times as fast until it has caught up, or at half speed when it is nearly at the end (INFER). A refused window is tried again.
 - **Evidence:** two tests that failed on a macOS runner whose silent output has no real-time priority. On Windows the same two failures came from stalls put in on purpose: a 4 s stop of the control thread, or an output clock 4 times too slow, lost rows in both tests. Tests: `listen_live_a_burst_of_rows_is_heard_row_by_row`, `listen_live_a_stall_of_the_control_thread_loses_nothing`, `listen_live_a_stall_of_the_output_loses_nothing`. They read what the engine passed, not what a test happened to see.
-- **Limits:** the silent device only. A row is still lost when it leaves the window (30 s by default) before its turn: after a delay as long as the window, or, for a sensor with one row a minute, as long as the time between two rows.
+- **In the real app** (B05, 2026-12-27, Windows debug builds on a real output at −60 dB, growing test files, single notes): before the fix (83940ca2), about 200 of 309 rows in bursts of 30 every 6 s were never passed. With it (b0993adc, and again on 9ceab3cb) every row was: 279 and 279 in such bursts, 268 and 269 with 12 s without rows and then 60 at once, 193 and 193 of an ordinary stream, 267 and 268 with the app's process stopped for some seconds. No underrun was reported.
+- **Limits:** these are positions of the engine and readings of the meter; nobody listened. Workspace tests ran beside the runs on b0993adc. With a continuous sound the position also passed every row (280 of 280), but the sound was silent for about 0.6 s after each catch-up, which was another fault (F-287). A row is still lost when it leaves the window (30 s by default) before its turn: after a delay as long as the window, or, for a sensor with one row a minute, as long as the time between two rows. That is said since the next batch (2026-12-27).
 - **Evidence level / confidence:** EV-C / Strong for the cause, Moderate for the speeds, which nobody has heard
 - **Affects:** B06-T07, FR-005, PB-11, SDR-19
 - **Papers:** none
 
 ### F-310 · A newly opened output was louder than the volume for up to 10 ms
 
-- **Date:** 2026-12-26 · **Phase:** B05 (affects A05, B01-T08) · **Type:** engineering (audio engine, hearing safety) · **Status:** resolved on `loud-start`
+- **Date:** 2026-12-26 · **Phase:** B05 (affects A05, B01-T08) · **Type:** engineering (audio engine, hearing safety) · **Status:** resolved (#546)
 - **Statement:** a new render graph started its master at 0 dB, and the volume was sent only after the device had opened. So the level glided down from 0 dB over the 10 ms of smoothing. In the real app at −60 dB, the first part of a live sound peaked at 0.011 and later parts at 0.0002, about 34 dB less; a file's first meter frame was about 7 dB above later ones. The start-up ramp of −20 dB kept it from being louder still. A stream rebuilt after a device loss, and sonification turned off, had the same gap by reading of the code.
 - **Fix:** the volume, the ducker and the bus levels are in the graph before the stream opens or is rebuilt. A change while it plays still glides.
 - **Evidence:** measured by B05 on Windows, debug build of next-batch 83940ca2, from the app's meter, one run each; nobody listened. Tests: `a11y_15_a_new_stream_starts_at_its_levels`, `a11y_15_a_rebuilt_stream_starts_at_its_levels`, `a11y_15_an_opened_output_starts_at_the_volume`, `a11y_15_a_new_graph_starts_at_its_volume_and_glides_after`.
@@ -1069,7 +1149,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-269 · A live stream that ran dry was never heard again, and a slow sensor was silent after its first row
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects A05, B06-T07) · **Type:** engineering (audio engine, live playback) · **Status:** resolved on `c05-live-core`
+- **Date:** 2026-12-26 · **Phase:** C05 (affects A05, B06-T07) · **Type:** engineering (audio engine, live playback) · **Status:** resolved (#546)
 - **Statement:** two faults in how the audio engine takes a new plan. (1) At the end of a plan it stops, and the next window was taken over stopped. So a stream that paused for longer than the 2 s the sound is behind stayed silent for good, while the transport said `playing`. (2) A seek past the end of the current plan was cut off at that end before the longer plan came in, so a sensor with one row a minute was always one row behind. Of five rows only the first was heard, with the spec the setup writes too.
 - **Fix:** a plan that ran out goes on in the next one unless it was paused or stopped, and a seek past the end is kept for the next plan.
 - **Correction of F-268:** its 113 stops at 12 tracks and 174 at 16 came mostly from (1). On the fixed engine the same runs, with a window of 10,000 s, gave none at 1, 8 and 12 tracks and 4 at 16, the longest 2.1 s. Median compiles were 115, 850, 1,287 and 1,736 ms.
@@ -1080,7 +1160,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-268 · A live spec without a window keeps up with 8 tracks and breaks up with 12, and stops compiling after six hours of data
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved on `c05-live-core`: a default window of 30 s of sound, and a refusal of windows that no Score can hold. The counts of stops for 12 and 16 tracks are corrected in F-269
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved (#546): a default window of 30 s of sound, and a refusal of windows that no Score can hold. The counts of stops for 12 and 16 tracks are corrected in F-269
 - **Statement:** without `data.source.window` each live window holds every row kept, up to 100,000. With tones and the outlier detector the median compile took 106 ms for 1 track, 460 ms for 4, 866 ms for 8, 1,356 ms for 12 and 2,067 ms for 16. The playhead never stopped or jumped up to 8 tracks; in 60 s it did so 113 times at 12 tracks and 174 times at 16. With a window of 30 s, 16 tracks took 5.1 ms and it never did. Separately, a window of more than 6 hours of sound does not compile (`SNR-COMP-021`), so a sensor that sends one row a second would stop being heard after 6 hours.
 - **Evidence:** `cargo run -p sonarithm-app --example stream_soak --release -- --seconds 60 --rate 10 --window none --filled --mark tone --tracks N --detect` on HW-01, null device, no other compiler running. The 6-hour limit was seen in the compile of 100,000 rows at one a second, not by playing for 6 hours.
 - **Evidence level / confidence:** EV-C / Moderate: one machine, one run for each case
@@ -1089,7 +1169,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-267 · The first fix of F-266 lost the last second or two before a sensor's restart
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved on `c05-live-core`
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved (#546)
 - **Statement:** with F-266's fix, a window after the restart held only the new rows. Playback runs about 2 s behind the newest data, so what was still to be heard of the old rows was gone: 7 rows of a sensor with 5 rows a second. Old rows that came in the same second as the restart could be in no window at all.
 - **Fix:** when the clock starts again, the old rows are compiled once more, and that window stays before the new ones until the playhead has passed it.
 - **Evidence:** the tests `t_14_a_sensor_that_restarts_is_heard_row_by_row` (20 s) and `t_14_a_sensor_is_followed_for_a_minute`, which compare the rows the playhead passes with the rows written. The test of F-266 looked only at what was compiled, so it passed.
@@ -1099,7 +1179,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-266 · After a sensor restarts, a live stream's new data would have been silent until its clock caught up
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved on `c05-live-core`
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** resolved (#546)
 - **Statement:** a live window is sorted by the stream's time field. When a sensor restarts and counts from 0 again, its new rows sorted before the old ones, far behind the playhead, so they were unheard until the new clock had passed the old one's last value.
 - **Fix:** a time more than 5 seconds before the latest one starts a new clock. The rows since then follow the ones before on the timeline. The 5 seconds are a proposal (INFER).
 - **Evidence:** the test `listen_live_x_a_time_that_starts_again_plays_on`. Its first version passed on the old code, because the timeline did grow; it now checks that the newest row is at the end.
@@ -1109,7 +1189,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-265 · A configured alarm on a glide or an audification makes no sound and no text
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** accessibility (monitoring) · **Status:** resolved on 2026-12-26 on `c05-glide-alarms`, confirmed by a run first: the alarm of a glide was only a landmark. An alarm whose detector was not in `analysis.detect` was silent too, and now warns (`SNR-SPEC-048`). Still silent: an alarm on an audification whose filter leaves gaps (C05-T13)
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** accessibility (monitoring) · **Status:** resolved on 2026-12-26 (#545), confirmed by a run first: the alarm of a glide was only a landmark. An alarm whose detector was not in `analysis.detect` was silent too, and now warns (`SNR-SPEC-048`). Still silent: an alarm on an audification whose filter leaves gaps (C05-T13)
 - **Statement:** SONOTRACE gives an event an earcon only when a note plays the event's first row. A person who sets an alarm on a series played as a glide or an audification gets no `E-ALARM`, and nothing says so.
 - **Consequence:** the alarm cannot be trusted. The spoken alarms (keyboard §9.1) come from the same events, so it is not said either. With `analysis.detect`, the insight's calm `E-LANDMARK` still plays (RFC-0009 §3).
 - **Why the tests pass:** the soundscape's tests and golden case use notes.
@@ -1120,7 +1200,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-264 · One outlier gives two change points
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new
+- **Date:** 2026-12-26 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new; measured in F-318, where a change is proposed
 - **Statement:** on a rising 20-row series with one spike at row 12 (95, among values near 46), `changepoints` reports a change at row 8 and one at row 13. The level never shifts.
 - **Cause (read, not tested):** a segment has at least 5 rows (`MIN_SEGMENT`), so the spike and the four rows before it become a level of their own.
 - **Consequence:** with `changepoints` on, a lone outlier gets two false insights, each with a marker and a cue. `outliers` finds the same row correctly, once.
@@ -1132,7 +1212,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-263 · Every live window takes the whole mix 20 dB down for half a second, and restarts every sounding voice
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (render, live playback) · **Status:** resolved; confirmed by a run on 2026-12-26 at `dc94dfbc`, the commit before the fix: the mix fell by 17.2 dB between 40 and 100 ms after a swap, and the restarted bed differed from the unswapped one by 0.139 against a peak of 0.157. Resolved on 2026-12-26: the level in the C05 batch, the voices by the handover on `c05-f262-live-bed`; the bed then differs from the unswapped one by less than 1 % of its peak through four windows
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (render, live playback) · **Status:** resolved; confirmed by a run on 2026-12-26 at `dc94dfbc`, the commit before the fix: the mix fell by 17.2 dB between 40 and 100 ms after a swap, and the restarted bed differed from the unswapped one by 0.139 against a peak of 0.157. Resolved on 2026-12-26: the level in the C05 batch, the voices by the handover (both #545); the bed then differs from the unswapped one by less than 1 % of its peak through four windows
 - **Statement:** live playback swaps in a new graph about once a second, and the new graph does not continue the old one's sound.
   - **The level:** `Player::swap` builds the graph with the start-up ramp on, and `Graph::adopt` does not carry the old graph's ramp over. So the master starts again at −20 dB and rises for 500 ms at each window, data included.
   - **The voices:** the old graph fades out over 20 ms while each event sounding at the playhead starts again in the new one, with a 5 ms fade-in and from phase 0. A glide restarts, a mallet note is struck again, and an earcon plays again from its beginning.
@@ -1148,7 +1228,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-262 · The monitoring soundscape is silent in a real compile, because it is built before the Score has a duration
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** engineering (compiler) · **Status:** resolved; confirmed by a run on 2026-12-26 at `dc94dfbc`: a compiled Monitoring stream has a bed track with no glide. Resolved on 2026-12-26 on `c05-f262-live-bed`, together with F-263's voice handover; not yet heard by a person (HP-21)
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** engineering (compiler) · **Status:** resolved; confirmed by a run on 2026-12-26 at `dc94dfbc`: a compiled Monitoring stream has a bed track with no glide. Resolved on 2026-12-26 (#545), together with F-263's voice handover; not yet heard by a person (HP-21)
 - **Statement:** the compiler runs the context providers before it sets `header.duration`, which is still 0. SONOTRACE's provider uses that duration as the session's length, so its bed gets no glide and every event earcon falls outside the session.
 - **Why the tests pass:** the unit tests and the `monitoring-soundscape` golden give the soundscape a duration themselves. No test compiles a Monitoring stream through the pipeline and looks for its tracks' events.
 - **Consequence for C05-T04:** the insight cues must not assume from the mode that a soundscape sounds. RFC-0009's §3 amendment reads the Score's own earcons instead.
@@ -1571,14 +1651,15 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
   - **How the tests hit it:** a named `getByRole` lookup does the first read and axe-core's scan does the second. Both tests make named lookups among the dialog's labelled controls before the scan.
   - **Fix status:** fixed by Firefox build 1575 and later on Playwright's main branch. 1.65.1 (2026-11-13) is the latest release and still ships build 1572.
 - **Not a cause:** SONARITHM's code. Page content cannot legitimately crash the browser, and the same page passes on 1.64.1.
-- **Workaround:** in these two tests, Firefox skips only the axe scan (removal tracked by #487). The test records a `fixme` annotation naming the upstream issue, so the report shows it. All the other steps still run in Firefox, and Chromium and WebKit still run the scan. Remove the skip when a Playwright release ships Firefox build 1575 or later.
+- **Workaround (until 2026-12-27, see the third trigger):** in these two tests, Firefox skips only the axe scan (removal tracked by #487). The test records a `fixme` annotation naming the upstream issue, so the report shows it. All the other steps still run in Firefox, and Chromium and WebKit still run the scan. Remove the skip when a Playwright release ships Firefox build 1575 or later.
 - **Second trigger (2026-12-25):** `kb_01_every_registered_command_runs_from_the_palette` crashed the same way on #528 (CI job 149177199601), with no axe scan, in `locator.allTextContents`.
   - **Why:** in Playwright 1.65.1's source, `allTextContents` and `evaluateAll` resolve the whole locator in the page's world, including the palette's named `getByRole`. `count`, `textContent` and `getAttribute` resolve it in Playwright's own world.
   - **Fix:** the test reads one element at a time with those three. It needs no Firefox skip. Not yet confirmed in Firefox: that needs the next CI run.
   - **Upgrade:** 1.65.2 (2026-12-01) lists only dependency bumps, so it does not lift #487.
 - **Third trigger (2026-12-27):** `keyboard_4_2_a_date_is_typed_to_go_to_it` crashed on #546 in all four finished Firefox runs (CI jobs 160718704228, 160730249556, 160742128516 and 160754921790), in its axe scan.
   - **Which read:** traced in Chromium and WebKit, where the property can be watched. At that scan axe reads `ariaLabelledByElements` of one element only, the dialog's Date field, which the test had looked up by its name. In the scan of `a11y_26_the_toolbar_zooms_and_pans_without_a_drag`, which passes, axe reads it of the "Open data" section only, which that test never looks up.
-  - **Fix without a skip:** in Firefox, `seriousViolations` hides the property from the page's scripts during the scan, so axe takes the labels from the `aria-labelledby` attribute, as its own fallback does. In Chromium and WebKit the scans of 75 checks gave the same results with and without the property (six in Chromium and three in WebKit only once the page had settled), and made-up pages with a missing, empty or dangling label failed both ways. A label set only by a script would be a false alarm; the app sets none. Not yet confirmed in Firefox: that needs the next CI run. If it holds, the skips of `expectNoSeriousViolations` can go before the upgrade.
+  - **Fix without a skip:** in Firefox, `seriousViolations` hides the property from the page's scripts during the scan, so axe takes the labels from the `aria-labelledby` attribute, as its own fallback does. In Chromium and WebKit the scans of 75 checks gave the same results with and without the property (six in Chromium and three in WebKit only once the page had settled), and made-up pages with a missing, empty or dangling label failed both ways. A label set only by a script would be a false alarm; the app sets none. Confirmed in Firefox by CI run 51997216389 (#546, head bca41f9f): all four browser shards passed, without retries.
+  - **Skips removed:** `expectNoSeriousViolations` and the Firefox skips in the spec, export, inspector and mode tests are gone, so Firefox runs every axe scan. The scans that were skipped have not run in Firefox yet: that needs the next CI run. The property is hidden until the tests run on Playwright 1.66 or later (#487). The one-element reads of the second trigger stay until then too.
   - **Upgrade:** Playwright 1.66.0 (2026-12-10) ships Firefox build 1586 and 1.66.1 build 1589, so the exit condition of #487 is met by either.
 - **Not reproduced locally:** Firefox does not launch on the Windows development machine. The evidence is CI job 139572491722 (1.65.1) against jobs 139562988096 and 139517563060 (1.64.1), and the upstream reproductions.
 - **Evidence level / confidence:** EV-C / Strong for the upstream match (same browser build, same axe-then-lookup trigger, same error). The crash's exact read inside axe was not traced in our tests.
@@ -1729,11 +1810,12 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-239 · What the app core offered and no control reached: every layer passed its own tests, and the mock host hid the gap between them
 
-- **Date:** 2026-12-26 · **Phase:** B05 (B01, B03, B06 and C03 code) · **Type:** engineering (test coverage) · **Status:** recorded; the gaps have owners in the test's lists
+- **Date:** 2026-12-26 · **Phase:** B05 (B01, B03, B06 and C03 code) · **Type:** engineering (test coverage) · **Status:** resolved but for profiles and presets (B05-T10)
 - **Statement:** of the protocol's 86 commands, 18 have no sender in the desktop UI, and of its 14 events and the meter frames, 6 have no reader. 11 of the commands and 3 of the others leave a user without something that is built and tested in the app core: a quick spec for a data file or function, profiles and presets (SDR-15 and SDR-38, both MUST), live sound, the playback speed (FR-050), notices about the settings, notices about live windows, and the level meter. The rest are left out on purpose.
 - **Why no test noticed:** the app core's tests send the command themselves. The UI's tests used hooks of the mock host that do what no user can: load a Score, start live monitoring. The mock also played and explored without a spec, which the app core refuses. One command had looked reachable in a text search, because the transport machine has a case for it that no control uses.
 - **Also found, outside what the test covers:** no view lists the datasets a session holds or closes one, and a save includes them all; the `theme` setting is read by nothing; the playhead's clock is in a module that nothing imports, so the plot shows no playhead; `settings_notice` is sent at the start before the page listens, so a reader alone will not show it.
 - **Fix:** `apps/desktop/test/reachability.test.ts` fails for a command without a sender or an event without a reader, and for a listed exception that is no longer needed. It reads the modules the app loads, not the mock host or the smoke run. It cannot see a control that covers only part of what a command is for, a setting without a control, or a sender in a function that nothing calls.
+- **Closed since:** the first sound and the speed (#545); live sound, the notices about settings and live windows, and the list of open data (#546); the level meter and limiting (2026-12-27, in the next batch, `src/transport/level.ts`): shown in the Status region and said on request.
 - **Evidence:** that test, run with an entry taken out and with an entry too many (both fail); the other gaps were read in the code and not reproduced in the app
 - **Evidence level / confidence:** EV-B / Strong for the lists; EV-C / Moderate for the other gaps
 - **Affects:** FR-032, FR-044, FR-050; SDR-15, SDR-38; A11Y-12; testing-strategy §12; the notes of v0.4.0
@@ -1869,7 +1951,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-247 · In WebKit, Primary+Home after Primary+End could leave the focus on row 1,000, because the browser scrolled the table back to an element that had become another row
 
-- **Date:** 2026-12-26 · **Phase:** B04-T05 (maintenance) · **Type:** engineering (defect; accessibility) · **Status:** fixed on `table-end-home-flake`
+- **Date:** 2026-12-26 · **Phase:** B04-T05 (maintenance) · **Type:** engineering (defect; accessibility) · **Status:** fixed (#543; the other keys and leaving the table in #545)
 - **Statement:** the grid draws only the visible rows and reuses their elements. After Primary+Home loaded the first window, the focused element of row 1,000,000 showed row 1,000. The app scrolled to the top, and WebKit then scrolled back to the focused element. Row 1 was not drawn within the five frames the app waited, so the focus stayed on row 1,000, column 4, while the visible line and the announcement said "Rows 1 to 1,000". The person's next arrow key went on from there.
 - **Cause:** the app had focused row 1,000,000 with a plain `focus()`, which leaves the scrolling to the browser. A trace found no script behind the scroll back. That WebKit does the focus's scroll late is inferred: with `preventScroll` on that one call the fault did not come in 80 runs, against 11 of 70 without it (same traced test).
 - **A second fault, in every browser:** Primary+Home pressed while the last window was still loading was not taken as a jump, because the window shown was still the first. The last window then arrived and took the focus: the person asked for the first row last and got the last one. The other order had the same fault.
@@ -1880,6 +1962,21 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Lesson:** a flaky focus test was a real fault again (F-246). In a list that reuses its elements, never leave the scroll of a focus to the browser.
 - **Evidence level / confidence:** EV-C / Strong for the fault and the fix; Moderate for WebKit's part.
 - **Affects:** B04-T05; keyboard §5.6
+- **Papers:** none
+
+### F-248 · With text at 200 %, the frame of the desktop app cuts off or covers controls, because only its regions scroll and its toolbars do not wrap
+
+- **Date:** 2026-12-27 · **Phase:** B05 (B02-T06 code) · **Type:** engineering (accessibility, layout) · **Status:** open; a repair is described and waits for the coordinator
+- **Statement:** measured at 100 % and 200 % text, from 1280 px down to 320 px wide.
+  - **Covered:** in a window of 640 × 480 px, the smallest the app allows, at 200 % text, the switch between Project, Workspace and Inspector lies wholly under the workspace. The top bar needs 243 px and gets 159, because the frame is as high as the window and lets the bar shrink. A mouse cannot reach the three buttons, and their focus is not seen. F6 still shows each region. The workspace is 48 px high then.
+  - **Cut off, but reachable:** at 200 % text the transport toolbar is 1012 px wide, so in a window of 960 px or less its last controls are off the right edge. At 320 px the Status tabs are too: their row is 612 px wide. Both need scrolling sideways; focus brings a cut control into view. At 320 px and 100 % text, which is what 400 % zoom gives a 1280 px window, the toolbar is cut as well (513 px), which WCAG 1.4.10 does not allow.
+  - At 100 % text and 640 px or more, nothing is cut or covered.
+- **Why no test noticed:** the frame's tests use 100 % text and no window lower than 600 px. The tests at 200 % text are about dialogs and the output level.
+- **Repair, tried as a style in the page and not built:** let the toolbars, the rows of tabs and the groups of toggle buttons wrap, stop the top bar from shrinking, and let the page scroll down when the window is too low for a usable workspace. Wrapping alone makes it worse: at 640 × 800 px and 200 % text, the top bar grows to 361 px and the workspace shrinks from 217 to 99 px.
+- **Not known:** whether the text size of Windows reaches the page in WebView2. The text was enlarged by the page's root font size.
+- **Evidence:** a temporary Playwright test in Chromium on commit `611fdaa6`, which measured every control and looked at nine points of each with the focus on it
+- **Evidence level / confidence:** EV-C / Strong for the layout; none for how often it is met
+- **Affects:** A11Y-05, A11Y-25; design-language §4.3 and §13; the notes of v0.4.0
 - **Papers:** none
 
 ### F-270 · The spec editor lost typed letters when React was slower than the typing
@@ -1953,7 +2050,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-257 · lychee asks a site that is down again for every place that cites it, one after another, so one dead site can hold the link check for longer than its time limit
 
-- **Date:** 2026-12-26 · **Phase:** maintenance (docs CI) · **Type:** engineering (CI) · **Status:** fix written, not yet run in CI
+- **Date:** 2026-12-26 · **Phase:** maintenance (docs CI) · **Type:** engineering (CI) · **Status:** fixed (#546); the new check ran on the pull request and on main and passed, each time in under two minutes
 - **Statement:** In the 25 latest `docs.yml` runs before the change, `docs / external-links` ended by itself 16 times, 15 of them within 5 minutes, and was stopped at its 15-minute limit 8 times, without any output; one was still queued. lychee 0.24.2 remembers a link that answered but not one that timed out, and it lets only one request at a time through for one address. So each place that cites a dead link waits for all of its attempts in turn. On a local server that never answers, 8 files citing one address took 32 requests and 64 s with a 2 s timeout and 3 retries.
 - **What fits it:** The run of 2026-12-11 took 720.6 s, and its only link that timed out in several places was cited 6 times: 6 × 4 attempts × 30 s = 720 s. The documentation cites `sonification.de` in 59 places, one page of it in 50. When that site refuses connections (10 s per attempt), that page alone needs 50 × 4 × 10 s, over half an hour. It did not answer from HW-01 on 2026-12-26.
 - **A second way to stall:** lychee doubles a pause of up to 30 s for a site on every 429 answer, and our policy accepts 429, so nothing shows it. On the local server, 60 links that all answered 429 were not done after 100 s. The documentation has 333 different github.com links, so GitHub's limit could do this too. No 429 from GitHub was seen from HW-01.
@@ -1972,6 +2069,20 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** a read of `origin/main` (`app/functions.rs`, `app/profiles.rs::spec_quick`, `compiler/pipeline.rs::detector_id`, `sonarithm/src/function.rs::function_spec`); `crates/sonarithm-app/tests/functions.rs::a11y_28_quick_spec_on_a_function_has_its_critical_points`; `tests/profiles.rs::c03_t08c_quick_spec_on_data_is_unchanged`.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
+
+### F-294 · While a dialog, a menu or a list was open, the announcer spoke into a part of the page that no screen reader could reach
+
+- **Date:** 2026-12-27 · **Phase:** B03-T04, B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI. **No screen reader was tried, before or after the fix**
+- **Statement:** React Aria makes everything outside an open dialog, menu or list `inert`, and what is inert is not in the accessibility tree. The announcer's two live regions are outside. So on the live-region route, which is the default, nothing it said while something was open was given to a screen reader: the palette's "3 commands", an export's start, result and failure, the anchors and checks of a chart image, the message in the setup of Listen live that data has come, and a refused Open in New function. The app core's own announcements, errors among them, were lost the same way. Alerts inside a dialog were not affected, nor was the native route.
+- **Checked:** in Chromium, with the palette open: the region held "3 commands" and was inert, and the browser's accessibility tree did not have the text. With the fix it is there.
+- **Why the tests passed:** they read the region's text in the page, which was right. A text in the page is not a text in the accessibility tree.
+- **The fix:** the regions carry `data-live-announcer="true"`, which React Aria leaves out when it hides the rest, as it does for its own announcer.
+- **What now would come twice:** every dialog was read through for it. Two were found. (a) New function: when Open refused what the focused field held, the announcer said the reason and the field's description changed to the same words, which NVDA reads again by itself (F-238). The reason is now shown beside the field while it has the focus, and marks and describes the field once the focus has left it. Enter pressed before the check of the last typing now asks for that check first; it gave an alert and then the description. (b) A chart image: "x1 added." was said again at the start of the checks it changed, when those came later than the 50 ms the announcer collects for. The checks now come without it.
+- **What stays, to be heard with a screen reader:** (1) the palette's count comes together with the active result's name. (2) The braille switch in Preferences: the switch says "on", and the app core says "Braille on". (3) "Choose what to hear" that fails while a live stream is heard: its alert says that the stream is no longer heard, and the app core says that listening has stopped. (4) A first sound that fails is undone, and the app core says the mode each time it changes: "Analysis mode." and back, beside an alert that says nothing was changed. The same undo after a failed "Listen live" says a mode whose change to monitoring was not said. (5) What the app core says about a live stream is now also heard while a dialog is open, politely.
+- **Evidence:** `apps/desktop/e2e/announcer.spec.ts` (`a11y_17_an_announcement_is_not_hidden_behind_an_open_*`), which fails without the fix; `function.spec.ts` (`c03_t08b_an_empty_number_field_is_refused_in_words`, `b03_t09_with_speech_off_typing_an_expression_changes_nothing_a_screen_reader_reads`, `f_294_*`); `calibrate.spec.ts`; react-aria 3.53.1, `ariaHideOutside`
+- **Evidence level / confidence:** EV-C / Strong that the text was not in Chromium's accessibility tree and now is; what a screen reader says is not known
+- **Affects:** 08 §4; A11Y-17, A11Y-24; B03-T04, B05-T05, C02-T10, C03-T08
+- **Papers:** none yet
 
 ### F-293 · The explorer answered a question with silence, and showed dates as day numbers
 
@@ -2092,7 +2203,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-286 · A settings file the app could not use was overwritten without a copy, and one from a newer version left speech impossible to turn off
 
-- **Date:** 2026-12-26 · **Phase:** B01-T08 (B01-T01 code) · **Type:** engineering (data loss, accessibility) · **Status:** fixed in the app core; the page does not show the notices yet
+- **Date:** 2026-12-26 · **Phase:** B01-T08 (B01-T01 code) · **Type:** engineering (data loss, accessibility) · **Status:** resolved (#546), in the app core and the page; not yet heard with a screen reader
 - **Statement:** found while planning how to show the settings notices of F-239.
   - **Lost settings.** A damaged `settings.json` was overwritten at the start when the last good copy was readable, and otherwise at the next save. A file with one unknown field or invalid value went to `settings.json.bak` at the next save and was overwritten there by the one after; each toggle in the chart explorer is a save. A file that another program had locked counted as damaged too.
   - **Speech that could not be turned off.** With a file from a newer version, which is rightly never written to, every command that changes a setting failed, because it saved before it applied. That includes the speech, sonification, braille and visual toggles and the output device.
@@ -2101,6 +2212,20 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** tests in `crates/sonarithm-app/src/settings.rs` and `crates/sonarithm-app/tests/settings_notices.rs`, run on Windows. With saving put back before applying, `a11y_10_speech_turns_off_with_a_newer_file_on_disk` and two others fail with `SNR-APP-012` and `SNR-APP-010`. The lost settings were read in the code and not reproduced
 - **Evidence level / confidence:** EV-C / Strong for the speech toggle, Moderate for the lost settings
 - **Affects:** NFR-11; A11Y-10; ADR-0017 "Settings notices"
+- **Papers:** none
+
+### F-287 · A sound that was already playing did not follow a change of speed
+
+- **Date:** 2026-12-27 · **Phase:** C04 lane (affects A05, B06-T07) · **Type:** engineering (audio engine) · **Status:** resolved in the next batch (2026-12-27), checked in the real app
+- **Statement:** a change of speed moved only the transport. A glide, an audified series and a held note kept the speed they had started with, so the sound and the playhead were out of step until the sound ended. Slowed down, the end of the data came too early; sped up, it was never heard. Notes that start after the change were right. No test changed the speed while something sounded.
+- **Measured before the fix:** by B05 in the real app, a file of 13.3 s with louder rows from about 10 s. Slowed to half at 2.7 s they were heard at 6.29 s; doubled at 3.0 s, never. Live, a glide was silent for about 0.6 s after each catch-up.
+- **Fix:** the sounding voices of a track follow at the start of the next block (06 §5), also through a plan swap (06 §4). SoundFont notes were right already, because the graph releases them on the score position.
+- **What the review found:** the first version passed all its tests, and three rounds of reading by other agents still found faults, most of them where a change of speed meets the end of a sound or a plan swap: an audified series that ran out of samples under its release, notes cut off or struck again by the swap. Breaking each part of the fix on purpose showed which parts no test held.
+- **In the real app with the fix** (B05, 2026-12-27, Windows build of 611fdaa6, real output at −60 dB, from the meter; changes 1 to 0.5, 1 to 2, 1 to 1.5, and 1 to 2 to 0.5 to 1): the louder rows of the continuous sound were heard at 9.86 to 9.95 s (9.88 s without a change), those of the audified series at 9.02 to 9.14 s (9.06 s), and the long note ended at 6.00 to 6.07 s (6.03 s). The background of monitoring mode kept its level to the end at 0.5 and 2. Live, in bursts of 30 rows every 6 s, the continuous sound had no silence while the position moved, and all 280 rows were passed. No underrun. Not checked there: clicks at the change, the pitch, SoundFont instruments. Other sessions' tests ran beside it.
+- **Limits:** a soft-pad note or an earcon with a long attack is silent when the speed leaves it less than its attack and release, below about 320 ms at speed 4. Notes that start at that speed already were; one that has just started now is too. What to do about it is OD-38. An audified series shorter than its two ramps (10 ms at normal speed) is read more slowly after a plan swap than before it, so that it does not run out.
+- **Evidence:** the tests `f_287_*`, `sdr_22_a_change_of_speed_does_not_click`, `issue_443_a_speed_up_does_not_stack_held_notes` and `rt_a_change_of_speed_never_allocates_on_the_audio_thread` in `sonarithm-render`, on Windows
+- **Evidence level / confidence:** EV-C / Strong for the cause; nobody has listened to the fix
+- **Affects:** 06 §5, FR-050, SDR-22
 - **Papers:** none
 
 ### F-300 · A project file could carry a private dataset that nothing on screen had mentioned

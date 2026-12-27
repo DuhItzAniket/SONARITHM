@@ -331,3 +331,34 @@ fn a11y_24_a_warning_cut_off_by_a_move_stays_in_the_history() {
         .collect();
     assert_eq!(kept, [(warning, false), ("12.5", false)]);
 }
+
+/// Keyboard §9.2 item 3: a message about the live sound itself is spoken while it plays, with
+/// the sound ducked and without cutting anything off; other status messages still wait. With
+/// speech off it is logged.
+#[test]
+fn a_message_about_the_sound_does_not_wait_for_a_pause() {
+    let mut sequencer = Sequencer::new(config());
+    sequencer.push(of(Class::Status, "Saved"), 0);
+    sequencer.push_over_sound(of(Class::Status, "Many values are below"), 0);
+    let out = sequencer.poll(0, true, None);
+    assert_eq!(out.first(), Some(&Output::Duck(true)));
+    assert_eq!(spoken(&out), ["Many values are below"]);
+    assert!(
+        out.iter()
+            .all(|output| !matches!(output, Output::Deliver(d) if d.interrupt))
+    );
+    // Without sound it is a message like any other.
+    sequencer.push_over_sound(of(Class::Status, "Some values were not played"), 20_000);
+    assert_eq!(
+        spoken(&sequencer.poll(20_000, false, None)),
+        ["Saved", "Some values were not played"]
+    );
+
+    let mut off = Sequencer::new(config());
+    off.set_speech_off(true);
+    off.push_over_sound(of(Class::Status, "Many values are below"), 0);
+    assert!(matches!(
+        off.poll(0, true, None).as_slice(),
+        [Output::Log(_)]
+    ));
+}

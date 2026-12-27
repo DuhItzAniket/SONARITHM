@@ -7,7 +7,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { expectNoSeriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 import { startListening, stopListening } from "./live.ts";
 
 interface SpeedMock {
@@ -58,10 +58,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test("fr_050_the_speed_menu_works_from_the_keyboard", async ({
-  page,
-  browserName,
-}) => {
+test("fr_050_the_speed_menu_works_from_the_keyboard", async ({ page }) => {
   await expect(button(page)).toHaveText("Speed: normal");
   // One Tab stop with the rest of the toolbar: the arrows reach it.
   const goToTime = page.getByRole("button", { name: "Go to time" });
@@ -92,7 +89,7 @@ test("fr_050_the_speed_menu_works_from_the_keyboard", async ({
     "3 times",
     "4 times",
   ]);
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
@@ -101,7 +98,7 @@ test("fr_050_the_speed_menu_works_from_the_keyboard", async ({
   await expect(button(page)).toHaveText("Speed: 1.5 times");
   await expect(button(page)).toBeFocused();
   await expect(polite(page)).toHaveText("Playback speed 1.5 times normal");
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 });
 
 test("fr_050_the_commands_step_the_speed_and_stop_at_the_ends", async ({
@@ -152,10 +149,7 @@ test("fr_050_quick_steps_in_the_explorer_add_up", async ({ page }) => {
   ).toHaveText(["Playback speed 1.5 times normal"]);
 });
 
-test("fr_050_live_sound_has_no_speed_and_says_why", async ({
-  page,
-  browserName,
-}) => {
+test("fr_050_live_sound_has_no_speed_and_says_why", async ({ page }) => {
   const why =
     "The playback speed cannot be changed while a live stream is heard.";
   await startListening(page);
@@ -164,7 +158,7 @@ test("fr_050_live_sound_has_no_speed_and_says_why", async ({
   await expect(button(page)).toHaveAttribute("aria-disabled", "true");
   await expect(button(page)).toHaveAccessibleDescription(why);
   await expect(page.getByRole("banner").getByText(why)).toBeVisible();
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
   // Reachable, and a press gives the reason and opens nothing.
   await button(page).focus();
   await page.keyboard.press("Enter");

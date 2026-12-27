@@ -56,10 +56,7 @@ async function start(
   ).toBeVisible();
 }
 
-test("t_11_export_audio_with_its_cue_sidecar_by_keyboard", async ({
-  page,
-  browserName,
-}) => {
+test("t_11_export_audio_with_its_cue_sidecar_by_keyboard", async ({ page }) => {
   await start(page, { save: SAVED });
   await openAndChoose(page);
   await expect(dialog(page).getByText("File: temps.wav")).toBeVisible();
@@ -97,9 +94,7 @@ test("t_11_export_audio_with_its_cue_sidecar_by_keyboard", async ({
   await expect(dialog(page).getByText(result)).toBeVisible();
   await expect(bar).toHaveAttribute("aria-valuenow", "100");
 
-  if (browserName !== "firefox") {
-    expect(await seriousViolations(page)).toEqual([]);
-  }
+  expect(await seriousViolations(page)).toEqual([]);
   // Escape closes the dialog.
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();

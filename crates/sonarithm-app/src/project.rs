@@ -1096,14 +1096,23 @@ fn function_dataset(
         .ok_or_else(|| damaged("a function dataset has no definition"))?;
     let spec = definition.spec();
     let name = file_name(&entry.name);
-    let sampled = sonarithm::read_function_with_ids(&spec, BundleId(u64::from(ids)), TableId(ids))
+    let sampled = sonarithm::read_function_with_ids(&spec, BundleId(u64::from(ids)), TableId(ids));
+    // Why not, such as the number of samples that would be possible.
+    let reason = match &sampled {
+        Ok(_) => String::new(),
+        Err(err) => {
+            let first = err.diagnostics().iter().next().map(|d| d.message.clone());
+            format!(" {}", first.unwrap_or_else(|| err.to_string()))
+        }
+    };
+    let table = sampled
         .ok()
         .and_then(|function| function.into_bundle().primary().cloned());
-    let Some(table) = sampled else {
+    let Some(table) = table else {
         warnings.push(IpcError::new(
             &codes::LINKED_DATA,
             format!(
-                "The function `{name}` cannot be sampled by this version, so it is unavailable."
+                "The function `{name}` cannot be sampled by this version, so it is unavailable.{reason}"
             ),
         ));
         return Ok(ProjectDataset {

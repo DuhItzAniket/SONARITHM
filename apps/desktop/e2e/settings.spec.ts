@@ -8,7 +8,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Settings } from "@sonarithm/ipc";
 
-import { expectNoSeriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 
 interface Mock {
   settings(): Settings;
@@ -275,7 +275,6 @@ const look = (page: Page) =>
 
 test("design_5_4_the_theme_is_chosen_by_keyboard_shown_at_once_and_kept", async ({
   page,
-  browserName,
 }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "system");
@@ -300,7 +299,7 @@ test("design_5_4_the_theme_is_chosen_by_keyboard_shown_at_once_and_kept", async 
     ).toHaveAccessibleDescription(
       "A Windows contrast theme always wins over this setting.",
     );
-    await expectNoSeriousViolations(page, browserName);
+    expect(await seriousViolations(page)).toEqual([]);
   }
   expect(surfaces.size).toBe(4);
   // Back to the system, which decides again.

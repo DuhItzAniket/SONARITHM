@@ -385,6 +385,13 @@ pub const MAX_TRACK_POLYPHONY: usize = 256;
 /// plays `SPEED_RANGE.1` times shorter while its ramps do not; in Score frames that floor
 /// is two ramps times the fastest speed. `min_ramp` is the ramp of earcons and
 /// audifications, which carry none of their own.
+///
+/// It holds after a change of speed too, because a sounding voice follows the change (F-287).
+/// What can still ring later is what was in its release when the speed went up, and what then
+/// had less than the shortest ramp left. Those are voices of the moment of the change, at most
+/// the polyphony, and end within one release: like the voices of a seek crossfade, they have
+/// the other half of the pool ([`TrackPlan::voices`]). Speeding up twice within one release can
+/// need more; then the oldest is stolen, and its last output fades.
 pub(super) fn sounding_end(event: &PlannedEvent, min_ramp: u32) -> u64 {
     let ramp = match event.kind {
         EventKind::Tone(tone) => tone.ramp,

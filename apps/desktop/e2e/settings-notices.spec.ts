@@ -7,7 +7,7 @@ import type { SettingsNotice } from "@sonarithm/ipc";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { expectNoSeriousViolations } from "./axe.ts";
+import { seriousViolations } from "./axe.ts";
 
 const RESET =
   "Your settings file could not be used, so SONARITHM is using its default settings. Your old file was kept as settings.damaged.json.";
@@ -68,7 +68,6 @@ const happen = (page: Page, notice: SettingsNotice) =>
 
 test("f239_the_notices_of_the_start_are_said_logged_and_shown_until_dismissed", async ({
   page,
-  browserName,
 }) => {
   await start(page, [
     { kind: "reset", kept: true, keptAs: "settings.damaged.json" },
@@ -91,7 +90,7 @@ test("f239_the_notices_of_the_start_are_said_logged_and_shown_until_dismissed", 
           ?.getAttribute("data-region") ?? null,
     ),
   ).toBe("project");
-  await expectNoSeriousViolations(page, browserName);
+  expect(await seriousViolations(page)).toEqual([]);
 
   // F6 back into the Status region reaches them; Dismiss goes on to the next one.
   const dismiss = notices(page).getByRole("button", { name: "Dismiss" });

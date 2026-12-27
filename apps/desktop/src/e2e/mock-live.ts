@@ -41,6 +41,10 @@ export interface LiveWorld {
    * sends that each time and says it once for each reason.
    */
   readonly breakWindow: (reason: string) => void;
+  /** Many values of the heard stream are outside its range: the app core says and sends it. */
+  readonly leaveRange: () => void;
+  /** Rows of the heard stream left the window before they were played. */
+  readonly fallBehind: () => void;
 }
 
 export interface MockLive extends LiveWorld {
@@ -119,8 +123,11 @@ function describe({ rows, overS }: Feed): readonly StreamFieldInfo[] {
       return { name, kind, range: null, domain: null, time: false };
     }
     const range: [number, number] = [Math.min(...values), Math.max(...values)];
+    // The app core leaves lone extremes out; here, a value ten times the median.
+    const usual = [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
+    const near = values.filter((v) => usual <= 0 || v <= 10 * usual);
     const low = Math.floor(range[0]);
-    const high = Math.ceil(range[1]);
+    const high = Math.ceil(Math.max(...near));
     const rises = values.every((v, i) => i === 0 || v > (values[i - 1] ?? v));
     const pace = overS > 0 ? (last - first) / overS : 0;
     return {
@@ -143,7 +150,9 @@ function suggest(
   const y = heard.find((f) => !f.time) ?? heard[0];
   if (y?.domain == null) return null;
   const time = fields.find((f) => f.time && f.name !== y.name)?.name ?? null;
-  return { y: y.name, time, domain: y.domain, events: false };
+  // The app core: single notes up to 8 rows a second.
+  const mark = feed.rows.length / feed.overS > 8 ? "glide" : "tone";
+  return { y: y.name, time, domain: y.domain, events: false, mark };
 }
 
 /**
@@ -171,6 +180,35 @@ export function mockLive(session: LiveSession): MockLive {
       source[keyOf(stream.transport)] === stream.target &&
       (source.topic ?? null) === stream.topic
     );
+  };
+  /** A setup that is opened again starts with what the spec plays, in the data's range. */
+  const again = (
+    stream: StreamInfo,
+    suggested: LiveSound | null,
+    fields: readonly StreamFieldInfo[],
+  ): LiveSound | null => {
+    const text = session.spec();
+    if (suggested === null || text === null || !plays(stream, text)) {
+      return suggested;
+    }
+    const spec = JSON.parse(text) as {
+      readonly substrate?: { readonly time?: { readonly field?: string } };
+      readonly tracks: readonly {
+        readonly mark: string;
+        readonly channels: { readonly pitch?: { readonly field?: string } };
+      }[];
+      readonly analysis?: unknown;
+    };
+    const [track, second] = spec.tracks;
+    const y = track?.channels.pitch?.field;
+    const domain = fields.find(({ name }) => name === y)?.domain;
+    const mark = track?.mark;
+    if (second !== undefined || y === undefined || domain == null) {
+      return suggested;
+    }
+    if (mark !== "tone" && mark !== "glide") return suggested;
+    const time = spec.substrate?.time?.field ?? null;
+    return { y, time, domain, events: spec.analysis !== undefined, mark };
   };
   const unknown = (id: string) =>
     refuse("SNR-APP-070", `No open stream has the ID ${id}.`);
@@ -347,7 +385,7 @@ export function mockLive(session: LiveSession): MockLive {
         rows: feed.rows.length,
         rowsPerS: feed.overS >= 1 ? (feed.rows.length - 1) / feed.overS : null,
         fields: [...fields],
-        suggested: suggest(feed, fields),
+        suggested: again(find(args.id), suggest(feed, fields), fields),
       };
     },
     spec_live: ({ args }) => {
@@ -407,7 +445,7 @@ export function mockLive(session: LiveSession): MockLive {
           tracks: [
             {
               id: sound.y,
-              mark: "tone",
+              mark: sound.mark ?? "tone",
               channels: {
                 pitch: { field: sound.y, scale: { domain: sound.domain } },
               },
@@ -508,6 +546,20 @@ export function mockLive(session: LiveSession): MockLive {
         false,
         "stream",
       );
+    },
+    leaveRange: () => {
+      if (heard() === undefined) return;
+      const text =
+        'Many values of load are below the range you hear, 12 to 72, and sound the same. To change the range, use "Set up live listening…" in the command palette.';
+      session.notice("SNR-APP-103", text);
+      session.say(text);
+    },
+    fallBehind: () => {
+      const stream = heard();
+      if (stream === undefined) return;
+      const text = `Some values from ${stream.target} were not played, because the sound was too far behind.`;
+      session.notice("SNR-APP-104", text);
+      session.say(text);
     },
     breakWindow: (reason) => {
       if (heard() === undefined) return;

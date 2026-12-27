@@ -4,11 +4,9 @@
 //! The setup of listening to a live stream in the session ("Listen live"; ADR-0017):
 //! `stream_fields`, `spec_live`, and which open streams the session's spec plays.
 
-use sonarithm::Mark;
-
 use super::App;
 use crate::codes;
-use crate::ipc::{IpcError, LiveSound, Reply, StreamFieldsInfo, StreamInfo};
+use crate::ipc::{IpcError, LiveMark, LiveSound, Reply, StreamFieldsInfo, StreamInfo};
 use crate::listen::{self, Named};
 use crate::profile::MarkPreference;
 
@@ -22,7 +20,38 @@ impl App {
         let (reader, arrivals) = self.transport.stream_rows(id.clone())?;
         // A snapshot shares the rows, so the connection goes on while they are read.
         let rows = reader.read(sonarithm_data::StreamTable::snapshot);
-        Ok(listen::describe(id, rows.as_ref(), &arrivals))
+        let playing = self.sound_played(&id)?;
+        Ok(listen::describe(
+            id,
+            rows.as_ref(),
+            &arrivals,
+            self.preferred_mark(),
+            playing,
+        ))
+    }
+
+    /// What the session's spec lets be heard of stream `id`, if it plays that one and the
+    /// setup can show it.
+    fn sound_played(&self, id: &str) -> Result<Option<LiveSound>, IpcError> {
+        let Reply::Streams { streams } = self.streams_reply(self.transport.stream_list()?) else {
+            return Ok(None);
+        };
+        let plays = streams
+            .iter()
+            .any(|stream| stream.id == id && stream.playable);
+        Ok(self
+            .spec
+            .as_deref()
+            .filter(|_| plays)
+            .and_then(listen::sound_of))
+    }
+
+    /// The profile's choice between single notes and a continuous sound (SDR-38).
+    fn preferred_mark(&self) -> Option<LiveMark> {
+        self.preferred_marks().map(|preferred| match preferred {
+            MarkPreference::Discrete => LiveMark::Tone,
+            MarkPreference::Continuous => LiveMark::Glide,
+        })
     }
 
     /// The spec that plays an open stream, set as one undoable edit. The mode it changes is
@@ -49,12 +78,10 @@ impl App {
             topic: open.topic,
         };
         let text = if let Some(sound) = sound {
-            let preferred = match self.preferred_marks() {
-                Some(MarkPreference::Discrete) => Some(Mark::Tone),
-                Some(MarkPreference::Continuous) => Some(Mark::Glide),
-                None => None,
-            };
             let fields = self.fields_of(stream.to_owned())?;
+            // Without a mark, the one the setup would start with.
+            let before = fields.suggested.as_ref().filter(|s| s.y == sound.y);
+            let preferred = before.and_then(|s| s.mark).or(self.preferred_mark());
             listen::spec_text(&named, sound, &fields, preferred)?
         } else {
             let old = self.spec.as_deref().ok_or_else(|| {

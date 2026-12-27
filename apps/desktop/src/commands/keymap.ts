@@ -156,6 +156,7 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     macKeys: ["Meta+Comma"],
   },
   {
+    // KB-09, keyboard §5.17: also in a dialog. The explorer has its own command for F1.
     id: "help.context",
     name: "command-help-context",
     scope: "global",
@@ -269,6 +270,13 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     scope: "global",
     keys: ["Ctrl+Period"],
     macKeys: ["Meta+Period"],
+  },
+  {
+    // Keyboard §5.3 (F-239): from the palette; a default key waits for the keymap review.
+    id: "transport.level",
+    name: "command-transport-level",
+    scope: "global",
+    keys: [],
   },
   {
     id: "view.nextRegion",

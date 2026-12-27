@@ -63,9 +63,9 @@ pub const VARIABLE_INVALID: CodeInfo = CodeInfo {
 pub const TOO_MANY_SAMPLES: CodeInfo = CodeInfo {
     code: "SNR-ENG-404",
     severity: Severity::Error,
-    summary: "The function needs more samples than the limit",
-    help: "Lower `samples`, raise `step` or narrow the `domain`. The limit keeps a function \
-           source from exhausting memory or time.",
+    summary: "The function needs more samples or computing than the limit",
+    help: "Lower `samples`, raise `step` or narrow the `domain`, or use a shorter expression. \
+           The limits keep a function source from exhausting memory or time.",
     rules: &[],
     status: CodeStatus::Active,
 };
@@ -76,8 +76,10 @@ pub const NUMERIC_DERIVATIVE: CodeInfo = CodeInfo {
     severity: Severity::Info,
     summary: "The derivative is computed numerically",
     help: "The expression uses `min` or `max`, which have no symbolic derivative, or its \
-           derivative is larger than the size limit, so `dy` comes from central \
-           differences. It is accurate where the function is smooth.",
+           derivative is larger than the size limit or takes too much computing, so `dy` \
+           comes from central differences. It is accurate where the function is \
+           smooth and x is not large; so are the places of extrema and inflections, which are \
+           found with it.",
     rules: &["A11Y-28"],
     status: CodeStatus::Active,
 };
@@ -94,14 +96,28 @@ pub const UNDEFINED_SAMPLES: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
-/// The scan for singular points stopped at its budget.
+/// The search for critical points stopped before the end of the domain, because the expression
+/// takes too much computing.
 pub const SCAN_TRUNCATED: CodeInfo = CodeInfo {
     code: "SNR-ENG-407",
     severity: Severity::Warning,
-    summary: "The search for poles and undefined spans stopped early",
-    help: "The function has more poles, holes, jumps or undefined spans than the limits \
-           allow, or needs too many evaluations to find them, so some may be missing from \
-           the cues and the list. Narrow the domain or lower `samples`.",
+    summary: "The search for critical points stopped early",
+    help: "The expression takes too much computing to search the whole domain. Up to the x in \
+           the message the list and the cues are complete; after it, zeros, extrema, poles and \
+           the others were not looked for. Narrow the domain, lower `samples` or simplify the \
+           expression.",
+    rules: &["A11Y-28"],
+    status: CodeStatus::Active,
+};
+
+/// The list of critical points is full, so the last ones are not in it.
+pub const LIST_FULL: CodeInfo = CodeInfo {
+    code: "SNR-ENG-408",
+    severity: Severity::Warning,
+    summary: "The list of critical points is full",
+    help: "The function has more zeros, extrema, poles and other critical points than the list \
+           holds (1000). Up to the x in the message it is complete; those after it have no cue \
+           and are not listed. Narrow the domain to reach them.",
     rules: &["A11Y-28"],
     status: CodeStatus::Active,
 };
@@ -201,6 +217,7 @@ pub const CODES: CodeTable = CodeTable {
         NUMERIC_DERIVATIVE,
         UNDEFINED_SAMPLES,
         SCAN_TRUNCATED,
+        LIST_FULL,
         NOT_A_FUNCTION,
         AUDIFY_SPEEDUP,
         AUDIFY_PART_INAUDIBLE,
