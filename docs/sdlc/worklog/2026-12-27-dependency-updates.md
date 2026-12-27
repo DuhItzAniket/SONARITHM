@@ -44,7 +44,7 @@
 
 ## Next steps
 
-- [ ] Check the desktop crate with Rust 1.90, the version it declares. Neither this run nor CI does: both build it with 1.99. None of its 667 locked packages declares a higher version; 176 declare none.
+- [ ] See the first night of the new `desktop-msrv` job pass. It checks the desktop crate with Rust 1.90, the version it declares. Until then nothing has: this run and the checks of pull requests build it with 1.99. None of its 667 locked packages declares a higher version; 176 declare none.
 - [ ] Firefox and WebKit, the stories and the screenshots in CI's image, which moves to Playwright 1.66.1. Close #487 when the Firefox shards pass.
 - [ ] After the merge, check that the nine alerts are closed.
 - [ ] Tauri 2.13, once the desktop crate may need Rust 1.92.
