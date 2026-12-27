@@ -162,6 +162,14 @@
   border: none;
 }
 
+/* As high as the root font size, to see it change. */
+.textSize {
+  position: absolute;
+  inline-size: 0;
+  block-size: 1rem;
+  visibility: hidden;
+}
+
 .visuallyHidden {
   position: absolute;
   overflow: hidden;

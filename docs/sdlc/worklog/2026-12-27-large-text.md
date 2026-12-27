@@ -37,8 +37,9 @@
 
 - [x] Page Down in the data table left the focused cell out of view at every window size tried, before this change too. Lane U repaired it (F-295), and the new test has Page Down since both branches are joined.
 - [x] The height of table rows at large text: repaired by Lane U (F-296).
-- [ ] A column heading of two lines shows only the first.
+- [x] A column heading of two lines showed only the first: each column is at least as wide as its heading, up to 16rem.
+- [ ] A heading of more than about 30 characters still loses its end.
 - [ ] Space in the chart explorer: keyboard §5.3 gives it to Play, but nothing binds it yet, so it scrolls the workspace.
-- [ ] The Inspector at 200 % text from 960 px wide: breakpoints that follow the text size would give it the whole width. That changes design-language §4.3, so it is the coordinator's decision.
+- [x] The Inspector at 200 % text from 960 px wide: the breakpoints and the side widths follow the text size (coordinator's decision; design-language §4.3). The focus stays in its region when the layout changes; before, it was lost.
 - [ ] Try it in the real app, with the text size of Windows: not known whether WebView2 follows it.
 - [ ] The chart image of the Points tab is 2 px wider than its place, so the workspace can scroll sideways by that much. Older than this change.

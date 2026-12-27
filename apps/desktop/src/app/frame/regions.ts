@@ -44,15 +44,26 @@ export function nextRegion(
 /** The layouts of design-language §4.3, by window width in CSS pixels. */
 export type Layout = "wide" | "medium" | "narrow";
 
-/** Wide from 1280 px, Medium from 960 px, Narrow below (design-language §4.3). */
-export function layoutFor(width: number): Layout {
-  if (width >= 1280) {
+/** The root font size at which text is at 100 %, in CSS pixels. */
+export const ROOT_PX = 16;
+
+/**
+ * Wide from 1280 px, Medium from 960 px, Narrow below (design-language §4.3), for text at
+ * 100 %. Larger text (`textScale` 2 is 200 %) needs as much more room, so the breakpoints
+ * grow with it (A11Y-25, F-248); smaller text leaves them where they are.
+ */
+export function layoutFor(width: number, textScale = 1): Layout {
+  const room = width / Math.max(1, textScale);
+  if (room >= 1280) {
     return "wide";
   }
-  return width >= 960 ? "medium" : "narrow";
+  return room >= 960 ? "medium" : "narrow";
 }
 
-/** A side region's width limits and default, in CSS pixels (design-language §4.1). */
+/**
+ * A side region's width limits and default, in CSS pixels with text at 100 % (design-language
+ * §4.1). They grow with the text, as what the regions hold does.
+ */
 export const SIDE_WIDTH = {
   project: { min: 200, max: 400, initial: 264 },
   inspector: { min: 280, max: 480, initial: 320 },
