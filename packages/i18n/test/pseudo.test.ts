@@ -103,6 +103,10 @@ function sampleArgs(style: string): MessageArgs {
     counts: "26",
     summary: "37",
     why: "not-searched",
+    // Help and Find (keyboard §5.17, §5.18): the key is data.
+    place: "38",
+    limit: { number: 2 },
+    primary: "39",
     step: "27",
     // The query menu's statistics (C05-T06).
     statistic: "mean",

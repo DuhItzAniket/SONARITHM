@@ -139,6 +139,10 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("counts", "26")
         .text("summary", "37")
         .text("why", "not-searched")
+        // Help and Find (keyboard §5.17, §5.18): the key is data.
+        .text("place", "38")
+        .number("limit", 2.0)
+        .text("primary", "39")
         .text("step", "27")
         // The audification calculator's spoken summary (C03-T08b).
         .number("k", 2200.0)
