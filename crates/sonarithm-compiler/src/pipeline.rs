@@ -136,6 +136,27 @@ pub struct Compiled {
     pub annotations: Vec<Annotation>,
 }
 
+/// What a Score was compiled from, for callers that describe it afterwards (C05-T05):
+/// [`Compiler::compile_with_inputs`] hands it over instead of dropping it.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Inputs<D> {
+    /// The spec with its defaults, after its template is expanded. The records of an
+    /// `inline` source are taken out: `data` holds them.
+    pub spec: Spec,
+    /// The data after every transform. Tables no transform touched are shared with the
+    /// source; a table a transform made lives as long as this does.
+    pub data: D,
+}
+
+impl<D: CompilerData> Inputs<D> {
+    /// The series the spec's tracks play, as the analyzers get them (RFC-0009 §1).
+    #[must_use]
+    pub fn analyzed_fields(&self) -> Vec<AnalyzedField> {
+        analyzed_fields(&self.spec, &self.data)
+    }
+}
+
 /// Why a compile produced no Score.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -189,6 +210,27 @@ impl<D: CompilerData> Compiler<D> {
         self.compile_prepared(prepared, cancel)
     }
 
+    /// [`Compiler::compile`] that also hands over the expanded spec and the data, which the
+    /// caller then keeps in memory. A caller that only plays the Score uses `compile`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Compiler::compile`].
+    pub fn compile_with_inputs(
+        &self,
+        spec: &str,
+        cancel: &CancelToken,
+    ) -> Result<(Compiled, Inputs<D>), Failure> {
+        let prepared = prepare(spec, None).map_err(Failure::Invalid)?;
+        self.run(prepared, cancel, |spec, data| {
+            let mut spec = spec.clone();
+            if let sonarithm_spec::Source::Inline { values } = &mut spec.data.source {
+                *values = Vec::new();
+            }
+            Inputs { spec, data }
+        })
+    }
+
     /// Compiles an already prepared spec (for callers that also need [`Prepared`]).
     ///
     /// # Errors
@@ -199,6 +241,18 @@ impl<D: CompilerData> Compiler<D> {
         prepared: Prepared,
         cancel: &CancelToken,
     ) -> Result<Compiled, Failure> {
+        // The data goes with the end of the compile.
+        self.run(prepared, cancel, |_, _| ())
+            .map(|(compiled, ())| compiled)
+    }
+
+    /// Runs the stages; `keep` takes the expanded spec and the data at their end.
+    fn run<K>(
+        &self,
+        prepared: Prepared,
+        cancel: &CancelToken,
+        keep: impl FnOnce(&Spec, D) -> K,
+    ) -> Result<(Compiled, K), Failure> {
         let written = &prepared.spec;
         let spec = &prepared.resolved;
         let experiments = experiments_on(spec);
@@ -210,29 +264,35 @@ impl<D: CompilerData> Compiler<D> {
             used: BTreeMap::new(),
             diagnostics,
         };
-        match run.stages(written, spec, prepared.hash) {
-            Ok(Finished {
-                score,
-                provenance,
-                nav,
-                annotations,
-                instruments,
-            }) => {
+        match run.stages(written, spec, prepared.hash, keep) {
+            Ok((
+                Finished {
+                    score,
+                    provenance,
+                    nav,
+                    annotations,
+                    instruments,
+                },
+                kept,
+            )) => {
                 let mut diagnostics = run.diagnostics;
                 diagnostics.extend(run.cx.take_diagnostics());
                 if diagnostics.has_errors() {
                     return Err(Failure::Invalid(diagnostics));
                 }
-                Ok(Compiled {
-                    score,
-                    canonical_spec: prepared.canonical,
-                    diagnostics,
-                    provenance,
-                    nav,
-                    experiments,
-                    annotations,
-                    instruments,
-                })
+                Ok((
+                    Compiled {
+                        score,
+                        canonical_spec: prepared.canonical,
+                        diagnostics,
+                        provenance,
+                        nav,
+                        experiments,
+                        annotations,
+                        instruments,
+                    },
+                    kept,
+                ))
             }
             Err(Stop::Cancelled) => Err(Failure::Cancelled),
             Err(Stop::Reported) => {
@@ -278,13 +338,14 @@ struct Run<'a, D> {
 
 impl<D: CompilerData> Run<'_, D> {
     /// The stages. `written` is the spec as written, which a template merges with;
-    /// `resolved` has its defaults.
-    fn stages(
+    /// `resolved` has its defaults. `keep` gets the expanded spec and the data at the end.
+    fn stages<K>(
         &mut self,
         written: &Spec,
         resolved: &Spec,
         spec_hash: Sha256Digest,
-    ) -> Result<Finished, Stop> {
+        keep: impl FnOnce(&Spec, D) -> K,
+    ) -> Result<(Finished, K), Stop> {
         let spec = resolved;
         // Chart corrections (RFC-0004 §6, RFC-0005) are applied by the chart source that
         // reads the chart (PLOTSONA, RFC-0005 amendment 3), before `transform`.
@@ -350,13 +411,14 @@ impl<D: CompilerData> Run<'_, D> {
         // The lint pass reads the finished Score and records nothing in it (ADR-0032).
         self.lint(spec, &data, &score, &annotations)?;
         let nav = self.navigate(spec, &score, &data, &annotations)?;
-        Ok(Finished {
+        let finished = Finished {
             provenance: data.provenance_mix(),
             score,
             nav,
             annotations,
             instruments,
-        })
+        };
+        Ok((finished, keep(spec, data)))
     }
 
     /// Applies `transforms`, located at `at`, to `data`.

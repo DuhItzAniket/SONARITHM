@@ -88,8 +88,14 @@ def test_a_spec_compiles_with_its_defaults_reported():
     assert summary["tracks"][0]["pitch_range_hz"] == [400.0, 1400.0]
     assert any("SDR-08" in d["rules"] for d in compiled.diagnostics if d["severity"] == "info")
     text = compiled.describe()
-    assert text.splitlines()[0] == "Temperatures: 1 data track, 0.92 seconds, analysis mode."
+    assert text.splitlines()[0] == "Temperatures: 1 series, 0.92 seconds, analysis mode."
     assert compiled.description()["l1"][0] == text.splitlines()[0]
+    facts = compiled.facts()
+    assert facts["format"] == "sonarithm-facts/0"
+    highest = next(fact for fact in facts["facts"] if fact["kind"] == "maximum")
+    assert highest["numbers"]["value"]["value"] == 9.25
+    assert highest["rows"][0]["start"] == 1, "rows count from 0"
+    assert "Maximum of temps: 9.25 degrees Celsius at day 2" in text
     assert len(compiled.score_hash) == 64
     assert compiled.score()["tracks"][0]["id"] == "temps"
     assert json.loads(compiled.canonical_spec)["specVersion"] == "0.1"
@@ -260,7 +266,7 @@ def test_a_soundfont_without_a_folder_is_refused_not_replaced(tmp_path):
     assert not list(tmp_path.iterdir()), "nothing is written"
     page = compiled._repr_html_()
     assert "<audio" not in page and "No audio:" in page and "SNR-RENDER-002" in page
-    assert "Pitch follows v" in page, "the description still shows"
+    assert "pitch follows v" in page, "the description still shows"
 
 
 def test_a_misspelled_preset_is_refused_with_the_closest_name(tmp_path):
@@ -310,7 +316,7 @@ def test_the_notebook_display_is_text_first():
     assert 'aria-label="SONARITHM sonification"' in page
     assert '<audio controls preload="none" aria-label="Sonification, 0.9 seconds"' in page
     assert "<table" not in page and "<script" not in page
-    assert "Pitch follows temp, 400 to 1400 Hz" in page
+    assert "pitch follows temp, from 400 hertz to 1,400 hertz" in page
     escaped = dict(TEMPS, name="<b>Temps</b>")
     assert "&lt;b&gt;" in snr.compile(escaped)._repr_html_()
 

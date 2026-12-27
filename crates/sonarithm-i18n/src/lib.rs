@@ -22,7 +22,8 @@
 //!   hard-coded strings, concatenated messages and truncation.
 //!
 //! Message IDs are kebab-case with an area prefix: `unit-` for units, `common-` for shared
-//! phrases, `ui-` for UI text and `announce-` for AUDAXIS announcement templates (B03).
+//! phrases, `ui-` for UI text, `announce-` for AUDAXIS announcement templates (B03) and
+//! `describe-` for ECHOMETRIC's descriptions (C05).
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -38,7 +39,7 @@ mod units;
 
 pub use args::{ArgValue, Args, Number, NumberOptions};
 pub use catalogue::{CATALOGUE_LOCALES, SOURCE_LOCALE, catalogue_files};
-pub use date::{DateLength, DatePattern};
+pub use date::{DateLength, DatePattern, civil_from_days};
 pub use error::I18nError;
 pub use localizer::Localizer;
 pub use pseudo::{PSEUDO_CLOSE, PSEUDO_LOCALE, PSEUDO_OPEN, PseudoIssue, check_pseudo};

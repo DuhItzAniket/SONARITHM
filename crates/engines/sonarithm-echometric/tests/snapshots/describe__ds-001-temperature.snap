@@ -1,0 +1,14 @@
+---
+source: crates/engines/sonarithm-echometric/tests/describe.rs
+expression: words(&list(&output)).to_string()
+---
+Daily temperature: 1 series, 30 seconds, analysis mode.
+120 days of a synthetic noon temperature: a slow seasonal rise with day-to-day noise. Higher temperatures sound higher.
+The x axis is Day, from 0 to 119.
+temperature: 120 tones, heard from 0 seconds to 30 seconds.
+temperature: pitch follows Temperature, from 400 hertz to 1,400 hertz; higher values sound higher.
+temperature: 120 values.
+Minimum of temperature: 7.97 degrees Celsius at Day 0, heard at 0 seconds.
+Maximum of temperature: 21.48 degrees Celsius at Day 92, heard at 23 seconds.
+Mean of temperature: 16.481 degrees Celsius; median 18.11 degrees Celsius; standard deviation 3.718 degrees Celsius.
+temperature changes direction 40 times and rises overall, from 7.97 degrees Celsius at Day 0 to 19.39 degrees Celsius at Day 119.

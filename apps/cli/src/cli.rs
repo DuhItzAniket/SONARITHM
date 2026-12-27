@@ -187,7 +187,8 @@ pub(crate) enum FormatArg {
 pub(crate) struct Inspect {
     #[command(flatten)]
     pub(crate) checked: Checked,
-    /// Also print the L1/L2 text description.
+    /// Also print the L1/L2 text description; with --json, also the facts it is worded from
+    /// (experimental format).
     #[arg(long)]
     pub(crate) describe: bool,
     /// Also print every Score event, as an outline.

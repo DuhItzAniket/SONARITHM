@@ -75,7 +75,7 @@ pub use api::{Builder, Datasets, Sonarithm};
 #[cfg(feature = "fs")]
 pub use chart::read_chart;
 pub use chart::{Chart, read_chart_bytes, summary_diagnostic, summary_sentence};
-pub use compiled::{Compiled, Description, DiagnosticCounts, Summary, TrackSummary};
+pub use compiled::{Compiled, DiagnosticCounts, Summary, TrackSummary};
 pub use error::Error;
 pub use function::{
     CriticalPoint, ExpressionCheck, FUNCTION_DURATION_S, Function, check_expression,
@@ -96,6 +96,11 @@ pub use sonarithm_curvasona::audify::{
     Readout as AudifyReadout, SEISMIC_K, Spacing as AudifySpacing, Speedup,
     calculate as audify_speedup, readout as audify_readout,
     unplayable_spacing as audify_unplayable_spacing,
+};
+/// Descriptions (C05-T05): the text of [`Compiled::describe`], and the facts it is worded
+/// from ([`Compiled::facts`]), whose format is experimental.
+pub use sonarithm_echometric::describe::{
+    Description, Fact, FactKind, FactList, Level, Qualifier, Quantity, QuantityKind, UnitName,
 };
 pub use sonarithm_plotsona::{
     Budgets, ChartData, ChartType, ClassCounts, CorrectionRecord, CorrectionSet, ExtractOptions,

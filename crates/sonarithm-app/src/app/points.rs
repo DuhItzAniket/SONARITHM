@@ -522,13 +522,12 @@ mod tests {
             .compile(&spec)
             .unwrap()
             .describe();
-        // The spoken stretch's middle is x = 9, which is table row 2.
-        let row = xs.iter().position(|&x| (x - 9.0).abs() < 1e-9).unwrap();
+        // The spoken stretch's middle is x = 9.
         assert!(
             description
                 .l2
                 .iter()
-                .any(|line| line.contains(&format!("(row {row})"))),
+                .any(|line| line.contains("is lowest around x 9,")),
             "{description}"
         );
     }

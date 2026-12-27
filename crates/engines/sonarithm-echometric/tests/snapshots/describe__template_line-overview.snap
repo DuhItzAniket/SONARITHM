@@ -1,0 +1,73 @@
+---
+source: crates/engines/sonarithm-echometric/tests/describe.rs
+expression: text
+---
+# temperature
+line-overview: 1 series, 39.92 seconds, analysis mode.
+A line chart overview: time along x, pitch for y.
+The x axis is day, from 0 to 119.
+line: 120 tones, heard from 0 seconds to 39.92 seconds.
+line: pitch follows Temperature, from 400 hertz to 1,400 hertz; higher values sound higher.
+line: 120 values.
+Minimum of line: 7.97 degrees Celsius at day 0, heard at 0 seconds.
+Maximum of line: 21.48 degrees Celsius at day 92, heard at 30.67 seconds.
+Mean of line: 16.481 degrees Celsius; median 18.11 degrees Celsius; standard deviation 3.718 degrees Celsius.
+line changes direction 40 times and rises overall, from 7.97 degrees Celsius at day 0 to 19.39 degrees Celsius at day 119.
+
+# prices
+line-overview: 1 series, 6.58 seconds, analysis mode.
+A line chart overview: time along x, pitch for y.
+The x axis is week, from 0 to 19.
+line: 20 tones, heard from 0 seconds to 6.58 seconds.
+line: pitch follows Price, from 400 hertz to 1,400 hertz; higher values sound higher.
+line: 20 values.
+Minimum of line: 52.54 $ at week 1, heard at 0.33 seconds.
+Maximum of line: 64.2 $ at week 9, heard at 3 seconds.
+Mean of line: 59.663 $; median 61.03 $; standard deviation 3.51 $.
+line changes direction once and rises overall, from 52.56 $ at week 0 to 60.12 $ at week 19.
+
+# regions
+line-overview: 1 series, 11.92 seconds, analysis mode.
+A line chart overview: time along x, pitch for y.
+The x axis is month, from 1 to 12.
+line: 36 tones, heard from 0 seconds to 11.92 seconds.
+line: pitch follows Rainfall, from 400 hertz to 1,400 hertz; higher values sound higher.
+line: 36 values.
+Minimum of line: 10.2 millimeters at month 9, row 26, heard at 8.33 seconds.
+Maximum of line: 100.9 millimeters at month 12, row 34, heard at 11 seconds.
+Mean of line: 59.589 millimeters; median 59.45 millimeters; standard deviation 24.003 millimeters.
+
+# signal
+line-overview: 1 series, 666.58 seconds, analysis mode.
+A line chart overview: time along x, pitch for y.
+The x axis is t, from 0 to 1,999.
+line: 2,000 tones, heard from 0 seconds to 666.58 seconds.
+line: pitch follows amplitude, from 400 hertz to 1,400 hertz; higher values sound higher.
+line: 2,000 values.
+Minimum of line: -0.3 at t 1,623, heard at 541 seconds.
+Maximum of line: 5.213 at t 1,100, heard at 366.67 seconds.
+Mean of line: 0.154; median 0.039; standard deviation 0.635.
+line changes direction 1,042 times and rises overall, from -0.191 at t 0 to 0.264 at t 1,999.
+
+# scatter
+line-overview: 1 series, 13.25 seconds, analysis mode.
+A line chart overview: time along x, pitch for y.
+The x axis is height, from 154.3 to 192.5.
+line: 40 tones, heard from 0 seconds to 13.25 seconds.
+line: pitch follows weight, from 400 hertz to 1,400 hertz; higher values sound higher.
+line: 40 values.
+Minimum of line: 54.6 at height 156.8, row 2, heard at 0.33 seconds.
+Maximum of line: 91.6 at height 192.5, row 39, heard at 13 seconds.
+Mean of line: 69.635; median 68.65; standard deviation 9.15.
+
+# estimated
+line-overview: 1 series, 3.25 seconds, analysis mode.
+A line chart overview: time along x, pitch for y.
+The x axis is x, from 0 to 9, 3 of 10 values estimated from a chart image, median confidence 0.75.
+line: 10 tones, heard from 0 seconds to 3.25 seconds.
+line: pitch follows y, from 400 hertz to 1,400 hertz; higher values sound higher.
+line: 10 values; 3 of 10 values estimated from a chart image, median confidence 0.75.
+Minimum of line: 0 at x 0, heard at 0 seconds.
+Maximum of line: 20.25 at x 9, heard at 3 seconds.
+Mean of line: 7.125; median 5.125; standard deviation 7.076; 3 of 10 values estimated from a chart image, median confidence 0.75.
+line rises from 0 at x 0 to 20.25 at x 9; 3 of 10 values estimated from a chart image, median confidence 0.75.

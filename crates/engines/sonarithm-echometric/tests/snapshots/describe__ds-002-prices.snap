@@ -1,0 +1,15 @@
+---
+source: crates/engines/sonarithm-echometric/tests/describe.rs
+expression: words(&list(&output)).to_string()
+---
+Weekly price: 1 series, 9.73 seconds, analysis mode.
+20 weeks of a synthetic price that rises for ten weeks and then falls. Money is a concept on which listeners disagree, so the polarity is set explicitly: higher prices sound higher and last longer.
+The x axis is Week, from 0 to 19.
+price: 20 tones, heard from 0 seconds to 9.73 seconds.
+price: pitch follows Price, from 400 hertz to 1,400 hertz; higher values sound higher.
+price: the length of each tone follows Price.
+price: 20 values.
+Minimum of price: 52.54 $ at Week 1, heard at 0.5 seconds.
+Maximum of price: 64.2 $ at Week 9, heard at 4.5 seconds.
+Mean of price: 59.663 $; median 61.03 $; standard deviation 3.51 $.
+price changes direction once and rises overall, from 52.56 $ at Week 0 to 60.12 $ at Week 19.

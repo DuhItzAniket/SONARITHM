@@ -189,12 +189,29 @@ struct Inspected<'a> {
     ok: bool,
     summary: Option<sonarithm::Summary>,
     description: Option<sonarithm::Description>,
+    /// With `--describe`: what the description is worded from. Its format is experimental.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    facts: Option<sonarithm::FactList>,
     #[serde(skip_serializing_if = "Option::is_none")]
     function: Option<FunctionJson>,
     counts: Counts,
     diagnostics: &'a Diagnostics,
     #[serde(skip_serializing_if = "Option::is_none")]
     score: Option<&'a Score>,
+}
+
+/// The description, or in words that the spec's levels leave none: silence would read as
+/// "there is nothing in this data".
+fn print_description(compiled: &Compiled) {
+    let description = compiled.describe();
+    if description.l1.is_empty() && description.l2.is_empty() {
+        line(
+            "No description: `analysis.describe.levels` in the spec asks for neither L1 nor L2, and L3 is not available yet.",
+        );
+        return;
+    }
+    line("Description:");
+    raw(&description.to_string());
 }
 
 fn inspect(args: &Inspect, out: Out) -> Exit {
@@ -229,6 +246,7 @@ fn inspect(args: &Inspect, out: Out) -> Exit {
             ok: compiled.is_some(),
             summary: compiled.map(Compiled::summary),
             description: compiled.map(Compiled::describe),
+            facts: compiled.filter(|_| args.describe).map(Compiled::facts),
             function: function.as_ref().map(FunctionJson::of),
             counts: Counts::of(&diagnostics),
             diagnostics: &diagnostics,
@@ -241,8 +259,7 @@ fn inspect(args: &Inspect, out: Out) -> Exit {
             print_summary(compiled);
             print_function(function.as_ref(), compiled);
             if args.describe {
-                line("Description:");
-                raw(&compiled.describe().to_string());
+                print_description(compiled);
             }
             if args.tree {
                 raw(&outline(compiled.score(), out.drawn()));
@@ -1139,8 +1156,7 @@ fn quick(args: &Quick, out: Out) -> Exit {
         Ok(compiled) => {
             print_summary(compiled);
             print_function(function.as_ref(), compiled);
-            line("Description:");
-            raw(&compiled.describe().to_string());
+            print_description(compiled);
             if let Some(rendered) = &rendered {
                 print_rendered(rendered);
             }

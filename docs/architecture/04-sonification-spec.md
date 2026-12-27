@@ -206,7 +206,7 @@ Every channel takes **either** `field` (+ `scale` + `range`) **or** `value` (a c
 "analysis": {
   "detect": ["extrema", "outliers", "changepoints"],     // also: periodicity, trend-segments, critical-points (CURVASONA)
   "cue": "earcon",                                       // earcon | speech | none
-  "describe": { "levels": ["L1", "L2"] }                 // L3 phrasing is opt-in; L4 never automatic (A11Y-02)
+  "describe": { "levels": ["L1", "L2"] }                 // chooses what describe() says; L3 gives no text before D04; L4 never automatic (A11Y-02)
 }
 ```
 

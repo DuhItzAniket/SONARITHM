@@ -1,0 +1,14 @@
+---
+source: crates/engines/sonarithm-echometric/tests/describe.rs
+expression: words(&list(&output)).to_string()
+---
+Dense signal with three transients: 1 series, 10 seconds, analysis mode.
+2000 samples of low noise with three sharp transients, played in ten seconds. At 200 points per second single tones would blur, so the experimental auto mark plays a continuous contour; listen for the three bursts.
+The x axis is Sample, from 0 to 1,999.
+signal: 1 glide, heard from 0 seconds to 10 seconds.
+signal: pitch follows Amplitude, from 400 hertz to 1,400 hertz; higher values sound higher.
+signal: 2,000 values.
+Minimum of signal: -0.3 at Sample 1,623, heard at 8.12 seconds.
+Maximum of signal: 5.213 at Sample 1,100, heard at 5.5 seconds.
+Mean of signal: 0.154; median 0.039; standard deviation 0.635.
+signal changes direction 1,042 times and rises overall, from -0.191 at Sample 0 to 0.264 at Sample 1,999.

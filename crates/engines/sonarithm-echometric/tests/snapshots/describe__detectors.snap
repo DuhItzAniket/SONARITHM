@@ -1,0 +1,22 @@
+---
+source: crates/engines/sonarithm-echometric/tests/describe.rs
+expression: words(&list).to_string()
+---
+Air: 1 series, 19.92 seconds, analysis mode.
+The x axis is Day, from 0 to 59.
+co2: 60 tones, heard from 0 seconds to 19.92 seconds.
+co2: pitch follows Reading, from 400 hertz to 1,400 hertz; higher values sound higher.
+co2: 60 values.
+Minimum of co2: 10 degrees Celsius at Day 0, heard at 0 seconds.
+Maximum of co2: 60 degrees Celsius at Day 12, heard at 4 seconds.
+Mean of co2: 21.833 degrees Celsius; median 30 degrees Celsius; standard deviation 11.221 degrees Celsius.
+co2 changes direction 2 times and rises overall, from 10 degrees Celsius at Day 0 to 31 degrees Celsius at Day 59.
+Largest rise of co2: from 10 degrees Celsius at Day 0 to 60 degrees Celsius at Day 12.
+1 outlier found in co2.
+Outlier of co2: 60 degrees Celsius at Day 12, heard at 4 seconds.
+3 changes of level found in co2.
+Change of level in co2 at Day 10, to a mean of 21.2 degrees Celsius.
+Change of level in co2 at Day 15, to a mean of 10.933 degrees Celsius.
+Change of level in co2 at Day 30, to a mean of 31.033 degrees Celsius.
+No repeating pattern found in co2.
+The first and last values of a series are never judged as outliers.

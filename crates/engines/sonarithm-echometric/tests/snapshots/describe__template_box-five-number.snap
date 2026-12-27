@@ -1,0 +1,58 @@
+---
+source: crates/engines/sonarithm-echometric/tests/describe.rs
+expression: text
+---
+# regions
+box-five-number: 1 series, 4.92 seconds, analysis mode.
+Box plots: for each group, the minimum, quartiles, median and maximum, low to high.
+The x axis is group, with 3 categories, all values derived from other values.
+boxes: 15 tones, heard from 0 seconds to 4.92 seconds.
+boxes: pitch follows value, from 400 hertz to 1,400 hertz; higher values sound higher.
+boxes: 15 values; all values derived from other values.
+Minimum of boxes: 10.2 at south, value 6, heard at 1.67 seconds, derived from other values.
+Maximum of boxes: 100.9 at north, value 5, heard at 1.33 seconds, derived from other values.
+Mean of boxes: 59.448; median 57.9; standard deviation 25.728; all values derived from other values.
+
+# fruit
+box-five-number: 1 series, 8.25 seconds, analysis mode.
+Box plots: for each group, the minimum, quartiles, median and maximum, low to high.
+The x axis is group, with 5 categories, all values derived from other values.
+boxes: 25 tones, heard from 0 seconds to 8.25 seconds.
+boxes: pitch follows value, from 400 hertz to 1,400 hertz; higher values sound higher.
+boxes: 25 values; all values derived from other values.
+Minimum of boxes: 9 at fig, value 21, heard at 6.67 seconds, derived from other values.
+Maximum of boxes: 57 at banana, value 6, heard at 1.67 seconds, derived from other values.
+Mean of boxes: 31.8; median 33; standard deviation 17.385; all values derived from other values.
+
+# scatter
+box-five-number: 1 series, 3.25 seconds, analysis mode.
+Box plots: for each group, the minimum, quartiles, median and maximum, low to high.
+The x axis is group, with 2 categories, all values derived from other values.
+boxes: 10 tones, heard from 0 seconds to 3.25 seconds.
+boxes: pitch follows value, from 400 hertz to 1,400 hertz; higher values sound higher.
+boxes: 10 values; all values derived from other values.
+Minimum of boxes: 54.6 at b, value 6, heard at 1.67 seconds, derived from other values.
+Maximum of boxes: 91.6 at a, value 5, heard at 1.33 seconds, derived from other values.
+Mean of boxes: 70.713; median 68.8; standard deviation 12.384; all values derived from other values.
+
+# reaction_times
+box-five-number: 1 series, 4.92 seconds, analysis mode.
+Box plots: for each group, the minimum, quartiles, median and maximum, low to high.
+The x axis is group, with 3 categories, all values derived from other values.
+boxes: 15 tones, heard from 0 seconds to 4.92 seconds.
+boxes: pitch follows value, from 400 hertz to 1,400 hertz; higher values sound higher.
+boxes: 15 values; all values derived from other values.
+Minimum of boxes: 390 at easy, value 1, heard at 0 seconds, derived from other values.
+Maximum of boxes: 728 at hard, value 15, heard at 4.67 seconds, derived from other values.
+Mean of boxes: 527.567; median 510; standard deviation 102.517; all values derived from other values.
+
+# grid
+box-five-number: 1 series, 9.92 seconds, analysis mode.
+Box plots: for each group, the minimum, quartiles, median and maximum, low to high.
+The x axis is group, from 0 to 5, all values derived from other values.
+boxes: 30 tones, heard from 0 seconds to 9.92 seconds.
+boxes: pitch follows value, from 400 hertz to 1,400 hertz; higher values sound higher.
+boxes: 30 values; all values derived from other values.
+Minimum of boxes: 0.03 at group 5, value 26, heard at 8.33 seconds, derived from other values.
+Maximum of boxes: 10 at group 2, value 15, heard at 4.67 seconds, derived from other values.
+Mean of boxes: 3.366; median 2.435; standard deviation 3.032; all values derived from other values.

@@ -266,6 +266,8 @@ impl App {
         let snr = Sonarithm::builder()
             .with_default_engines()
             .with_navigation()
+            // The app is over its memory budget (PB-10, F-231) and describes from the tree.
+            .without_data()
             .build()
             .unwrap_or_else(|_| Sonarithm::new());
         let mut app = Self {

@@ -1,0 +1,63 @@
+---
+source: crates/engines/sonarithm-echometric/tests/describe.rs
+expression: text
+---
+# regions
+bar-discrete: 1 series, 17.67 seconds, analysis mode.
+A bar chart: one tone per bar, higher bars sound higher and longer.
+The x axis is month, from 1 to 12.
+bars: 36 tones, heard from 0 seconds to 17.67 seconds.
+bars: pitch follows Rainfall, from 400 hertz to 1,400 hertz; higher values sound higher.
+bars: the length of each tone follows Rainfall.
+bars: 36 values.
+Minimum of bars: 10.2 millimeters at month 9, row 26, heard at 12.5 seconds.
+Maximum of bars: 100.9 millimeters at month 12, row 34, heard at 16.5 seconds.
+Mean of bars: 59.589 millimeters; median 59.45 millimeters; standard deviation 24.003 millimeters.
+
+# fruit
+bar-discrete: 1 series, 2.13 seconds, analysis mode.
+A bar chart: one tone per bar, higher bars sound higher and longer.
+The x axis is fruit, with 5 categories.
+bars: 5 tones, heard from 0 seconds to 2.13 seconds.
+bars: pitch follows Units sold, from 400 hertz to 1,400 hertz; higher values sound higher.
+bars: the length of each tone follows Units sold.
+bars: 5 values.
+Minimum of bars: 9 at fig, heard at 2 seconds.
+Maximum of bars: 57 at banana, heard at 0.5 seconds.
+Mean of bars: 31.8; median 33; standard deviation 19.045.
+
+# scatter
+bar-discrete: 1 series, 19.8 seconds, analysis mode.
+A bar chart: one tone per bar, higher bars sound higher and longer.
+The x axis is height, from 154.3 to 192.5.
+bars: 40 tones, heard from 0 seconds to 19.8 seconds.
+bars: pitch follows weight, from 400 hertz to 1,400 hertz; higher values sound higher.
+bars: the length of each tone follows weight.
+bars: 40 values.
+Minimum of bars: 54.6 at height 156.8, row 2, heard at 0.5 seconds.
+Maximum of bars: 91.6 at height 192.5, row 39, heard at 19.5 seconds.
+Mean of bars: 69.635; median 68.65; standard deviation 9.15.
+
+# reaction_times
+bar-discrete: 1 series, 44.79 seconds, analysis mode.
+A bar chart: one tone per bar, higher bars sound higher and longer.
+The x axis is condition, with 3 categories.
+bars: 90 tones, heard from 0 seconds to 44.79 seconds.
+bars: pitch follows Reaction time, from 400 hertz to 1,400 hertz; higher values sound higher.
+bars: the length of each tone follows Reaction time.
+bars: 90 values.
+Minimum of bars: 390 at easy, row 15, heard at 7 seconds.
+Maximum of bars: 728 at hard, row 61, heard at 30 seconds.
+Mean of bars: 528.133; median 510; standard deviation 95.903.
+
+# grid
+bar-discrete: 1 series, 23.62 seconds, analysis mode.
+A bar chart: one tone per bar, higher bars sound higher and longer.
+The x axis is column, from 0 to 7.
+bars: 48 tones, heard from 0 seconds to 23.62 seconds.
+bars: pitch follows level, from 400 hertz to 1,400 hertz; higher values sound higher.
+bars: the length of each tone follows level.
+bars: 48 values.
+Minimum of bars: 0.03 at column 0, row 41, heard at 2.5 seconds.
+Maximum of bars: 10 at column 5, row 22, heard at 16 seconds.
+Mean of bars: 3.31; median 2.64; standard deviation 2.85.

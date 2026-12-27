@@ -656,6 +656,8 @@ mod tests {
         ] {
             app.dispatch_json(&request.to_string()).unwrap();
         }
+        // C05-T05, PB-10: the app's compiles keep no data for descriptions.
+        assert!(!app.compiled.as_ref().unwrap().keeps_data());
         let canonical = app.compiled.as_ref().unwrap().score().clone();
         assert_eq!(
             app.playback_score().unwrap().canonical_json().unwrap(),

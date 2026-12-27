@@ -1,0 +1,31 @@
+---
+source: crates/engines/sonarithm-echometric/tests/describe.rs
+expression: words(&list(&output)).to_string()
+---
+Monthly rainfall in three regions: 3 series, 5.75 seconds, analysis mode.
+A year of synthetic rainfall for three regions whose wet seasons fall at different times. Each region is its own track, separated by timbre and position: north on the left, south in the centre, east on the right.
+The x axis is Month, from 1 to 12.
+north: 12 tones, heard from 0 seconds to 5.75 seconds.
+north: only the rows where region == "north" are played and described.
+north: pitch follows Rainfall, from 400 hertz to 1,400 hertz; higher values sound higher.
+south: 12 tones, heard from 0 seconds to 5.75 seconds.
+south: only the rows where region == "south" are played and described.
+south: pitch follows Rainfall, from 400 hertz to 1,400 hertz; higher values sound higher.
+east: 12 tones, heard from 0 seconds to 5.75 seconds.
+east: only the rows where region == "east" are played and described.
+east: pitch follows Rainfall, from 400 hertz to 1,400 hertz; higher values sound higher.
+north: 12 values.
+Minimum of north: 56.6 millimeters at Month 6, heard at 2.5 seconds.
+Maximum of north: 100.9 millimeters at Month 12, heard at 5.5 seconds.
+Mean of north: 79.933 millimeters; median 80.85 millimeters; standard deviation 16.566 millimeters.
+north changes direction once and ends near where it starts, from 99.2 millimeters at Month 1 to 100.9 millimeters at Month 12.
+south: 12 values.
+Minimum of south: 10.2 millimeters at Month 9, heard at 4 seconds.
+Maximum of south: 65 millimeters at Month 4, heard at 1.5 seconds.
+Mean of south: 39.733 millimeters; median 40.9 millimeters; standard deviation 19.43 millimeters.
+south changes direction 2 times and falls overall, from 49.2 millimeters at Month 1 to 37.1 millimeters at Month 12.
+east: 12 values.
+Minimum of east: 34.6 millimeters at Month 12, heard at 5.5 seconds.
+Maximum of east: 83.8 millimeters at Month 6, heard at 2.5 seconds.
+Mean of east: 59.1 millimeters; median 57.9 millimeters; standard deviation 17.301 millimeters.
+east changes direction once and ends near where it starts, from 38.8 millimeters at Month 1 to 34.6 millimeters at Month 12.

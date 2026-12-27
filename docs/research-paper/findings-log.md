@@ -2587,3 +2587,21 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C03-T08c, SDR-31, FR-061, F-258, F-291, NFR-12
 - **Papers:** none
+
+### F-370 · A cargo target folder shared by worktrees can test another branch's code
+
+- **Date:** 2026-12-28 · **Phase:** C05 · **Type:** engineering · **Status:** new
+- **Statement:** With one `CARGO_TARGET_DIR` for several git worktrees, cargo counted a workspace library that another worktree had built as up to date, because it names workspace crates by relative path and compares file times. A build at 00:27 used the `sonarithm-i18n` built at 00:12 from another branch, since this branch's sources were last changed at 23:48.
+- **Evidence:** C05-T05: `civil_from_days`, present in the source, was "not in the root" of the crate; `debug/deps/sonarithm_i18n-*.d` names `crates\sonarithm-i18n\src\lib.rs` without its worktree. After touching every tracked file under `crates`, `apps`, `bindings` and `xtask`, the same command built this branch's crates. Cargo 1.99.0, Windows. When the branches differ only inside a function, nothing fails, so green results from such a folder prove nothing without that step
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** local verification with shared target folders; CI builds each branch in its own folder and is not affected
+- **Papers:** none
+
+### F-371 · A confidence column of nothing but nulls in JSON is refused
+
+- **Date:** 2026-12-28 · **Phase:** C05 · **Type:** engineering · **Status:** new
+- **Statement:** Inline or file JSON whose `__snr_conf` is null in every row fails to compile with `SNR-DATA-041` ("must be Float32 or Float64, not Utf8"), although null means "not applicable" (03 §4): the JSON reader gives a column of nulls the type text.
+- **Evidence:** the property test of C05-T05 (`crates/engines/sonarithm-echometric/tests/describe.rs`) with two `exact` rows; its data now leaves the key out. Not repaired: it belongs to the data layer
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 03 §4
+- **Papers:** none

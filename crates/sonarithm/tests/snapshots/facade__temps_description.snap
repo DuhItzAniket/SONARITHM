@@ -2,7 +2,13 @@
 source: crates/sonarithm/tests/facade.rs
 expression: compiled.describe().to_string()
 ---
-Temperatures: 1 data track, 0.92 seconds, analysis mode.
+Temperatures: 1 series, 0.92 seconds, analysis mode.
 Three days of noon temperatures.
-Track temps: 3 tones from 0.00 to 0.92 seconds. Pitch follows temp, 400 to 1400 Hz; time follows day.
-In temps, the highest pitch, 1400 Hz, is at 0.33 seconds (row 1); the lowest, 400 Hz, at 0.67 seconds (row 2).
+The x axis is day, from 1 to 3.
+temps: 3 tones, heard from 0 seconds to 0.92 seconds.
+temps: pitch follows temp, from 400 hertz to 1,400 hertz; higher values sound higher.
+temps: 3 values.
+Minimum of temps: 7 degrees Celsius at day 3, heard at 0.67 seconds.
+Maximum of temps: 9.25 degrees Celsius at day 2, heard at 0.33 seconds.
+Mean of temps: 8.25 degrees Celsius; median 8.5 degrees Celsius; standard deviation 1.146 degrees Celsius.
+temps changes direction once and falls overall, from 8.5 degrees Celsius at day 1 to 7 degrees Celsius at day 3.
