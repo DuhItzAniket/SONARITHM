@@ -12,6 +12,7 @@ import {
 import styles from "./controls.module.css";
 import { cx } from "./cx.ts";
 import list from "./list.module.css";
+import { ownScrollKeys } from "./scroll-keys.ts";
 
 /** One item of a {@link ReorderableList}. */
 export interface ReorderableItem {
@@ -84,6 +85,7 @@ export function ReorderableList({
   });
   return (
     <GridList
+      ref={ownScrollKeys}
       aria-label={label}
       items={items}
       dragAndDropHooks={dragAndDropHooks}

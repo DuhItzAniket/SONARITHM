@@ -15,7 +15,7 @@ import {
   REGION_COMMANDS,
 } from "../src/commands/keymap.ts";
 import { bindingProblems } from "../src/commands/lint.ts";
-import { CommandRegistry } from "../src/commands/registry.ts";
+import { CommandRegistry, commandsAt } from "../src/commands/registry.ts";
 
 function key(fields: Partial<KeyInput> & { key: string }): KeyInput {
   return {
@@ -220,4 +220,34 @@ test("a radio or checkbox keeps its keys, but Primary+Z is the app's (B05-T06)",
   // A text field keeps both.
   const field = { scopes: ["global"] as const, typing: true };
   assert.equal(reg.resolve("Ctrl+Z", field), null);
+});
+
+test("kb_09_the_shortcut_list_names_each_key_once_with_what_it_does_there", () => {
+  for (const platform of ["windows", "mac"] as const) {
+    const registry = new CommandRegistry(DEFAULT_KEYMAP, platform);
+    for (const { id } of DEFAULT_KEYMAP) {
+      registry.register(id, { run: () => undefined });
+    }
+    const at = (...scopes: Parameters<typeof commandsAt>[1]) => {
+      const list = commandsAt(registry.available(), scopes);
+      const keys = list.flatMap(({ bindings }) => bindings);
+      assert.equal(new Set(keys).size, keys.length, scopes.join());
+      // The list says of each key what a press of it does.
+      for (const { spec, bindings } of list) {
+        for (const chord of bindings) {
+          const runs = registry.resolve(chord, { scopes, typing: false });
+          assert.equal(runs?.id, spec.id, chord);
+        }
+      }
+      return list.map(({ spec }) => spec.id);
+    };
+    const table = at("table", "region", "global");
+    assert.ok(table.includes("table.find"));
+    assert.ok(!table.includes("edit.find"));
+    // A command without a key is still named.
+    assert.ok(table.includes("table.goToRow"));
+    assert.ok(at("global").includes("edit.find"));
+    at("editor", "region", "global");
+    at("explorer", "region", "global");
+  }
 });

@@ -7,6 +7,7 @@ import { useLocalizer } from "../i18n.ts";
 import { displayChord } from "./chords.ts";
 import { useAvailableCommands, useCommands } from "./context.tsx";
 import styles from "./commands.module.css";
+import { commandsAt } from "./registry.ts";
 import type { Scope } from "./scopes.ts";
 
 /** Props for {@link KeyboardReference}. */
@@ -18,16 +19,14 @@ export interface KeyboardReferenceProps {
 
 /**
  * Shift+F1: the commands of the focused scope with their current bindings (KB-09). Only
- * scopes active where it was opened are listed, highest precedence first, so it answers
- * "what do the keys do here".
+ * scopes active where it was opened are listed, highest precedence first, and each key once,
+ * with the command it runs there, so it answers "what do the keys do here".
  */
 export function KeyboardReference({ scopes, onClose }: KeyboardReferenceProps) {
   const t = useLocalizer();
   const registry = useCommands();
   const commands = useAvailableCommands();
-  const here = (scopes ?? []).flatMap((scope) =>
-    commands.filter(({ spec }) => spec.scope === scope),
-  );
+  const here = commandsAt(commands, scopes ?? []);
   return (
     <ModalDialog
       title={t.format("keyboard-reference-title")}

@@ -55,7 +55,7 @@ interface Move {
   readonly fromTable: boolean;
   /** Whether the person has gone elsewhere since: then it takes no focus and says nothing. */
   left: boolean;
-  /** What is said once the cell has the focus, instead of which rows are loaded; "" for nothing. */
+  /** What is said once the cell has the focus, instead of which rows are loaded. */
   say: string | undefined;
 }
 
@@ -349,11 +349,6 @@ export function DatasetTable({
       }
       const move: Move = { start, target, fromTable, left: false, say };
       moving.current = move;
-      if (say === "") {
-        // The rows are here already: only the focus moves, once they are drawn again.
-        setWindow((rows) => (rows === null ? rows : { ...rows }));
-        return;
-      }
       void load(start, sort).then(
         () => {
           // A click beside the controls gives the focus to nothing. Asked before the rows are
@@ -433,7 +428,7 @@ export function DatasetTable({
         }
       }
       moving.current = null;
-      if (move.left || move.say === "") return;
+      if (move.left) return;
       announcer.announce({
         text:
           move.say ??
@@ -452,24 +447,31 @@ export function DatasetTable({
       return;
     }
     const cell = focusedCell(element);
-    if (cell === null) {
+    // A header knows the whole-table jumps too, and leaves the other keys to the grid.
+    const onHeader =
+      event.target instanceof Element &&
+      event.target.closest('[role="columnheader"]') !== null;
+    if (cell === null && !onHeader) {
       return;
     }
     const under = moving.current;
-    lastColumn.current = under?.target.column ?? cell.column;
+    if (cell !== null) {
+      lastColumn.current = under?.target.column ?? cell.column;
+    }
     const primary = platform === "mac" ? event.metaKey : event.ctrlKey;
     const lastRow = window.rows.length - 1;
     const last = lastWindowStart(dataset.rows);
     // Whether the whole-table jump to `start` is the table's to make: another window is
-    // shown, or a move is under way. On a Mac always, for React Aria's grid has no key for it
-    // there: Cmd does nothing, and Option goes to the ends of the row (F-295).
+    // shown, or a move is under way. The grid makes it within the rows it holds.
     const elsewhere = (start: number) =>
-      window.start !== start || under !== null || platform === "mac";
+      window.start !== start || under !== null;
     let target: CellPlace | null = null;
     if (primary && event.key === "Home" && elsewhere(0)) {
       target = { row: 0, column: 1 };
     } else if (primary && event.key === "End" && elsewhere(last)) {
       target = { row: dataset.rows - 1, column: window.columns.length };
+    } else if (cell === null) {
+      return;
     } else if (under !== null) {
       if (!event.ctrlKey && !event.metaKey && !event.altKey) {
         target = steppedBy(event.key, under.target, {
@@ -498,12 +500,7 @@ export function DatasetTable({
       event.stopPropagation();
       // A held key does not try the same rows again; pressing it again does.
       if (event.repeat && failed.current === windowStart(target.row)) return;
-      // The rows shown stay the same when the grid could not go there by itself: only the
-      // cell is read, as on the other systems.
-      const same =
-        windowStart(target.row) === window.start &&
-        (under === null || under.say === "");
-      moveTo(target, true, same ? "" : undefined);
+      moveTo(target, true);
     }
   };
 

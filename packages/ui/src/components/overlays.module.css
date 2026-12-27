@@ -23,13 +23,18 @@
   line-height: var(--type-12-line);
 }
 
+/* React Aria keeps a popover inside the window (`max-height`); what it holds then scrolls. */
 .popover {
+  display: flex;
+  flex-direction: column;
   min-inline-size: 12rem;
   padding: var(--space-1);
   outline: none;
 }
 
 .menu {
+  min-block-size: 0;
+  overflow: auto;
   outline: none;
 }
 

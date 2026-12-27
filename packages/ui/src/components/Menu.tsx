@@ -24,6 +24,7 @@ import {
 import styles from "./controls.module.css";
 import overlays from "./overlays.module.css";
 import { cx } from "./cx.ts";
+import { ownScrollKeys } from "./scroll-keys.ts";
 
 /** Props for {@link MenuButton}. */
 export interface MenuButtonProps<T extends object> extends Omit<
@@ -86,7 +87,12 @@ export function MenuButton<T extends object>({
         {label}
       </AriaButton>
       <Popover className={cx(overlays.popover)} placement="bottom start">
-        <AriaMenu {...menu} aria-label={label} className={cx(overlays.menu)} />
+        <AriaMenu
+          {...menu}
+          ref={ownScrollKeys}
+          aria-label={label}
+          className={cx(overlays.menu)}
+        />
       </Popover>
     </MenuTrigger>
   );
@@ -135,7 +141,11 @@ export function Submenu({ label, children }: SubmenuProps) {
         <Text slot="label">{label}</Text>
       </AriaMenuItem>
       <Popover className={cx(overlays.popover)}>
-        <AriaMenu aria-label={label} className={cx(overlays.menu)}>
+        <AriaMenu
+          ref={ownScrollKeys}
+          aria-label={label}
+          className={cx(overlays.menu)}
+        >
           {children}
         </AriaMenu>
       </Popover>

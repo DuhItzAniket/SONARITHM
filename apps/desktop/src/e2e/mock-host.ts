@@ -1178,6 +1178,25 @@ function checkExpression(expr: string): {
 /** The functions opened so far, by dataset ID, for `function_info`. */
 const functions = new Map<string, FunctionInfo>();
 
+/**
+ * `window.__SONARITHM_MOCK_POINTS__`: how many zeros a function has besides, for a list that
+ * is longer than its region.
+ */
+function morePoints(): FunctionInfo["criticalPoints"] {
+  const more: unknown = Reflect.get(window, "__SONARITHM_MOCK_POINTS__");
+  return Array.from(
+    { length: typeof more === "number" ? more : 0 },
+    (_, i) => ({
+      kind: "zero",
+      x: i + 2,
+      end: null,
+      y: 0,
+      row: 31 + i,
+      text: `zero at x = ${String(i + 2)}`,
+    }),
+  );
+}
+
 function openFunction(args: {
   readonly expr: string;
   readonly domain: readonly [number, number];
@@ -1235,6 +1254,7 @@ function openFunction(args: {
           row: null,
           text: "horizontal asymptote y = 0",
         },
+        ...morePoints(),
       ],
     },
   };

@@ -10,6 +10,7 @@ import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
 import { startListening, stopListening } from "./live.ts";
+import { seeSystem } from "./platform.ts";
 
 async function primary(page: Page): Promise<"Meta" | "Control"> {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
@@ -1060,3 +1061,33 @@ test("b06_relinking_a_file_never_ends_live_sound", async ({ page }) => {
     .press("Enter");
   await expectWaitsForLive(page, said, before);
 });
+
+for (const system of ["windows", "mac"] as const) {
+  test(`f_295_the_first_and_the_last_cell_of_the_points_${system}`, async ({
+    page,
+  }) => {
+    await seeSystem(page, system);
+    await page.reload();
+    await expect(
+      page.getByRole("application", { name: /^Chart explorer/ }),
+    ).toBeVisible();
+    await run(page, "Points");
+    const table = page.getByRole("grid", { name: "Points of Readings" });
+    const key = system === "mac" ? "Meta" : "Control";
+    const cells = table.getByRole("row").last().locator("[aria-colindex]");
+    const header = table.getByRole("columnheader").nth(1);
+    const start = table.getByRole("rowheader").first();
+    for (const from of [start, header]) {
+      await from.focus();
+      await page.keyboard.press(`${key}+End`);
+      await expect(cells.last()).toBeFocused();
+    }
+    for (const from of [cells.last(), header]) {
+      await from.focus();
+      await page.keyboard.press(`${key}+Home`);
+      await expect(
+        table.getByRole("row").nth(1).locator("[aria-colindex]").first(),
+      ).toBeFocused();
+    }
+  });
+}

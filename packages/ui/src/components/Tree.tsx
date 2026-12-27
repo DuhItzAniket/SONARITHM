@@ -15,6 +15,7 @@ import {
 
 import { Chevron } from "../icons/Chevron.tsx";
 import { cx } from "./cx.ts";
+import { ownScrollKeys } from "./scroll-keys.ts";
 import styles from "./tree.module.css";
 
 /** Props for {@link Tree}. */
@@ -33,7 +34,14 @@ export interface TreeProps<T extends object> extends Omit<
  * expanded state is on the row (`aria-expanded`).
  */
 export function Tree<T extends object>({ label, ...props }: TreeProps<T>) {
-  return <AriaTree {...props} aria-label={label} className={cx(styles.tree)} />;
+  return (
+    <AriaTree
+      {...props}
+      ref={ownScrollKeys}
+      aria-label={label}
+      className={cx(styles.tree)}
+    />
+  );
 }
 
 /** Props for {@link TreeItem}. */

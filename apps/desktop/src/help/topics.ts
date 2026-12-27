@@ -49,6 +49,7 @@ const GRID_KEYS: readonly HelpKey[] = [
   { key: "ui-help-key-arrows", does: "ui-help-grid-arrows" },
   { key: "ui-help-key-home-end", does: "ui-help-grid-home-end" },
   { key: "ui-help-key-page", does: "ui-help-grid-page" },
+  { key: "ui-help-key-primary-home-end", does: "ui-help-grid-ends" },
 ];
 const SORT_KEY: HelpKey = {
   key: "ui-help-key-enter-header",
@@ -137,11 +138,7 @@ export const HELP: Readonly<Record<HelpTopic, HelpContent>> = {
     mode: "last",
   },
   table: {
-    keys: [
-      ...GRID_KEYS,
-      { key: "ui-help-key-primary-home-end", does: "ui-help-grid-ends" },
-      SORT_KEY,
-    ],
+    keys: [...GRID_KEYS, SORT_KEY],
     scope: "table",
   },
   points: {

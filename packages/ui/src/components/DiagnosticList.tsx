@@ -8,6 +8,7 @@ import type { Severity } from "../icons/Severity.tsx";
 import { SeverityIcon } from "../icons/Severity.tsx";
 import { cx } from "./cx.ts";
 import styles from "./diagnostics.module.css";
+import { ownScrollKeys } from "./scroll-keys.ts";
 
 /** One row: every part already formatted by the caller (coding-standards §12.7). */
 export interface DiagnosticRow {
@@ -49,6 +50,7 @@ export function DiagnosticList({
 }: DiagnosticListProps) {
   return (
     <GridList
+      ref={ownScrollKeys}
       aria-label={label}
       className={cx(styles.list)}
       items={rows}
