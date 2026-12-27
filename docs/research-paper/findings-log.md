@@ -2342,3 +2342,15 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong for the cause; the rates are from made series
 - **Affects:** `detect/outliers.rs`, `sonarithm-sonotrace` (`monitor.rs`), live alarms, ADR-0031, RFC-0009, keyboard §9.1, F-205, F-208
 - **Papers:** none
+
+### F-321 · A rounding error made the player refuse live windows, and the sound stood still for seconds
+
+- **Date:** 2026-12-27 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** fixed
+- **Statement:** in a live wave played as a glide, six windows in a row were refused with "the event ends after the Score duration". Playback came to the end of the last window it had and stood still for 4.2 s, in debug and release builds alike. It happened without any spike or alarm.
+- **Cause:** `Score::offset` moves a window's Score to its place on the stream's timeline. A note that ends exactly with the Score has its end computed as start plus length, and after the move that sum can be one rounding step larger than the moved duration. In a test, 43 of 8,000 moved Scores broke the rule that way. Which windows are hit depends on the times in the data, so it can look like a random pause.
+- **The fix:** after the move the Score is at least as long as its last note.
+- **Found by:** the live test of F-320, whose second alarm was logged and not spoken, because the pause had made the first one late. The app reports a window that cannot be planned in the transport's state; that this is said was not checked.
+- **Evidence:** `f_321_an_offset_score_ends_with_its_last_note` in `sonarithm-core`; `f_320_a_live_wave_with_two_spikes_has_two_alarms` in `sonarithm-app`
+- **Evidence level / confidence:** EV-C / Strong (reproduced, then fixed)
+- **Affects:** `sonarithm-core` (`Score::offset`), B06-T07
+- **Papers:** none

@@ -242,6 +242,14 @@ impl Score {
             shift(&mut marker.t);
         }
         shift(&mut self.header.duration);
+        // A note that ended exactly with the Score can now end a rounding error after it, and a
+        // player takes no Score that is shorter than its notes (F-321).
+        for event in self.tracks.iter().flat_map(|track| &track.events) {
+            if let ScoreEvent::Note(note) = event {
+                let end = note.t.0 + note.dur.0;
+                self.header.duration.0 = self.header.duration.0.max(end);
+            }
+        }
     }
 }
 

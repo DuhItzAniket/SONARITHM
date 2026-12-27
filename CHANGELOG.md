@@ -97,6 +97,7 @@ The desktop app is released for the first time, as a preview. Its parts that are
 
 ### Fixed
 
+- Live sound no longer stands still for some seconds now and then: a rounding error made the player refuse windows whose last sound ended exactly with them (F-321).
 - Outliers and their alarms in smooth data (F-320): the `outliers` detector called ordinary values outliers where data rise and fall smoothly, in a live wave with noise thousands an hour, and could miss a second spike. It now also measures against the usual step from one value to the next. In plain noise and in short tables it names fewer ordinary values. A single value only 4 standard deviations away is found less often than before; two or three spikes close together in a table of up to about 10 values, and a spike among values that go up and down in turn, can be missed; and a counter with uneven steps can have false outliers where it starts again. A configured alarm on outliers now sounds from a robust z-score of 5; a weaker outlier keeps its calm cue. Specs that name `outliers` can get other insights than before.
 - After the audio device changed, the playhead and the pause for speech used the latency that was stored for the old device. A chosen device whose sound stops for a moment, as when its settings are changed in Windows, now keeps the sound instead of giving it to the default device.
 - After the audio device changed to one with another sample rate, a loop repeated another passage, and `sonarithm play` ended at the wrong time. A jump made just before the change was forgotten.
