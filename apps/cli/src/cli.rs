@@ -168,7 +168,7 @@ pub(crate) struct Devices {
 /// Audio backends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub(crate) enum BackendArg {
-    /// The system's output devices (cpal).
+    /// The system's output devices.
     Default,
     /// A silent device driven by a timer, for testing.
     Null,

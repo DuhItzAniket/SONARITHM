@@ -27,8 +27,8 @@ use std::time::{Duration, Instant};
 
 use sonarithm_audaxis::announce::{Announcement, Class, Delivery};
 use sonarithm_audio::{
-    AudioBackend, CpalBackend, DeviceInfo, NullBackend, NullConfig, Player, PlayerEvent,
-    StreamConfig,
+    AudioBackend, DeviceInfo, NullBackend, NullConfig, Player, PlayerEvent, StreamConfig,
+    SystemBackend, SystemMemory,
 };
 use sonarithm_core::engine::PreparedInstrument;
 use sonarithm_core::score::TrackRole;
@@ -44,7 +44,7 @@ use crate::codes;
 use crate::events::EventSink;
 use crate::ipc::meters::MeterFrame;
 use crate::ipc::{
-    ClockAnchor, Event, IpcError, LiveBand, LoopSpan, PlaybackStatus, TransportState,
+    ClockAnchor, Event, IpcError, LiveBand, LoopSpan, OutputMode, PlaybackStatus, TransportState,
 };
 use crate::listen::Arrivals;
 use crate::live::{LAG, OutOfRange};
@@ -119,7 +119,8 @@ const BLOCK: usize = 256;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AudioOutput {
-    /// The system's devices, through cpal (ADR-0004).
+    /// The system's devices, through the output that changes the sound least and works
+    /// (ADR-0016): on Windows WASAPI in RAW mode, in normal mode, then cpal; elsewhere cpal.
     System,
     /// A silent, timer-driven device (A05's null backend), for tests and CI. Every test of
     /// the app core uses it (hearing safety).
@@ -155,7 +156,8 @@ const MUTED_DB: f64 = -120.0;
 /// The least output latency assumed when holding speech for a cue on a device with no
 /// calibrated latency: the measured p95 from a trigger to the cue's onset on HW-01, 123.1 ms
 /// through cpal in WASAPI shared mode (F-031). cpal reported 31.8 ms for the same path,
-/// against 112 ms measured (F-033), so the report alone lets speech overlap the cue.
+/// against 112 ms measured (F-033), so the report alone lets speech overlap the cue. RAW mode,
+/// which Windows gets first now, is faster: 104.0 ms (F-052).
 /// INFER: one machine, until ADR-0016's per-device calibration exists (#513 review).
 pub(crate) const UNCALIBRATED_CUE_LATENCY_S: f64 = 0.1231;
 
@@ -260,7 +262,9 @@ impl Transport {
             .name("sonarithm-transport".to_owned())
             .spawn(move || match output {
                 AudioOutput::System => {
-                    Control::new(CpalBackend::new, |_| {}, config, sink, speaker).run(&receiver);
+                    let memory = SystemMemory::default();
+                    let make = move || SystemBackend::new(memory.clone());
+                    Control::new(make, |_| {}, config, sink, speaker).run(&receiver);
                 }
                 AudioOutput::Null(null) => Control::new(
                     move || NullBackend::new(null),
@@ -679,9 +683,6 @@ struct Control<B: AudioBackend, F: Fn() -> B> {
     speaker: Option<Result<Box<dyn Speaker>, ()>>,
     /// Words for device changes and losses (HS-05); `None` if the catalogue failed to load.
     localizer: Option<Localizer>,
-    /// The ID of the device the open player uses, for its calibrated latency (ADR-0016).
-    /// Kept on the control thread only, like the settings it comes from (rule 9).
-    opened_device: Option<String>,
     /// The sequencer's clock.
     epoch: Instant,
 }
@@ -723,7 +724,6 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             meters: Pacer::new(METER_PERIOD),
             meter_seq: 0,
             metering: false,
-            opened_device: None,
         }
     }
 
@@ -758,6 +758,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             loop_range: self.model.loop_range,
             loaded: self.score.is_some(),
             device: self.model.device.clone(),
+            output: self.output(),
             live: self.model.live.is_some(),
             live_band: self.live_band(),
             live_stream: self.model.live.as_ref().map(|live| live.stream.clone()),
@@ -1156,7 +1157,6 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             }
             // A new calibration moves the playhead at once (B04-T04).
             if latencies_changed && self.player.is_some() {
-                self.opened_device = self.opened_device_id();
                 self.anchor();
             }
         }
@@ -1299,7 +1299,6 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             .unwrap_or_default();
         self.rate = SampleRate::new(rate).unwrap_or(SampleRate::HZ_48000);
         self.model.device = Some(device);
-        self.opened_device = self.opened_device_id();
         self.player = Some(player);
         // Its engine counts from 0: what was waited for on another one is over.
         self.stale_until = 0;
@@ -1453,13 +1452,16 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             .or_else(|| self.reported_latency_s())
     }
 
-    /// The open device's calibrated latency in seconds (ADR-0016), if the user stored one.
+    /// The calibrated latency in seconds of the device that plays now (ADR-0016), if the user
+    /// stored one. The device's ID stays on the control thread, like the settings (rule 9).
     fn calibrated_latency_s(&self) -> Option<f64> {
-        self.opened_device
-            .as_ref()
-            .and_then(|id| self.config.calibrated_latency_s.get(id))
-            .copied()
-            .filter(|_| self.player.is_some())
+        let device = self.player.as_ref()?.device_id()?;
+        self.config.calibrated_latency_s.get(device).copied()
+    }
+
+    /// Which output the open device plays through.
+    fn output(&self) -> Option<OutputMode> {
+        OutputMode::of(self.player.as_ref()?.stream()?.output())
     }
 
     /// The open stream's latency as the backend reports it, in seconds.
@@ -1647,25 +1649,6 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         }
         self.model.xruns_closed = self.model.xruns;
         self.player = None;
-        self.opened_device = None;
-    }
-
-    /// The ID of the device just opened: the chosen one, or the system default's from the
-    /// device list. The list is read only when some latency is stored, on the control
-    /// thread when the device opens, never in the audio callback.
-    fn opened_device_id(&self) -> Option<String> {
-        if self.config.calibrated_latency_s.is_empty() {
-            return None;
-        }
-        if let Some(id) = &self.config.device {
-            return Some(id.clone());
-        }
-        (self.make)()
-            .devices()
-            .ok()?
-            .into_iter()
-            .find(|device| device.is_default)
-            .map(|device| device.id)
     }
 
     /// In live mode, the band behind the newest data the playhead is kept in, from

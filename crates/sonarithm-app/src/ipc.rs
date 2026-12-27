@@ -2634,6 +2634,38 @@ pub struct LoopSpan {
     pub end_s: f64,
 }
 
+/// Which output the sound leaves the app through (ADR-0016): what can still change it after
+/// SONARITHM's limiter. For a diagnosis; the UI does not announce it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum OutputMode {
+    /// Windows, RAW mode: the device gets the sound as it was sent.
+    Raw,
+    /// Windows, normal mode, because the device refused RAW or lost it at once: sound
+    /// enhancements of the computer can make it louder, depending on the pitch (F-032).
+    Normal,
+    /// The cross-platform library: the usual output on macOS and Linux. On Windows the last
+    /// resort, with the same enhancements as `normal`.
+    Cpal,
+    /// A device without sound, for tests.
+    Silent,
+}
+
+impl OutputMode {
+    /// The mode of an open stream. The app never opens a device exclusively, so that has none.
+    pub(crate) fn of(path: sonarithm_audio::OutputPath) -> Option<Self> {
+        use sonarithm_audio::OutputPath;
+        match path {
+            OutputPath::Raw => Some(Self::Raw),
+            OutputPath::Normal => Some(Self::Normal),
+            OutputPath::Cpal => Some(Self::Cpal),
+            OutputPath::Silent => Some(Self::Silent),
+            _ => None,
+        }
+    }
+}
+
 /// The authoritative transport state (09 §3): the UI renders it and never assumes an intent
 /// succeeded.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -2660,6 +2692,9 @@ pub struct TransportState {
     pub loaded: bool,
     /// The output device's name once the device is open.
     pub device: Option<String>,
+    /// Which output the device plays through, `None` while no device is open. Added in
+    /// protocol 1 (additive, approved by the coordinator on 2026-12-27).
+    pub output: Option<OutputMode>,
     /// Whether playback follows a live stream (`live_start`).
     pub live: bool,
     /// While live, the band behind the newest data the playhead is kept in, so a seek
@@ -2941,6 +2976,7 @@ mod tests {
             loop_range: None,
             loaded: true,
             device: None,
+            output: None,
             live: false,
             live_band: None,
             live_stream: None,

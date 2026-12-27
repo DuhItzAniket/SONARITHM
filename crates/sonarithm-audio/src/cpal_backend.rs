@@ -5,8 +5,8 @@
 //! ALSA (and PipeWire or PulseAudio through it) on Linux.
 //!
 //! cpal cannot request WASAPI RAW or exclusive mode (cpal #1173, #1343), so on Windows the
-//! OEM enhancement processing applies after SONARITHM's limiter (F-032); the WASAPI
-//! backend of ADR-0016 avoids it. A stream on the default device follows default-device
+//! OEM enhancement processing applies after SONARITHM's limiter (F-032). There it is only the
+//! last resort of [`SystemBackend`](crate::SystemBackend) (ADR-0016). A stream on the default device follows default-device
 //! changes where cpal supports it; a stream on a named device reports its loss through
 //! [`StreamStatus::device_lost`](crate::StreamStatus::device_lost).
 
@@ -17,7 +17,9 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, ErrorKind, SampleFormat};
 use sonarithm_render::Processor;
 
-use crate::backend::{AudioBackend, AudioError, DeviceInfo, Stream, StreamConfig, StreamStatus};
+use crate::backend::{
+    AudioBackend, AudioError, DeviceInfo, OutputPath, Stream, StreamConfig, StreamStatus,
+};
 use crate::callback::Callback;
 
 /// Audio output through cpal's default host.
@@ -53,6 +55,11 @@ impl CpalBackend {
                 .find(|device| device_id(device).as_deref() == Some(id))
                 .ok_or(AudioError::DeviceNotFound),
         }
+    }
+
+    /// The identifier of `device`, or of the default one, if it can be used now.
+    pub(crate) fn id_of(&self, device: Option<&str>) -> Option<String> {
+        device_id(&self.device(device).ok()?)
     }
 }
 
@@ -166,6 +173,8 @@ impl AudioBackend for CpalBackend {
             device: device_name(&device),
             sample_rate: rate.get(),
             channels,
+            device_id: device_id(&device),
+            output: OutputPath::Cpal,
             _keep: Box::new(stream),
         })
     }

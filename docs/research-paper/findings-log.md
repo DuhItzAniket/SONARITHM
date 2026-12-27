@@ -258,6 +258,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Date:** 2026-10-19 · **Phase:** A02 · **Type:** engineering · **Status:** new
 - **Statement:** On the development laptop the default Realtek endpoints process the output stream with an enhancement APO (Nahimic is installed). A −45 dBFS cue reached the loopback tap at −24.4 dBFS (+20.6 dB), with a reverb-like tail of about 200 ms. Opening the same endpoint with `AUDCLNT_STREAMOPTIONS_RAW` returned the cue at −45.0 dBFS and cut the trigger-to-onset time from p50 117 ms to p50 79.2 ms (p95 83.7 ms). cpal 0.18 cannot request RAW mode (cpal #1173). The gain is applied after SONARITHM's limiter, so 06 §10's level guarantees do not hold on such systems.
 - **In the desktop app (B05, 2026-12-27, same laptop, default output):** the app opens the device through cpal, in the normal mode, so this still applies to it. A test tone sent at −77.6 dB came out unchanged from 60 to 300 Hz and at 6000 Hz, 0.5 dB louder at 440 Hz, and 12 dB louder at 600, 1500 and 3000 Hz. In RAW mode it came out as sent at 440, 600, 1500 and 3000 Hz. So how loud a note is also depends on its pitch, which no data asked for. `WasapiBackend` has RAW mode, but only the latency tool uses it.
+- **What was changed (2026-12-27):** the app and the CLI's `play` open RAW first, then the normal mode, then cpal (ADR-0016). On this laptop the default output opens in RAW, in a silent test. That the level in the app is now the level that was sent is not measured yet. **Study runs are affected:** `sonarithm study` still opens cpal, so on such a computer how loud a trial is depends on its pitch (OD-39).
 - **Evidence:** [#9](https://github.com/DuhItzAniket/SONARITHM/pull/9) (`raw` mode, `src/direct.rs`); same results file
 - **Evidence level / confidence:** EV-C / Moderate (one machine and driver)
 - **Affects:** PB-01; 06 §10 (hearing safety), SDR-24 (loudness compensation); R-03; proposed new risk on platform audio processing
@@ -2226,6 +2227,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** the tests `f_287_*`, `sdr_22_a_change_of_speed_does_not_click`, `issue_443_a_speed_up_does_not_stack_held_notes` and `rt_a_change_of_speed_never_allocates_on_the_audio_thread` in `sonarithm-render`, on Windows
 - **Evidence level / confidence:** EV-C / Strong for the cause; nobody has listened to the fix
 - **Affects:** 06 §5, FR-050, SDR-22
+- **Papers:** none
+
+### F-288 · One page of a large sorted table keeps every other command waiting for about 0.18 s
+
+- **Date:** 2026-12-27 · **Phase:** C04 lane (affects B04-T05, B01) · **Type:** engineering (desktop app) · **Status:** open, planned after v0.4.0
+- **Statement:** The data table asks for its rows in pages. For a sorted table, `table_page` puts all rows in order for each page and then returns the few that were asked for. With 1M rows × 5 columns, sorted by a float column, a page of 1,000 rows takes 177 ms. The desktop host runs it under its lock on the app core, so every other command waits as long, "Stop all audio" too (A11Y-15), again with each page that scrolling or a jump needs. The search in the table takes longer (0.28 s in the same order) but does not hold the lock.
+- **Proposal:** the same way out as for the search (ADR-0017 "Finding a cell"): the host takes the table under the lock, which shares its data, and makes the page after releasing it, on a thread for blocking work. Keeping the order of the last sort would also save the time itself; that needs memory for one index per row and a rule for when it is out of date.
+- **Evidence:** `cargo bench -p sonarithm-data --bench find_cell`, case `page, sorted`: 165 to 184 ms, median 177 ms, criterion 0.8.2, release, 10 samples, on HW-01 with the processor about 60 % busy with other work; `apps/desktop/src-tauri/src/commands.rs` (`ipc_binary`). The wait itself was read from the code, not measured in the app.
+- **Evidence level / confidence:** EV-C / Moderate (one computer, under load)
+- **Affects:** A11Y-15, FR-046, ADR-0017
 - **Papers:** none
 
 ### F-300 · A project file could carry a private dataset that nothing on screen had mentioned

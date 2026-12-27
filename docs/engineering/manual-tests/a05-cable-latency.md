@@ -44,7 +44,7 @@ The loopback self-test that A05 ran in software measured only the software path 
    If it reports fewer than 190 detected cues, raise the input gain a little and run it again. Record the whole output.
 4. **Interface, exclusive mode (the low-latency setting).** Run the same command with `--mode exclusive`. Exclusive mode silences every other application on the device while it runs. Record the output.
 5. **Laptop.** Make the laptop speakers the default output, move the cable to the laptop's headphone jack and the interface input, and repeat steps 3 and 4.
-6. **NVDA coexistence, default mode.** Start NVDA. Make the device you use every day the default output. Run `cargo run -p sonarithm-audio --example hotplug --release` (very quiet pulses through cpal in default shared mode; cpal cannot open RAW streams) and, while it plays, let NVDA read a paragraph (NVDA+Down arrow on a text page). Note whether you hear both. Then run step 4's command and let NVDA speak during it: speech is expected to go silent, which is why exclusive mode is opt-in.
+6. **NVDA coexistence, default mode.** Start NVDA. Make the device you use every day the default output. Run `cargo run -p sonarithm-audio --example hotplug --release` (very quiet pulses in shared mode, RAW where the device has it; the program names the mode) and, while it plays, let NVDA read a paragraph (NVDA+Down arrow on a text page). Note whether you hear both. Then run step 4's command and let NVDA speak during it: speech is expected to go silent, which is why exclusive mode is opt-in.
 
 ## Record
 

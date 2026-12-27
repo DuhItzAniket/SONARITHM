@@ -1456,6 +1456,12 @@ startS: number,
 endS: number, };
 
 /**
+ * Which output the sound leaves the app through (ADR-0016): what can still change it after
+ * SONARITHM's limiter. For a diagnosis; the UI does not announce it.
+ */
+export type OutputMode = "raw" | "normal" | "cpal" | "silent";
+
+/**
  * The authoritative transport state (09 §3): the UI renders it and never assumes an intent
  * succeeded.
  */
@@ -1490,6 +1496,11 @@ loaded: boolean,
  * The output device's name once the device is open.
  */
 device: string | null, 
+/**
+ * Which output the device plays through, `None` while no device is open. Added in
+ * protocol 1 (additive, approved by the coordinator on 2026-12-27).
+ */
+output: OutputMode | null, 
 /**
  * Whether playback follows a live stream (`live_start`).
  */
