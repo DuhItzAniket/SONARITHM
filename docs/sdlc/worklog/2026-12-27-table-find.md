@@ -30,14 +30,15 @@ Primary+F in the Table tab said that it could not search. The UI holds 1,000 row
 ## Checks
 
 - The Rust was formatted and read by reviewers; when this was written it had **not been compiled**, and no Rust test had run.
-- The generated protocol types were not regenerated here. The checks of the UI ran with a local stand-in for them, which is not in the commit.
-- Browser tests in Chromium and WebKit: `table-find`, find, table, points, help, palette and cursor, and function in Chromium. All passed. The full run, Firefox and the component stories have not been run.
+- The first checks of the UI ran with a local stand-in for the generated types. With the real ones (3765b91d), the type check, the unit tests and the browser tests of `table-find`, find, table, points and help were run again in Chromium and WebKit and pass. One table test failed once in Chromium: it did not expect "Speech off" in one text with the palette's count, which the announcer does when both come at once. The test now allows it.
+- Browser tests in Chromium and WebKit: `table-find`, find, table, points, help, palette and cursor, and function in Chromium. All passed. The full run and Firefox have not been run. The 76 component stories pass with axe in each of the four themes, the table with 1,000 rows among them.
 - 278 unit tests of the desktop app and those of the four packages, types, lint and formatting pass; axe finds nothing in the dialog.
 - No screen reader was tried, and not the real app.
 
 ## Next steps
 
-- [ ] `cargo xtask codegen`, the build and the Rust tests (another session).
+- [x] `cargo xtask codegen` (another session).
+- [ ] The build and the Rust tests (another session).
 - [ ] `cargo bench -p sonarithm-data --bench find_cell` before it merges; no time is known yet.
 - [ ] Hear it with a screen reader: whether the old cell is read before the found one, and whether F3 reaches the app.
 - [ ] Searching the points.

@@ -509,7 +509,10 @@ test("b04_t05_rows_that_cannot_be_read_are_said_once_per_press_with_speech_off_t
   await page.keyboard.press(`${key}+Shift+P`);
   await page.keyboard.type("speech on or off");
   await page.keyboard.press("Enter");
-  await expect.poll(said).toContain("Speech off");
+  // On a slow machine it comes with the palette's count, in one text (08 §4).
+  await expect
+    .poll(async () => (await said()).join(" "))
+    .toContain("Speech off");
   await grid(page).getByRole("rowheader").first().focus();
 
   await failPages(page, 2);
