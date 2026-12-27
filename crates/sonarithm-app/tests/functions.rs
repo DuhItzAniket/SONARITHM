@@ -365,31 +365,73 @@ fn sdr_31_the_calculator_agrees_with_the_compile() {
     assert_eq!(err.code, "SNR-ENG-463", "{err}");
 }
 
-/// F-258: files with a row every hour or every day, one whose last row is in the year 9999, and
-/// plain numbers. Without a chosen k the calculator says how far apart the rows are; it names no
-/// k that nobody entered. With a chosen one, inside or outside the limits, it answers as before.
+/// The date `day` days after 2016-01-01.
+fn date(mut day: u32) -> String {
+    let (mut year, mut month) = (2016, 1);
+    loop {
+        let days = match month {
+            2 if year % 4 == 0 => 29,
+            2 => 28,
+            4 | 6 | 9 | 11 => 30,
+            _ => 31,
+        };
+        if day < days {
+            return format!("{year}-{month:02}-{:02}", day + 1);
+        }
+        day -= days;
+        month += 1;
+        if month > 12 {
+            (year, month) = (year + 1, 1);
+        }
+    }
+}
+
+/// What the calculator answers for one file without a k.
+enum Answer {
+    /// It plays, with this k and duration, and the note about a click or not.
+    Plays(f64, f64, bool),
+    /// It says this instead.
+    Refused(String),
+}
+
+/// F-258, RFC-0007 amendment 4: hourly data of ten years play, daily data of a year play with
+/// the note about a click. Rows too far apart for the limit, such as monthly ones or those of
+/// a file whose last row is in the year 9999, are told in words, with no k that nobody entered.
+/// A chosen k passes up to 10^10 and not above it.
 #[test]
-fn f_258_slow_data_is_told_in_words() {
+fn f_258_slow_data_play_or_are_told_in_words() {
     let mut h = Harness::new("audify-slow");
     let far = |gap: &str| {
-        format!(
+        Answer::Refused(format!(
             "The rows are too far apart for audification: {gap}. Play the data as notes instead."
-        )
+        ))
     };
     let close = "The rows are too close together for audification. Play the data as notes instead.";
     let times = |rows: u32, time: &dyn Fn(u32) -> String| (0..rows).map(time).collect::<Vec<_>>();
+    // Ten years from 2016 have 3,653 days.
+    let hours = 3_653 * 24;
     let files = [
         (
             "hourly",
-            times(700, &|i| {
-                format!("2026-01-{:02}T{:02}:00:00Z", 1 + i / 24, i % 24)
-            }),
-            Some(far("1 hour on average")),
+            times(hours, &|i| format!("{}T{:02}:00:00Z", date(i / 24), i % 24)),
+            Answer::Plays(28_800_000.0, f64::from(hours) / 8_000.0, false),
         ),
         (
             "daily",
-            times(31, &|i| format!("2026-01-{:02}", 1 + i)),
-            Some(far("1 day on average")),
+            times(365, &date),
+            Answer::Plays(691_200_000.0, 365.0 / 8_000.0, true),
+        ),
+        (
+            "minutes",
+            times(600, &|i| {
+                format!("2026-01-01T{:02}:{:02}:00Z", i / 60, i % 60)
+            }),
+            Answer::Plays(480_000.0, 600.0 / 8_000.0, true),
+        ),
+        (
+            "monthly",
+            times(120, &|i| format!("{}-{:02}-01", 2016 + i / 12, 1 + i % 12)),
+            far("30 days on average"),
         ),
         // B05's file: rows a minute apart but for the last one.
         (
@@ -398,24 +440,17 @@ fn f_258_slow_data_is_told_in_words() {
                 59 => "9999-12-31T00:00:00Z".to_owned(),
                 i => format!("2026-01-01T00:{i:02}:00Z"),
             }),
-            Some(far("135 years on average")),
+            far("135 years on average"),
         ),
         (
             "numbers",
-            times(100, &|i| (i * 1_500).to_string()),
-            Some(far("1,500 on average in when")),
+            times(100, &|i| (i * 2_000_000).to_string()),
+            far("2,000,000 on average in when"),
         ),
         (
             "fine-numbers",
             times(100, &|i| format!("{i}e-9")),
-            Some(close.to_owned()),
-        ),
-        (
-            "minutes",
-            times(600, &|i| {
-                format!("2026-01-01T{:02}:{:02}:00Z", i / 60, i % 60)
-            }),
-            None,
+            Answer::Refused(close.to_owned()),
         ),
     ];
     for (n, (name, times, expected)) in files.into_iter().enumerate() {
@@ -433,16 +468,27 @@ fn f_258_slow_data_is_told_in_words() {
             h.send(&json!({ "command": "audify_calculate", "args": args }))
         };
         match (ask(Value::Null), expected) {
-            (Err(error), Some(text)) => {
+            (Err(error), Answer::Refused(text)) => {
                 assert_eq!((error.code.as_str(), error.message), ("SNR-ENG-463", text));
             }
-            (Ok(readout), None) => assert_eq!(readout["k"], 480_000.0, "{name}"),
-            (other, _) => panic!("{name}: {other:?}"),
+            (Ok(readout), Answer::Plays(k, duration, short)) => {
+                let near = |key: &str, wanted: f64| {
+                    let got = readout[key].as_f64().unwrap();
+                    assert!((got / wanted - 1.0).abs() < 1e-12, "{name} {key}: {got}");
+                };
+                near("k", k);
+                near("durationS", duration);
+                assert_eq!(readout["samples"], times.len(), "{name}");
+                let codes = readout["codes"].as_array().unwrap();
+                assert_eq!(codes.contains(&json!("SNR-ENG-467")), short, "{name}");
+            }
+            (Ok(readout), Answer::Refused(text)) => panic!("{name}: {readout}, not {text}"),
+            (Err(error), Answer::Plays(..)) => panic!("{name}: {error}"),
         }
-        assert_eq!(ask(json!(1_000_000)).unwrap()["k"], 1_000_000.0, "{name}");
-        let error = ask(json!(2_000_000)).unwrap_err();
+        assert_eq!(ask(json!(1e10)).unwrap()["k"], 1e10, "{name}");
+        let error = ask(json!(1e10_f64.next_up())).unwrap_err();
         assert_eq!(
-            error.message, "The speed-up k = 2000000 is outside 0.001 to 1000000.",
+            error.message, "The speed-up k = 10000000000.000002 is outside 0.001 to 10 billion.",
             "{name}"
         );
     }

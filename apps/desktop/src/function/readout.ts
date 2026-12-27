@@ -11,6 +11,9 @@ export const PART_INAUDIBLE = "SNR-ENG-461";
 /** The whole band is inaudible (`SNR-ENG-462`): a compile of the track refuses it. */
 export const ALL_INAUDIBLE = "SNR-ENG-462";
 
+/** It is so short that it may be heard as a click (`SNR-ENG-467`): it compiles, with a note. */
+export const VERY_SHORT = "SNR-ENG-467";
+
 /**
  * What an audification readout says about its band (SDR-31): all audible, partly outside
  * hearing, or "will not compile". `audify_calculate` replies `Ok` even when the whole band
@@ -104,11 +107,13 @@ export interface AudifyFigures {
   readonly durationS: number;
   readonly bandHz: readonly [number, number];
   readonly audibleHz: readonly [number, number] | null;
+  readonly codes: readonly string[];
 }
 
 /**
  * The one polite summary said when k is committed (#498 review): k, how long the series
- * plays, its band and the audible part, with the same digits the readout shows.
+ * plays, its band and the audible part, with the same digits the readout shows, and that it
+ * may be heard as a click when it is that short (RFC-0007 amendment 4).
  */
 export function audifySummary(readout: AudifyFigures): Message {
   const common = {
@@ -121,7 +126,9 @@ export function audifySummary(readout: AudifyFigures): Message {
     return { id: "ui-audify-summary-inaudible", args: common };
   }
   return {
-    id: "ui-audify-summary",
+    id: readout.codes.includes(VERY_SHORT)
+      ? "ui-audify-summary-short"
+      : "ui-audify-summary",
     args: {
       ...common,
       audibleLow: significant(readout.audibleHz[0]),

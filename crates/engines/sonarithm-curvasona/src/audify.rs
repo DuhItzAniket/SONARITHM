@@ -37,8 +37,17 @@ pub const SEISMIC_K: f64 = 2200.0;
 /// The smallest allowed k (RFC-0007 amendment 3).
 pub const K_MIN: f64 = 1e-3;
 
-/// The largest allowed k.
-pub const K_MAX: f64 = 1e6;
+/// The largest allowed k (RFC-0007 amendment 4, `INFER`): it only guards against a mistyped
+/// value. What can be heard is decided by the audible band, and rendering depends on k·fs and
+/// not on k.
+pub const K_MAX: f64 = 1e10;
+
+/// The bounds of k as the messages say them.
+const K_BOUNDS: &str = "0.001 to 10 billion";
+
+/// An audification shorter than this may be heard as a click (RFC-0007 amendment 4, `INFER`,
+/// no study).
+pub const SHORT: Seconds = Seconds(0.2);
 
 /// The audible band.
 pub const AUDIBLE: [f64; 2] = [20.0, 20_000.0];
@@ -375,8 +384,8 @@ fn fields(table: &Table, substrate: Option<&Value>) -> Option<(Option<String>, S
 }
 
 /// The speed-up k of the track `spec` for `count` samples at `fs` (SDR-31): checked against
-/// its bounds and the audible band, and reported as Info (`SNR-ENG-460`) with a warning when
-/// part of the band is inaudible (`461`). `numbers` is the time field when it holds plain
+/// its bounds and the audible band, and reported as Info (`SNR-ENG-460`), with a note when it
+/// is very short (`467`) and a warning when part of the band is inaudible (`461`). `numbers` is the time field when it holds plain
 /// numbers.
 fn speedup_of(
     spec: &Value,
@@ -416,6 +425,18 @@ fn speedup_of(
         )
         .at(at.clone()),
     );
+    if is_short(&speedup) {
+        cx.report(
+            Diagnostic::new(
+                &codes::AUDIFY_SHORT,
+                format!(
+                    "The audification is only {:.3} s long, so it may be heard as a click.",
+                    speedup.duration.0
+                ),
+            )
+            .at(at.clone()),
+        );
+    }
     if band[0] < AUDIBLE[0] || band[1] > AUDIBLE[1] {
         cx.report(
             Diagnostic::new(
@@ -429,6 +450,11 @@ fn speedup_of(
         );
     }
     Ok(k)
+}
+
+/// Whether it is so short that it may be heard as a click ([`SHORT`]).
+fn is_short(speedup: &Speedup) -> bool {
+    speedup.duration.0 < SHORT.0
 }
 
 /// The series on a uniform grid over the time field, whose rate `fs` is the series' own;
@@ -493,7 +519,7 @@ fn plain_numbers<'a>(table: &Table, time: Option<&'a str>) -> Option<&'a str> {
     })
 }
 
-/// Whether k is inside its bounds (RFC-0007 amendment 3).
+/// Whether k is inside its bounds (RFC-0007 amendments 3 and 4).
 fn in_range(k: f64) -> bool {
     k.is_finite() && (K_MIN..=K_MAX).contains(&k)
 }
@@ -514,10 +540,10 @@ fn out_of_range(
     Some(match (chosen, spacing(fs, numbers), top_hz) {
         (None, Some(spacing), _) => spacing.to_string(),
         (None, None, Some(top)) => format!(
-            "A band up to {top} Hz needs the speed-up k = {k}, which is outside {K_MIN} to \
-             {K_MAX}. Choose another band, or leave it out."
+            "A band up to {top} Hz needs the speed-up k = {k}, which is outside {K_BOUNDS}. \
+             Choose another band, or leave it out."
         ),
-        _ => format!("The speed-up k = {k} is outside {K_MIN} to {K_MAX}."),
+        _ => format!("The speed-up k = {k} is outside {K_BOUNDS}."),
     })
 }
 
@@ -558,7 +584,8 @@ pub struct Readout {
     pub samples: usize,
     /// The field it plays.
     pub series: String,
-    /// `SNR-ENG-461` when part of the band is inaudible, `462` when all of it is.
+    /// `SNR-ENG-461` when part of the band is inaudible, `462` when all of it is; `467` when
+    /// some of it can be heard but it is so short that it may be heard as a click.
     pub codes: Vec<&'static str>,
 }
 
@@ -608,13 +635,16 @@ pub fn readout(
         )));
     }
     let speedup = calculate(fs, count.max(1), k);
-    let codes = match speedup.audible {
+    let mut codes = match speedup.audible {
         None => vec![codes::AUDIFY_INAUDIBLE.code],
         Some(_) if speedup.band[0] < AUDIBLE[0] || speedup.band[1] > AUDIBLE[1] => {
             vec![codes::AUDIFY_PART_INAUDIBLE.code]
         }
         Some(_) => Vec::new(),
     };
+    if speedup.audible.is_some() && is_short(&speedup) {
+        codes.push(codes::AUDIFY_SHORT.code);
+    }
     Ok(Readout {
         speedup,
         samples: count,

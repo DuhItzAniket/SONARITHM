@@ -124,7 +124,7 @@ fn sdr_31_a_target_band_sets_k() {
     assert!((audify.rate - 4000.0).abs() < 1e-6, "{}", audify.rate);
 }
 
-/// RFC-0007 amendment 3: k outside 0.001 to 1 000 000 is refused; a band wholly outside
+/// RFC-0007 amendments 3 and 4: k outside 0.001 to 10 billion is refused; a band wholly outside
 /// hearing is refused; a band partly outside is a warning.
 #[test]
 fn sdr_31_k_bounds_and_inaudible_bands() {
@@ -137,7 +137,7 @@ fn sdr_31_k_bounds_and_inaudible_bands() {
             "{audify}: {diagnostics:?}"
         );
     };
-    refused(&json!({ "k": 1e7 }), "SNR-ENG-463");
+    refused(&json!({ "k": 1.1e10 }), "SNR-ENG-463");
     refused(&json!({ "k": 0.0001 }), "SNR-ENG-463");
     // About 100 samples per unit: k = 0.01 puts the whole band below 20 Hz.
     refused(&json!({ "k": 0.01 }), "SNR-ENG-462");
@@ -178,25 +178,74 @@ fn f_258_rows_too_far_apart_are_named_and_not_the_k() {
         let found = found.unwrap_or_else(|| unreachable!("{step}, {audify}: {diagnostics:?}"));
         found.message.clone()
     };
-    let far = "The rows are too far apart for audification: 1000 on average in `x`. Play the data as notes instead.";
-    assert_eq!(message(1_000.0, &Value::Null), far);
-    // Rows 100 apart would play (k = 800,000), but not in this band: it is about the band.
+    let far = "The rows are too far apart for audification: 2000000 on average in `x`. Play the data as notes instead.";
+    assert_eq!(message(2e6, &Value::Null), far);
+    // Rows 1,000,000 apart would play (k = 8 billion), but not in this band: it is about the
+    // band.
     assert_eq!(
-        message(100.0, &json!({ "band": { "hz": [20, 16_000] } })),
-        "A band up to 16000 Hz needs the speed-up k = 3200000, which is outside 0.001 to 1000000. Choose another band, or leave it out."
+        message(1e6, &json!({ "band": { "hz": [20, 16_000] } })),
+        "A band up to 16000 Hz needs the speed-up k = 32000000000, which is outside 0.001 to 10 billion. Choose another band, or leave it out."
     );
-    // Rows that no band makes playable by default: it is about them.
-    assert_eq!(
-        message(1_000.0, &json!({ "band": { "hz": [20, 8_000] } })),
-        far
-    );
+    // Rows that do not play by default either: it is about them.
+    assert_eq!(message(2e6, &json!({ "band": { "hz": [20, 8_000] } })), far);
     assert_eq!(
         message(1e-9, &Value::Null),
         "The rows are too close together for audification. Play the data as notes instead."
     );
     assert_eq!(
-        message(1_000.0, &json!({ "k": 2e6 })),
-        "The speed-up k = 2000000 is outside 0.001 to 1000000."
+        message(2e6, &json!({ "k": 2e10 })),
+        "The speed-up k = 20000000000 is outside 0.001 to 10 billion."
+    );
+}
+
+/// RFC-0007 amendment 4: k = 10^10 passes and the next number above it does not. The output's
+/// rate is k·fs whatever the size of k.
+#[test]
+fn rfc_0007_amendment_4_k_ends_at_ten_billion() {
+    assert!(in_range(1e10) && !in_range(1e10_f64.next_up()));
+    assert!(in_range(1e-3) && !in_range(1e-3_f64.next_down()));
+    // Rows 1,250,000 apart put the default k at the bound.
+    let fs = 1.0 / 1_250_000.0;
+    assert!((choose_k(None, None, fs) - 1e10).abs() < 1e-3);
+    assert_eq!(spacing(fs, None), None);
+    for gap in [1.0, 3_600.0, 86_400.0, 604_800.0, 1_250_000.0] {
+        let fs = 1.0 / gap;
+        let speedup = calculate(fs, 4_000, choose_k(None, None, fs));
+        assert!(
+            (speedup.duration.0 - 0.5).abs() < 1e-12,
+            "{gap}: {speedup:?}"
+        );
+        assert!(
+            (speedup.band[1] - 4_000.0).abs() < 1e-9,
+            "{gap}: {speedup:?}"
+        );
+    }
+}
+
+/// RFC-0007 amendment 4 (`INFER`): an audification shorter than 0.2 s is noted as Info, by a
+/// compile and by the calculator; one of 0.2 s is not, nor one that nobody can hear.
+#[test]
+fn rfc_0007_amendment_4_a_very_short_sound_is_noted() {
+    let at_8000 = |count: usize| calculate(1.0, count, 8_000.0);
+    assert!(is_short(&at_8000(1_599)) && !is_short(&at_8000(1_600)));
+    // The sine has about 1,000 samples over 10 units: k = 100 is 0.1 s, k = 20 is 0.5 s.
+    let short = compile(&sine_spec(&json!({ "k": 100 }))).unwrap();
+    let note = short
+        .diagnostics
+        .iter()
+        .find(|d| d.code.as_str() == "SNR-ENG-467");
+    let note = note.unwrap();
+    assert_eq!(note.severity, sonarithm_core::Severity::Info);
+    assert!(
+        note.message
+            .ends_with("s long, so it may be heard as a click."),
+        "{note:?}"
+    );
+    let long = compile(&sine_spec(&json!({ "k": 20 }))).unwrap();
+    assert!(
+        !codes_of(&long).contains(&"SNR-ENG-467"),
+        "{:?}",
+        codes_of(&long)
     );
 }
 

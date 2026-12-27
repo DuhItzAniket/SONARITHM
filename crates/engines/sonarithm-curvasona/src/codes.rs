@@ -169,7 +169,7 @@ pub const AUDIFY_K_OUT_OF_RANGE: CodeInfo = CodeInfo {
     code: "SNR-ENG-463",
     severity: Severity::Error,
     summary: "The audification speed-up is out of range",
-    help: "k must be a finite number from 0.001 to 1 000 000 (RFC-0007 amendment 3). When no k is given, one is chosen from how far apart the rows are; rows too far apart, or too close together, cannot be audified. Play them as notes or as a continuous sound instead.",
+    help: "k must be a finite number from 0.001 to 10 billion (RFC-0007 amendment 4). When no k is given, one is chosen from how far apart the rows are; rows too far apart, or too close together, cannot be audified. Play them as notes or as a continuous sound instead.",
     rules: &["SDR-31"],
     status: CodeStatus::Active,
 };
@@ -191,6 +191,16 @@ pub const AUDIFY_NO_SERIES: CodeInfo = CodeInfo {
     summary: "There is no series to audify",
     help: "The `audify` mark plays the field with the y role, else the first numeric field that is not the time field. Give the data a numeric field.",
     rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// The audification is very short.
+pub const AUDIFY_SHORT: CodeInfo = CodeInfo {
+    code: "SNR-ENG-467",
+    severity: Severity::Info,
+    summary: "The audification is very short",
+    help: "An audification shorter than 0.2 s may be heard as a click and not as a sound that changes (RFC-0007 amendment 4; the 0.2 s is an estimate, INFER, with no study behind it). Use more rows, a smaller k, or play the data as notes.",
+    rules: &["SDR-31"],
     status: CodeStatus::Active,
 };
 
@@ -226,6 +236,7 @@ pub const CODES: CodeTable = CodeTable {
         AUDIFY_TOO_MANY_SAMPLES,
         AUDIFY_NO_SERIES,
         AUDIFY_FILTER_FAILED,
+        AUDIFY_SHORT,
     ],
 };
 

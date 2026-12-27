@@ -671,8 +671,9 @@ test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", a
     .getByRole("button", { name: "Audification calculator" })
     .press("Enter");
   const readout = inspector.getByRole("definition");
+  // 0.025 s: the note about a click stands beside it (RFC-0007 amendment 4).
   await expect(readout).toHaveText([
-    "0.025 s",
+    "0.025 s Very short: it may be heard as a click.",
     "40 to 20,000 Hz",
     "40 to 20,000 Hz",
   ]);
@@ -688,11 +689,18 @@ test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", a
   await expect(
     page.locator('[data-announcer] [aria-live="polite"]'),
   ).toHaveText(
-    /(^|\. )k 2,200: [\d.,]+ s, [\d.,]+ to [\d.,]+ Hz, audible [\d.,]+ to [\d.,]+ Hz$/,
+    /(^|\. )k 2,200: [\d.,]+ s, [\d.,]+ to [\d.,]+ Hz, audible [\d.,]+ to [\d.,]+ Hz\. Very short: it may be heard as a click\.$/,
   );
   await expect(
     inspector.getByText(/^Part of the band is outside 20 Hz to 20 kHz/),
   ).toBeVisible();
+  // A longer sound has no such note, and the summary of its k does not say it.
+  await k.fill("40");
+  await k.press("Enter");
+  await expect(
+    page.locator('[data-announcer] [aria-live="polite"]'),
+  ).toHaveText(/k 40: 0\.25 s, [^k]* audible 20 to 2,000 Hz$/);
+  await expect(readout.nth(0)).toHaveText("0.25 s");
   // A tiny k puts the whole band below hearing: an error, never a normal readout.
   await k.fill("0.001");
   await k.press("Enter");

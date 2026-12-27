@@ -1306,6 +1306,8 @@ function audifyReadout(wanted: number | null) {
       : band[0] < 20 || band[1] > 20_000
         ? ["SNR-ENG-461"]
         : [];
+  // As on the host: below 0.2 s it may be heard as a click (RFC-0007 amendment 4).
+  if (audibleHz !== null && seconds / k < 0.2) codes.push("SNR-ENG-467");
   return {
     reply: "audify_readout" as const,
     k,

@@ -482,6 +482,9 @@ ui-audify-audible-none = None
 ui-audify-summary = k { $k }: { $seconds } s, { $low } to { $high } Hz, audible { $audibleLow } to { $audibleHigh } Hz
 # The same when none of the band is audible.
 ui-audify-summary-inaudible = k { $k }: { $seconds } s, { $low } to { $high } Hz, none of it audible
+# Beside the duration, when it is shorter than 0.2 s; the second is the summary with it.
+ui-audify-short = Very short: it may be heard as a click.
+ui-audify-summary-short = { ui-audify-summary }. { ui-audify-short }
 ui-audify-partly = Part of the band is outside 20 Hz to 20 kHz, so not all of it will be heard.
 ui-audify-will-not-compile = Will not compile: the whole band is outside 20 Hz to 20 kHz. Choose another speed-up.
 # $detail is the app core's message.

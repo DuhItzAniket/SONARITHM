@@ -126,9 +126,10 @@ test("c03_t08b_a_committed_k_is_summarised_with_the_readouts_digits", () => {
       durationS: 0.0045,
       bandHz: [40, 1_100_000],
       audibleHz: [40, 20_000],
+      codes: ["SNR-ENG-461", "SNR-ENG-467"],
     }),
     {
-      id: "ui-audify-summary",
+      id: "ui-audify-summary-short",
       args: {
         k: { number: 2200, maximumFractionDigits: 3 },
         seconds: { number: 0.0045, maximumFractionDigits: 3 },
@@ -145,8 +146,19 @@ test("c03_t08b_a_committed_k_is_summarised_with_the_readouts_digits", () => {
       durationS: 10,
       bandHz: [0.0001, 0.05],
       audibleHz: null,
+      codes: ["SNR-ENG-462"],
     }).id,
     "ui-audify-summary-inaudible",
+  );
+  assert.equal(
+    audifySummary({
+      k: 100,
+      durationS: 0.2,
+      bandHz: [5, 5_000],
+      audibleHz: [20, 5_000],
+      codes: ["SNR-ENG-461"],
+    }).id,
+    "ui-audify-summary",
   );
 });
 
