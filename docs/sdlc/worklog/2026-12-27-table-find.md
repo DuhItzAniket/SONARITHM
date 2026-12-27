@@ -35,10 +35,15 @@ Primary+F in the Table tab said that it could not search. The UI holds 1,000 row
 - 278 unit tests of the desktop app and those of the four packages, types, lint and formatting pass; axe finds nothing in the dialog.
 - No screen reader was tried, and not the real app.
 
+## Build and measurement (AXONOTE lane, same day)
+
+- The Rust compiled as written. Clippy asked for one annotation in the tests. The protocol types and two error codes were generated.
+- On Windows: 703 tests of `sonarithm-data`, `-app`, `-i18n` and the desktop host, their doctests, clippy, types, lint and 278 frontend tests pass with the generated types.
+- A search over 1M rows × 5 columns takes about 0.27 s, and 0.28 s in a sorted table ([benchmarks log](../../research-paper/benchmarks-log.md)). The app core is free meanwhile.
+
 ## Next steps
 
-- [x] `cargo xtask codegen` (another session).
-- [ ] The build and the Rust tests (another session).
-- [ ] `cargo bench -p sonarithm-data --bench find_cell` before it merges; no time is known yet.
+- [x] `cargo xtask codegen`, the build and the Rust tests: see above.
+- [x] `cargo bench -p sonarithm-data --bench find_cell`: see above.
 - [ ] Hear it with a screen reader: whether the old cell is read before the found one, and whether F3 reaches the app.
 - [ ] Searching the points.
