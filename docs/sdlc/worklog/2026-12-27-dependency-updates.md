@@ -1,0 +1,49 @@
+# 2026-12-27: Dependency updates of December in one branch
+
+> **Date(s):** 2026-12-26 and 2026-12-27. **Phase:** maintenance. **Author:** maintenance session, written by an AI agent, not yet reviewed.
+> **Related:** [supply chain and licensing](../../engineering/supply-chain-and-licensing.md) · [F-226](../../research-paper/findings-log.md) · [OD-36](../../planning/open-decisions.md) · [#487](https://github.com/DuhItzAniket/SONARITHM/issues/487)
+
+## Context and phase
+
+- Twelve Dependabot pull requests and nine open alerts had collected while the feature work went first. One branch, `deps-2026-12`, combines them on top of [#547](https://github.com/DuhItzAniket/SONARITHM/pull/547).
+
+## What was done
+
+| Dependabot | Update | In the branch |
+|---|---|---|
+| #532 | cross-spawn 7.1.2 | Yes. Closes alerts 9, 10 and 15 |
+| #536 | vite 8.3.7 in the tauri-webview spike | Yes. Closes alerts 11 and 12 |
+| #539 | ws 8.23.4 | Yes. Closes alert 8 |
+| #527 | cookie 0.18.3 in the tauri-webview spike | Yes. Closes alert 6 |
+| #538 | postcss-selector-parser 7.2.1 | Yes. Closes alert 14 |
+| none | minimatch 11.0.10 and semver 7.8.6 and 6.3.2 | Added. minimatch closes alert 7 |
+| #540 | nine GitHub Actions | Yes |
+| #529 | Vitest 5.1.2 | Yes |
+| #541 | 21 npm packages | 18 of them. The three Tauri packages stay at 2.12 and 2.8 |
+| #544 | seven Rust crates | Yes |
+| #525 | jiff 1.0 | Yes, at 1.0.3. No source change |
+| #523 | Stylelint 18.2 | Yes, with argparse's PSF-2.0 (OD-36) |
+| #526 | wasapi 0.27 | No |
+
+- The workaround for the Firefox crash is gone, in a commit of its own (F-226).
+- Checked on the Windows development PC, without a Rust build: `cargo deny check`, the npm licence check, every lockfile, lint, types, 367 unit tests, all 376 Chromium browser tests, the 76 story tests in each of the four themes, and the seeded axe violation. All pass. `pnpm audit` finds nothing.
+
+## Decisions
+
+| Decision | Why | Record |
+|---|---|---|
+| The Tauri npm packages wait | their minor version must match the Rust crates, and tauri 2.13 needs Rust 1.92 while the desktop crate declares 1.90 | the npm commit |
+| wasapi 0.27 waits | the backend is being changed for RAW mode, and its tests need a real device | #526 |
+
+## Problems and how they were solved
+
+| Problem | Cause | Resolution |
+|---|---|---|
+| ESLint failed on `mock-live.ts` after the move | typescript-eslint 8.76 finds more null checks that an optional chain replaces | written as an optional chain; the behaviour is the same |
+
+## Next steps
+
+- [ ] Compile and test the Rust side, with the core crates on Rust 1.89. The new jiff test is in `crates/sonarithm-data/src/view.rs`.
+- [ ] Firefox and WebKit, the stories and the screenshots in CI's image, which moves to Playwright 1.66.1. Close #487 when the Firefox shards pass.
+- [ ] After the merge, check that the nine alerts are closed.
+- [ ] Tauri 2.13, once the desktop crate may need Rust 1.92.
