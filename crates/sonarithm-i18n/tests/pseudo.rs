@@ -114,6 +114,8 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("max", "24")
         .text("grid", "25")
         .text("counts", "26")
+        .text("summary", "37")
+        .text("why", "not-searched")
         .text("step", "27")
         // The audification calculator's spoken summary (C03-T08b).
         .number("k", 2200.0)

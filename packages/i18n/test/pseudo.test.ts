@@ -101,6 +101,8 @@ function sampleArgs(style: string): MessageArgs {
     max: "24",
     grid: "25",
     counts: "26",
+    summary: "37",
+    why: "not-searched",
     step: "27",
     // The query menu's statistics (C05-T06).
     statistic: "mean",

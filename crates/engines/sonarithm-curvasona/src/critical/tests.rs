@@ -16,7 +16,18 @@ fn features_of(text: &str, domain: [f64; 2], samples: u32) -> Vec<Feature> {
         .points()
         .collect();
     let found = scan(&f, &xs, None, &ScanBudget::DEFAULT);
-    features(&Calculus::new(f), &xs, &found, 1000)
+    search(&Calculus::new(f), &xs, &found, &SearchBudget::DEFAULT)
+}
+
+fn search(calculus: &Calculus, xs: &[f64], scan: &Scan, budget: &SearchBudget) -> Vec<Feature> {
+    let ys: Vec<f64> = xs.iter().map(|&x| calculus.f().eval(x)).collect();
+    let ds: Vec<f64> = xs.iter().map(|&x| calculus.d1(x)).collect();
+    let samples = Samples {
+        xs,
+        ys: &ys,
+        ds: &ds,
+    };
+    features(calculus, samples, scan, budget)
 }
 
 fn near(a: f64, b: f64) -> bool {
@@ -145,5 +156,75 @@ fn every_label_is_a_short_text_equivalent() {
     ] {
         let label = kind.label();
         assert!(!label.is_empty() && label.len() <= 40, "{label}");
+    }
+}
+
+/// F-316 review: a search that ends at a point does not claim that point, whose extremum it
+/// cannot see without the next one; and every shorter list is the start of the whole one.
+#[test]
+fn f_316_a_shorter_search_lists_the_start_of_the_whole() {
+    for (text, samples) in [
+        ("x^2", 1001_u32),
+        ("x*sin(3*x)", 501),
+        ("abs(x) - 1/(x + 4)", 401),
+    ] {
+        let f = Expr::parse(text, &BTreeMap::new(), &Limits::DEFAULT).unwrap();
+        let xs: Vec<f64> = Grid::new([-10.0, 10.0], Some(samples), None, &Budgets::DEFAULT)
+            .unwrap()
+            .points()
+            .collect();
+        let found = scan(&f, &xs, None, &ScanBudget::DEFAULT);
+        let calculus = Calculus::new(f);
+        let whole = search(&calculus, &xs, &found, &SearchBudget::DEFAULT);
+        let all = calculus.d2_work() * u64::from(samples) * 3 / 2;
+        for part in 0..=100 {
+            let budget = SearchBudget {
+                max_work: all * part / 100,
+                ..SearchBudget::DEFAULT
+            };
+            let cut = search(&calculus, &xs, &found, &budget);
+            let Some(rest) = cut.last().filter(|f| f.kind.label().starts_with("not ")) else {
+                assert_eq!(cut, whole);
+                continue;
+            };
+            let start: Vec<&Feature> = whole.iter().filter(|f| f.x < rest.x).collect();
+            assert_eq!(cut.len() - 1, start.len(), "{text} up to {}", rest.x);
+            // The noise floor depends on the points looked at, so the last digits may differ.
+            for (a, b) in cut.iter().zip(start) {
+                assert!(a.kind == b.kind && near(a.x, b.x), "{text}: {a:?}, {b:?}");
+            }
+        }
+    }
+}
+
+/// F-316 review: a full list ends between two places, never between two features of one.
+#[test]
+fn f_316_a_full_list_has_all_of_its_last_place() {
+    let f = Expr::parse("sin(100*x)", &BTreeMap::new(), &Limits::DEFAULT).unwrap();
+    let xs: Vec<f64> = Grid::new([-10.0, 10.0], Some(1000), None, &Budgets::DEFAULT)
+        .unwrap()
+        .points()
+        .collect();
+    let found = scan(&f, &xs, None, &ScanBudget::DEFAULT);
+    let calculus = Calculus::new(f);
+    let list = |most| {
+        let budget = SearchBudget {
+            max_features: most,
+            ..SearchBudget::DEFAULT
+        };
+        search(&calculus, &xs, &found, &budget)
+    };
+    let whole = list(100_000);
+    for most in 995..=1003 {
+        let cut = list(most);
+        let rest = cut.last().unwrap();
+        assert_eq!(rest.kind.label(), "not listed");
+        let start: Vec<Feature> = whole
+            .iter()
+            .filter(|f| f.x <= rest.x + 2e-8)
+            .copied()
+            .collect();
+        assert_eq!(cut[..cut.len() - 1], start, "at most {most}");
+        assert!(cut.len() - 1 <= most && cut.len() + 2 > most);
     }
 }

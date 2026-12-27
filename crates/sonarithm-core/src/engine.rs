@@ -190,7 +190,29 @@ pub struct Annotation {
     pub params: BTreeMap<String, AnnotationParam>,
 }
 
+/// The label of an annotation at the place where an analyzer's list ends, because it is full:
+/// there is more after it. Its value is that place on the x axis, and its range the row there.
+/// It is no finding: what counts findings leaves it out and says up to where they are listed
+/// (F-316).
+pub const NOT_LISTED: &str = "not listed";
+
+/// The label of an annotation at the place where an analyzer stopped to search, because it had
+/// used up its work; otherwise as [`NOT_LISTED`].
+pub const NOT_SEARCHED: &str = "not searched";
+
+/// Whether `label` is [`NOT_LISTED`] or [`NOT_SEARCHED`].
+#[must_use]
+pub fn is_rest_label(label: &str) -> bool {
+    label == NOT_LISTED || label == NOT_SEARCHED
+}
+
 impl Annotation {
+    /// Whether it is the note that the rest was not listed or not searched, and no finding.
+    #[must_use]
+    pub fn is_rest(&self) -> bool {
+        is_rest_label(&self.label)
+    }
+
     /// A certain annotation with no value, no rules and no parameters.
     #[must_use]
     pub fn new(source: AnalyzerId, label: impl Into<String>, range: RowRange) -> Self {

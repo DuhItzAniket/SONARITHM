@@ -19,6 +19,7 @@
 
 use std::collections::BTreeSet;
 
+use sonarithm_core::engine::is_rest_label;
 use sonarithm_core::ids::{AnalyzerId, RowRange, RowRef, TrackId};
 use sonarithm_core::nav::{
     AxisName, NavKind, NavNode, NavNodeId, NavTree, PointNode, Polarity, XType, XValue,
@@ -1354,22 +1355,22 @@ impl<'l> Composer<'l> {
                 };
             }
             NavKind::Insights => {
-                let insights: usize = tree
+                let insights: Vec<NavNodeId> = tree
                     .children(id)
                     .iter()
-                    .map(|&group| tree.children(group).len())
-                    .sum();
-                pieces.name = Some(self.message(
-                    "announce-insight-count",
-                    &Args::new().number("count", count(insights as u64)),
-                )?);
+                    .flat_map(|&group| tree.children(group))
+                    .copied()
+                    .collect();
+                // The place where one group ends says nothing about the others.
+                pieces.name = Some(if tree.children(id).len() > 1 {
+                    self.insight_total(tree, &insights)?
+                } else {
+                    self.insight_count(tree, &insights, verbose)?
+                });
             }
             NavKind::InsightGroup(_) => {
                 pieces.name = node.label.as_deref().map(|l| self.text(l)).transpose()?;
-                pieces.value = Some(self.message(
-                    "announce-insight-count",
-                    &Args::new().number("count", count(tree.children(id).len() as u64)),
-                )?);
+                pieces.value = Some(self.insight_count(tree, tree.children(id), verbose)?);
             }
             NavKind::Insight(insight) => {
                 let word = self.message("announce-insight", &Args::new())?;
@@ -1389,8 +1390,10 @@ impl<'l> Composer<'l> {
                 if let Some(target) = insight.target
                     && let Some(NavKind::Point(point)) = tree.node(target).map(|n| &n.kind)
                 {
-                    // A period is a count of points, not a value in the series' unit.
-                    pieces.value = Some(match insight.value {
+                    // A period is a count of points, not a value in the series' unit. The rest
+                    // that is not listed has a place and no value.
+                    let rest = is_rest(node.label.as_deref());
+                    pieces.value = (!rest).then_some(match insight.value {
                         Some(lag) if insight.analyzer.as_str() == "periodicity" => self.message(
                             "announce-insight-period",
                             &Args::new().number("count", lag),
@@ -1402,13 +1405,19 @@ impl<'l> Composer<'l> {
                     // one row as the point itself does, several (a trend segment) as a
                     // segment does, over every point it covers.
                     let covered = insight_points(tree, target, insight.rows);
-                    pieces.provenance = if covered.len() > 1 {
+                    pieces.provenance = if rest {
+                        None
+                    } else if covered.len() > 1 {
                         self.estimates_among(tree, &covered, verbose, false)?
                     } else {
                         self.provenance(point.provenance, verbose)?
                     };
                 }
-                pieces.position = Some(position_part);
+                let rest = is_rest(node.label.as_deref());
+                if rest && let Some(place) = insight.value.map(XValue::Number) {
+                    pieces.x = self.x_label(tree, Some(&place), verbose)?;
+                }
+                pieces.position = (!rest).then_some(position_part);
                 pieces.hint = hint("announce-hint-insight", &keys.activate)?;
             }
             NavKind::Filters => {
@@ -1421,6 +1430,54 @@ impl<'l> Composer<'l> {
             _ => {}
         }
         Ok(pieces)
+    }
+
+    /// How many insights there are, and up to where they are listed when the list ends before
+    /// the data does (F-316).
+    fn insight_count(
+        &self,
+        tree: &NavTree,
+        insights: &[NavNodeId],
+        verbose: bool,
+    ) -> Result<String, I18nError> {
+        let mut found = 0_u64;
+        let mut rest = None;
+        for node in insights.iter().filter_map(|&id| tree.node(id)) {
+            match &node.kind {
+                NavKind::Insight(insight) if is_rest(node.label.as_deref()) => {
+                    rest = Some(insight.value);
+                }
+                _ => found += 1,
+            }
+        }
+        // The place itself, and not a point near it, which a filter can take away.
+        let to = match rest.flatten().map(XValue::Number) {
+            Some(place) => self.x_label(tree, Some(&place), verbose)?,
+            None => None,
+        };
+        let args = Args::new().number("count", count(found));
+        match to {
+            Some(to) => self.message("announce-insight-count-cut", &args.text("to", to)),
+            None if rest.is_some() => self.message("announce-insight-count-part", &args),
+            None => self.message("announce-insight-count", &args),
+        }
+    }
+
+    /// How many insights there are in several groups, and whether that is all of them.
+    fn insight_total(&self, tree: &NavTree, insights: &[NavNodeId]) -> Result<String, I18nError> {
+        let rests = insights
+            .iter()
+            .filter(|&&id| is_rest_node(tree, id))
+            .count();
+        let args = Args::new().number("count", count((insights.len() - rests) as u64));
+        self.message(
+            if rests == 0 {
+                "announce-insight-count"
+            } else {
+                "announce-insight-count-part"
+            },
+            &args,
+        )
     }
 
     /// "included" or "excluded" for a series.
@@ -1840,6 +1897,18 @@ impl<'l> Composer<'l> {
     }
 }
 
+/// Whether an insight's label says that the rest of the data was not listed or not searched.
+fn is_rest(label: Option<&str>) -> bool {
+    label.is_some_and(is_rest_label)
+}
+
+/// Whether `id` is the insight that stands for the rest of the data.
+fn is_rest_node(tree: &NavTree, id: NavNodeId) -> bool {
+    tree.node(id).is_some_and(|node| {
+        matches!(node.kind, NavKind::Insight(_)) && is_rest(node.label.as_deref())
+    })
+}
+
 /// Whether a level change names the new level. The names of axes, insights and the filter
 /// group already say it, and at verbose so does the position ("Point 3 of 20").
 fn names_level(kind: &NavKind, verbose: bool) -> bool {
@@ -1928,7 +1997,11 @@ fn position(tree: &NavTree, id: NavNodeId) -> (u64, u64) {
         _ => tree
             .parent(id)
             .map(|p| tree.children(p).to_vec())
-            .unwrap_or_default(),
+            .unwrap_or_default()
+            .into_iter()
+            // The rest that is not listed is no insight, so it is not counted.
+            .filter(|&peer| !is_rest_node(tree, peer))
+            .collect(),
     };
     let index = peers.iter().position(|&p| p == id).unwrap_or(0);
     (index as u64 + 1, (peers.len() as u64).max(1))

@@ -268,6 +268,8 @@ pub fn events(
 ) -> Vec<MonitorEvent> {
     annotations
         .iter()
+        // Where a list of critical points ends, nothing happens.
+        .filter(|annotation| !annotation.is_rest())
         .filter_map(|annotation| {
             let configured = alarms
                 .iter()

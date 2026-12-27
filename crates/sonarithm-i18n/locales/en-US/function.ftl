@@ -19,6 +19,10 @@ function-kind-jump = jump
 function-kind-undefined = undefined
 function-kind-above-the-window = above the window
 function-kind-below-the-window = below the window
+# Not a kind of critical point: the rest of the domain, when the list is full or the search
+# stopped there because the function takes too much computing.
+function-kind-not-listed = not listed
+function-kind-not-searched = not searched
 
 ## How many of one kind, in a summary. $count is a number.
 function-count-zero =
@@ -94,6 +98,15 @@ function-asymptote-value = { $label }, y = { $y }
 ## with function-list-separator.
 function-summary = f(x) = { $expr } from x = { $min } to { $max }, { $grid }: { $counts }
 function-summary-none = f(x) = { $expr } from x = { $min } to { $max }, { $grid }: no critical points
+# $summary is function-summary or function-summary-none, and its counts end at x = $to.
+# Like the others, it has no full stop at its end: who shows it adds one.
+# $why is not-listed when the list is full, or not-searched when the function takes too much
+# computing.
+function-summary-cut =
+    { $summary }, only up to x = { $to }. { $why ->
+        [not-listed] The list is full; there are more after that
+       *[not-searched] The rest was not searched, because this function takes too much computing
+    }
 function-grid-samples =
     { $count ->
         [one] { $count } sample
@@ -116,3 +129,5 @@ insight-critical-points-jump = { function-kind-jump }
 insight-critical-points-undefined = { function-kind-undefined }
 insight-critical-points-above-the-window = { function-kind-above-the-window }
 insight-critical-points-below-the-window = { function-kind-below-the-window }
+insight-critical-points-not-listed = more from here on, not listed
+insight-critical-points-not-searched = not searched from here on

@@ -42,7 +42,7 @@ number  = digits [ "." digits ] [ ("e" | "E") [ "+" | "-" ] digits ] | "." digit
 | Refused names | `log`, with a hint to write `ln` or `log10`, because books disagree on its base. `sign` is not in the language (below) |
 | Pasted maths | `−` (U+2212), `×`, `·` and `÷` read as `-`, `*`, `*` and `/` |
 | Values | Real `f64` arithmetic. A value that is not finite (division by zero, a root or logarithm of a negative number, overflow) is undefined at that `x`; `(-8)^(1/3)` is undefined, `cbrt(-8)` is `-2` |
-| Limits | 1024 characters, nesting depth 32 (parentheses, signs, powers and calls), 512 nodes. Engineering limits, not research defaults (`SNR-ENG-402`) |
+| Limits | 1024 characters, nesting depth 32 (parentheses, signs, powers and calls), 512 nodes. Engineering limits, not research defaults (`SNR-ENG-402`). They bound the text, not the time: one evaluation can cost 2 000 times another, so sampling and the search for critical points have budgets of their own, counted in nodes (amended 2026-12-27, F-316; [07 CURVASONA](../architecture/07-engines.md), `INFER`; `SNR-ENG-404`, `407`, `408`) |
 | Errors | Every refusal has an `SNR-ENG-40x` code and names the position in words, as "at character 4" or "at characters 4 to 8", never only a visual span (`SNR-ENG-400` syntax, `401` names, `402` limits, `403` variables) |
 
 **Why `sign` is out.** sign is discontinuous at 0, and its value there is a convention (0 in most school books, 1 in exmex's `signum`, undefined in some texts). Rather than pick one silently, v0.1 leaves it out; `x/abs(x)` gives sign with an undefined point at 0, which CURVASONA reports as an undefined region. A later RFC can add `sign` with sign(0) = 0, evaluated by SONARITHM rather than exmex.

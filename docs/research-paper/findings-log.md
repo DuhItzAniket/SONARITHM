@@ -1046,9 +1046,38 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-318 · One spike makes `changepoints` report false changes, and a bounded loss stops that without losing real ones
+
+- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new; a change is proposed, none is built
+- **Statement:** with one spike of 12 noise standard deviations in a series of 100 values without any change, today's detector reports a change in 95 % of 1,000 series (noise alone: 9 %). The bounded loss of Fearnhead and Rigaill, prototyped with segments of at least 5 values, reports one in 6 % (noise alone: 8 %).
+- **Size of the spike:** at 100 values, spikes of 4, 6, 8 and 20 standard deviations give 12, 27, 53 and 100 % today, and 6 to 7 % with the bounded loss.
+- **A real step of 6 with a spike of 12 within 4 values of it:** today one change at the right place in 0.4 to 94 % of the series, below 5 % in 14 of 18 positions; with the bounded loss in 94.8 to 96.2 % at every position.
+- **Real shifts without a spike:** a shift of 4 or more standard deviations over at least 5 values is found nearly as often as today (91 to 96 %, today 94 to 96 %). A shift of 3 over 5 values falls from 91 to 77 %. Shifts of only 3 values, which today finds as two changes with wider segments (90 % at 6 standard deviations), are taken as outliers.
+- **GEN-012 with 3 spikes:** precision 39 % today and 99 % with the bounded loss; recall 100 % for both.
+- **Two simpler repairs fail:** replacing values far from their segment's median finds a step with a spike 3 values before it in 4 to 84 % of the series, and replacing values far from both neighbours' medians one with a spike 2 values before it in 35 to 88 %.
+- **Time:** today a level series of 100,000 values takes 93 s, because PELT prunes nothing without changes; the prototype takes 0.2 s. 10,000 values: 0.8 to 1.0 s and 0.01 s.
+- **Also seen:** in 15 of 500 series with five spikes, PELT with its pruning finds another result than without. The pruning rule does not hold with a shortest segment of 5, so "exactly" in the module's text is not right.
+- **Evidence:** Fearnhead & Rigaill (2019), *JASA* 114(525):169–183, [doi:10.1080/01621459.2017.1385466](https://doi.org/10.1080/01621459.2017.1385466), read in the [arXiv version](https://arxiv.org/abs/1609.07363): threshold 3 standard deviations. Measured on HW-01 in a release build with Gaussian noise, 500 or 1,000 seeds a row (120 at 1,000 values). The prototype is not in the repository and copies no code of the authors.
+- **Evidence level / confidence:** EV-C / Strong for the comparison on made series; nothing was measured on real data
+- **Affects:** `detect/changepoints.rs`, ADR-0031, F-264
+- **Papers:** none
+
+### F-317 · Counting nodes instead of evaluations keeps the slowest function near 2 seconds and costs ordinary ones nothing
+
+- **Date:** 2026-12-27 · **Phase:** C03 (affects C03-T02, C03-T03) · **Type:** benchmark · **Status:** new
+- **Statement:** with work counted in nodes, the slowest of 29 constructed expressions took 1.7 to 1.9 s to sample and search at 100,000 samples, on seven domains (before: 24.9 s at 10,000 samples). A comparison set of 6,232 cases, up to 100,000 samples, gives the same rows, values and critical points as before to the last bit, except for the 7 whose list was already cut at 1,000: they now say so, and the table of `sin(100*x)` has one row less, because its list now ends before a place that it could not list completely.
+- **Cost model:** an evaluation takes about 45 ns and 4 ns for each node; a power 10 to 45 ns, a sine 3 to 10 ns, but 50 to 100 ns when its argument is very large; a product with a subnormal number about 50 ns more. How often the slow cases occur must be counted at places that are not special, and at the samples too: `x - floor(x)` is 0 at the quarters of [0, 4] and at every whole number, and expressions 4 times as expensive as counted passed.
+- **What it costs:** an expression that is long and sampled very densely can now be refused, with the number of samples that are possible, such as 100 terms of `x^x` at 100,000 samples (70,972).
+- **Found by review:** three versions, whose tests all passed, broke their own rules, among others in these ways: short functions lost their last extremum at 100,000 samples, because their second derivative has more than 1,300 nodes; undefined samples were joined to a span over places where the function is defined; a compile could list less than the function had shown, because it searched the table's rows and not the grid; and a cheaper, numerical second derivative gave inflections at wrong places near x = 100,000 (worked out by the reviewer from the code, not run).
+- **Evidence:** release builds on HW-01, one run each while other programs ran, so the times vary (one case 0.9 to 1.8 s). The counts do not: the same function stops at the same x on every run. Tests: those named `f_316_…`.
+- **Limits:** the budgets are a choice (`INFER`). A function so long that its first derivative is too costly for its samples (about 2,900 nodes at 100,000 samples, such as a product of 20 sines) gets numerical derivatives, whose extrema and inflections are approximate far from 0; before, they came from the expression. A slower computer waits longer, the wait still holds the app's lock, and opening a project with such a function can search it up to three times.
+- **Evidence level / confidence:** EV-C / Strong for the unchanged results, Moderate for the times
+- **Affects:** 07 CURVASONA, ADR-0028, ADR-0013
+- **Papers:** none
+
 ### F-316 · The search for a function's features can take minutes, stop short without saying so, and call a defined function undefined
 
-- **Date:** 2026-12-27 · **Phase:** C03 (affects C03-T02, C03-T03) · **Type:** engineering (limits) · **Status:** new; no fix yet
+- **Date:** 2026-12-27 · **Phase:** C03 (affects C03-T02, C03-T03) · **Type:** engineering (limits) · **Status:** resolved on 2026-12-27 on `function-search-limits`: sampling, scan and search have a budget of counted work each, and a list that is cut says up to where; numbers in F-317
 - **Statement:** the limit of 1,000,000 evaluations covers the sampling and the scan for poles, but not the search for zeros, extrema and inflections. (1) A constructed expression of about 460 characters took 2.7 s at the default 1,000 samples, 7.7 s at 3,000 and 24.9 s at 10,000; the time grows with the samples, so 100,000, the most the dialog allows, would take about 4 minutes (not run). `function_open` holds the app's only lock and cannot be cancelled, so Stop all audio waits; a project file can hold such a function. (2) The list of features is cut to its 1,000 leftmost without notice: for `sin(100*x)` on [−10, 10] at the default samples it ends at x = 0.47. (3) When the scan runs out of evaluations, its missing values count as undefined: the sum of 1/(x+11) to 1/(x+19), defined on all of [−10, 10], is reported undefined everywhere at 100,000 samples, with a note that only says that some features may be missing.
 - **Evidence:** `sample_function` in a release build on HW-01, one run each. Ordinary functions are not slow: `x^2` and `sin(x)/x` took 0.05 and 0.08 s at 100,000 samples. That (1) blocks the app was read in the code, not tried in it.
 - **Evidence level / confidence:** EV-C / Strong for (2) and (3), Moderate for (1)
