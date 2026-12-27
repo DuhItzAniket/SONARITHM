@@ -22,6 +22,6 @@
 
 ## Next steps
 
-- [ ] Build the branch and run the Rust tests: not done here.
+- [x] Built and tested in the joined batch (857e53ae, Windows): 2,064 workspace tests passed, the new one with them.
 - [ ] Repeat the check in the real app on the next build.
 - [ ] An output that is gone when it is chosen: Preferences says nothing about the refusal (F-304, open part).
