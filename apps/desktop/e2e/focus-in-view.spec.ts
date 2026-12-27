@@ -204,10 +204,19 @@ const picture = (shown: Locator) =>
   });
 
 /**
- * Expects a control to be in view. If it is not, the failure says where everything is, and
- * whether the control comes back later: too late is another fault than never (F-353).
+ * Expects a control to be in view, now or within a second. The app puts it back in the first
+ * frame that is drawn after a change, and no frame is drawn without it, which has a test of its
+ * own. On a new machine in CI that frame can take WebKit longer than {@link settled} waits, and
+ * nothing else is drawn meanwhile (F-353).
+ *
+ * If it is not back by then, the failure says where everything is, and whether the control comes
+ * back later: too late is another fault than never.
  */
 async function expectInView(shown: Locator, when: string): Promise<void> {
+  const until = Date.now() + 1000;
+  while (!(await whole(shown)) && Date.now() < until) {
+    await shown.page().waitForTimeout(50);
+  }
   if (await whole(shown)) return;
   const now = await picture(shown);
   await shown.page().waitForTimeout(1500);
