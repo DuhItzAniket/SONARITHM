@@ -96,6 +96,7 @@ export const REPLY_KINDS = {
   choices_reset: "effective",
   braille_route: "cursor",
   nav_query: "announce",
+  table_find: "table_match",
 } as const;
 
 /** The channel that carries each event. */
@@ -619,7 +620,32 @@ cell: number, } } | { "command": "nav_query", "args": {
 /**
  * The question.
  */
-query: NavQuery, } } | { "command": "view_get", "args": { 
+query: NavQuery, } } | { "command": "table_find", "args": { 
+/**
+ * The dataset's ID.
+ */
+dataset: string, 
+/**
+ * What to find.
+ */
+query: TableQuery, 
+/**
+ * The one field to search; by default all.
+ */
+field: string | null, 
+/**
+ * The order shown, as in [`Request::TablePage`].
+ */
+sort: TableSort | null, 
+/**
+ * The cell to search from, which comes last itself; by default the search starts at
+ * the first cell, or with `backward` at the last.
+ */
+from: TableCell | null, 
+/**
+ * Whether to find the previous match.
+ */
+backward: boolean, } } | { "command": "view_get", "args": { 
 /**
  * The dataset's ID.
  */
@@ -893,7 +919,15 @@ profile: Profile, } | { "reply": "effective",
 /**
  * Each setting with its value and layer.
  */
-settings: Array<EffectiveSetting>, } | { "reply": "corrections" } & CorrectionsState | { "reply": "corrections_import" } & ImportPreview;
+settings: Array<EffectiveSetting>, } | { "reply": "corrections" } & CorrectionsState | { "reply": "corrections_import" } & ImportPreview | { "reply": "table_match", 
+/**
+ * The cell to go to; `None` when none matches.
+ */
+found: FoundCell | null, 
+/**
+ * How many cells match.
+ */
+matches: number, };
 
 /**
  * A command that could not run (ADR-0017 §3, 12 §1). Spec and data problems are not
@@ -2437,6 +2471,65 @@ field: string,
  * Largest first.
  */
 descending: boolean, };
+
+/**
+ * What [`Request::TableFind`] looks for. A cell matches if any part does; the app core never
+ * sees localized words or number formats, which the UI turns into the last three.
+ */
+export type TableQuery = { 
+/**
+ * Text and dates match when they contain this, ignoring case. At most 256 characters
+ * (`SNR-APP-105`); blank text finds nothing.
+ */
+text: string, 
+/**
+ * The number the text is in the user's locale, as plain decimal text: digits, with a
+ * minus sign or a fraction if it has them (`-1234.5`). Text, because a JavaScript number
+ * cannot hold every 64-bit integer.
+ */
+number: string | null, 
+/**
+ * Set when the text is the word shown for true or for false.
+ */
+truth: boolean | null, 
+/**
+ * Whether the text is the word shown for a missing value.
+ */
+missing: boolean, };
+
+/**
+ * A cell of the data table, as shown.
+ */
+export type TableCell = { 
+/**
+ * The row's index in the dataset, `__snr_row`, as in [`Request::CursorSet`].
+ */
+row: number, 
+/**
+ * 0 is the row number, 1 to n the fields, n + 1 the provenance.
+ */
+column: number, };
+
+/**
+ * The cell [`Request::TableFind`] found.
+ */
+export type FoundCell = { 
+/**
+ * The row's place in the order shown, from 0: the `offset` of a page that starts there.
+ */
+position: number, 
+/**
+ * The field.
+ */
+field: string, 
+/**
+ * The match's number in the order shown, from 1.
+ */
+index: number, 
+/**
+ * Whether the search went on from the other end of the table.
+ */
+wrapped: boolean, };
 
 /**
  * Every user setting (12 §3). Unknown fields are refused, so a typo is an error and not a

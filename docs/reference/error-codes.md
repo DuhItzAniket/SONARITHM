@@ -67,6 +67,8 @@ Owner: `sonarithm-app`.
 | `SNR-APP-102` | error | Not available while listening live | Stop listening to the live stream first. | — |
 | `SNR-APP-103` | warning | Many values are outside the range that is heard | Set up live listening again to take a range from the data that has come, or change the scale's domain in the spec. | — |
 | `SNR-APP-104` | warning | Some values of the live stream were not played | The sound was further behind than the spec's window is long. Close other programs, or write a longer `data.source.window`. | — |
+| `SNR-APP-105` | error | The text to find is too long | Search for at most 256 characters: a part of the text in the cell is enough. | — |
+| `SNR-APP-106` | info | A newer search has taken the place of this one | One search runs at a time. Use the answer of the newest one. | — |
 
 ## SNR-COMP
 
