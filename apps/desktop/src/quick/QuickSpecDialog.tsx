@@ -9,12 +9,13 @@ import type { Announcer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
 import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
 import { modeOf } from "../spec/mode.tsx";
+import { OVER_BUDGET } from "../spec/speech.ts";
 import type { FieldChoice } from "./FieldPickers.tsx";
 import { FieldPickers } from "./FieldPickers.tsx";
 import type { Choices } from "./model.ts";
 import { alongFor, choicesOf } from "./model.ts";
 import styles from "./quick.module.css";
-import { readyText, refusalText } from "./speech.ts";
+import { readyText, refusalText, tooLongText } from "./speech.ts";
 
 /**
  * "Choose what to hear" (11 §1): the value to hear and the field to play it along, from the
@@ -171,11 +172,15 @@ function QuickForm({
     });
     if (outcome.kind === "failed") {
       const ended = await endedListening();
+      const advice =
+        outcome.code === OVER_BUDGET
+          ? ` ${await tooLongText(t, client, dataset.id)}`
+          : "";
       busy.current = false;
       // The choice stays open to change, with the focus where it is; the alert says why.
       setFailure(
         t.format(ended ? "ui-quick-failed-ended" : "ui-quick-failed", {
-          cause: outcome.cause,
+          cause: `${outcome.cause}${advice}`,
           restored: outcome.restored ? "yes" : "no",
         }),
       );

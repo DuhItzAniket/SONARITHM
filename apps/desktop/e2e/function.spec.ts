@@ -612,14 +612,13 @@ test("c03_t08c_k_applies_to_the_audification_track_as_one_edit", async ({
 }) => {
   await openCubic(page);
   await page.getByRole("button", { name: "Audification calculator" }).click();
-  const apply = page.getByRole("button", { name: /^Apply k to/ });
-  // No spec yet: the reason is visible text, and nothing can be applied.
-  await expect(apply).toBeDisabled();
+  // No spec yet: there is nothing to apply k to, but an audification can be made.
   await expect(
-    page.getByText(
-      "To apply k, the spec needs an audification track that reads this dataset.",
-    ),
+    page.getByRole("button", { name: "Make an audification" }),
   ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Apply k to/ })).toHaveCount(
+    0,
+  );
   // A session whose spec audifies this function (f1, the first function opened).
   await page.addInitScript(() => {
     Reflect.set(
@@ -628,9 +627,7 @@ test("c03_t08c_k_applies_to_the_audification_track_as_one_edit", async ({
       JSON.stringify({
         specVersion: "0.4",
         data: { source: { kind: "dataset", id: "f1" } },
-        tracks: [
-          { id: "a", mark: "audify", channels: { pitch: { field: "y" } } },
-        ],
+        tracks: [{ id: "a", mark: "audify" }],
       }),
     );
   });

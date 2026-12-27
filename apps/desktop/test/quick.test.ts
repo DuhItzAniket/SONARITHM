@@ -209,6 +209,7 @@ test("a quick spec that makes no sound is undone, and says why", async () => {
   assert.deepEqual(await store.quick(choice), {
     kind: "failed",
     cause: "The log scale has a value that is not above zero.",
+    code: "SNR-SPEC-032",
     restored: true,
   });
   assert.equal(store.snapshot().text, before);

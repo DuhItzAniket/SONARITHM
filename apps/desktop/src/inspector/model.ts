@@ -332,6 +332,50 @@ export function setPatch(session: Json, path: string, value: Json): PatchOp[] {
   return [{ op: "add", path, value }];
 }
 
+/** The only channel that the `audify` mark takes (`SNR-SPEC-022` for another; 04 §5.3). */
+const AUDIFY_CHANNELS: readonly string[] = ["loudness"];
+
+/** What {@link markPatch} removes from a track, for the words that say so. */
+export interface MarkRemovals {
+  /** The channels' keys, such as `pitch`. */
+  readonly channels: readonly string[];
+  /** Whether the settings of an audification, its speed-up, were removed. */
+  readonly audify: boolean;
+}
+
+/**
+ * The patch that sets the mark of track `index`, with what the spec would then be refused for
+ * (F-324): an audification takes no channel but loudness, and no other mark takes the
+ * settings of one. One edit, so one Undo brings all of it back.
+ */
+export function markPatch(
+  session: Json,
+  index: number,
+  mark: string,
+): { readonly patch: PatchOp[]; readonly removed: MarkRemovals } {
+  const track = pointer("tracks", index);
+  const written = at(session, `${track}/channels`);
+  const names = isObject(written) ? Object.keys(written) : [];
+  const channels =
+    mark === "audify"
+      ? names.filter((name) => !AUDIFY_CHANNELS.includes(name))
+      : [];
+  const audify =
+    mark !== "audify" && at(session, `${track}/audify`) !== undefined;
+  return {
+    patch: [
+      ...setPatch(session, `${track}/mark`, mark),
+      ...(channels.length > 0 && channels.length === names.length
+        ? resetPatch(session, `${track}/channels`)
+        : channels.flatMap((name) =>
+            resetPatch(session, `${track}${pointer("channels", name)}`),
+          )),
+      ...(audify ? resetPatch(session, `${track}/audify`) : []),
+    ],
+    removed: { channels, audify },
+  };
+}
+
 /** The patch that removes the value at `path`, so its default applies again; empty if absent. */
 export function resetPatch(session: Json, path: string): PatchOp[] {
   return at(session, path) === undefined ? [] : [{ op: "remove", path }];

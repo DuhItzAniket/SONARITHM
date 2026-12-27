@@ -357,8 +357,13 @@ const ROOMS = [
  * the app core refuses a file it cannot read, naming the file alone. `names.csv` has no
  * field with numbers, `sales.csv` has one, beside a field of text, and `rooms.csv` has the
  * column names of real files: a unit, a space, a digit first, another script and none.
- * `days.csv` has a date and a temperature for each of 12 days.
+ * `days.csv` has a date and a temperature for each of 12 days. `hours.csv` has a time and a
+ * level for each hour of ten years: too many for notes, and right for an audification (F-324).
  */
+const ROWS: Readonly<Record<string, number>> = {
+  "days.csv": 12,
+  "hours.csv": 87_672,
+};
 function openFile(path: string) {
   const name = path.split(/[\\/]/).pop() ?? path;
   if (name.includes("missing")) {
@@ -394,11 +399,19 @@ function openFile(path: string) {
   const summary: DatasetSummary = {
     id,
     name,
-    rows: chart ? 36 : name === "days.csv" ? 12 : 3,
+    rows: chart ? 36 : (ROWS[name] ?? 3),
     fields: {
       "days.csv": [
         { ...field("day", null), dataType: "Date32", fieldType: "temporal" },
         field("temperature", "°C"),
+      ],
+      "hours.csv": [
+        {
+          ...field("when", null),
+          dataType: "Timestamp(ms)",
+          fieldType: "temporal",
+        },
+        field("level", null),
       ],
       "names.csv": [text],
       "sales.csv": [text, field("sales", "€")],
@@ -920,11 +933,12 @@ const spec = mockSpec({
   failed: () => {
     live.end();
   },
-  compiled: (text) => {
+  audified: (id, k) => audifyReadout(id, k).durationS,
+  compiled: (text, durationS) => {
     live.end();
     scored = mockPoints.map((p) => p.y);
     score = scoreOf(text);
-    loadTransport(COMPILED_S);
+    loadTransport(durationS);
   },
   dataset: (id) => {
     const summary = openDataset(id);
@@ -1279,9 +1293,10 @@ function openFunction(args: {
 /**
  * The SDR-31 calculator over a series of 1000 samples at 100 Hz (10 s of data): T/k seconds
  * in the band [k/T, k·fs/2], with 461 or 462 when part or all of it is outside hearing.
- * The default k is 400, whose band, 40 Hz to 20 kHz, is all audible.
+ * The default k is 400, whose band, 40 Hz to 20 kHz, is all audible. `hours.csv` has a sample
+ * an hour, and its default k puts the top of the band at 4 kHz, as the app core's does.
  */
-function audifyReadout(wanted: number | null) {
+function audifyReadout(id: string, wanted: number | null) {
   // Data whose rows are too far apart for a speed-up of the app's own (F-258).
   const slow: unknown = Reflect.get(window, "__SONARITHM_MOCK_SLOW_ROWS__");
   if (wanted === null && typeof slow === "string") {
@@ -1292,10 +1307,11 @@ function audifyReadout(wanted: number | null) {
       pointer: null,
     });
   }
-  const fsHz = 100;
-  const samples = 1000;
+  const hourly = openDataset(id)?.name === "hours.csv";
+  const fsHz = hourly ? 1 / 3600 : 100;
+  const samples = hourly ? 87_672 : 1000;
   const seconds = samples / fsHz;
-  const k = wanted ?? 400;
+  const k = wanted ?? (hourly ? 28_800_000 : 400);
   const band: [number, number] = [k / seconds, (k * fsHz) / 2];
   const low = Math.max(band[0], 20);
   const high = Math.min(band[1], 20_000);
@@ -1313,7 +1329,7 @@ function audifyReadout(wanted: number | null) {
     k,
     fsHz,
     samples,
-    series: "y",
+    series: hourly ? "level" : "y",
     durationS: seconds / k,
     bandHz: band,
     audibleHz,
@@ -1667,7 +1683,8 @@ const handlers: MockHandlers = {
     dataset: request.args.dataset,
     function: functions.get(request.args.dataset) ?? null,
   }),
-  audify_calculate: (request) => audifyReadout(request.args.k),
+  audify_calculate: (request) =>
+    audifyReadout(request.args.dataset, request.args.k),
   cursor_get: () => ({ reply: "cursor" as const, ...cursor }),
   dataset_list: () => ({
     reply: "datasets" as const,
