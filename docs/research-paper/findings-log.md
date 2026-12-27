@@ -2327,3 +2327,23 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (reproduced by the tests, then fixed)
 - **Affects:** C02-T06, B05-T09
 - **Papers:** none
+
+### F-330 · A value beyond the calendar or beyond 64 signed bits is shown as missing, and such a date stops the sound or the speech
+
+- **Date:** 2026-12-27 · **Phase:** Maintenance (affects A04, B03, B04) · **Type:** engineering (data, accessibility) · **Status:** open, planned after v0.4.0 (B04-T09)
+- **Statement:** The data layer has no text for a date or a timestamp outside the years -9999 to 9999, and no value in a page for an unsigned integer above 9,223,372,036,854,775,807. Both are there, and both are shown as missing. AUDAXIS has no words for a date after the year 9999 either. What happens then depends on where the value is used:
+
+| Where | What happens |
+|---|---|
+| Data table | The cell says "no value". The search does not find it, and finds it as a missing one |
+| Sound, such a date in the time field, spoken legend on (the default) | The spec does not compile: `SNR-COMP-020`, "the spoken legend cannot be composed: 10000-01-01 is not a valid date." Nothing of the data can be heard |
+| Chart explorer, the same with the legend off | The sound plays. On such a point nothing is announced, "where am I" says nothing, and the braille line is empty. `nav.rs` drops the error of the composer |
+| Sound and explorer, such an integer | Right: "9,223,372,036,854,780,000", rounded as every number of that size |
+
+- **Who meets it:** people with files whose columns have types, such as Parquet and Arrow. Dates written as text, as in CSV, are only read with a year of four digits. 9999-12-31, the usual "no end", is inside and is right (F-289).
+- **Why it matters:** "no value" for a value that is there is a wrong statement about the data. A point without any speech is worse for a blind user than an error, because nothing says that something is wrong.
+- **Proposal:** never "missing" and never silence for a value that is there. Beyond the calendar, show and say the number with its unit since 1970, or the year alone; for large integers, carry them to the page as text. An announcement that cannot be composed says so. The IPC has no unsigned 64-bit column (ADR-0017 §6), so the integers may need an addition there.
+- **Evidence:** a Parquet file with values on both sides of each limit, opened in the app core at ff7761f0 (Windows): `table_page`, `compile`, `cursor_set`, `nav_move` and `nav_where`. The search was read from the code. Not tried in the desktop window or with a screen reader. Dates before the year -9999 were not tried in sound or speech.
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 03 §7, 08 §4, ADR-0017, A11Y-08, A11Y-10, FR-046
+- **Papers:** none
