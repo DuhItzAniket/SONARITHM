@@ -252,6 +252,103 @@ test("a11y_05_a_change_of_size_keeps_the_caret_of_the_editor_in_view", async ({
   }
 });
 
+for (const { name, percent } of [
+  { name: "100 % text", percent: 100 },
+  { name: "200 % text", percent: 200 },
+]) {
+  test(`a11y_05_the_editor_shows_its_caret_when_it_gets_the_focus_back: ${name}`, async ({
+    page,
+  }) => {
+    await start(page, { width: 1280, height: 800 });
+    await setText(page, percent);
+    await openTab(page, "Spec");
+    const editor = page.getByRole("textbox", { name: "Spec (JSON)" });
+    await editor.focus();
+    await page.keyboard.insertText("\n".repeat(150));
+    await page.keyboard.insertText("the caret");
+    const line = editor.locator(".cm-line").filter({ hasText: "the caret" });
+    await expect.poll(() => whole(line)).toBe(true);
+    // To another region and back, then to the tabs and back.
+    await page.keyboard.press("F6");
+    // Narrow shows that region instead, so the editor is not only without the focus.
+    await expect(page.locator(".cm-content:focus")).toHaveCount(0);
+    await page.keyboard.press("Shift+F6");
+    await expect(editor).toBeFocused();
+    await settled(page);
+    expect.soft(await whole(line), "F6").toBe(true);
+    await page.getByRole("tab", { name: "Spec", exact: true }).focus();
+    await settled(page);
+    await page.keyboard.press("Tab");
+    await expect(editor).toBeFocused();
+    await settled(page);
+    expect.soft(await whole(line), "Tab").toBe(true);
+  });
+}
+
+test("a11y_05_the_editor_moves_nothing_once_the_focus_has_gone_on", async ({
+  page,
+}) => {
+  // As with Tab held down: the focus is in the editor for a frame, and then on a button above
+  // it, in a region that is lower than the two together.
+  await start(page, { width: 640, height: 480 });
+  await setText(page, 200);
+  await openTab(page, "Spec");
+  const editor = page.getByRole("textbox", { name: "Spec (JSON)" });
+  await editor.focus();
+  await page.keyboard.insertText("\n".repeat(150));
+  await page.keyboard.insertText("the caret");
+  await settled(page);
+  const button = page.getByRole("main").getByRole("tab", { name: "Plot" });
+  for (const frames of [1, 2, 3]) {
+    await button.focus();
+    await settled(page);
+    await editor.evaluate(async (el, count) => {
+      el.focus();
+      for (let i = 0; i < count; i++) {
+        await new Promise((done) => requestAnimationFrame(done));
+      }
+      document.querySelector<HTMLElement>('main [role="tab"]')?.focus();
+    }, frames);
+    await expect(page.locator('main [role="tab"]:focus')).toHaveCount(1);
+    await settled(page);
+    expect
+      .soft(
+        await whole(page.locator('main [role="tab"]:focus')),
+        `after ${String(frames)} frames`,
+      )
+      .toBe(true);
+  }
+});
+
+test("a11y_05_a_press_in_the_editor_does_not_move_its_text", async ({
+  page,
+}) => {
+  await start(page, { width: 1280, height: 800 });
+  await openTab(page, "Spec");
+  const editor = page.getByRole("textbox", { name: "Spec (JSON)" });
+  await editor.focus();
+  await page.keyboard.insertText("\n".repeat(150));
+  await page.keyboard.insertText("the caret");
+  const line = editor.locator(".cm-line").filter({ hasText: "the caret" });
+  await expect.poll(() => whole(line)).toBe(true);
+  await page.getByRole("tab", { name: "Spec", exact: true }).focus();
+  // The person scrolls up and presses on a line that the upper edge cuts in half.
+  const text = editor.locator("xpath=..");
+  await text.evaluate((el) => {
+    const line = el.querySelector(".cm-line")?.getBoundingClientRect().height;
+    el.scrollTop = 20.5 * (line ?? 0);
+  });
+  await settled(page);
+  const before = await text.evaluate((el) => el.scrollTop);
+  const box = await text.boundingBox();
+  await page.mouse.move((box?.x ?? 0) + 120, (box?.y ?? 0) + 4);
+  await page.mouse.down();
+  await expect(editor).toBeFocused();
+  await settled(page);
+  expect(await text.evaluate((el) => el.scrollTop)).toBe(before);
+  await page.mouse.up();
+});
+
 /** The part of the Inspector that scrolls. */
 const scroller = (page: Page) =>
   inspector(page)
@@ -317,28 +414,37 @@ test("a11y_05_a_control_that_is_still_in_view_does_not_move", async ({
   }
 });
 
-test("a11y_05_a_scroll_by_hand_ends_the_keeping_in_view", async ({ page }) => {
-  await start(page);
-  await openSection(page, /^Mapping/);
-  await openSection(page, /^Context cues/);
-  const field = inspector(page).getByRole("spinbutton").nth(1);
-  await focusOn(page, { control: field });
-  // The wheel turns three frames after the text has grown, while the layout still settles.
-  await scroller(page).evaluate(async (el) => {
-    const frames = async (count: number) => {
-      for (let i = 0; i < count; i++) {
-        await new Promise((done) => requestAnimationFrame(done));
+// With a wheel, and as a tool such as voice control scrolls, which sends no event of its own.
+for (const by of ["wheel", "tool"] as const) {
+  test(`a11y_05_a_scroll_on_purpose_ends_the_keeping_in_view_by_${by}`, async ({
+    page,
+  }) => {
+    await start(page);
+    await openSection(page, /^Mapping/);
+    await openSection(page, /^Context cues/);
+    const field = inspector(page).getByRole("spinbutton").nth(1);
+    await focusOn(page, { control: field });
+    // It scrolls twelve frames after the text has grown, while the change is still followed.
+    await scroller(page).evaluate(async (el, how) => {
+      const frames = async (count: number) => {
+        for (let i = 0; i < count; i++) {
+          await new Promise((done) => requestAnimationFrame(done));
+        }
+      };
+      document.documentElement.style.fontSize = "150%";
+      await frames(12);
+      if (how === "wheel") {
+        el.dispatchEvent(
+          new WheelEvent("wheel", { deltaY: 900, bubbles: true }),
+        );
       }
-    };
-    document.documentElement.style.fontSize = "150%";
-    await frames(3);
-    el.dispatchEvent(new WheelEvent("wheel", { deltaY: 900, bubbles: true }));
-    el.scrollTop = el.scrollHeight;
-    await frames(40);
+      el.scrollTop = el.scrollHeight;
+      await frames(40);
+    }, by);
+    await expect(field).toBeFocused();
+    expect(await whole(field)).toBe(false);
   });
-  await expect(field).toBeFocused();
-  expect(await whole(field)).toBe(false);
-});
+}
 
 test("a11y_05_a_window_made_smaller_step_by_step_keeps_the_focus_in_view", async ({
   page,

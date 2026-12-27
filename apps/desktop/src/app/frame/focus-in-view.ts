@@ -81,6 +81,51 @@ function sightOf(shown: Element): Sight {
     : "part";
 }
 
+/** Where the regions around the control are scrolled to, and what their sizes are. */
+interface Place {
+  readonly region: Element;
+  readonly scrolled: string;
+  readonly size: string;
+}
+
+function placesOf(shown: Element): readonly Place[] {
+  const places: Place[] = [];
+  for (
+    let region = shown.parentElement;
+    region !== null;
+    region = region.parentElement
+  ) {
+    // The editor corrects its own scrolling once it has measured its lines.
+    if (region.closest(".cm-editor") !== null) continue;
+    places.push({
+      region,
+      scrolled: [region.scrollLeft, region.scrollTop].join(),
+      size: [
+        region.scrollWidth,
+        region.scrollHeight,
+        region.clientWidth,
+        region.clientHeight,
+      ].join(),
+    });
+  }
+  return places;
+}
+
+/**
+ * Whether something else has scrolled since `then`: a layout that comes to rest changes sizes
+ * with the positions, so a position that changes alone was changed on purpose.
+ */
+function scrolledSince(then: readonly Place[], now: readonly Place[]): boolean {
+  return (
+    then.length === now.length &&
+    then.every(
+      ({ region, size }, i) =>
+        region === now[i]?.region && size === now[i].size,
+    ) &&
+    then.some(({ scrolled }, i) => scrolled !== now[i]?.scrolled)
+  );
+}
+
 export interface FocusWatch {
   /** Call it when the window or the text has changed size. */
   readonly changed: () => void;
@@ -94,6 +139,8 @@ export function watchFocus(): FocusWatch {
   let before: Sight = "none";
   let framesLeft = 0;
   let frame = 0;
+  /** The regions as the last followed frame left them. */
+  let left: readonly Place[] = [];
 
   // Told in the frame after a layout, so at a change it still knows the layout before it.
   const observer = new IntersectionObserver(
@@ -130,12 +177,19 @@ export function watchFocus(): FocusWatch {
   };
 
   const follow = () => {
+    const same = shown;
     target();
     if (shown?.isConnected === true) {
+      // By a tool that scrolls without a wheel or a key, such as voice control.
+      if (shown === same && scrolledSince(left, placesOf(shown))) {
+        rest();
+        return;
+      }
       const now = sightOf(shown);
       if (before === "whole" ? now !== "whole" : now === "none") {
         shown.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
+      left = placesOf(shown);
     }
     if (framesLeft > 1) {
       framesLeft -= 1;
@@ -165,6 +219,7 @@ export function watchFocus(): FocusWatch {
   return {
     changed: () => {
       if (framesLeft === 0 && (shown === null || before === "none")) return;
+      if (framesLeft === 0) left = [];
       framesLeft = FRAMES;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(follow);

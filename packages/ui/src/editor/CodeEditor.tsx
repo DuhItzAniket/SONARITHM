@@ -192,6 +192,65 @@ function toLint(
 }
 
 /**
+ * Scrolls to the caret by as little as shows it, now. CodeMirror's own effect for this waits
+ * for the next frame, also when the focus has gone on by then, and moved what had it out of
+ * view.
+ */
+function showCaret(view: EditorView): void {
+  const { head } = view.state.selection.main;
+  const text = view.scrollDOM;
+  // By the height of the lines above, since a line out of view is not on the page.
+  const line = view.lineBlockAt(head);
+  if (line.top < text.scrollTop) text.scrollTop = line.top;
+  else if (line.bottom > text.scrollTop + text.clientHeight) {
+    text.scrollTop = line.bottom - text.clientHeight;
+  }
+  const { node } = view.domAtPos(head);
+  const shown = (node instanceof Element ? node : node.parentElement)?.closest(
+    ".cm-line",
+  );
+  // The regions around the editor too: it can be higher than the one it is in.
+  shown?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const caret = view.coordsAtPos(head);
+  if (caret === null) return;
+  const box = text.getBoundingClientRect();
+  if (caret.right > box.right) text.scrollLeft += caret.right - box.right;
+}
+
+/**
+ * Shows the caret when the editor gets the focus back. WebKit scrolls a focused text to its
+ * start, so after Tab or F6 the caret of a long one was out of view (F-249; A11Y-05). Not for
+ * a press with the mouse: the text must not move under it, and it puts the caret elsewhere.
+ */
+function caretInView(): Extension {
+  let pressed = false;
+  const release = () => {
+    pressed = false;
+  };
+  return EditorView.domEventHandlers({
+    pointerdown: () => {
+      pressed = true;
+      window.addEventListener("pointerup", release, { once: true });
+      window.addEventListener("pointercancel", release, { once: true });
+      return false;
+    },
+    focus: (_event, view) => {
+      if (pressed) return false;
+      // WebKit scrolls after the event, by a frame or two.
+      let framesLeft = 3;
+      const show = () => {
+        if (!view.hasFocus) return;
+        showCaret(view);
+        framesLeft -= 1;
+        if (framesLeft > 0) requestAnimationFrame(show);
+      };
+      requestAnimationFrame(show);
+      return false;
+    },
+  });
+}
+
+/**
  * A CodeMirror 6 text editor (B05-T03; 09 §3, keyboard-and-navigation §5.9). One Tab stop:
  * Tab and Shift+Tab leave it, since Tab is not used for indentation. Its accessible name is
  * `label` and its description the element `descriptionId`. CodeMirror's own editing,
@@ -281,6 +340,7 @@ export function CodeEditor({
             : { "aria-describedby": descriptionId }),
         }),
       ),
+      caretInView(),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
           latest.current.onChange?.(update.state.doc.toString());
