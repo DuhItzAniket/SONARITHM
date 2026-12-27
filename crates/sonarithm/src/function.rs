@@ -21,10 +21,11 @@ use std::fmt::Write as _;
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use sonarithm_core::engine::is_rest_label;
 use sonarithm_core::{Diagnostic, Diagnostics, SpecPointer, TableId};
 use sonarithm_curvasona::{
     Budgets, Expr, FUNCTION_TABLE, Feature, FeatureKind, FunctionSpec, Limits, Sampled,
-    offscreen_features, sample_function,
+    offscreen_features, place_digits, sample_function,
 };
 use sonarithm_data::{BundleId, DataBundle};
 use sonarithm_i18n::{Args, I18nError, Localizer, Number, NumberOptions};
@@ -205,7 +206,9 @@ impl Function {
     /// Every critical point and span in increasing `x`: zeros, extrema, inflections,
     /// asymptotes, holes, jumps, undefined spans and, with a y-window, the off-screen
     /// spans. Each is a feature the function cues mark (horizontal asymptotes, which have
-    /// no cue, are listed too), so the list is their text equivalent (A11Y-24, A11Y-28).
+    /// no cue, are listed too), so the list is their text equivalent (A11Y-24, A11Y-28). When
+    /// the list is full, or the search used up its work, an entry `not listed` or `not
+    /// searched` covers the rest of the domain (F-316).
     #[must_use]
     pub fn critical_points(&self) -> Vec<CriticalPoint> {
         Localizer::new(sonarithm_i18n::SOURCE_LOCALE)
@@ -235,6 +238,16 @@ impl Function {
                 &Budgets::DEFAULT,
             ));
         }
+        // The list ends where the first of the two searches ended.
+        if let Some(rest) = features
+            .iter()
+            .filter(|feature| is_rest(feature))
+            .min_by(|a, b| a.x.total_cmp(&b.x))
+            .copied()
+        {
+            features.retain(|feature| !is_rest(feature) && feature.x <= rest.x);
+            features.push(rest);
+        }
         features.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.kind.cmp(&b.kind)));
         let rows =
             sonarithm_curvasona::feature_rows(&self.sampled.bundle, &features, &Budgets::DEFAULT);
@@ -247,7 +260,7 @@ impl Function {
             .map(|(feature, row)| {
                 Ok(CriticalPoint {
                     row: *row,
-                    text: entry_text(l, feature)?,
+                    text: entry_text(l, feature, self.source.domain)?,
                     ..critical_point(feature)
                 })
             })
@@ -265,7 +278,8 @@ impl Function {
     }
 
     /// One sentence: the expression, the domain and how many of each feature, such as
-    /// "f(x) = x^2 - 1 from x = -2 to 2, 1000 samples: 2 zeros, 1 local minimum".
+    /// "f(x) = x^2 - 1 from x = -2 to 2, 1000 samples: 2 zeros, 1 local minimum"; and up to
+    /// where they are counted, when that is not the end of the domain.
     #[must_use]
     pub fn summary(&self) -> String {
         Localizer::new(sonarithm_i18n::SOURCE_LOCALE)
@@ -302,7 +316,13 @@ impl Function {
             )?,
         };
         let mut counts: Vec<(&'static str, usize)> = Vec::new();
+        let mut rest = None;
         for (feature, _) in self.sorted_features() {
+            // No critical point, but the note where the list ends.
+            if is_rest(&feature) {
+                rest = Some(feature);
+                continue;
+            }
             let kind = feature.kind.label();
             match counts.iter_mut().find(|(k, _)| *k == kind) {
                 Some((_, count)) => *count += 1,
@@ -314,23 +334,21 @@ impl Function {
             .number_with("min", text_number(low))
             .number_with("max", text_number(high))
             .text("grid", grid);
-        if counts.is_empty() {
-            return l.format("function-summary-none", &args);
+        let counted = if counts.is_empty() {
+            l.format("function-summary-none", &args)?
+        } else {
+            counted(l, &counts, args)?
+        };
+        match rest {
+            Some(rest) => l.format(
+                "function-summary-cut",
+                &Args::new()
+                    .text("summary", counted)
+                    .number_with("to", place_number(rest.x, self.source.domain))
+                    .text("why", slug(rest.kind.label())),
+            ),
+            None => Ok(counted),
         }
-        let parts = counts
-            .iter()
-            .map(|(kind, count)| {
-                l.format(
-                    &format!("function-count-{}", slug(kind)),
-                    &Args::new().number_with("count", count_number(*count)),
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let separator = l.format("function-list-separator", &Args::new())?;
-        l.format(
-            "function-summary",
-            &args.text("counts", parts.join(&separator)),
-        )
     }
 
     /// The summary without the catalogue, if it cannot be read.
@@ -349,7 +367,7 @@ impl Function {
         );
         let points = self.critical_points_english();
         let mut counts: Vec<(&'static str, usize)> = Vec::new();
-        for point in &points {
+        for point in points.iter().filter(|point| !is_rest_label(point.kind)) {
             match counts.iter_mut().find(|(kind, _)| *kind == point.kind) {
                 Some((_, count)) => *count += 1,
                 None => counts.push((point.kind, 1)),
@@ -363,6 +381,14 @@ impl Function {
                 let sep = if i == 0 { " " } else { ", " };
                 let _ = write!(text, "{sep}{count} {}", plural(kind, *count));
             }
+        }
+        if let Some(rest) = points.iter().find(|point| is_rest_label(point.kind)) {
+            let _ = write!(
+                text,
+                ", only up to x = {}; the rest was {}",
+                number(rest.x),
+                rest.kind
+            );
         }
         text
     }
@@ -454,6 +480,33 @@ pub fn check_expression(expr: &str, variables: &BTreeMap<String, f64>) -> Expres
     }
 }
 
+/// The summary with how many there are of each kind.
+fn counted(
+    l: &Localizer,
+    counts: &[(&'static str, usize)],
+    args: Args,
+) -> Result<String, I18nError> {
+    let parts = counts
+        .iter()
+        .map(|(kind, count)| {
+            l.format(
+                &format!("function-count-{}", slug(kind)),
+                &Args::new().number_with("count", count_number(*count)),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let separator = l.format("function-list-separator", &Args::new())?;
+    l.format(
+        "function-summary",
+        &args.text("counts", parts.join(&separator)),
+    )
+}
+
+/// Whether an entry only says that the rest of the domain is not in the list.
+fn is_rest(feature: &Feature) -> bool {
+    matches!(feature.kind, FeatureKind::Rest { .. })
+}
+
 /// A catalogue message ID's form of a label: `local maximum` → `local-maximum`.
 fn slug(label: &str) -> String {
     label.replace(' ', "-")
@@ -468,6 +521,13 @@ fn text_number(value: f64) -> Number {
     Number::with_options(value, options)
 }
 
+/// The place where the list ends, with as many digits as its domain needs.
+fn place_number(x: f64, domain: [f64; 2]) -> Number {
+    let mut options = NumberOptions::default().without_grouping();
+    options.max_fraction = Some(place_digits(domain));
+    Number::with_options(x, options)
+}
+
 /// A count for text, without grouping ("1000 samples", as the CLI prints).
 fn count_number(count: usize) -> Number {
     let value = u32::try_from(count).map_or(f64::from(u32::MAX), f64::from);
@@ -475,13 +535,17 @@ fn count_number(count: usize) -> Number {
 }
 
 /// An entry of the list from the catalogue (`function.ftl`).
-fn entry_text(l: &Localizer, feature: &Feature) -> Result<String, I18nError> {
+fn entry_text(l: &Localizer, feature: &Feature, domain: [f64; 2]) -> Result<String, I18nError> {
     let label = l.format(
         &format!("function-kind-{}", slug(feature.kind.label())),
         &Args::new(),
     )?;
     let args = Args::new().text("label", label.clone());
-    let x = text_number(feature.x);
+    let x = if is_rest(feature) {
+        place_number(feature.x, domain)
+    } else {
+        text_number(feature.x)
+    };
     match feature.kind {
         FeatureKind::HorizontalAsymptote { .. } => match feature.y {
             Some(y) => l.format(

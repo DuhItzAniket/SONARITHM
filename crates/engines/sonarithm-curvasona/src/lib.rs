@@ -38,6 +38,7 @@ pub mod scan;
 pub mod suite;
 #[cfg(test)]
 mod tests;
+mod work;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -59,10 +60,11 @@ use sonarithm_data::{
     Table,
 };
 
-pub use critical::{Calculus, Feature, FeatureKind};
+pub use critical::{Calculus, Feature, FeatureKind, Samples, SearchBudget};
 pub use expr::{Expr, ExprError, Limits, NoDerivative};
 pub use sample::Grid;
 pub use scan::{Approach, Scan, ScanBudget, Singularity, SingularityKind, Span};
+pub use work::{Reason, Stop};
 
 /// The engine ID.
 pub const ENGINE: EngineId = EngineId::from_static("curvasona");
@@ -86,6 +88,13 @@ pub const META_EXPR: &str = "snr.function.expr";
 /// Table metadata: the function's `variables`, as a JSON object.
 pub const META_VARIABLES: &str = "snr.function.variables";
 
+/// Table metadata: the grid the function was sampled on, as `{"domain": [min, max]}` with
+/// `samples` or `step`. The table has more rows than that, one at each feature, and a search
+/// at all of them can end at another place or see another list. So the analyzer searches the
+/// grid again (F-316). Not an `snr.*` key, because those are part of the data's fingerprint,
+/// and this says nothing about the data.
+const META_GRID: &str = "sonarithm.function.grid";
+
 /// Limits for one function source. Engineering safety limits, not research defaults.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Budgets {
@@ -93,16 +102,27 @@ pub struct Budgets {
     pub expr: Limits,
     /// The most samples a domain may be split into.
     pub max_samples: usize,
-    /// The most evaluations of the expression and its derivative in one source.
-    pub max_evaluations: u64,
+    /// The most work that sampling the expression and its derivative may take, in nodes
+    /// ([`Expr::work`]). A source that needs more is refused: a sample the person asked for is
+    /// never left out.
+    pub max_sampling_work: u64,
+    /// The limits of the scan for poles, holes, jumps and undefined spans.
+    pub scan: ScanBudget,
+    /// The limits of the search for zeros, extrema and inflections.
+    pub search: SearchBudget,
 }
 
 impl Budgets {
-    /// [`Limits::DEFAULT`], 100 000 samples and 1 000 000 evaluations.
+    /// [`Limits::DEFAULT`], 100 000 samples, 300 000 000 nodes for them (at most about 1.2 s on
+    /// HW-01), and the defaults of the scan and the search. Chosen from measurements so that
+    /// ordinary functions lose nothing at 100 000 samples and the worst expression found stays
+    /// near two seconds (INFER, F-316).
     pub const DEFAULT: Self = Self {
         expr: Limits::DEFAULT,
         max_samples: 100_000,
-        max_evaluations: 1_000_000,
+        max_sampling_work: 300_000_000,
+        scan: ScanBudget::DEFAULT,
+        search: SearchBudget::DEFAULT,
     };
 }
 
@@ -227,54 +247,52 @@ pub fn sample_function(
             },
         },
     )?;
-    let (dy_expr, derivative) = match expr.derivative() {
-        Ok(dy) => (Some(dy), Derivative::Symbolic),
-        Err(reason) => (None, Derivative::Numeric(reason)),
-    };
-    let per_sample: u64 = if dy_expr.is_some() { 2 } else { 4 };
-    let evaluations = u64::try_from(grid.len())
-        .unwrap_or(u64::MAX)
-        .saturating_mul(per_sample);
-    if evaluations > budgets.max_evaluations {
-        return Err(SampleError {
-            diagnostic: Box::new(Diagnostic::new(
-                &codes::TOO_MANY_SAMPLES,
-                format!(
-                    "The function needs {evaluations} evaluations, more than the limit of {}.",
-                    budgets.max_evaluations
-                ),
-            )),
-            key: if function.step.is_some() {
-                "step"
-            } else {
-                "samples"
-            },
-        });
-    }
     let grid_points: Vec<f64> = grid.points().collect();
-    let scan_budget = ScanBudget {
-        max_evaluations: budgets.max_evaluations.saturating_sub(evaluations),
-        max_features: ScanBudget::DEFAULT.max_features,
-    };
-    let scan = scan::scan(&expr, &grid_points, None, &scan_budget);
-    let calculus = Calculus::new(expr.clone());
-    let features = critical::features(&calculus, &grid_points, &scan, scan_budget.max_features);
-    let xs = with_feature_rows(&grid_points, &scan, &features);
-    let (ys, dys) = evaluate(&calculus, &xs, &scan);
+    // What an evaluation costs depends on where it is.
+    let expr = expr.on(&grid_points);
+
+    let (calculus, derivative) =
+        affordable_calculus(&expr, grid.len(), budgets).ok_or_else(|| {
+            let most = budgets.max_sampling_work / sampling_work(&expr, None);
+            SampleError {
+                diagnostic: Box::new(Diagnostic::new(
+                    &codes::TOO_MANY_SAMPLES,
+                    format!(
+                        "This expression takes too much computing for {} samples; {most} are possible.",
+                        grid.len()
+                    ),
+                )),
+                key: if function.step.is_some() {
+                    "step"
+                } else {
+                    "samples"
+                },
+            }
+        })?;
+    let sampled = Values::at(&calculus, grid_points);
+    let (scan, features) = sampled.search(&calculus, budgets);
+    let xs = with_feature_rows(&sampled.xs, &scan, &features);
+    let (ys, dys) = evaluate(&calculus, &xs, &scan, &sampled);
     let singular = |x: f64| is_singular(&scan, x);
     let undefined = ys.iter().filter(|y| y.is_none()).count();
     // The rows added at poles and holes are empty by design; only the grid's count.
-    let undefined_samples = grid_points
+    let undefined_samples = sampled
+        .xs
         .iter()
-        .filter(|&&x| !singular(x) && !expr.eval(x).is_finite())
+        .zip(&sampled.ys)
+        .filter(|&(&x, y)| !y.is_finite() && !singular(x))
         .count();
-    let diagnostics = report(derivative, undefined_samples, grid_points.len(), &scan);
+    let diagnostics = report(
+        derivative,
+        undefined_samples,
+        sampled.xs.len(),
+        &features,
+        function.domain,
+    );
     let table =
-        function_table(ids.1, &expr, &function.variables, xs, ys, dys).map_err(|diagnostic| {
-            SampleError {
-                diagnostic,
-                key: "expr",
-            }
+        function_table(ids.1, &expr, function, xs, ys, dys).map_err(|diagnostic| SampleError {
+            diagnostic,
+            key: "expr",
         })?;
     let mut source = SourceDescriptor::new(DataSourceKind::Function, "function", "function");
     EXTRACTOR.clone_into(&mut source.extractor);
@@ -290,33 +308,101 @@ pub fn sample_function(
     })
 }
 
+/// The work of one sample: `f`, and `f'` symbolic (`dy`) or numerical.
+fn sampling_work(f: &Expr, dy: Option<&Expr>) -> u64 {
+    let dy = dy.map_or_else(|| critical::numeric_work(f), Expr::work);
+    f.work().saturating_add(dy)
+}
+
+/// `f` with its derivatives, for `samples` samples within the budget: the first one symbolic,
+/// or numerical where there is no symbolic one or it takes too much computing for that many
+/// samples; `None` when that is too much as well.
+fn affordable_calculus(
+    f: &Expr,
+    samples: usize,
+    budgets: &Budgets,
+) -> Option<(Calculus, Derivative)> {
+    let fits =
+        |dy: Option<&Expr>| work::total(samples, sampling_work(f, dy)) <= budgets.max_sampling_work;
+    let (dy, derivative) = match f.derivative() {
+        Ok(dy) if fits(Some(&dy)) => (Some(dy), Derivative::Symbolic),
+        Ok(_) => (None, Derivative::Numeric(NoDerivative::TooMuchWork)),
+        Err(reason) => (None, Derivative::Numeric(reason)),
+    };
+    if dy.is_none() && !fits(None) {
+        return None;
+    }
+    Some((Calculus::with(f.clone(), dy), derivative))
+}
+
+/// A function's values at every sample: they come before any search, and no search evaluates
+/// them again.
+struct Values {
+    xs: Vec<f64>,
+    ys: Vec<f64>,
+    ds: Vec<f64>,
+}
+
+impl Values {
+    fn at(calculus: &Calculus, xs: Vec<f64>) -> Self {
+        let ys = xs.iter().map(|&x| calculus.f().eval(x)).collect();
+        let ds = xs.iter().map(|&x| calculus.d1(x)).collect();
+        Self { xs, ys, ds }
+    }
+
+    /// The scan and the features at these samples.
+    fn search(&self, calculus: &Calculus, budgets: &Budgets) -> (Scan, Vec<Feature>) {
+        let scan = scan::scan_sampled(calculus.f(), &self.xs, &self.ys, None, &budgets.scan);
+        let samples = Samples {
+            xs: &self.xs,
+            ys: &self.ys,
+            ds: &self.ds,
+        };
+        let features = critical::features(calculus, samples, &scan, &budgets.search);
+        (scan, features)
+    }
+
+    /// `f` and `f'` at `x`, evaluated only when it is no sample.
+    fn get(&self, calculus: &Calculus, x: f64) -> (f64, f64) {
+        let at = self
+            .xs
+            .partition_point(|&sample| sample.total_cmp(&x).is_lt());
+        match (self.xs.get(at), self.ys.get(at), self.ds.get(at)) {
+            (Some(sample), Some(&y), Some(&d)) if sample.to_bits() == x.to_bits() => (y, d),
+            _ => (calculus.f().eval(x), calculus.d1(x)),
+        }
+    }
+}
+
 /// Whether `x` is a pole or a hole of the scan, whose row stays empty.
 fn is_singular(scan: &Scan, x: f64) -> bool {
-    scan.singularities.iter().any(|s| {
+    let at = scan
+        .singularities
+        .partition_point(|s| s.x.total_cmp(&x).is_lt());
+    scan.singularities.get(at).is_some_and(|s| {
         s.x.total_cmp(&x).is_eq() && matches!(s.kind, SingularityKind::Pole | SingularityKind::Hole)
     })
 }
 
 /// The `y` and `dy` columns at `xs`: empty where the function is undefined, or at a pole or
 /// a hole.
-fn evaluate(calculus: &Calculus, xs: &[f64], scan: &Scan) -> (Vec<Option<f64>>, Vec<Option<f64>>) {
+fn evaluate(
+    calculus: &Calculus,
+    xs: &[f64],
+    scan: &Scan,
+    sampled: &Values,
+) -> (Vec<Option<f64>>, Vec<Option<f64>>) {
     let finite = |v: f64| v.is_finite().then_some(v);
-    let ys: Vec<Option<f64>> = xs
-        .iter()
+    xs.iter()
         .map(|&x| {
             if is_singular(scan, x) {
-                None
-            } else {
-                finite(calculus.f().eval(x))
+                return (None, None);
             }
+            let (y, d) = sampled.get(calculus, x);
+            let y = finite(y);
+            (y, y.and_then(|_| finite(d)))
         })
-        .collect();
-    let dys = xs
-        .iter()
-        .zip(&ys)
-        .map(|(&x, y)| y.and_then(|_| finite(calculus.d1(x))))
-        .collect();
-    (ys, dys)
+        .unzip()
 }
 
 /// The non-error diagnostics of a sampled function.
@@ -324,12 +410,16 @@ fn report(
     derivative: Derivative,
     undefined_samples: usize,
     samples: usize,
-    scan: &Scan,
+    features: &[Feature],
+    domain: [f64; 2],
 ) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     if let Derivative::Numeric(reason) = derivative {
         let why = match reason {
             NoDerivative::TooLarge => "its symbolic derivative is larger than the size limit",
+            NoDerivative::TooMuchWork => {
+                "its symbolic derivative takes too much computing for this many samples"
+            }
             _ => "it uses a function without a symbolic derivative",
         };
         diagnostics.push(Diagnostic::new(
@@ -346,17 +436,81 @@ fn report(
             ),
         ));
     }
-    if scan.truncated {
-        diagnostics.push(Diagnostic::new(
+    diagnostics.extend(rest_diagnostic(features, domain));
+    diagnostics
+}
+
+/// The entry for the rest of the domain, when the features do not cover all of it.
+fn rest_of(features: &[Feature]) -> Option<(&Feature, Reason)> {
+    features.iter().find_map(|feature| match feature.kind {
+        FeatureKind::Rest { reason } => Some((feature, reason)),
+        _ => None,
+    })
+}
+
+/// How many digits after the point show a place of `domain` to a ten-thousandth of its width;
+/// at least 4, which is what the lists of features have.
+#[must_use]
+pub fn place_digits([min, max]: [f64; 2]) -> u8 {
+    let mut unit = (max - min).abs();
+    let mut digits = 4;
+    while unit < 1.0 && digits < 16 {
+        unit *= 10.0;
+        digits += 1;
+    }
+    digits
+}
+
+/// A place on the x axis in a message, to the digits of its domain.
+fn place(x: f64, domain: [f64; 2]) -> String {
+    if x.abs() >= 1e15 {
+        return format!("{x:.5e}");
+    }
+    let text = format!("{x:.*}", usize::from(place_digits(domain)));
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" { "0" } else { text }.to_owned()
+}
+
+/// What to report when the features do not cover the whole domain (`SNR-ENG-407`, `408`).
+fn rest_diagnostic(features: &[Feature], domain: [f64; 2]) -> Option<Diagnostic> {
+    let (rest, reason) = rest_of(features)?;
+    let to = place(rest.x, domain);
+    Some(match reason {
+        Reason::ListFull => Diagnostic::new(
+            &codes::LIST_FULL,
+            format!(
+                "The list of critical points is full with {} entries. It ends at x = {to}; \
+                 those after it are not listed.",
+                features.len() - 1
+            ),
+        ),
+        Reason::WorkUsed => Diagnostic::new(
             &codes::SCAN_TRUNCATED,
             format!(
-                "The search for poles, holes, jumps and undefined spans stopped at its limit \
-                 after {} evaluations; some may be missing.",
-                scan.evaluations
+                "Critical points were searched only up to x = {to}: this expression takes too \
+                 much computing to search the rest."
             ),
-        ));
-    }
-    diagnostics
+        ),
+    })
+}
+
+/// What to report when the spans outside the pitch window do not cover the whole domain.
+pub(crate) fn offscreen_diagnostic(spans: &[Feature], domain: [f64; 2]) -> Option<Diagnostic> {
+    let (rest, reason) = rest_of(spans)?;
+    let to = place(rest.x, domain);
+    let (code, why) = match reason {
+        Reason::ListFull => (&codes::LIST_FULL, "there are too many"),
+        Reason::WorkUsed => (
+            &codes::SCAN_TRUNCATED,
+            "this expression takes too much computing",
+        ),
+    };
+    Some(Diagnostic::new(
+        code,
+        format!(
+            "Spans above or below the pitch window have a cue only up to x = {to}, because {why}."
+        ),
+    ))
 }
 
 /// The grid plus one row at each pole or hole between grid points, so a glide breaks there
@@ -406,17 +560,66 @@ fn with_feature_rows(grid: &[f64], scan: &Scan, features: &[Feature]) -> Vec<f64
     merged.into_iter().map(|(x, _)| x).collect()
 }
 
+/// The grid of `function` for [`META_GRID`]. Numbers are text, which reads back exactly.
+fn grid_note(function: &FunctionSpec) -> String {
+    serde_json::json!({
+        "domain": function.domain.map(|x| format!("{x:?}")),
+        "samples": function.samples,
+        "step": function.step.map(|step| format!("{step:?}")),
+    })
+    .to_string()
+}
+
+/// The points of the grid that `note` ([`META_GRID`]) describes, when the rows at `xs` are
+/// still all of them: a table that was filtered has another domain.
+fn noted_grid(note: &str, xs: &[f64], budgets: &Budgets) -> Option<Vec<f64>> {
+    let note: serde_json::Value = serde_json::from_str(note).ok()?;
+    let number = |value: &serde_json::Value| value.as_str()?.parse::<f64>().ok();
+    let domain = note.get("domain")?.as_array()?;
+    let domain = [number(domain.first()?)?, number(domain.get(1)?)?];
+    let samples = match note.get("samples") {
+        Some(samples) if !samples.is_null() => Some(u32::try_from(samples.as_u64()?).ok()?),
+        _ => None,
+    };
+    let step = match note.get("step") {
+        Some(step) if !step.is_null() => Some(number(step)?),
+        _ => None,
+    };
+    let grid: Vec<f64> = Grid::new(domain, samples, step, budgets)
+        .ok()?
+        .points()
+        .collect();
+    // As in `with_feature_rows`: a row that close is the grid's.
+    let tolerance = 1e-9 * (grid.last()? - grid.first()?).abs().max(f64::MIN_POSITIVE);
+    let mut rows = xs.iter().peekable();
+    for point in &grid {
+        while rows.next_if(|x| **x < point - tolerance).is_some() {}
+        if rows.peek().is_none_or(|x| **x > point + tolerance) {
+            return None;
+        }
+    }
+    Some(grid)
+}
+
 /// The table `x`, `y`, `dy` with every row `synthetic`, and the expression in its metadata.
 fn function_table(
     id: TableId,
     expr: &Expr,
-    variables: &BTreeMap<String, f64>,
+    function: &FunctionSpec,
     xs: Vec<f64>,
     ys: Vec<Option<f64>>,
     dys: Vec<Option<f64>>,
 ) -> Result<Table, Box<Diagnostic>> {
     let rows = xs.len();
     let quantitative = || FieldMeta::new().with_type(FieldType::Quantitative);
+    let metadata = std::collections::HashMap::from([
+        (META_EXPR.to_owned(), expr.canonical().to_owned()),
+        (
+            META_VARIABLES.to_owned(),
+            serde_json::to_string(&function.variables).unwrap_or_else(|_| "{}".to_owned()),
+        ),
+        (META_GRID.to_owned(), grid_note(function)),
+    ]);
     let schema = Arc::new(
         Schema::new(vec![
             quantitative()
@@ -427,13 +630,7 @@ fn function_table(
                 .apply(Field::new(Y_FIELD, DataType::Float64, true)),
             quantitative().apply(Field::new("dy", DataType::Float64, true)),
         ])
-        .with_metadata(std::collections::HashMap::from([
-            (META_EXPR.to_owned(), expr.canonical().to_owned()),
-            (
-                META_VARIABLES.to_owned(),
-                serde_json::to_string(variables).unwrap_or_else(|_| "{}".to_owned()),
-            ),
-        ])),
+        .with_metadata(metadata),
     );
     let columns: Vec<ArrayRef> = vec![
         Arc::new(Float64Array::from(xs)),
@@ -602,8 +799,16 @@ impl Analyzer<DataBundle> for CriticalPoints {
         _request: &AnalysisRequest<'_>,
         cx: &mut CompileContext,
     ) -> Result<Vec<Annotation>, CompileError> {
-        match function_features(data, &self.budgets) {
-            Ok(annotations) => Ok(annotations),
+        match table_features(data, &self.budgets) {
+            Ok((annotations, rest)) => {
+                // A function source has already said it, about the same list.
+                if let Some(rest) = rest
+                    && !cx.diagnostics().iter().any(|d| d.code == rest.code)
+                {
+                    cx.report(rest);
+                }
+                Ok(annotations)
+            }
             Err(reason) => {
                 cx.report(Diagnostic::new(
                     &codes::NOT_A_FUNCTION,
@@ -663,6 +868,7 @@ impl<'a> FunctionTable<'a> {
         rows.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut xs: Vec<f64> = rows.iter().map(|(x, _)| *x).collect();
         xs.dedup();
+        let expr = expr.on(&xs);
         Ok(Self {
             table,
             expr,
@@ -671,68 +877,79 @@ impl<'a> FunctionTable<'a> {
         })
     }
 
-    /// The spans where the function leaves `window`, as `(start x, above, first row)`
-    /// (RFC-0007 Q5).
-    pub(crate) fn offscreen(&self, window: [f64; 2], budgets: &Budgets) -> Vec<(f64, bool, u64)> {
-        let budget = ScanBudget {
-            max_evaluations: budgets.max_evaluations,
-            max_features: ScanBudget::DEFAULT.max_features,
-        };
-        let found = scan::scan(&self.expr, &self.xs, Some(window), &budget);
-        found
+    /// The spans where the function leaves `window` ([`offscreen_features`]).
+    pub(crate) fn offscreen(&self, window: [f64; 2], budgets: &Budgets) -> Vec<Feature> {
+        let found = scan::scan(&self.expr, &self.xs, Some(window), &budgets.scan);
+        let mut spans: Vec<Feature> = found
             .offscreen
             .iter()
-            .filter_map(|span| {
-                let row = self
-                    .rows
-                    .iter()
-                    .find(|(x, _)| *x >= span.span.start)
-                    .map(|&(_, row)| row)?;
-                Some((span.span.start, span.above, row))
+            .map(|span| Feature {
+                kind: FeatureKind::Offscreen { above: span.above },
+                x: span.span.start,
+                end: span.span.end,
+                y: None,
             })
-            .collect()
+            .collect();
+        if let (Some(stop), Some(&max)) = (found.stopped, self.xs.last()) {
+            spans.push(Feature::rest(stop, max));
+        }
+        spans
+    }
+
+    /// The first and the last `x`.
+    pub(crate) fn domain(&self) -> [f64; 2] {
+        let end = |x: Option<&f64>| x.copied().unwrap_or(0.0);
+        [end(self.xs.first()), end(self.xs.last())]
+    }
+
+    /// The first row at or after `x`.
+    pub(crate) fn row_from(&self, x: f64) -> Option<u64> {
+        let at = self.rows.partition_point(|row| row.0 < x);
+        self.rows.get(at).map(|&(_, row)| row)
     }
 }
 
 /// The spans where the function table in `data` leaves the y-`window`, as
 /// [`FeatureKind::Offscreen`] features in increasing `x` (RFC-0007 Q5): the spans the
-/// off-screen cues mark, for a text list of the cues (C03-T07). Empty when `data` is not a
-/// function table.
+/// off-screen cues mark, for a text list of the cues (C03-T07). A last
+/// [`FeatureKind::Rest`] says where they end, when that is before the domain does. Empty when
+/// `data` is not a function table.
 #[must_use]
 pub fn offscreen_features(data: &DataBundle, window: [f64; 2], budgets: &Budgets) -> Vec<Feature> {
-    let Ok(function) = FunctionTable::read(data, budgets) else {
-        return Vec::new();
-    };
-    let budget = ScanBudget {
-        max_evaluations: budgets.max_evaluations,
-        max_features: ScanBudget::DEFAULT.max_features,
-    };
-    scan::scan(&function.expr, &function.xs, Some(window), &budget)
-        .offscreen
-        .iter()
-        .map(|span| Feature {
-            kind: FeatureKind::Offscreen { above: span.above },
-            x: span.span.start,
-            end: span.span.end,
-            y: None,
-        })
-        .collect()
+    FunctionTable::read(data, budgets)
+        .map(|function| function.offscreen(window, budgets))
+        .unwrap_or_default()
 }
 
 /// The rows `[start, end)` a feature's insight covers: the row nearest a point, the rows
 /// inside a span (else the row nearest its start). `rows` is `(x, row)` sorted by `x`.
 fn covered_rows(rows: &[(f64, u64)], feature: &Feature) -> Option<(u64, u64)> {
+    // The first of the rows that are nearest: the rows on both sides of x, each with those
+    // before it that have the same x.
     let nearest = |x: f64| {
-        rows.iter()
-            .min_by(|a, b| (a.0 - x).abs().total_cmp(&(b.0 - x).abs()))
-            .map(|&(_, row)| row)
+        let after = rows.partition_point(|row| row.0 < x);
+        let first = |at: usize| {
+            let found = rows.get(at)?;
+            rows.get(rows.partition_point(|row| row.0 < found.0))
+        };
+        let before = after.checked_sub(1).and_then(first);
+        let after = first(after);
+        match (before, after) {
+            (Some(b), Some(a)) if (a.0 - x).abs() < (b.0 - x).abs() => Some(a.1),
+            (Some(b), _) => Some(b.1),
+            (None, a) => a.map(|a| a.1),
+        }
     };
-    if feature.is_point() {
+    // The rest of the domain is reached where it begins.
+    if feature.is_point() || matches!(feature.kind, FeatureKind::Rest { .. }) {
         return nearest(feature.x).map(|row| (row, row + 1));
     }
+    let from = rows.partition_point(|row| row.0 < feature.x);
+    let to = rows.partition_point(|row| row.0 <= feature.end);
     let inside = rows
+        .get(from..to)
+        .unwrap_or_default()
         .iter()
-        .filter(|(x, _)| *x >= feature.x && *x <= feature.end)
         .map(|&(_, row)| row);
     match (inside.clone().min(), inside.max()) {
         (Some(first), Some(last)) => Some((first, last + 1)),
@@ -759,21 +976,41 @@ pub fn feature_rows(
 }
 
 /// The annotations of the function table in `data`, recomputed from the expression its
-/// metadata records, at the table's own `x` values.
+/// metadata records, on the grid it notes, or at the table's own `x` values when it notes none
+/// or has lost rows. The last one can say where the list ends ([`Annotation::is_rest`]).
 ///
 /// # Errors
 ///
 /// Why there are none, as a clause: the data is not a function table, or its expression
 /// cannot be read.
 pub fn function_features(data: &DataBundle, budgets: &Budgets) -> Result<Vec<Annotation>, String> {
+    table_features(data, budgets).map(|(annotations, _)| annotations)
+}
+
+/// [`function_features`], and what to report when the list does not reach the end of the table.
+fn table_features(
+    data: &DataBundle,
+    budgets: &Budgets,
+) -> Result<(Vec<Annotation>, Option<Diagnostic>), String> {
     let function = FunctionTable::read(data, budgets)?;
     let (table, expr, rows, xs) = (function.table, function.expr, function.rows, function.xs);
-    let scan_budget = ScanBudget {
-        max_evaluations: budgets.max_evaluations,
-        max_features: ScanBudget::DEFAULT.max_features,
-    };
-    let scan = scan::scan(&expr, &xs, None, &scan_budget);
-    let features = critical::features(&Calculus::new(expr), &xs, &scan, scan_budget.max_features);
+    let note = table.schema().metadata().get(META_GRID);
+    let grid = note.and_then(|note| noted_grid(note, &xs, budgets));
+    // A table from somewhere else, or with rows left out, is searched at its own rows, which
+    // may be some more than a grid has.
+    let mut allowed = *budgets;
+    if grid.is_none() {
+        allowed.max_sampling_work = budgets.max_sampling_work.saturating_mul(2);
+    }
+    let points = grid.unwrap_or(xs);
+    let expr = expr.on(&points);
+    let (calculus, _) = affordable_calculus(&expr, points.len(), &allowed)
+        .ok_or_else(|| "its expression takes too much computing for its rows".to_owned())?;
+    let domain = [
+        points.first().copied().unwrap_or(0.0),
+        points.last().copied().unwrap_or(0.0),
+    ];
+    let (_, features) = Values::at(&calculus, points).search(&calculus, budgets);
     let range = |start: u64, end: u64| RowRange {
         table: table.id(),
         generation: table.generation(),
@@ -787,11 +1024,15 @@ pub fn function_features(data: &DataBundle, budgets: &Budgets) -> Result<Vec<Ann
         };
         let covered = range(start, end);
         let mut annotation = Annotation::new(CRITICAL_POINTS, feature.kind.label(), covered);
-        annotation.value = feature.y;
+        // The rest has no value of its own; its place is where the list ends.
+        annotation.value = match feature.kind {
+            FeatureKind::Rest { .. } => Some(feature.x),
+            _ => feature.y,
+        };
         // A function table has one series, its y (RFC-0009 §1).
         annotation.field = Some(Y_FIELD.to_owned());
         annotation.rules = vec![RuleId::from_static("A11Y-28")];
         annotations.push(annotation);
     }
-    Ok(annotations)
+    Ok((annotations, rest_diagnostic(&features, domain)))
 }

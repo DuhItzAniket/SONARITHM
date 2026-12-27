@@ -28,4 +28,4 @@
 ## Next steps
 
 - [ ] Look at the first nightly run with the options, on Linux.
-- [ ] F-316: a limit for the feature search, and an honest word when a list is cut or a scan stops. It changes what some functions report, so it needs approval.
+- [x] F-316, done in [the next entry](2026-12-27-c03-function-limits.md): a limit for the feature search, and an honest word when a list is cut or a scan stops. It changes what some functions report, so it needs approval.

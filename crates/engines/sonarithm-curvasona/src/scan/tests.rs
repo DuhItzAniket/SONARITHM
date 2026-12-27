@@ -54,8 +54,8 @@ fn check(curve: &Curve, samples: u32) -> Result<(), String> {
             curve.name, curve.expr
         ))
     };
-    if scan.truncated {
-        return fail("truncated", &scan.evaluations, &"within budget");
+    if scan.stopped.is_some() {
+        return fail("stopped", &scan.stopped, &"within budget");
     }
     for (kind, expected, what) in [
         (SingularityKind::Pole, curve.poles, "poles"),
@@ -154,25 +154,109 @@ fn scan_with_window(text: &str, domain: [f64; 2], window: [f64; 2]) -> Scan {
 
 #[test]
 fn the_budget_holds_and_is_reported() {
+    let text = "tan(x) + 1/(x - 1)";
     let budget = ScanBudget {
-        max_evaluations: 500,
+        max_work: 500 * parse(text).work(),
         max_features: 1000,
     };
-    let scan = scan(
-        &parse("tan(x) + 1/(x - 1)"),
-        &grid([-5.0, 5.0], 400),
-        None,
-        &budget,
-    );
-    assert!(scan.truncated);
-    assert!(scan.evaluations <= 500);
+    let cut = scan(&parse(text), &grid([-5.0, 5.0], 400), None, &budget);
+    assert_eq!(cut.stopped.unwrap().reason, Reason::WorkUsed);
+    assert!(cut.work <= budget.max_work);
     let few = ScanBudget {
-        max_evaluations: 1_000_000,
         max_features: 3,
+        ..ScanBudget::DEFAULT
     };
     let floor = scan_budget("floor(x)", [-10.5, 10.5], &few);
-    assert!(floor.truncated);
-    assert!(floor.singularities.len() <= 3);
+    assert_eq!(floor.stopped.unwrap().reason, Reason::ListFull);
+    assert_eq!(floor.singularities.len(), 3);
+}
+
+/// F-316: what a scan that stopped found is the start of the whole result, and it says
+/// nothing about the rest, wherever the work ends.
+#[test]
+fn f_316_a_scan_that_stops_is_right_up_to_there() {
+    let text = "1/(x + 7) + 1/(x + 2) + floor(x) + sqrt(x^2 - 5)";
+    let whole = scan_budget(text, [-10.0, 10.0], &ScanBudget::DEFAULT);
+    assert_eq!(whole.stopped, None);
+    assert_eq!(whole.undefined.len(), 1);
+    let (mut some, mut most) = (0, 0);
+    for part in 0..60 {
+        let budget = ScanBudget {
+            max_work: whole.work * part / 60,
+            ..ScanBudget::DEFAULT
+        };
+        let cut = scan_budget(text, [-10.0, 10.0], &budget);
+        let stop = cut.stopped.expect("less work than the whole scan");
+        assert!(cut.work <= budget.max_work);
+        let before: Vec<_> = whole
+            .singularities
+            .iter()
+            .filter(|s| s.x < stop.x)
+            .collect();
+        assert_eq!(cut.singularities.iter().collect::<Vec<_>>(), before);
+        assert_eq!(cut.undefined, clipped(&whole.undefined, stop.x), "{stop:?}");
+        some += usize::from(!before.is_empty());
+        most = most.max(before.len());
+    }
+    assert!(
+        some > 20 && most > 10,
+        "{some} scans found something, {most} at most"
+    );
+}
+
+/// F-316 review: a scan whose work ends while it still looks for zeros has kept enough to say
+/// what the ones it found are.
+#[test]
+fn f_316_the_zeros_that_were_found_are_classified() {
+    let text = "1/sin(150*x) + 1/sin(130*x)";
+    let xs = grid([-10.0, 10.0], 2000);
+    let most = ScanBudget {
+        max_features: 100_000,
+        ..ScanBudget::DEFAULT
+    };
+    let whole = scan(&parse(text), &xs, None, &most);
+    assert_eq!(whole.stopped, None);
+    let budget = ScanBudget {
+        max_work: whole.work * 6 / 10,
+        ..most
+    };
+    let cut = scan(&parse(text), &xs, None, &budget);
+    let stop = cut.stopped.unwrap();
+    assert!(stop.x > -9.0 && stop.x < 9.0, "{stop:?}");
+    let before = whole.singularities.iter().filter(|s| s.x < stop.x);
+    assert_eq!(cut.singularities.len(), before.count());
+    assert!(cut.singularities.len() > 80, "{}", cut.singularities.len());
+}
+
+/// F-316 review: samples that are all undefined do not make the function undefined between
+/// them where nobody looked.
+#[test]
+fn f_316_two_undefined_samples_are_not_a_span() {
+    let f = parse("sqrt(-cos(2*pi*x))");
+    let xs: Vec<f64> = (0..1000).map(f64::from).collect();
+    let whole = scan(&f, &xs, None, &ScanBudget::DEFAULT);
+    assert_eq!(whole.undefined.len(), 1000);
+    let none = ScanBudget {
+        max_work: 0,
+        ..ScanBudget::DEFAULT
+    };
+    assert_eq!(scan(&f, &xs, None, &none).undefined, []);
+    // Nor is a single sample at a hole, also when there is work left to look beside it.
+    let some = ScanBudget {
+        max_work: 1_000,
+        ..ScanBudget::DEFAULT
+    };
+    let xs: Vec<f64> = (-20..=20).map(f64::from).collect();
+    for work in 0..60 {
+        let budget = ScanBudget {
+            max_work: 100 * work,
+            ..some
+        };
+        let found = scan(&parse("sin(x)/x"), &xs, None, &budget);
+        assert_eq!(found.undefined, [], "{work}");
+    }
+    let hole = scan(&parse("sin(x)/x"), &[-1.0, 0.0, 1.0], None, &none);
+    assert_eq!(hole.undefined, []);
 }
 
 fn scan_budget(text: &str, domain: [f64; 2], budget: &ScanBudget) -> Scan {
@@ -275,7 +359,7 @@ proptest! {
         let xs = grid([-4.0, 4.0], samples.max(3));
         let first = scan(&f, &xs, None, &ScanBudget::DEFAULT);
         prop_assert_eq!(&first, &scan(&f, &xs, None, &ScanBudget::DEFAULT));
-        prop_assert!(!first.truncated);
+        prop_assert_eq!(first.stopped, None);
         prop_assert!(matches(&of_kind(&first, SingularityKind::Pole), &[a]), "{:?}", first);
         prop_assert!(matches(&of_kind(&first, SingularityKind::Hole), &[b]), "{:?}", first);
         prop_assert!(first.undefined.is_empty());
