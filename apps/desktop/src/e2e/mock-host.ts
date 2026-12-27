@@ -467,6 +467,19 @@ const mockPoints: MockPoint[] = [0.9, 0.85, 0.3, 0.25, 0.35, 0.8].map(
     lowest: i >= 2 && i <= 4,
   }),
 );
+// `{ rows, chart: true }` with more than six rows: more of them, all certain, so that the
+// table scrolls and the lowest-confidence stretch stays where it is.
+for (let i = mockPoints.length; i < (dataset?.rows ?? 0); i++) {
+  mockPoints.push({
+    id: `Series 1#${String(i)}`,
+    series: "Series 1",
+    x: String(i),
+    y: i,
+    provenance: "cv_estimate",
+    confidence: 0.95,
+    lowest: false,
+  });
+}
 const mockEdits: { id: string }[] = [];
 // Edit IDs are never reused in a session, as the app core numbers them (ADR-0017).
 let mockNextEdit = 1;

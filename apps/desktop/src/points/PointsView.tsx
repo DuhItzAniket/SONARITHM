@@ -38,6 +38,7 @@ import type { Announcer } from "../announcer/announcer.ts";
 import { FocusReturn } from "../cursor/moves.ts";
 import { useCursorMoves } from "../cursor/useCursorMoves.ts";
 import { useLocalizer } from "../i18n.ts";
+import { revealBand } from "../table/reveal.ts";
 import styles from "./points.module.css";
 import type { Choice, Column } from "./model.ts";
 import {
@@ -119,6 +120,35 @@ const HEADERS: Readonly<Record<Column, string>> = {
 interface Failure {
   readonly text: string;
   readonly key: number;
+}
+
+/** The height of a row in the grid of `count` points: the header takes one row too. */
+function rowHeight(grid: HTMLElement, count: number): number {
+  // The grid is higher than a few rows, so its own height does not tell.
+  const rows = grid.firstElementChild ?? grid;
+  return rows.scrollHeight / (count + 1);
+}
+
+/** Scrolls the grid, and nothing around it, until row `at` is in view below the header. */
+function scrollToRow(grid: HTMLElement, count: number, at: number): void {
+  const rowPx = rowHeight(grid, count);
+  const top = at * rowPx;
+  const room = grid.clientHeight - 2 * rowPx;
+  if (grid.scrollTop > top) grid.scrollTop = top;
+  else if (grid.scrollTop < top - room) grid.scrollTop = top - room;
+}
+
+/**
+ * Brings the place of row `at` into view in the grid and in every region around it. The
+ * virtualized table renders only the rows inside the window, so a row must be there before
+ * it can take the focus (F-295). Scrolling never moves the focus.
+ */
+function showRow(box: HTMLElement, count: number, at: number): void {
+  const grid = box.querySelector<HTMLElement>('[role="grid"]');
+  if (grid === null) return;
+  scrollToRow(grid, count, at);
+  const rowPx = rowHeight(grid, count);
+  revealBand(grid, (at + 1) * rowPx - grid.scrollTop, rowPx);
 }
 
 /** The file name of a typed path, never its folder (rule 9). */
@@ -284,26 +314,6 @@ export function PointsView({
     [client, dataset.id, load],
   );
 
-  // After a delete, the next point's row (or the previous) takes the focus, and it is said.
-  useEffect(() => {
-    const target = refocus.current;
-    if (target === null || points === null) return;
-    refocus.current = null;
-    // The grid's rows are numbered from the header (aria-rowindex 1), in the table's order.
-    const at = sortPoints(points, sort).findIndex((p) => p.id === target.id);
-    const cell = container.current?.querySelector<HTMLElement>(
-      `[role="row"][aria-rowindex="${String(at + 2)}"] [role="rowheader"]`,
-    );
-    cell?.focus();
-    announcer.announce({
-      text: t.format("ui-points-deleted-next", {
-        point: target.deleted,
-        next: target.id,
-      }),
-      assertive: false,
-    });
-  }, [focusRequest, points, sort, announcer, t]);
-
   // A cursor moved elsewhere since the last choice chooses its point, by ID, once the points
   // here are the ones its row number counts. Until then no point is selected: an edit never
   // falls on a guess (F-246).
@@ -342,30 +352,54 @@ export function PointsView({
   // virtualized table may need a frame or two after a scroll. A palette command that
   // switches to this tab moves the focus here, never leaving it on the page (the
   // cross-lane review of C02-T11). `from` had the focus when the command ran: once the person
-  // has moved it anywhere else, the command is too late and leaves it there (F-246).
+  // has moved it anywhere else, the command is too late and leaves it there (F-246). `now`
+  // makes the first attempt at once, for a caller that speaks after it.
   const focusRow = useCallback(
-    (id: string | null, from: Element | null) => {
+    (id: string | null, from: Element | null, now = false) => {
       let tries = 0;
       const attempt = () => {
-        const now = document.activeElement;
-        if (now !== from && now !== null && now !== document.body) return;
+        const active = document.activeElement;
+        if (active !== from && active !== null && active !== document.body) {
+          return;
+        }
         const box = tableBox.current;
         if (box === null || points === null) return;
         const order = sortPoints(points, sort);
-        const at = id === null ? 0 : order.findIndex((p) => p.id === id);
+        const at = Math.max(
+          id === null ? 0 : order.findIndex((p) => p.id === id),
+          0,
+        );
         const cell = box.querySelector<HTMLElement>(
-          `[role="row"][aria-rowindex="${String(Math.max(at, 0) + 2)}"] [role="rowheader"]`,
+          `[role="row"][aria-rowindex="${String(at + 2)}"] [role="rowheader"]`,
         );
         if (cell !== null) {
           cell.focus();
         } else if (++tries < 10) {
+          // Not on the page: its place is outside the window, or out of view in the grid.
+          showRow(box, order.length, at);
           requestAnimationFrame(attempt);
         }
       };
-      requestAnimationFrame(attempt);
+      if (now) attempt();
+      else requestAnimationFrame(attempt);
     },
     [points, sort],
   );
+
+  // After a delete, the next point's row (or the previous) takes the focus, and it is said.
+  useEffect(() => {
+    const target = refocus.current;
+    if (target === null || points === null) return;
+    refocus.current = null;
+    focusRow(target.id, document.activeElement, true);
+    announcer.announce({
+      text: t.format("ui-points-deleted-next", {
+        point: target.deleted,
+        next: target.id,
+      }),
+      assertive: false,
+    });
+  }, [focusRequest, points, announcer, t, focusRow]);
 
   // "Points" from the palette: the selected point's row, else the first.
   const lastFocus = useRef(tableFocusRequest);
@@ -438,8 +472,11 @@ export function PointsView({
         ? { top: 0, bottom: window.innerHeight }
         : box.getBoundingClientRect();
     const at = sortPoints(points, sort).findIndex((p) => p.id === selected.id);
-    // Rows and the header are one compact row each (DataTable).
-    const rowPx = grid.scrollHeight / (points.length + 1);
+    if (box === grid) {
+      scrollToRow(grid, points.length, at);
+      return;
+    }
+    const rowPx = rowHeight(grid, points.length);
     const top = grid.getBoundingClientRect().top + (at + 1) * rowPx;
     if (top < view.top) {
       box.scrollTop -= view.top - top;
