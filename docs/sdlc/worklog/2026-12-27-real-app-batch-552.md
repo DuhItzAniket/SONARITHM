@@ -46,12 +46,21 @@ F-307 is logged and repaired on another branch. In this build, with two recent p
 |---|---|---|---|---|
 | Ten years of hours | 87,672 | 28,800,000 | 10.959 s | to the end, no underrun |
 | Ten years of days | 3,653 | 691,200,000 | 0.457 s | to the end, no underrun |
-| One year of days | 365 | 691,200,000 | 0.046 s, with the note on a click | it ended, no level shown |
+| One year of days | 365 | 691,200,000 | 0.046 s, with the note on a click | it goes out, the first time 19 dB quieter (below) |
 | Ten years of months | 120 | none | refused: "The rows are too far apart for audification: 30 days on average. Play the data as notes instead." | |
 
 - Opening the calculator says nothing by itself. A k that was typed is read out once. When the field is emptied, the reason is said once.
 - **"Choose what to hear" refuses the ten years of hours**, in 0.3 s and in words: 87,672 notes at 3 a second last 8.1 hours, and a Score may last 6. The largest file of hours that works has 64,800 rows (tried with the command-line program of 9573900a). The message advises to change the pace or to raise the budget, and the dialog offers neither.
-- **"Apply k to track a"** says "Track a now plays at speed-up k 57,600,000.", but the sound keeps its length until the spec is applied in the Spec tab. This is known (F-291).
+- **"Apply k to track a"** says "Track a now plays at speed-up k 57,600,000.", but the sound keeps its length until the spec is applied in the Spec tab. Pressing Play right after it still played the old 0.046 s, and no compile was sent. This is known (F-291).
+- **The sound of 0.046 s**, played four times, with the level that Windows measures for the app alone (the app at -60 dB):
+
+  | Play | Windows, peak | The app's own meter |
+  |---|---|---|
+  | 0.457 s, twice | -81.0 dB both times | -81.0 dB both times |
+  | 0.046 s, first | -100.1 dB | nothing |
+  | 0.046 s, second to fourth | -81.0 dB each | nothing, -81.0 dB, nothing |
+
+  The first play is quieter because of the start-up ramp, which protects the ears: the output starts 20 dB down and rises over 500 ms ([06 §10](../../architecture/06-audio-engine.md#10-hearing-safety-and-levels)). The sound is over before that. The app's meter publishes windows of 50 ms, so it can miss a sound shorter than that. Nothing was changed.
 - **"Compiled 2 tracks, 0 seconds."** is said for the sound of 0.046 s.
 
 ## Not checked
@@ -67,10 +76,11 @@ F-307 is logged and repaired on another branch. In this build, with two recent p
 |---|---|---|
 | One run began with 2.5 GB of memory free beside a build, below the agreed 3 GB | The driver's queue looked at the memory before it waited for an idle computer | It looks again right before each start; the run itself was not disturbed |
 | The audification stopped twice | The driver waited for a dialog that stays open to show its refusal, and would have used the data of the file before | It expects the refusal and names each file's own data |
-| One run stopped as someone came back | As agreed | Repeated later. The settings were as before |
+| Two runs stopped as someone came back | As agreed | Repeated later. The settings were as before |
 
 ## Next steps
 
-- [ ] Whether the 0.046 s are really heard: measured by Windows, not by the app's meter, whose windows last 50 ms.
+- [x] Whether the sound of 0.046 s goes out: it does (above).
+- [ ] Decide whether the first play of so short a sound may stay 19 dB quieter. The ramp is a safety rule, so nothing changes without a decision.
 - [ ] The words of the refusal in "Choose what to hear" (coordinator).
 - [ ] F-249 and F-307 again in the build that has their repairs.
