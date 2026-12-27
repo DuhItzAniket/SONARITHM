@@ -1981,7 +1981,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-248 · With text at 200 %, the frame of the desktop app cuts off or covers controls, because only its regions scroll and its toolbars do not wrap
 
-- **Date:** 2026-12-27 · **Phase:** B05 (B02-T06 code) · **Type:** engineering (accessibility, layout) · **Status:** fixed for the frame (`large-text-frame`); one part is open, below
+- **Date:** 2026-12-27 · **Phase:** B05 (B02-T06 code) · **Type:** engineering (accessibility, layout) · **Status:** fixed for the frame in the next batch (2026-12-27); one part is open, below
 - **Statement:** measured at 100 % and 200 % text, from 1280 px down to 320 px wide.
   - **Covered:** in a window of 640 × 480 px, the smallest the app allows, at 200 % text, the switch between Project, Workspace and Inspector lies wholly under the workspace. The top bar needs 243 px and gets 159, because the frame is as high as the window and lets the bar shrink. A mouse cannot reach the three buttons, and their focus is not seen. F6 still shows each region. The workspace is 48 px high then.
   - **Cut off, but reachable:** at 200 % text the transport toolbar is 1012 px wide, so in a window of 960 px or less its last controls are off the right edge. At 320 px the Status tabs are too: their row is 612 px wide. Both need scrolling sideways; focus brings a cut control into view. At 320 px and 100 % text, which is what 400 % zoom gives a 1280 px window, the toolbar is cut as well (513 px), which WCAG 1.4.10 does not allow.
@@ -2091,7 +2091,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-296 · With larger text, the rows of the tables kept their height in pixels while their cells grew
 
-- **Date:** 2026-12-27 · **Phase:** B04-T05, B02 · **Type:** accessibility · **Status:** resolved in the UI, on the branch `list-keys`; not tried in the real app
+- **Date:** 2026-12-27 · **Phase:** B04-T05, B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI; not tried in the real app
 - **Statement:** At 200 % text the column headings of the data table and the points were cut in half, and the focus ring of a cell went around two rows (found by the PLOTSONA lane in Chromium, while it repaired F-248). React Aria's virtualized layout takes the row height in pixels, and `DataTable` gave it a fixed 24, while the cells are `--row-compact`, 1.5rem. At 100 % both are the same, which is why nothing showed it.
 - **The fix:** `DataTable` measures an element of the token's height and follows it, also when the text size changes while the app is open.
 - **Evidence:** `apps/desktop/e2e/table.spec.ts::wcag_1_4_4_the_rows_of_the_table_grow_with_the_text`, which fails without the fix
@@ -2100,7 +2100,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-295 · In the data table, Page Up, Page Down, Home and End could leave the focused cell out of view, and one of the causes hid another
 
-- **Date:** 2026-12-27 · **Phase:** B04-T05 · **Type:** accessibility · **Status:** resolved in the UI (branches `table-find` and `list-keys`); not tried in the real app, on a Mac or with a screen reader
+- **Date:** 2026-12-27 · **Phase:** B04-T05 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI; not tried in the real app, on a Mac or with a screen reader
 - **Statement:** Page Down in the table moved the focus to a cell above the visible rows (found by the PLOTSONA lane in Chromium, at 1280 × 800 and 640 × 480 px). Four faults were behind it. (1) React Aria moves the focus and scrolls to it for these four keys, but does not stop the browser from scrolling for the same key; it does for the arrows. In Chromium, End went to the row's last cell and the table to its last row, about 23,700 px further down. (2) The grid was not its own scroll container, so React Aria measured a page wrongly; this was already changed for "Find in the table". (3) The header stays in view over the rows, and a row reached upwards was scrolled to a place under it. (4) React Aria's table layout takes a row whose key is the number 0 for no row, so the first row is not rendered when it is out of view: a key that goes to it moved React Aria's own mark and left the real focus where it was.
 - **The trap:** fault 1 hid fault 4. The browser's own scroll for Ctrl+Home brought the first row back, and then the focus reached it. With fault 1 fixed alone, Ctrl+Home did nothing. The trace of every key before and after the change showed it; a test of Page Down alone would have passed.
 - **Also found:** on a Mac, React Aria's grid has no key for the first and last cell of the table: Cmd+Home and Cmd+End did nothing when the rows they go to were already loaded, so never in a table of up to 1,000 rows. Seen with a Mac's platform emulated in WebKit, not on a Mac. The table component now does it (below).
@@ -2349,7 +2349,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-320 · In smooth data `outliers` calls ordinary values outliers, thousands an hour in a live stream, and misses a second spike
 
-- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T02, B06) · **Type:** engineering (detector design, false alarms) · **Status:** fixed: a new scale in the detector and a stricter alarm (ADR-0031, amendment 2026-12-27); not yet replayed in the real app
+- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T02, B06) · **Type:** engineering (detector design, false alarms) · **Status:** fixed in the next batch (2026-12-27): a new scale in the detector and a stricter alarm (ADR-0031, amendment 2026-12-27); not yet replayed in the real app
 - **Statement:** in a live wave (50 ± 20, period 10 s, 5 rows a second) an alarm named an ordinary value of 69.44 from 26 s earlier. On the recorded 323 rows, with windows of 30 s, the detector finds an outlier in 153 of 204 windows and names 81 rows, though only two are spikes. The second spike is not found until 8 rows after it came.
 - **Cause:** where data rise or fall steadily, the median of a window is the value in its middle, so the residual is exactly 0. When just under half of the residuals are 0, their MAD is almost 0 (0.13 here) and every bend of the curve is an outlier. When half or more are 0, the MAD is 0, the rule of F-208 applies, and two equal spikes hide each other. A sliding window goes from one to the other and back. Pearson et al. (2016) describe the first half as the "implosion" of this filter's scale.
 - **How often:** on one window a second, for data without any outlier, ordinary values named per hour: 3,954 in a wave of 20 with a period of 10 s and noise 1; 5,695 with 20 s; 7,842 on a ramp of 1 a row with noise 1; 162 in plain noise.
@@ -2364,7 +2364,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-321 · A rounding error made the player refuse live windows, and the sound stood still for seconds
 
-- **Date:** 2026-12-27 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** fixed
+- **Date:** 2026-12-27 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** fixed in the next batch (2026-12-27); not checked in the real app
 - **Statement:** in a live wave played as a glide, six windows in a row were refused with "the event ends after the Score duration". Playback came to the end of the last window it had and stood still for 4.2 s, in debug and release builds alike. It happened without any spike or alarm.
 - **Cause:** `Score::offset` moves a window's Score to its place on the stream's timeline. A note that ends exactly with the Score has its end computed as start plus length, and after the move that sum can be one rounding step larger than the moved duration. In a test, 43 of 8,000 moved Scores broke the rule that way. Which windows are hit depends on the times in the data, so it can look like a random pause.
 - **The fix:** after the move the Score is at least as long as its last note.
