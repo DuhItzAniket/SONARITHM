@@ -15,6 +15,8 @@
 - The same for dialogs. Menus and lists higher than the window scroll. Q brings the "Ask" button into view first, because its menu opens there.
 - `e2e/small-window.spec.ts`: every enabled control of the regions and of Preferences is focused forward and back, and must be in view, on top and ringed; then keys, wheel, menus and a dialog, with the page scrolled.
 - `e2e/frame.spec.ts`: landmarks, F6, the Tab walk and axe at the two new sizes.
+- The points table (after the join with the table search): "Points", "Next point of lowest confidence" and a delete bring the row's place into view first, since the table renders only the rows inside the window (F-295).
+- React Aria 3.54.0: of the workarounds for F-295, the text row keys and the keyboard modality are still needed (six tests fail without either, Chromium). `preventDefault` and Cmd+Home/End now come from the library too; they stay until WebKit is tried without them.
 
 ## Decisions
 
@@ -33,6 +35,7 @@
 
 - [x] Page Down in the data table left the focused cell out of view at every window size tried, before this change too. Lane U repaired it (F-295), and the new test has Page Down since both branches are joined.
 - [x] The height of table rows at large text: repaired by Lane U (F-296).
+- [ ] A column heading of two lines shows only the first.
 - [ ] Space in the chart explorer: keyboard §5.3 gives it to Play, but nothing binds it yet, so it scrolls the workspace.
 - [ ] The Inspector at 200 % text from 960 px wide: breakpoints that follow the text size would give it the whole width. That changes design-language §4.3, so it is the coordinator's decision.
 - [ ] Try it in the real app, with the text size of Windows: not known whether WebView2 follows it.

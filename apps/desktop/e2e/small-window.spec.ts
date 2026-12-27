@@ -371,33 +371,55 @@ for (const size of SIZES) {
     test("a11y_05_the_cell_with_the_focus_stays_in_view_in_the_table", async ({
       page,
     }) => {
-      await start(page, size, { rows: 1000 });
+      test.slow();
+      await start(page, size, { rows: 2500 });
       await openTab(page, "Table");
       const grid = page.getByRole("grid", { name: "Rows of Readings" });
       await grid.getByRole("gridcell").first().focus();
-      // The grid can be higher than the window, so the workspace and the page follow the
-      // cell. Page Down is not here: it leaves the cell out of view at every window size.
-      const rows: (string | null)[] = [];
+      const jump = await primary(page);
+      const rowOf = () =>
+        page.evaluate(
+          () =>
+            document.activeElement
+              ?.closest("[aria-rowindex]")
+              ?.getAttribute("aria-rowindex") ?? null,
+        );
+      const cell = grid.locator(":focus");
+      // The grid can be higher than the window, so the workspace and the page follow the cell.
+      const seen: (string | null)[] = [];
       for (const key of [
         "ArrowRight",
         ...Array.from({ length: 16 }, () => "ArrowDown"),
         ...Array.from({ length: 16 }, () => "ArrowUp"),
+        "PageDown",
+        "PageDown",
+        "PageUp",
+        "PageUp",
+        `${jump}+End`,
+        `${jump}+Home`,
       ]) {
+        const before = await rowOf();
         await page.keyboard.press(key);
-        await page.waitForTimeout(100);
-        const cell = grid.locator(":focus");
+        if (key !== "ArrowRight") {
+          await expect.poll(rowOf, key).not.toBe(before);
+        }
+        await page.waitForTimeout(150);
         await expect.soft(cell, key).toBeInViewport({ ratio: 0.99 });
-        rows.push(
-          await cell.evaluate(
-            (el) =>
-              el.closest("[aria-rowindex]")?.getAttribute("aria-rowindex") ??
-              null,
-          ),
-        );
+        // On top too: the headings stay in view while the rows scroll. React Aria takes no
+        // pointer events while a table scrolls, so a first answer can be wrong.
+        const onTop = () =>
+          cell.evaluate((el) => {
+            const { left, top, width, height } = el.getBoundingClientRect();
+            return [0.15, 0.5, 0.85].every((y) =>
+              el.contains(
+                document.elementFromPoint(left + width / 2, top + height * y),
+              ),
+            );
+          });
+        await expect.poll(onTop, `${key}, on top`).toBe(true);
+        seen.push(await rowOf());
       }
-      // Down 16 rows and back.
-      expect(rows[16]).not.toBe(rows[0]);
-      expect(rows.at(-1)).toBe(rows[0]);
+      expect(seen.at(-1)).toBe(seen[0]);
     });
 
     test("a11y_05_a_dialog_holds_the_page_still", async ({ page }) => {
