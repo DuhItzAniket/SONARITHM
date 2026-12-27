@@ -1,0 +1,26 @@
+{
+  "description": "Audification of slow data (RFC-0007 amendment 4, F-258): 20 weeks of hourly values made from a formula, audified with no k. The speed-up is 28,800,000, which was refused before the amendment. A weekly, a daily and a 3-hour cycle sound at 48, 333 and 2667 Hz for 0.42 s; a wrong interpolation adds an image of the last at 5333 Hz and moves the centroid. It is also the only case with an audification, so it covers the resampler (ADR-0030) and the audifier voice. Compiled with the facade.",
+  "source": {
+    "kind": "score"
+  },
+  "sampleRate": 48000,
+  "blockSize": 256,
+  "tolerances": {
+    "nullResidualDbfs": -90.0,
+    "lufsDelta": 0.1,
+    "centroidRelative": 0.01
+  },
+  "reference": {
+    "platform": "windows-x86_64",
+    "sha256": "sha256:ed19ad06fae784d6d3a2857669a59cb4920e31ba1eeb9021d0f28307ed950a49",
+    "frames": 20160,
+    "integratedLufs": -24.467,
+    "truePeakDbtp": -20.942,
+    "peakDbfs": -21.01,
+    "rmsDbfs": -29.13,
+    "centroidHz": [
+      1797.3
+    ]
+  },
+  "reason": "First reference (C03-T05, RFC-0007 amendment 4): the first case with an audification"
+}
