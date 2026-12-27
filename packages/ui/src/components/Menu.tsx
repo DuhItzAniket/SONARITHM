@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { ReactNode } from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 import { useRef, useState } from "react";
 import type {
   MenuItemProps as AriaMenuItemProps,
@@ -24,6 +24,7 @@ import {
 import styles from "./controls.module.css";
 import overlays from "./overlays.module.css";
 import { cx } from "./cx.ts";
+import { RealHoverItem } from "./RealHover.tsx";
 import { ownScrollKeys } from "./scroll-keys.ts";
 import { TriggerInView } from "./TriggerInView.tsx";
 
@@ -141,7 +142,14 @@ export interface SubmenuProps {
 export function Submenu({ label, children }: SubmenuProps) {
   return (
     <SubmenuTrigger>
-      <AriaMenuItem textValue={label} className={cx(overlays.item)}>
+      <AriaMenuItem
+        textValue={label}
+        className={cx(overlays.item)}
+        // Without an `href`, which this item never has, the element is a `div`.
+        render={(item) => (
+          <RealHoverItem {...(item as ComponentPropsWithRef<"div">)} />
+        )}
+      >
         <Text slot="label">{label}</Text>
       </AriaMenuItem>
       <Popover className={cx(overlays.popover)}>
