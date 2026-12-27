@@ -29,7 +29,7 @@
 //! be 0, 1, 2 and so on, and says little about the noise. Both medians of the scale are therefore
 //! taken from the mid-distribution, which was made for tied values (Ma, Genton and Parzen 2011)
 //! and gives the usual median when none are tied; and a reading counts as far away only when all
-//! values that round to it are ([`rounding_step`]). Readings that pile up at one end, such as
+//! values that round to it are (`rounding_step`). Readings that pile up at one end, such as
 //! counts near 0 ([`PILE_SHARE`]), are no rounded noise and keep the usual medians.
 //!
 //! **The ends.** The windows are symmetric and shrink toward the ends, so the first and last
@@ -352,7 +352,7 @@ fn judge(series: &Series, ends: EndFit) -> Option<Judged> {
     })
 }
 
-/// Each value's robust z-score ([`judge`]), or `None` when the series is too short or has no
+/// Each value's robust z-score (`judge`), or `None` when the series is too short or has no
 /// spread. For a rounded reading it is the score of the nearest value that rounds to it.
 #[must_use]
 pub fn scores(series: &Series) -> Option<Vec<f64>> {
