@@ -48,6 +48,12 @@ type NumberKey = "from" | "to" | "samples";
 /** The pause after typing before the expression is checked, so a reader is not interrupted. */
 export const CHECK_DELAY_MS = 250;
 
+/**
+ * How long Open may take before the wait is said and shown. INFER, ours: long enough that an
+ * ordinary function opens without a word about it.
+ */
+export const COMPUTING_DELAY_MS = 1000;
+
 /** The sample count limits of a function source (ADR-0028). */
 const SAMPLES = { min: 2, max: 100_000, default: 1000 } as const;
 
@@ -60,8 +66,9 @@ const SAMPLES = { min: 2, max: 100_000, default: 1000 } as const;
  * pressed with it (keyboard §9). A screen reader reads the focused field's description and
  * its invalid mark again when they change, so with speech off the check stays beside the
  * field, unlinked, until Open refuses the expression (keyboard §5.5, F-238). Open samples the function (`function_open`), closes the
- * dialog and announces the function's summary; the focus returns to where the dialog was
- * opened from.
+ * dialog and announces what was found and the function; the focus returns to where the
+ * dialog was opened from. A function that takes longer than {@link COMPUTING_DELAY_MS} is
+ * said to be computed, once, and the dialog shows it until it closes.
  */
 export function FunctionDialog({
   client,
@@ -170,22 +177,21 @@ export function FunctionDialog({
   // and nothing is opened for someone who has closed the dialog or typed on.
   const opening = useRef<symbol | null>(null);
   const typed = useRef(expr);
+  // The Open that is taking long, for the dialog to show it.
+  const [computing, setComputing] = useState<symbol | null>(null);
   const open = async (close: () => void) => {
     if (client === null || opening.current !== null) return;
     const mine = Symbol("open");
     opening.current = mine;
     try {
-      await openNow(client, close, () => opening.current !== mine);
+      await openNow(client, close, mine);
     } finally {
       if (opening.current === mine) opening.current = null;
     }
   };
-  const openNow = async (
-    client: Client,
-    close: () => void,
+  const openNow = async (client: Client, close: () => void, mine: symbol) => {
     /** Whether the dialog has been closed since. */
-    gone: () => boolean,
-  ) => {
+    const gone = () => opening.current !== mine;
     // Enter can come before the check of what was typed last. The check is asked for now, so
     // that its reason comes by the same route, not in an alert and then in the description.
     let result = check;
@@ -223,6 +229,16 @@ export function FunctionDialog({
       });
       return;
     }
+    // Said also when the dialog has been closed meanwhile, for the function still opens.
+    const wait = { said: false };
+    const slow = window.setTimeout(() => {
+      wait.said = true;
+      if (!gone()) setComputing(mine);
+      announcer.announce({
+        text: t.format("ui-function-computing"),
+        assertive: false,
+      });
+    }, COMPUTING_DELAY_MS);
     try {
       const reply = await client.call({
         command: "function_open",
@@ -241,11 +257,17 @@ export function FunctionDialog({
         setFailure(null);
         close();
       }
-      announcer.announce({ text: reply.function.summary, assertive: false });
+      announcer.announce({ text: reply.function.spoken, assertive: false });
       onOpened({ dataset: reply.dataset, info: reply.function });
     } catch (error: unknown) {
-      if (gone()) return;
-      setFailure(error instanceof Error ? error.message : String(error));
+      const text = error instanceof Error ? error.message : String(error);
+      if (!gone()) setFailure(text);
+      // The dialog that would show it is closed, but its function was said to be computed.
+      else if (wait.said)
+        announcer.announce({ text, assertive: false, error: true });
+    } finally {
+      window.clearTimeout(slow);
+      setComputing((shown) => (shown === mine ? null : shown));
     }
   };
 
@@ -260,6 +282,7 @@ export function FunctionDialog({
           focused.current = null;
           setSpoken(null);
           opening.current = null;
+          setComputing(null);
           onClose();
         }
       }}
@@ -359,6 +382,10 @@ export function FunctionDialog({
             <p role="alert" className={styles.failure}>
               {failure}
             </p>
+          )}
+          {/* The announcer says it, so it is no live region of its own (F-294). */}
+          {computing !== null && (
+            <p className={styles.note}>{t.format("ui-function-computing")}</p>
           )}
           <DialogActions>
             <Button onPress={close}>{t.format("ui-cancel")}</Button>

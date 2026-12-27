@@ -98,7 +98,8 @@ function-asymptote-value = { $label }, y = { $y }
 ## with function-list-separator.
 function-summary = f(x) = { $expr } from x = { $min } to { $max }, { $grid }: { $counts }
 function-summary-none = f(x) = { $expr } from x = { $min } to { $max }, { $grid }: no critical points
-# $summary is function-summary or function-summary-none, and its counts end at x = $to.
+# $summary is function-summary, function-summary-none, function-count messages or
+# function-spoken-none, and its counts end at x = $to.
 # Like the others, it has no full stop at its end: who shows it adds one.
 # $why is not-listed when the list is full, or not-searched when the function takes too much
 # computing.
@@ -107,6 +108,15 @@ function-summary-cut =
         [not-listed] The list is full; there are more after that
        *[not-searched] The rest was not searched, because this function takes too much computing
     }
+## The summary as it is announced when the function opens: what was found first. $found is
+## function-count messages joined with function-list-separator, or function-spoken-none, in
+## function-summary-cut when the list ends early. A long expression is announced only up to
+## one of its operators: $expr is then its start.
+function-spoken = { $found }. f(x) = { $expr } from x = { $min } to { $max }, { $grid }
+function-spoken-shortened = { $found }. f(x), shortened, starts with { $expr }, from x = { $min } to { $max }, { $grid }
+function-spoken-none = No critical points
+
+## The grid, in both summaries.
 function-grid-samples =
     { $count ->
         [one] { $count } sample

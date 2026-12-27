@@ -428,6 +428,8 @@ ui-function-to = To x
 ui-function-domain-hint = The x range the function is sampled over.
 ui-function-samples = Samples
 ui-function-open = Open the function
+# Said once, and shown in the dialog, when opening the function takes longer than a second.
+ui-function-computing = Computing the function…
 ui-function-section = Function
 ui-function-points = Critical points
 ui-function-points-none = No critical points in this range.

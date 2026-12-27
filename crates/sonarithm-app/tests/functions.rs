@@ -119,6 +119,13 @@ fn a_function_opens_as_a_dataset_the_cursor_and_the_cues_use() {
     assert_eq!(&fields[..3], ["x", "y", "dy"]);
     let function = &opened["function"];
     assert_eq!(function["canonical"], "x^3 - 3*x");
+    // What is announced begins with what was found, what is read with the expression.
+    let text = |key: &str| function[key].as_str().unwrap().to_owned();
+    assert!(
+        text("summary").starts_with("f(x) = x^3 - 3*x"),
+        "{function}"
+    );
+    assert!(text("spoken").starts_with("3 zeros, "), "{function}");
     let points = function["criticalPoints"].as_array().unwrap();
     let kinds: Vec<&str> = points.iter().filter_map(|p| p["kind"].as_str()).collect();
     assert!(
