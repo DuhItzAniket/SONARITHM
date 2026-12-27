@@ -32,6 +32,7 @@
 - React Aria scrolls to a focused menu item only in the menu itself. With the popover as the part that scrolls, fast keys now and then left the item out of view.
 - Firefox, in CI, left the region that F6 went to mostly out of view: it scrolls less for a focus than the other two. The frame now scrolls by itself, and a test takes the browser's scrolling away.
 - `points.spec.ts`, also Firefox in CI: a compile was held back after the correction it follows, but it starts by itself 600 ms after that, and a slow browser got there later. The test holds it first now. Play did wait, also for a compile that had started.
+- The same file, Firefox in main's CI: a correction was looked for in the live region's present text, but the next message follows by itself 600 ms later, and a slow browser looked after that. The file now keeps a record of everything announced. The app loses neither message: when the two come together they are said as one text, and otherwise the first stands for at least 50 ms (new tests at four distances).
 - Firefox makes every part that scrolls a Tab stop. Imitated in Chromium, the Tab walks still pass; the only such stops are the scrolling parts of Project and Inspector, which had the browser's own thin ring and now have the app's. In dialogs React Aria handles Tab itself, so there are none.
 - Under a scrolling page, WebKit counts a mouse that lies still as used, and the focus rings go. The test uses the mouse last.
 

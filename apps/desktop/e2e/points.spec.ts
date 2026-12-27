@@ -5,7 +5,7 @@
 // edits", keyboard-and-navigation §5.12): find a low-confidence point, hear it, correct it
 // and hear it said as edited; the overlay and the table stay on one point; the correction
 // file exports and imports.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
@@ -20,6 +20,71 @@ async function primary(page: Page): Promise<"Meta" | "Control"> {
 
 const polite = (page: Page) =>
   page.locator('[data-announcer] [aria-live="polite"]');
+
+/**
+ * Keeps every text the live regions are given, from the start of each page. A region's present
+ * text is only the last one: another announcement can follow by itself, as after a correction
+ * that is compiled, and a slow browser then looks too late.
+ */
+const keepWhatIsHeard = (page: Page) =>
+  page.addInitScript(() => {
+    const heard: { texts: string[]; from: number } = { texts: [], from: 0 };
+    Reflect.set(window, "__HEARD__", heard);
+    new MutationObserver((changes) => {
+      const regions = new Set(
+        changes.flatMap(({ target }) => {
+          const at = target instanceof Element ? target : target.parentElement;
+          const region = at?.closest("[data-announcer] [aria-live]");
+          return region === null || region === undefined ? [] : [region];
+        }),
+      );
+      for (const region of regions) {
+        const text = region.textContent;
+        if (text !== "") heard.texts.push(text);
+      }
+    }).observe(document, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  });
+
+const heardSoFar = (page: Page) =>
+  page.evaluate(
+    () => (Reflect.get(window, "__HEARD__") as { texts: string[] }).texts,
+  );
+
+/** From here on, {@link hears} counts only what is announced later. */
+const listenFromNow = (page: Page) =>
+  page.evaluate(() => {
+    const heard = Reflect.get(window, "__HEARD__") as {
+      texts: string[];
+      from: number;
+    };
+    heard.from = heard.texts.length;
+  });
+
+/** Waits until `text` has been announced: together with, or after, the last one waited for. */
+async function hears(page: Page, text: string): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate((wanted) => {
+          const heard = Reflect.get(window, "__HEARD__") as {
+            texts: string[];
+            from: number;
+          };
+          const at = heard.texts.findIndex(
+            (each, i) => i >= heard.from && each.includes(wanted),
+          );
+          if (at < 0) return heard.texts.slice(heard.from).join(" | ");
+          heard.from = at;
+          return wanted;
+        }, text),
+      `announced: ${text}`,
+    )
+    .toBe(text);
+}
 
 const commands = (page: Page) =>
   page.evaluate(() =>
@@ -50,6 +115,7 @@ async function setField(page: Page, name: string, value: string) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await keepWhatIsHeard(page);
   await page.addInitScript(() => {
     Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: 6, chart: true });
   });
@@ -73,7 +139,7 @@ test("c02_t11_a_low_confidence_point_is_found_heard_corrected_and_said_as_edited
   // Sorting by provenance puts the least certain point first.
   await table.getByRole("columnheader", { name: /^Provenance/ }).focus();
   await page.keyboard.press("Enter");
-  await expect(polite(page)).toContainText("Sorted by Provenance, ascending");
+  await hears(page, "Sorted by Provenance, ascending");
   const first = table.getByRole("row").nth(1);
   await expect(first.getByRole("rowheader")).toHaveText("Series 1#3");
   // Focusing it moves the cursor there, which plays its cue; table and overlay agree.
@@ -88,7 +154,7 @@ test("c02_t11_a_low_confidence_point_is_found_heard_corrected_and_said_as_edited
   await setField(page, "New value", "50");
   await page.getByRole("button", { name: "Correct value" }).focus();
   await page.keyboard.press("Enter");
-  await expect(polite(page)).toContainText("Series 1#3: 50, edited");
+  await hears(page, "Series 1#3: 50, edited");
   await expect(
     page.locator('[data-point="Series 1#3"][data-kind="edited"]'),
   ).toHaveCount(1);
@@ -108,18 +174,17 @@ test("c02_t11_the_correction_file_exports_and_imports_with_a_preview", async ({
   await setField(page, "Export to", "C:/charts/rain.corrections.json");
   await page.getByRole("button", { name: "Export" }).focus();
   await page.keyboard.press("Enter");
-  await expect(polite(page)).toContainText(
-    "Corrections exported to rain.corrections.json.",
-  );
+  await hears(page, "Corrections exported to rain.corrections.json.");
   await setField(page, "Import from", "C:/charts/shared.json");
   await page.getByRole("button", { name: "Preview" }).focus();
   await page.keyboard.press("Enter");
-  await expect(polite(page)).toContainText(
+  await hears(
+    page,
     "2 edits apply; one conflicts with an edit here; 0 are here already.",
   );
   await page.getByRole("button", { name: "Import", exact: true }).focus();
   await page.keyboard.press("Enter");
-  await expect(polite(page)).toContainText("2 edits imported.");
+  await hears(page, "2 edits imported.");
   expect(await commands(page)).toContain("corrections_import");
 });
 
@@ -149,9 +214,7 @@ test("c02_t11_after_a_delete_the_next_row_has_the_focus_and_a_second_press_does_
   // Two presses at once: the second, while the first is under way, does nothing.
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
-  await expect(polite(page)).toContainText(
-    "Series 1#2 deleted. Series 1#3 selected.",
-  );
+  await hears(page, "Series 1#2 deleted. Series 1#3 selected.");
   await expect(
     table.getByRole("rowheader", { name: "Series 1#3" }),
   ).toBeFocused();
@@ -203,15 +266,13 @@ test("c02_t11_undo_and_redo_of_a_correction_say_correction_not_spec_change", asy
   await setField(page, "New value", "50");
   await page.getByRole("button", { name: "Correct value" }).focus();
   await page.keyboard.press("Enter");
-  await expect(polite(page)).toContainText("Series 1#3: 50, edited");
+  await hears(page, "Series 1#3: 50, edited");
 
   // Undo from the table (not a text field) goes through the app's one history, which holds
   // corrections and spec edits alike, and says which it undid (#528 review).
   await row.focus();
   await page.keyboard.press(`${mod}+z`);
-  await expect(polite(page)).toHaveText(
-    "Undid correction: Correct Series 1#3 to 50",
-  );
+  await hears(page, "Undid correction: Correct Series 1#3 to 50");
   await expect(
     page.locator('[data-point="Series 1#3"][data-kind="edited"]'),
   ).toHaveCount(0);
@@ -219,9 +280,7 @@ test("c02_t11_undo_and_redo_of_a_correction_say_correction_not_spec_change", asy
 
   await row.focus();
   await page.keyboard.press(mod === "Meta" ? "Meta+Shift+z" : "Control+y");
-  await expect(polite(page)).toHaveText(
-    "Redid correction: Correct Series 1#3 to 50",
-  );
+  await hears(page, "Redid correction: Correct Series 1#3 to 50");
   await expect(
     page.locator('[data-point="Series 1#3"][data-kind="edited"]'),
   ).toHaveCount(1);
@@ -243,15 +302,13 @@ test("c02_t11_an_export_over_an_existing_file_asks_first_with_cancel_the_default
   await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(ask).toHaveCount(0);
-  await expect(polite(page)).not.toContainText("Corrections exported");
+  expect((await heardSoFar(page)).join()).not.toContain("Corrections exported");
   // Asked again, Replace writes it.
   await exportButton.focus();
   await page.keyboard.press("Enter");
   await ask.getByRole("button", { name: "Replace" }).focus();
   await page.keyboard.press("Enter");
-  await expect(polite(page)).toContainText(
-    "Corrections exported to existing.json.",
-  );
+  await hears(page, "Corrections exported to existing.json.");
 });
 
 test("c02_t11_the_points_palette_commands_move_the_focus_into_the_table", async ({
@@ -325,15 +382,13 @@ test("c02_t11_f246_delete_and_correct_act_on_the_focused_point_before_the_cursor
   await expectChosen(page, "Series 1#3");
   await setField(page, "New value", "50");
   await press(page, "Correct value");
-  await expect(polite(page)).toContainText("Series 1#3: 50, edited");
+  await hears(page, "Series 1#3: 50, edited");
   // By the arrows: the table renders only the rows in view, and the form is below it.
   await header(page, "Series 1#3").focus();
   await page.keyboard.press("ArrowUp");
   await expect(header(page, "Series 1#2")).toBeFocused();
   await press(page, "Delete point");
-  await expect(polite(page)).toContainText(
-    "Series 1#2 deleted. Series 1#3 selected.",
-  );
+  await hears(page, "Series 1#2 deleted. Series 1#3 selected.");
   await expect(header(page, "Series 1#0")).toHaveCount(1);
   // The late replies change nothing: the point stays the one the focus is on.
   await release(page, "cursor_set");
@@ -380,7 +435,7 @@ test("c02_t11_f246_a_late_points_command_never_takes_the_focus_from_another_row"
   await expect(header(page, "Series 1#2")).toBeFocused();
   await expectChosen(page, "Series 1#2");
   await press(page, "Delete point");
-  await expect(polite(page)).toContainText("Series 1#2 deleted.");
+  await hears(page, "Series 1#2 deleted.");
 });
 
 test("c02_t11_f246_points_that_load_late_never_take_the_focus_from_another_control", async ({
@@ -444,9 +499,7 @@ test("c02_t11_f246_a_row_returned_to_after_the_cursor_moved_elsewhere_is_the_poi
   await header(page, "Series 1#2").focus();
   await expectChosen(page, "Series 1#2");
   await press(page, "Delete point");
-  await expect(polite(page)).toContainText(
-    "Series 1#2 deleted. Series 1#3 selected.",
-  );
+  await hears(page, "Series 1#2 deleted. Series 1#3 selected.");
 });
 
 test("c02_t11_f246_a_palette_closed_without_a_command_leaves_the_row_it_returns_to", async ({
@@ -480,9 +533,7 @@ test("c02_t11_f246_rows_numbered_anew_by_an_undo_keep_the_selected_point", async
   await expect(page.getByText("6 of 6 points shown")).toBeVisible();
   await expectChosen(page, "Series 1#3");
   await press(page, "Delete point");
-  await expect(polite(page)).toContainText(
-    "Series 1#3 deleted. Series 1#4 selected.",
-  );
+  await hears(page, "Series 1#3 deleted. Series 1#4 selected.");
   // The point that was brought back is still there, on the image too.
   await expect(page.getByText("5 of 5 points shown")).toBeVisible();
   await expect(page.locator('[data-point="Series 1#2"]')).toHaveCount(1);
@@ -659,8 +710,8 @@ async function correct(
   page: Page,
   id: string,
   value: string,
-  /** Where the correction is said: only in the log with speech off. */
-  where = polite(page),
+  /** The announcement log, which alone has the correction with speech off. */
+  log: Locator | null = null,
 ) {
   // Rows off the screen are not rendered, and the form may have scrolled the table away.
   await points(page).evaluate((grid) => {
@@ -669,8 +720,11 @@ async function correct(
   await header(page, id).focus();
   await expectChosen(page, id);
   await setField(page, "New value", value);
+  await listenFromNow(page);
   await press(page, "Correct value");
-  await expect(where).toContainText(`${id}: ${value}, edited`);
+  const said = `${id}: ${value}, edited`;
+  if (log === null) await hears(page, said);
+  else await expect(log).toContainText(said);
 }
 
 test("c02_t11_f246_play_right_after_a_correction_has_the_new_value_and_keeps_playing", async ({
@@ -891,7 +945,7 @@ test("c02_t11_f246_a_correction_that_pauses_playback_says_so_once", async ({
   await expect.poll(() => status(page)).toBe("playing");
   await undoElsewhere(page);
   await undoElsewhere(page);
-  await expect(polite(page)).toHaveText(PAUSED);
+  await hears(page, PAUSED);
   expect(await status(page)).toBe("paused");
   await page.waitForTimeout(QUIET);
   expect(await said(PAUSED)).toEqual([`polite: ${PAUSED}`]);
@@ -904,7 +958,7 @@ test("c02_t11_f246_corrections_during_live_monitoring_wait_for_its_end", async (
   const said = await listen(page);
   await monitor(page, true);
   await correct(page, "Series 1#2", "51");
-  await expect(polite(page)).toHaveText(HELD);
+  await hears(page, HELD);
   await correct(page, "Series 1#3", "50");
   await page.waitForTimeout(QUIET);
   expect(await compiles(page)).toBe(0);
@@ -923,13 +977,69 @@ test("c02_t11_f246_corrections_during_live_monitoring_wait_for_its_end", async (
   await expect.poll(() => playedValues(page)).toContain(50);
 });
 
+// What follows a correction by itself comes 600 ms after it, and later still for a correction
+// whose rows are read slowly: the two can then be announced at almost the same moment.
+for (const readAfterMs of [0, 550, 600, 650]) {
+  test(`a11y_17_a_correction_and_what_follows_it_are_both_announced_read_after_${String(readAfterMs)}_ms`, async ({
+    page,
+  }) => {
+    await openWithSpec(page);
+    await monitor(page, true);
+    await header(page, "Series 1#2").focus();
+    await expectChosen(page, "Series 1#2");
+    await setField(page, "New value", "51");
+    await page.getByRole("button", { name: "Correct value" }).focus();
+    const shown = await page.evaluate(
+      async ({ after, held }) => {
+        const mock = Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock;
+        const region = document.querySelector(
+          '[data-announcer] [aria-live="polite"]',
+        );
+        // Each text the region had, and for how long.
+        const texts: { text: string; at: number; ms: number }[] = [];
+        const watch = new MutationObserver(() => {
+          const now = performance.now();
+          const last = texts.at(-1);
+          if (last?.ms === 0) last.ms = now - last.at;
+          const text = region?.textContent ?? "";
+          if (text !== "") texts.push({ text, at: now, ms: 0 });
+        });
+        if (region !== null) watch.observe(region, { childList: true });
+        const wait = (ms: number) =>
+          new Promise((done) => {
+            setTimeout(done, ms);
+          });
+        mock.hold("chart_points");
+        (document.activeElement as HTMLElement).click();
+        await wait(after);
+        mock.release("chart_points");
+        for (let i = 0; i < 100; i++) {
+          if (texts.some(({ text }) => text.includes(held))) break;
+          await wait(50);
+        }
+        await wait(300);
+        return texts;
+      },
+      { after: readAfterMs, held: HELD },
+    );
+    const all = shown.map(({ text }) => text);
+    expect(all.join(" | ")).toContain("Series 1#2: 51, edited");
+    expect(all.join(" | ")).toContain(HELD);
+    // What was replaced stood for the 50 ms that a region needs (08 §4); timers may round
+    // them down by one.
+    for (const { text, ms } of shown.filter((each) => each.ms > 0)) {
+      expect(ms, text).toBeGreaterThanOrEqual(49);
+    }
+  });
+}
+
 test("c02_t11_f246_another_project_opened_while_corrections_wait_is_not_compiled_for_them", async ({
   page,
 }) => {
   await openWithSpec(page);
   await monitor(page, true);
   await correct(page, "Series 1#3", "50");
-  await expect(polite(page)).toHaveText(HELD);
+  await hears(page, HELD);
   // The app core has the other project, and has ended the monitoring, long before it
   // answers: longer than corrections rest.
   await page.evaluate(() => {
@@ -956,7 +1066,7 @@ test("c02_t11_f246_closing_the_window_while_corrections_wait_compiles_nothing", 
   await openWithSpec(page);
   await monitor(page, true);
   await correct(page, "Series 1#3", "50");
-  await expect(polite(page)).toHaveText(HELD);
+  await hears(page, HELD);
   await page.evaluate(() => {
     (
       Reflect.get(window, "__SONARITHM_MOCK__") as { requestClose(): void }
