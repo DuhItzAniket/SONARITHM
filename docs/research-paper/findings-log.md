@@ -2341,6 +2341,32 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** C02-T06, B05-T09
 - **Papers:** none
 
+### F-320 · In smooth data `outliers` calls ordinary values outliers, thousands an hour in a live stream, and misses a second spike
+
+- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T02, B06) · **Type:** engineering (detector design, false alarms) · **Status:** fixed: a new scale in the detector and a stricter alarm (ADR-0031, amendment 2026-12-27); not yet replayed in the real app
+- **Statement:** in a live wave (50 ± 20, period 10 s, 5 rows a second) an alarm named an ordinary value of 69.44 from 26 s earlier. On the recorded 323 rows, with windows of 30 s, the detector finds an outlier in 153 of 204 windows and names 81 rows, though only two are spikes. The second spike is not found until 8 rows after it came.
+- **Cause:** where data rise or fall steadily, the median of a window is the value in its middle, so the residual is exactly 0. When just under half of the residuals are 0, their MAD is almost 0 (0.13 here) and every bend of the curve is an outlier. When half or more are 0, the MAD is 0, the rule of F-208 applies, and two equal spikes hide each other. A sliding window goes from one to the other and back. Pearson et al. (2016) describe the first half as the "implosion" of this filter's scale.
+- **How often:** on one window a second, for data without any outlier, ordinary values named per hour: 3,954 in a wave of 20 with a period of 10 s and noise 1; 5,695 with 20 s; 7,842 on a ramp of 1 a row with noise 1; 162 in plain noise.
+- **The fix:** the scale is the larger of the MAD and the usual smaller step to a neighbour, and a value must be far from the medians of 21 and of 9 rows. On the recorded rows only the two spikes are named, both within 3 rows. An alarm needs a robust z-score of 5. The numbers, what it costs and the known limits are in ADR-0031.
+- **A first version was worse:** it also refused alarms for rows that an earlier window had judged, and took up to 4 neighbours on still data as one event. A review showed that the first lost true alarms (a sensor without a value in every row; a second spike on a still line) and the second made strong alarms of 20.0 to 20.1. It also missed spikes among 5 to 12 values and named the restarts of plain counters. Both rules are gone, and each case is a test.
+- **What it leaves:** counters with very uneven steps give false alarms where they start again (steps from 0 to 10: 154 an hour, none before), and so do bursts after stillness (1,143 an hour). In the two seismograms of the gallery the detector would name 28 of 72,000 and 31 of 12,000 samples, none before; all are where the first waves arrive after quieter ground. No published spec uses it there.
+- **Near the ends of a window** (150 rows, 200 seeds): a spike of 6 standard deviations in the second row is found in 91 % and in the last but one in 92 % (95 % and 95 % before), one of 20 on a wave of 20 with noise 1 everywhere in 100 % (62 to 75 % before). The first and the last row are never judged.
+- **Evidence:** tests `f_320_…` in `sonarithm-echometric` (with the recorded rows), `sonarithm` and `sonarithm-app` (a live wave with two spikes, 22 s); the Rust detector at 2b07c571 on the recorded rows; made series of two hours each at 5 rows a second. R. K. Pearson, Y. Neuvo, J. Astola & M. Gabbouj (2016), "Generalized Hampel filters", *EURASIP Journal on Advances in Signal Processing*, [doi:10.1186/s13634-016-0383-6](https://doi.org/10.1186/s13634-016-0383-6) (only extracts from a web search were read, not the paper; TODO(verify) before it is cited in ADR-0031).
+- **Evidence level / confidence:** EV-C / Strong for the cause; the rates are from made series
+- **Affects:** `detect/outliers.rs`, `sonarithm-sonotrace` (`monitor.rs`), live alarms, ADR-0031, RFC-0009, keyboard §9.1, F-205, F-208
+- **Papers:** none
+
+### F-321 · A rounding error made the player refuse live windows, and the sound stood still for seconds
+
+- **Date:** 2026-12-27 · **Phase:** C05 (affects B06-T07) · **Type:** engineering (live playback) · **Status:** fixed
+- **Statement:** in a live wave played as a glide, six windows in a row were refused with "the event ends after the Score duration". Playback came to the end of the last window it had and stood still for 4.2 s, in debug and release builds alike. It happened without any spike or alarm.
+- **Cause:** `Score::offset` moves a window's Score to its place on the stream's timeline. A note that ends exactly with the Score has its end computed as start plus length, and after the move that sum can be one rounding step larger than the moved duration. In a test, 43 of 8,000 moved Scores broke the rule that way. Which windows are hit depends on the times in the data, so it can look like a random pause.
+- **The fix:** after the move the Score is at least as long as its last note.
+- **Found by:** the live test of F-320, whose second alarm was logged and not spoken, because the pause had made the first one late. The app reports a window that cannot be planned in the transport's state; that this is said was not checked.
+- **Evidence:** `f_321_an_offset_score_ends_with_its_last_note` in `sonarithm-core`; `f_320_a_live_wave_with_two_spikes_has_two_alarms` in `sonarithm-app`
+- **Evidence level / confidence:** EV-C / Strong (reproduced, then fixed)
+- **Affects:** `sonarithm-core` (`Score::offset`), B06-T07
+
 ### F-330 · A value beyond the calendar or beyond 64 signed bits is shown as missing, and such a date stops the sound or the speech
 
 - **Date:** 2026-12-27 · **Phase:** Maintenance (affects A04, B03, B04) · **Type:** engineering (data, accessibility) · **Status:** open, planned after v0.4.0 (B04-T09)
