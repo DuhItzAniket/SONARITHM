@@ -255,11 +255,24 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-032 · An OEM enhancement APO adds about 38 ms, 20 dB of gain and a 200 ms tail to everything the app plays
 
-- **Date:** 2026-10-19 · **Phase:** A02 · **Type:** engineering · **Status:** new
+- **Date:** 2026-10-19 · **Phase:** A02 · **Type:** engineering · **Status:** resolved in the next batch (2026-12-27) for the desktop app and the CLI's `play`, where the driver allows RAW mode; open for `sonarithm study` (OD-39)
 - **Statement:** On the development laptop the default Realtek endpoints process the output stream with an enhancement APO (Nahimic is installed). A −45 dBFS cue reached the loopback tap at −24.4 dBFS (+20.6 dB), with a reverb-like tail of about 200 ms. Opening the same endpoint with `AUDCLNT_STREAMOPTIONS_RAW` returned the cue at −45.0 dBFS and cut the trigger-to-onset time from p50 117 ms to p50 79.2 ms (p95 83.7 ms). cpal 0.18 cannot request RAW mode (cpal #1173). The gain is applied after SONARITHM's limiter, so 06 §10's level guarantees do not hold on such systems.
-- **In the desktop app (B05, 2026-12-27, same laptop, default output):** the app opens the device through cpal, in the normal mode, so this still applies to it. A test tone sent at −77.6 dB came out unchanged from 60 to 300 Hz and at 6000 Hz, 0.5 dB louder at 440 Hz, and 12 dB louder at 600, 1500 and 3000 Hz. In RAW mode it came out as sent at 440, 600, 1500 and 3000 Hz. So how loud a note is also depends on its pitch, which no data asked for. `WasapiBackend` has RAW mode, but only the latency tool uses it.
-- **What was changed (2026-12-27):** the app and the CLI's `play` open RAW first, then the normal mode, then cpal (ADR-0016). On this laptop the default output opens in RAW, in a silent test. That the level in the app is now the level that was sent is not measured yet. **Study runs are affected:** `sonarithm study` still opens cpal, so on such a computer how loud a trial is depends on its pitch (OD-39).
-- **Evidence:** [#9](https://github.com/DuhItzAniket/SONARITHM/pull/9) (`raw` mode, `src/direct.rs`); same results file
+- **In the desktop app before the change (B05, 2026-12-27, same laptop, default output):** the app opened the device through cpal, in the normal mode. A plain test tone sent at −77.6 dB came out unchanged from 60 to 300 Hz and at 6000 Hz, 0.5 dB louder at 440 Hz, and 12 dB louder at 600, 1500 and 3000 Hz. So how loud a note is also depended on its pitch, which no data asked for.
+- **What was changed (2026-12-27):** the app and the CLI's `play` open RAW first, then the normal mode, then cpal (ADR-0016). **Study runs are affected:** `sonarithm study` still opens cpal, so on such a computer how loud a trial is depends on its pitch (OD-39).
+- **In the app before and after the change (B05, 2026-12-27):** the app's own notes, a continuous sound within 1 % of each pitch, with the level that the app core sent and the level that Windows measured. The new build reports the output as `raw`. No underrun in either run.
+
+  | Pitch | Sent | Normal mode (611fdaa6) | Louder by | RAW mode (batch-ab614510) | Louder by |
+  |---|---|---|---|---|---|
+  | 440 Hz | −77.59 dB | −68.85 dB | 8.7 dB | −77.59 dB | 0.0 dB |
+  | 600 Hz | −77.59 dB | −65.53 dB | 12.1 dB | −77.59 dB | 0.0 dB |
+  | 1500 Hz | −77.58 dB | −66.29 dB | 11.3 dB | −77.58 dB | 0.0 dB |
+  | 3000 Hz | −77.59 dB | −68.86 dB | 8.7 dB | −77.59 dB | 0.0 dB |
+
+  At 440 Hz the app's note gained far more than the plain tone. Probably its overtones lie in the range that is made louder; this was not checked.
+- **Limits of that measurement:** one laptop and its built-in output, one run of each build, at a volume of −60 dB. The meter is Windows' own, not a microphone, so nothing is known about the loudspeaker. Someone used the laptop during both runs, and other sessions' builds ran beside them.
+- **Not tested in RAW mode:** unplugging the output, a new default output, sleep and wake, Bluetooth, other computers, and a driver that refuses RAW mode, which only unit tests with a stand-in cover.
+- **TODO(B05):** the playhead against the sound, five minutes without a gap, and another output chosen while playing.
+- **Evidence:** [#9](https://github.com/DuhItzAniket/SONARITHM/pull/9) (`raw` mode, `src/direct.rs`); same results file. In the app: B05's driver, scenario `rawlevel`, with RAW mode off and on
 - **Evidence level / confidence:** EV-C / Moderate (one machine and driver)
 - **Affects:** PB-01; 06 §10 (hearing safety), SDR-24 (loudness compensation); R-03; proposed new risk on platform audio processing
 - **Papers:** P07
