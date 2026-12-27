@@ -10,7 +10,14 @@ export const inView = (page: Page) =>
     if (item === null) return false;
     const at = item.getBoundingClientRect();
     if (at.top < -1 || at.bottom > window.innerHeight + 1) return false;
-    for (let p = item.parentElement; p !== null; p = p.parentElement) {
+    // The page itself is the window, checked above. While a menu is open its `overflow` is
+    // hidden, and its box is out of place if the page has scrolled.
+    const page = document.documentElement;
+    for (
+      let p = item.parentElement;
+      p !== null && p !== page;
+      p = p.parentElement
+    ) {
       if (getComputedStyle(p).overflowY === "visible") continue;
       const region = p.getBoundingClientRect();
       if (at.top < region.top - 1 || at.bottom > region.bottom + 1) {

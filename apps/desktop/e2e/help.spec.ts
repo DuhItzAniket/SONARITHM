@@ -287,3 +287,70 @@ test("keyboard_13_help_shows_the_keys_as_they_are_bound_now", async ({
   await page.keyboard.press("Control+Shift+F9");
   await expect(help(page, "Workspace")).toBeVisible();
 });
+
+test("f_298_a_dialog_over_another_gives_the_focus_back_on_a_slow_machine", async ({
+  page,
+}) => {
+  // A slow machine: while `slow`, no frame comes, and the timers of 400 ms and more that were
+  // started before run out in between.
+  await page.addInitScript(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    const later = window.setTimeout.bind(window);
+    const forget = window.clearTimeout.bind(window);
+    const frames: FrameRequestCallback[] = [];
+    const timers = new Map<number, () => void>();
+    let slow = false;
+    Object.assign(window, {
+      requestAnimationFrame: (run: FrameRequestCallback) =>
+        slow ? frames.push(run) : frame(run),
+      setTimeout: (run: () => void, ms?: number, ...args: unknown[]) => {
+        const id = later(
+          () => {
+            if (timers.delete(id) || (ms ?? 0) < 400) run();
+          },
+          ms,
+          ...args,
+        );
+        if ((ms ?? 0) >= 400) timers.set(id, run);
+        return id;
+      },
+      clearTimeout: (id: number) => {
+        timers.delete(id);
+        forget(id);
+      },
+      __SLOW__: () => {
+        slow = true;
+      },
+      __RUN_OUT__: () => {
+        const due = [...timers.values()];
+        timers.clear();
+        for (const run of due) run();
+        slow = false;
+        for (const run of frames.splice(0)) frame(run);
+      },
+    });
+  });
+  await page.reload();
+  // This focus comes from no key and no mouse, as one that a screen reader sets.
+  await explorer(page).focus();
+  await page.keyboard.press(`${await primary(page)}+Comma`);
+  const change = page
+    .getByRole("dialog", { name: "Preferences" })
+    .getByRole("button", {
+      name: "Change keys for Help for the focused element",
+    });
+  await change.press("Enter");
+  const recorder = page.getByRole("dialog", { name: /^Change keys for/ });
+  await expect(recorder.getByRole("textbox")).toBeFocused();
+  const cancel = recorder.getByRole("button", { name: "Cancel" });
+  await cancel.focus();
+  const call = (name: string) =>
+    page.evaluate((n) => {
+      (Reflect.get(window, n) as () => void)();
+    }, name);
+  await call("__SLOW__");
+  await page.keyboard.press("Enter");
+  await expect(recorder).toHaveCount(0);
+  await call("__RUN_OUT__");
+  await expect(change).toBeFocused();
+});
