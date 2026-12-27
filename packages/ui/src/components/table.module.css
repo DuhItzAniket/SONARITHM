@@ -42,6 +42,13 @@
   font-weight: var(--weight-medium);
 }
 
+/* The header stays in view over the rows, so a focused row is scrolled to below it. Not
+   room in the grid itself, which would scroll the rows for a focused header too. */
+.row,
+.cell {
+  scroll-margin-block-start: var(--row-compact);
+}
+
 .sort {
   margin-inline-start: var(--space-1);
 }

@@ -134,6 +134,7 @@ The desktop app is released for the first time, as a preview. Its parts that are
 - The question whether to discard recovered work stays open when the window gets narrower.
 - Dialogs fit the window. Before, the text and the buttons of most dialogs, such as Save as, Relink and Open, were cut off at the side. They now fit down to 320 pixels and with text at 200 %, and a long file name breaks instead of widening the dialog.
 - The keyboard focus starts where you can use it: in the Project region when the app opens, no longer on the bar that resizes it, and on the first control of a dialog. In Save as, the arrow keys change the data choice at once.
+- In the data table and the points, the focused cell stays in view after Page Up, Page Down, Home and End, and below the header. Before, the browser scrolled a second time for the same key, and the cell could be far out of view. On a Mac, Cmd+Home and Cmd+End now also work in the table when the rows are already loaded (F-295).
 - In the Spec tab, only the editor scrolls: a long line or a long spec no longer moves the tabs out of view.
 - The project's notes show file names without backticks.
 - Changing one preference no longer undoes another. Before, turning braille on in Preferences and then changing the volume, or another setting there, turned braille off again.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { KeyboardEventHandler, Ref } from "react";
+import type { KeyboardEvent, KeyboardEventHandler, Ref } from "react";
 import type { Key, SortDescriptor } from "react-aria-components";
 import {
   Cell,
@@ -67,6 +67,32 @@ export interface DataTableProps {
 const ROW_PX = 24;
 
 /**
+ * A row's key for React Aria, always text: its table layout (react-stately 3.51.0) takes the
+ * number 0 for no row at all, does not render that row when it is out of view, and so
+ * leaves the focus where it was when a key goes to it (F-295).
+ */
+function rowKey(id: Key): string {
+  return String(id);
+}
+
+/** The keys that the grid moves the focus with and the browser scrolls with. */
+const SCROLL_KEYS: ReadonlySet<string> = new Set([
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+]);
+
+/**
+ * Leaves these keys to the grid. React Aria moves the focus and scrolls to it, but (3.53.1)
+ * does not stop the browser from scrolling for the same key, which took the focused cell
+ * out of view: End goes to the row's last cell, the browser to the last row (F-295).
+ */
+function stopBrowserScroll(event: KeyboardEvent): void {
+  if (SCROLL_KEYS.has(event.key)) event.preventDefault();
+}
+
+/**
  * A data table (APG Grid) for any number of rows: only the visible rows are in the DOM
  * (React Aria `Virtualizer`), while `aria-rowcount` gives the full count. Column headers are
  * `columnheader`s and the row-header column's cells are `rowheader`s, so a screen reader
@@ -91,7 +117,10 @@ export function DataTable({
     <div
       ref={containerRef}
       className={cx(styles.scroller)}
-      onKeyDownCapture={onKeyDownCapture}
+      onKeyDownCapture={(event) => {
+        onKeyDownCapture?.(event);
+        stopBrowserScroll(event);
+      }}
     >
       <Virtualizer
         layout={TableLayout}
@@ -108,7 +137,7 @@ export function DataTable({
                 selectedKeys:
                   selectedKey === null
                     ? new Set<Key>()
-                    : new Set([selectedKey]),
+                    : new Set<Key>([rowKey(selectedKey)]),
               })}
           {...(onSortChange === undefined
             ? {}
@@ -145,7 +174,11 @@ export function DataTable({
           </TableHeader>
           <TableBody items={rows}>
             {(row) => (
-              <Row id={row.id} columns={columns} className={cx(styles.row)}>
+              <Row
+                id={rowKey(row.id)}
+                columns={columns}
+                className={cx(styles.row)}
+              >
                 {(column) => (
                   <Cell
                     className={cx(
