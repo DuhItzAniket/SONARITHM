@@ -140,8 +140,10 @@ export function watchFocus(): FocusWatch {
   let shown: Element | null = null;
   /**
    * How `shown` was seen before a change; while one is followed, before that one. "new" has
-   * just got the focus, and the observer has not told of it yet: it needs a frame, which takes
-   * long on a slow machine or in a long dialog. The browser brings such a control into view.
+   * just got the focus, and the observer has not told yet that it is in view: it needs a
+   * frame, which takes long on a slow machine or in a long dialog. The browser brings such a
+   * control into view, but a frame can fall between the focus and that scroll. The observer
+   * then says that the control is out of view, and that is out of date at once (F-353).
    */
   let before: Sight | "new" = "none";
   let framesLeft = 0;
@@ -154,6 +156,7 @@ export function watchFocus(): FocusWatch {
     (entries) => {
       const last = entries.at(-1);
       if (last?.target !== shown || framesLeft > 0) return;
+      if (before === "new" && last.intersectionRatio < WHOLE) return;
       if (last.intersectionRatio >= WHOLE) before = "whole";
       else before = last.isIntersecting ? "part" : "none";
     },

@@ -310,6 +310,28 @@ test("a11y_05_a_change_right_after_the_focus_keeps_it_in_view", async ({
   }
 });
 
+test("a11y_05_a_control_that_is_brought_into_view_a_frame_after_the_focus_is_kept", async ({
+  page,
+}) => {
+  // On a new machine in CI, WebKit drew a frame between the focus and its own scroll to the
+  // control, and no other one before the change (F-353).
+  await start(page);
+  const button = (await openPreferences(page)).getByRole("button").last();
+  await button.evaluate(async (el) => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    el.focus({ preventScroll: true });
+    for (let i = 0; i < 4; i++) await frame();
+    el.scrollIntoView({ block: "nearest" });
+    document.documentElement.style.fontSize = "150%";
+  });
+  await settled(page);
+  await expect(button).toBeFocused();
+  await expectInView(button, "150 % text");
+  await setText(page, 100);
+  await settled(page);
+  await expectInView(button, "150 % text, back");
+});
+
 test("a11y_05_no_frame_is_drawn_without_the_focused_control", async ({
   page,
 }) => {
