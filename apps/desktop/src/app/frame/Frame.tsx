@@ -12,6 +12,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { useCommand } from "../../commands/context.tsx";
 import { useLocalizer } from "../../i18n.ts";
+import { watchFocus } from "./focus-in-view.ts";
 import styles from "./frame.module.css";
 import type { Layout, RegionId, SwitchableRegion } from "./regions.ts";
 import {
@@ -112,7 +113,9 @@ function useRoom(
     changed.current = onLayout;
   });
   useEffect(() => {
+    const focus = watchFocus();
     const update = () => {
+      focus.changed();
       const next = roomNow();
       const { layout, textScale } = known.current;
       if (next.layout === layout && next.textScale === textScale) return;
@@ -126,6 +129,7 @@ function useRoom(
     return () => {
       window.removeEventListener("resize", update);
       observer.disconnect();
+      focus.stop();
     };
   }, []);
   return [room, sized];
