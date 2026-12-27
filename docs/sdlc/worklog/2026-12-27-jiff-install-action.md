@@ -31,4 +31,4 @@ Not checked: Linux and macOS, the new action in a real run, the doctests, the Py
 ## Next steps
 
 - [ ] See the first run of CI with the new action, and the first night of `desktop-msrv`.
-- [ ] Close #549 and #550 when this is on main, if Dependabot does not.
+- [ ] Close #550 and #553 when this is on main, if Dependabot does not. #553 replaced #549 ([entry](2026-12-27-dependabot-after-552.md)).
