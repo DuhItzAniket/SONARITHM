@@ -2,7 +2,7 @@
 source: crates/engines/sonarithm-numisona/tests/erie_gallery.rs
 expression: "review(name, text)"
 ---
-composition: Single
+composition: Sequence
 
 spec:
 {
@@ -46,7 +46,7 @@ spec:
       ]
     }
   },
-  "name": "Penguins by island",
+  "name": "Penguins by island: Biscoe",
   "specVersion": "0.1",
   "substrate": {
     "time": {
@@ -72,6 +72,12 @@ spec:
               261.626,
               1046.502
             ]
+          },
+          "scale": {
+            "domain": [
+              44.0,
+              124.0
+            ]
           }
         }
       },
@@ -89,17 +95,220 @@ spec:
       "as": "root_n",
       "expr": "sqrt(n)",
       "op": "derive"
+    },
+    {
+      "expr": "col(\"island\") == \"Biscoe\"",
+      "op": "filter"
+    }
+  ]
+}
+
+spec:
+{
+  "data": {
+    "fields": {
+      "n": {
+        "type": "quantitative"
+      },
+      "species": {
+        "type": "nominal"
+      }
+    },
+    "source": {
+      "kind": "inline",
+      "values": [
+        {
+          "island": "Biscoe",
+          "n": 44,
+          "species": "Adelie"
+        },
+        {
+          "island": "Biscoe",
+          "n": 124,
+          "species": "Gentoo"
+        },
+        {
+          "island": "Dream",
+          "n": 56,
+          "species": "Adelie"
+        },
+        {
+          "island": "Dream",
+          "n": 68,
+          "species": "Chinstrap"
+        },
+        {
+          "island": "Torgersen",
+          "n": 52,
+          "species": "Adelie"
+        }
+      ]
+    }
+  },
+  "name": "Penguins by island: Dream",
+  "specVersion": "0.1",
+  "substrate": {
+    "time": {
+      "field": "species",
+      "pace": {
+        "pointsPerSecond": 2.0
+      }
+    }
+  },
+  "tracks": [
+    {
+      "channels": {
+        "duration": {
+          "value": {
+            "s": 0.5
+          }
+        },
+        "pitch": {
+          "field": "n",
+          "polarity": "positive",
+          "range": {
+            "hz": [
+              261.626,
+              1046.502
+            ]
+          },
+          "scale": {
+            "domain": [
+              44.0,
+              124.0
+            ]
+          }
+        }
+      },
+      "id": "y",
+      "instrument": "mallet",
+      "mark": "tone"
+    }
+  ],
+  "transform": [
+    {
+      "expr": "n > 10 && island != \"None\"",
+      "op": "filter"
+    },
+    {
+      "as": "root_n",
+      "expr": "sqrt(n)",
+      "op": "derive"
+    },
+    {
+      "expr": "col(\"island\") == \"Dream\"",
+      "op": "filter"
+    }
+  ]
+}
+
+spec:
+{
+  "data": {
+    "fields": {
+      "n": {
+        "type": "quantitative"
+      },
+      "species": {
+        "type": "nominal"
+      }
+    },
+    "source": {
+      "kind": "inline",
+      "values": [
+        {
+          "island": "Biscoe",
+          "n": 44,
+          "species": "Adelie"
+        },
+        {
+          "island": "Biscoe",
+          "n": 124,
+          "species": "Gentoo"
+        },
+        {
+          "island": "Dream",
+          "n": 56,
+          "species": "Adelie"
+        },
+        {
+          "island": "Dream",
+          "n": 68,
+          "species": "Chinstrap"
+        },
+        {
+          "island": "Torgersen",
+          "n": 52,
+          "species": "Adelie"
+        }
+      ]
+    }
+  },
+  "name": "Penguins by island: Torgersen",
+  "specVersion": "0.1",
+  "substrate": {
+    "time": {
+      "field": "species",
+      "pace": {
+        "pointsPerSecond": 2.0
+      }
+    }
+  },
+  "tracks": [
+    {
+      "channels": {
+        "duration": {
+          "value": {
+            "s": 0.5
+          }
+        },
+        "pitch": {
+          "field": "n",
+          "polarity": "positive",
+          "range": {
+            "hz": [
+              261.626,
+              1046.502
+            ]
+          },
+          "scale": {
+            "domain": [
+              44.0,
+              124.0
+            ]
+          }
+        }
+      },
+      "id": "y",
+      "instrument": "mallet",
+      "mark": "tone"
+    }
+  ],
+  "transform": [
+    {
+      "expr": "n > 10 && island != \"None\"",
+      "op": "filter"
+    },
+    {
+      "as": "root_n",
+      "expr": "sqrt(n)",
+      "op": "derive"
+    },
+    {
+      "expr": "col(\"island\") == \"Torgersen\"",
+      "op": "filter"
     }
   ]
 }
 
 report:
 - unmapped config.speechRate at /config/speechRate: player configuration (speech, scale announcements, time units) has no v0.1 equivalent; the spoken legend follows SDR-18
+- approximated encoding.repeat at /encoding/repeat: each value of `island` is imported as its own spec, to be played in order; its name ends in the value, which Erie speaks
 - unmapped tone.filter at /tone/filter: audio filters on tones have no v0.1 equivalent
 - unmapped tone.type at /tone/type: SONARITHM has no instrument `piano`; `mallet` replaces it
 - unmapped encoding.panAzimuth at /encoding/panAzimuth: 3D spatial positions arrive with spatial audio (D03); v0.1 has stereo pan only
 - unmapped encoding.pitch.roundToNote at /encoding/pitch/roundToNote: Analysis mode keeps pitch continuous (SDR-10); quantization arrives with AXONOTE in Presentation mode (C04)
-- unmapped encoding.repeat at /encoding/repeat: data-driven repetition over categories has no v0.1 equivalent; split the data into one track per category with `filter`
+- approximated encoding.repeat.scale at /encoding/repeat: Erie's documentation does not say whether the parts share their scales; here they do, so that they can be compared
 - approximated transform.filter at /transform/0/filter: the JavaScript expression `datum.n > 10 && datum.island !== 'None'` is translated to `n > 10 && island != "None"`; check it against the SONARITHM expression language
 - approximated transform.calculate at /transform/1/calculate: the JavaScript expression `Math.sqrt(datum.n)` is translated to `sqrt(n)`; check it against the SONARITHM expression language
 - unmapped transform.fold at /transform/2: no v0.1 transform (fold, density, quantile, boxplot and diffing are not in spec v0.1)

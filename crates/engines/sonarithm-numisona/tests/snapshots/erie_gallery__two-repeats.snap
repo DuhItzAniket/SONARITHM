@@ -1,0 +1,347 @@
+---
+source: crates/engines/sonarithm-numisona/tests/erie_gallery.rs
+expression: "review(name, text)"
+---
+composition: Sequence
+
+spec:
+{
+  "data": {
+    "fields": {
+      "mean": {
+        "type": "quantitative"
+      },
+      "spread": {
+        "type": "quantitative"
+      },
+      "year": {
+        "type": "quantitative"
+      }
+    },
+    "source": {
+      "kind": "inline",
+      "values": [
+        {
+          "cylinders": 4,
+          "mpg": 26,
+          "origin": "Japan",
+          "year": 1970
+        },
+        {
+          "cylinders": 4,
+          "mpg": 30,
+          "origin": "Japan",
+          "year": 1970
+        },
+        {
+          "cylinders": 6,
+          "mpg": 21,
+          "origin": "Japan",
+          "year": 1971
+        },
+        {
+          "cylinders": 4,
+          "mpg": 33,
+          "origin": "Japan",
+          "year": 1971
+        },
+        {
+          "cylinders": 4,
+          "mpg": 25,
+          "origin": "Europe",
+          "year": 1970
+        },
+        {
+          "cylinders": 4,
+          "mpg": 28,
+          "origin": "Europe",
+          "year": 1971
+        },
+        {
+          "cylinders": 4,
+          "mpg": 24,
+          "origin": "Europe",
+          "year": 1971
+        }
+      ]
+    }
+  },
+  "name": "Mean mileage: Europe",
+  "specVersion": "0.1",
+  "substrate": {
+    "time": {
+      "field": "year",
+      "pace": {
+        "secondsPerUnit": 1.0
+      }
+    }
+  },
+  "tracks": [
+    {
+      "channels": {
+        "duration": {
+          "field": "spread",
+          "range": {
+            "s": [
+              0.1,
+              0.5
+            ]
+          },
+          "scale": {
+            "domain": [
+              0.0,
+              2.0
+            ]
+          }
+        },
+        "pitch": {
+          "field": "mean",
+          "scale": {
+            "domain": [
+              21.0,
+              33.0
+            ]
+          }
+        }
+      },
+      "filter": {
+        "expr": "col(\"cylinders\") == 4"
+      },
+      "id": "cylinders-4",
+      "instrument": "sine",
+      "mark": "tone"
+    }
+  ],
+  "transform": [
+    {
+      "as": "mpg__squared",
+      "expr": "1.0 * col(\"mpg\") * col(\"mpg\")",
+      "op": "derive"
+    },
+    {
+      "groupby": [
+        "origin",
+        "cylinders",
+        "year"
+      ],
+      "op": "aggregate",
+      "ops": [
+        {
+          "as": "mean",
+          "field": "mpg",
+          "op": "mean"
+        },
+        {
+          "as": "spread__mean",
+          "field": "mpg",
+          "op": "mean"
+        },
+        {
+          "as": "spread__mean_square",
+          "field": "mpg__squared",
+          "op": "mean"
+        }
+      ]
+    },
+    {
+      "as": "spread",
+      "expr": "sqrt(max(col(\"spread__mean_square\") - col(\"spread__mean\") * col(\"spread__mean\"), 0.0))",
+      "op": "derive"
+    },
+    {
+      "expr": "col(\"origin\") == \"Europe\"",
+      "op": "filter"
+    }
+  ]
+}
+
+spec:
+{
+  "data": {
+    "fields": {
+      "mean": {
+        "type": "quantitative"
+      },
+      "spread": {
+        "type": "quantitative"
+      },
+      "year": {
+        "type": "quantitative"
+      }
+    },
+    "source": {
+      "kind": "inline",
+      "values": [
+        {
+          "cylinders": 4,
+          "mpg": 26,
+          "origin": "Japan",
+          "year": 1970
+        },
+        {
+          "cylinders": 4,
+          "mpg": 30,
+          "origin": "Japan",
+          "year": 1970
+        },
+        {
+          "cylinders": 6,
+          "mpg": 21,
+          "origin": "Japan",
+          "year": 1971
+        },
+        {
+          "cylinders": 4,
+          "mpg": 33,
+          "origin": "Japan",
+          "year": 1971
+        },
+        {
+          "cylinders": 4,
+          "mpg": 25,
+          "origin": "Europe",
+          "year": 1970
+        },
+        {
+          "cylinders": 4,
+          "mpg": 28,
+          "origin": "Europe",
+          "year": 1971
+        },
+        {
+          "cylinders": 4,
+          "mpg": 24,
+          "origin": "Europe",
+          "year": 1971
+        }
+      ]
+    }
+  },
+  "name": "Mean mileage: Japan",
+  "specVersion": "0.1",
+  "substrate": {
+    "time": {
+      "field": "year",
+      "pace": {
+        "secondsPerUnit": 1.0
+      }
+    }
+  },
+  "tracks": [
+    {
+      "channels": {
+        "duration": {
+          "field": "spread",
+          "range": {
+            "s": [
+              0.1,
+              0.5
+            ]
+          },
+          "scale": {
+            "domain": [
+              0.0,
+              2.0
+            ]
+          }
+        },
+        "pitch": {
+          "field": "mean",
+          "scale": {
+            "domain": [
+              21.0,
+              33.0
+            ]
+          }
+        }
+      },
+      "filter": {
+        "expr": "col(\"cylinders\") == 4"
+      },
+      "id": "cylinders-4",
+      "instrument": "sine",
+      "mark": "tone"
+    },
+    {
+      "channels": {
+        "duration": {
+          "field": "spread",
+          "range": {
+            "s": [
+              0.1,
+              0.5
+            ]
+          },
+          "scale": {
+            "domain": [
+              0.0,
+              2.0
+            ]
+          }
+        },
+        "pitch": {
+          "field": "mean",
+          "scale": {
+            "domain": [
+              21.0,
+              33.0
+            ]
+          }
+        }
+      },
+      "filter": {
+        "expr": "col(\"cylinders\") == 6"
+      },
+      "id": "cylinders-6",
+      "instrument": "sine",
+      "mark": "tone"
+    }
+  ],
+  "transform": [
+    {
+      "as": "mpg__squared",
+      "expr": "1.0 * col(\"mpg\") * col(\"mpg\")",
+      "op": "derive"
+    },
+    {
+      "groupby": [
+        "origin",
+        "cylinders",
+        "year"
+      ],
+      "op": "aggregate",
+      "ops": [
+        {
+          "as": "mean",
+          "field": "mpg",
+          "op": "mean"
+        },
+        {
+          "as": "spread__mean",
+          "field": "mpg",
+          "op": "mean"
+        },
+        {
+          "as": "spread__mean_square",
+          "field": "mpg__squared",
+          "op": "mean"
+        }
+      ]
+    },
+    {
+      "as": "spread",
+      "expr": "sqrt(max(col(\"spread__mean_square\") - col(\"spread__mean\") * col(\"spread__mean\"), 0.0))",
+      "op": "derive"
+    },
+    {
+      "expr": "col(\"origin\") == \"Japan\"",
+      "op": "filter"
+    }
+  ]
+}
+
+report:
+- approximated encoding.repeat at /encoding/repeat: each value of `origin` is imported as its own spec, to be played in order; its name ends in the value, which Erie speaks
+- approximated encoding.repeat at /encoding/repeat: each value of `cylinders` is imported as a track of its own, named after the value; Erie speaks the value
+- approximated encoding.repeat.scale at /encoding/repeat: Erie's documentation does not say whether the parts share their scales; here they do, so that they can be compared
+- approximated encoding.repeat.time at /encoding/repeat: the parts do not begin at the same time value; each plays from its own first value, without the silence before it

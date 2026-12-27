@@ -2587,3 +2587,30 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C03-T08c, SDR-31, FR-061, F-258, F-291, NFR-12
 - **Papers:** none
+
+### F-350 · With the same spec language the Erie importer reaches 10 of 15 channels; most of what is left needs new transforms or speech for single notes
+
+- **Date:** 2026-12-28 · **Phase:** C05-T10 · **Type:** engineering · **Status:** new
+- **Statement:** F-081 said that seven of Erie's 15 documented encoding channels had no equivalent. Two of them, `repeat` and `time2`, need nothing new in the spec language, only an importer that looks at the data: the importer now maps 10 of 15. On 15 fixtures (20 specs) the report has 31 approximated and 15 unmapped constructs.
+- **Now imported:** `repeat` over one or several fields, as one spec per value or one track per value; `time2`, as durations; `bin` and `aggregate` inside a channel; `variance`, `stdev` and their population forms, from the mean of the values and of their squares; the counts of valid values and the quantiles 0, 0.5 and 1; the scale types `log`, `symlog`, `sqrt` and `pow`; `scale.times`; a time domain; tick intervals; times in beats; rounded bins and bin widths; a `fold` whose names a `repeat` runs over.
+- **Still not, and what it would take:**
+
+| Construct | Why |
+|---|---|
+| `speechBefore`, `speechAfter` | no channel speaks at a single note |
+| `postReverb`, `modulation`, `harmonicity`, tone filters, samples, synths, waves | sounds the renderer does not have |
+| `density`, `quantile`, `boxplot`, `diffing`, and a `fold` that no `repeat` reads | no transform. The importer could compute them, but the result would stand in the spec as `inline` data and lose its provenance (03 §4) |
+| 3D pan | the spatial engine (D03) |
+| `roundToNote` | not in Analysis mode (SDR-10) |
+| `condition` | the expression language has no choice between two values |
+| simultaneous timing | a track places its rows one after another |
+| the order of categories in a `domain` | a scale domain is two numbers |
+| streaming playback, `ordering`, spoken `config` | belong to a player, not to a spec |
+
+- **What the parts of a repeat need:** a SONARITHM scale spans the rows its track plays. Without a written domain every part of a repeat would be stretched over the whole pitch range, and a group with small values would sound as high as one with large values. The importer writes the span of all parts into each. This holds for any spec written by hand that splits one series into tracks with `filter`.
+- **Six readings of the documentation** are reported as approximated each time, because the documentation does not say: how an inline aggregate groups its rows, where rounded bins start, whether a repeat's parts share a scale, whether the time scale spans the ends of `time2`, the constant of `symlog`, and what a tick counts from.
+- **Evidence:** `crates/engines/sonarithm-numisona/src/import/erie/`, `tests/erie/` (seven new fixtures, written from the documentation) and the snapshots `erie_gallery__*`; `sdr_05_the_erie_gallery_subset_imports_and_renders` compiles and renders 18 of the 20 specs. The other two are the density fixture's, which have nothing to play without that transform, as the report says. [Erie documentation](https://see-mike-out.github.io/erie-documentation), read on 2026-12-27 and 28; no page states a version. The editor's gallery was used for the names of its examples only
+- **Not checked:** against Erie's own sound. Nobody listened to the results
+- **Evidence level / confidence:** EV-C / Moderate (as F-081: the documentation leaves defaults open)
+- **Affects:** SDR-05, FR-024, 04 §9, F-081; candidates for the spec: the missing transforms, categories in a domain, speech at a note
+- **Papers:** none yet (P01 quotes F-081's numbers for its own commit)

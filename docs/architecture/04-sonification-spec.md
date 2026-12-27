@@ -380,11 +380,19 @@ A live spec needs a **fixed domain**: without one the scale is fitted to each wi
 
 | Format | Phase | Scope |
 |---|---|---|
-| Erie spec | A06 (subset), C05 (broader) | Tone definitions, encodings (time, duration, tapSpeed, pitch, detune, pan, loudness, timbre), sequence and overlay |
+| Erie spec | A06 (subset), C05 (broader) | Tone definitions; encodings (time, time2, duration, tapCount, tapSpeed, pitch, detune, pan, loudness, timbre, repeat) with their scales, bins and aggregates; sequence and overlay |
 | Vega-Lite | C01 | Data plus x/y/color encodings → fields, roles and a default spec |
 | MAIDR JSON | C01 | Data and chart type → default spec |
 | Apple `AXChartDescriptor` semantics | Reference only | Its axis model informs the default mapping (A11Y-13) |
 
-Importers emit a report of every construct they could not map. They never drop one silently. An instrument SONARITHM lacks is written as `mallet` and reported with the name asked for. No command, binding or app screen imports Erie yet, so nobody sees that report: whoever adds one must show its warnings (`ImportReport::diagnostics`) to the user. The A06 Erie importer is `sonarithm_numisona::import::erie`; what spec v0.1 cannot express is listed in [F-081](../research-paper/findings-log.md#f-081--spec-v01-can-express-8-of-eries-15-documented-encoding-channels-and-neither-sequential-composition-nor-intervals).
+Importers emit a report of every construct they could not map. They never drop one silently. An instrument SONARITHM lacks is written as `mallet` and reported with the name asked for. No command, binding or app screen imports Erie yet, so nobody sees that report: whoever adds one must show its warnings (`ImportReport::diagnostics`) to the user. The Erie importer is `sonarithm_numisona::import::erie`; what a spec cannot express is listed in [F-081](../research-paper/findings-log.md#f-081--spec-v01-can-express-8-of-eries-15-documented-encoding-channels-and-neither-sequential-composition-nor-intervals) and, after C05-T10, in [F-350](../research-paper/findings-log.md#f-350--with-the-same-spec-language-the-erie-importer-reaches-10-of-15-channels-most-of-what-is-left-needs-new-transforms-or-speech-for-single-notes).
+
+Three rules of the Erie importer:
+
+- **It is written from Erie's documentation only,** never from its code. Where the documentation does not say what Erie does, the importer takes one reading and reports it as approximated.
+- **It never writes computed data.** Values worked out while importing would stand in the spec as `inline` data and lose their provenance ([03 §4](03-data-model.md#4-provenance-and-confidence)). A construct is imported when SONARITHM's own transforms can compute it (a standard deviation from two means, an interval's length from its ends), and reported when they cannot (`density`, `quantile`, `boxplot`, `diffing`).
+- **It reads data that stands in the spec, and opens no file.** Some constructs need to know the data: the values of a `repeat`, the span that its parts share, where rounded bins start. For a file the report says what is missing and what to write.
+
+A `repeat` becomes one spec per value (by sequence) or one track per value with a `filter` (by overlay). A SONARITHM scale spans only the rows its track plays, so the importer writes the span of all the parts into each `domain`; without that, every part would be stretched to the whole range and could not be compared.
 
 The Vega-Lite and MAIDR importers (C01-T10) are `sonarithm_plotsona::import::{vegalite, maidr}`. Each writes one v0.2 spec: the chart's data as an `inline` or `file` source (a URL on the network is reported and never fetched, ADR-0012), field types and labels in `data.fields`, supported transforms (Vega-Lite field-predicate filters, the six aggregates, bins), and the chart-type template its mark or layer type calls for, bound to the chart's fields (x → time, y → pitch, colour → timbre; §5.9). Unmapped constructs are `SNR-ENG-381` warnings and approximated ones `SNR-ENG-382` notes, located in the imported document. Vega-Lite's expression strings are JavaScript and are reported, never run (OD-25). MAIDR's schema states no version (TODO(verify), [F-166](../research-paper/findings-log.md#f-166--maidrs-data-schema-states-no-version-and-leaves-stacked-bars-undocumented)).

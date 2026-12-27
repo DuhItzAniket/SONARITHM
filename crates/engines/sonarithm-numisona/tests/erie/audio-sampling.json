@@ -1,0 +1,13 @@
+{
+  "title": "Steps in beats",
+  "data": { "values": [ { "beat": 0, "length": 1, "drum": 0.4 }, { "beat": 1, "length": 1, "drum": 0.8 }, { "beat": 2, "length": 2, "drum": 0.6 }, { "beat": 4, "length": 4, "drum": 1.0 } ] },
+  "sampling": [ { "name": "drum", "sample": { "mono": "drum.mp3" } } ],
+  "tick": [ { "name": "beat", "interval": 1, "band": 0.1, "pitch": 150 } ],
+  "tone": { "type": "drum" },
+  "encoding": {
+    "time": { "field": "beat", "type": "quantitative", "scale": { "domain": [0, 8], "length": 8 }, "tick": "beat" },
+    "duration": { "field": "length", "type": "quantitative", "scale": { "domain": [1, 4], "range": [1, 4] } },
+    "loudness": { "field": "drum", "type": "quantitative", "scale": { "domain": [0.1, 1], "range": [0.1, 1] } }
+  },
+  "config": { "timeUnit": { "unit": "beat", "tempo": 120 } }
+}

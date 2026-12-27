@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The Erie importer, A06 subset (SDR-05; 04 §9).
+//! The Erie importer (SDR-05; 04 §9): the subset of A06, broadened in C05.
 //!
 //! [Erie](https://see-mike-out.github.io/erie-documentation) (Kim, Kim & Hullman, CHI 2024)
 //! is a declarative sonification grammar. This importer turns an Erie spec into SONARITHM
@@ -22,16 +22,26 @@
 //! |---|---|
 //! | `title`, `description` | `name`, `description` |
 //! | `data.values`, `data.url`, `data.name` + `datasets` | `data.source` `inline` or `file` (network URLs are not read, ADR-0012) |
-//! | `transform`: `filter`, `calculate`, `aggregate`, `bin` | `filter`, `derive`, `aggregate`, `bin`; expressions are translated from JavaScript (approximated) |
+//! | `transform`: `filter`, `calculate`, `aggregate`, `bin` | `filter`, `derive`, `aggregate`, `bin`; expressions are translated from JavaScript (approximated); variances and standard deviations are derived from means |
+//! | `aggregate`, `bin` in a channel | the same transforms, and the field they make |
 //! | `tone.type`, `tone.continued` | `instrument` (a name SONARITHM lacks becomes `mallet`, reported as unmapped); `mark` `glide` (continued) or `tone` |
-//! | `time` (absolute with `length`, relative with `band`) | `substrate.time` field and pace |
+//! | `time` (absolute with `length` and a `domain`, relative with `band`) | `substrate.time` field and pace |
+//! | `time2` | `duration`, from the interval's length |
+//! | `time.tick` | `context.ticks` `every`, on the time axis |
+//! | `config.timeUnit` in beats | seconds |
 //! | `pitch`, `detune` | `pitch` (Hz ranges, note names converted; detune as cents) |
 //! | `duration`, `tapCount`, `tapSpeed` | `duration`, `taps` (1–8) |
 //! | `loudness` (gain) | `loudness` (dB) |
 //! | `pan`, `panX` | `pan` |
 //! | `timbre` | `timbre` |
+//! | `scale.type`, `scale.times` | the scale types `log`, `symlog`, `sqrt` and `pow`; a linear scale |
+//! | `repeat` by sequence, by overlay | one spec per value; one track per value with a `filter` |
+//! | `fold` whose names a `repeat` runs over | one part per folded field, without a transform |
 //! | `overlay` with one dataset | one spec with one track per stream |
 //! | `sequence`, or `overlay` with several datasets | one spec per stream, with the composition reported |
+//!
+//! Data written in the Erie spec is read while importing, because some constructs need to know
+//! it (`probe`); data in a file is not, and the report says what that costs.
 //!
 //! Field `type`s become `data.fields` types and `scale.title` becomes the field `label`.
 
@@ -40,14 +50,21 @@
     reason = "a range or domain whose two ends are exactly equal is empty; the importer tests exactly that"
 )]
 
+mod probe;
+mod repeat;
+mod shorthand;
 #[cfg(test)]
 mod tests;
+mod transforms;
 
 use std::collections::BTreeMap;
 use std::fmt;
 
 use serde_json::{Map, Value, json};
 use sonarithm_core::math;
+
+use probe::{Probe, col, extent};
+use transforms::{Steps, origin, transforms};
 
 /// How the imported specs play together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,13 +144,17 @@ impl ImportReport {
         self.entries.is_empty()
     }
 
+    /// Adds an entry once: the parts of a `repeat` read the same constructs again.
     fn push(&mut self, pointer: &Ptr, construct: &str, outcome: Outcome, note: impl Into<String>) {
-        self.entries.push(ReportEntry {
+        let entry = ReportEntry {
             pointer: pointer.0.clone(),
             construct: construct.to_owned(),
             outcome,
             note: note.into(),
-        });
+        };
+        if !self.entries.contains(&entry) {
+            self.entries.push(entry);
+        }
     }
 
     fn unmapped(&mut self, pointer: &Ptr, construct: &str, note: impl Into<String>) {
@@ -210,9 +231,8 @@ pub fn import_value(erie: &Value) -> Result<ErieImport, ImportError> {
         .find(|key| root.contains_key(*key));
     let (specs, composition) = match composite {
         None => {
-            let stream = Stream::read(root, None, 0, &at, &mut report);
-            let spec = Group::single(root, &stream, &datasets, &at, &mut report)?;
-            (vec![spec], Composition::Single)
+            let stream = shorthand::write_out(root, None, &at, &mut report);
+            unit(&stream, None, 0, &datasets, &at, &mut report)?
         }
         Some(key) => {
             let items = root
@@ -283,6 +303,74 @@ impl Ptr {
     }
 }
 
+/// The specs of one stream that carries its own data: one, or several when it repeats by
+/// sequence.
+fn unit(
+    stream: &Map<String, Value>,
+    root: Option<&Map<String, Value>>,
+    index: usize,
+    datasets: &BTreeMap<String, Value>,
+    at: &Ptr,
+    report: &mut ImportReport,
+) -> Result<(Vec<Value>, Composition), ImportError> {
+    let Some(repeat) = repeat::expand(stream, datasets, at, report)? else {
+        let read = Stream::read(stream, root, index, at, report);
+        let spec = build(stream, &[&read], None, datasets, at, report)?;
+        return Ok((vec![spec], Composition::Single));
+    };
+    let mut streams = Vec::new();
+    for turn in &repeat.turns {
+        for (i, part) in turn.parts.iter().enumerate() {
+            let index = if turn.parts.len() > 1 { i } else { index };
+            let mut read = Stream::read(&part.stream, root, index, at, report);
+            if let Some(filter) = &part.filter {
+                read.track
+                    .insert("filter".to_owned(), json!({ "expr": filter }));
+            }
+            streams.push(read);
+        }
+    }
+    repeat.share_scales(&mut streams, report);
+    let mut specs = Vec::new();
+    let mut rest = streams.iter();
+    for turn in &repeat.turns {
+        let tracks: Vec<&Stream> = rest.by_ref().take(turn.parts.len()).collect();
+        // Every part has the stream's own data and the transforms before a fold.
+        let mut context = turn.parts[0].stream.clone();
+        if !turn.label.is_empty() {
+            let title = match stream.get("title").and_then(Value::as_str) {
+                Some(title) => format!("{title}: {}", turn.label),
+                None => turn.label.clone(),
+            };
+            context.insert("title".to_owned(), json!(title));
+        }
+        let spec = build(
+            &context,
+            &tracks,
+            turn.filter.as_deref(),
+            datasets,
+            at,
+            report,
+        )?;
+        specs.push(spec);
+    }
+    let composition = if repeat.in_sequence {
+        Composition::Sequence
+    } else {
+        Composition::Overlay
+    };
+    Ok((specs, composition))
+}
+
+/// Whether the stream's tone is continued.
+fn is_continued(stream: &Map<String, Value>) -> bool {
+    stream
+        .get("tone")
+        .and_then(|tone| tone.get("continued"))
+        .and_then(Value::as_bool)
+        == Some(true)
+}
+
 /// Reports the top-level keys that configure players or instruments.
 fn unmapped_root(root: &Map<String, Value>, at: &Ptr, report: &mut ImportReport) {
     for (key, note) in [
@@ -304,7 +392,7 @@ fn unmapped_root(root: &Map<String, Value>, at: &Ptr, report: &mut ImportReport)
         ),
         (
             "tick",
-            "named tick definitions are not imported; ticks follow the context defaults (SDR-16)",
+            "a tick's `interval` is imported where a `time` channel names it; its pitch, length and loudness are SONARITHM's (SDR-16)",
         ),
     ] {
         if root.contains_key(key) {
@@ -313,6 +401,10 @@ fn unmapped_root(root: &Map<String, Value>, at: &Ptr, report: &mut ImportReport)
     }
     if let Some(config) = root.get("config").and_then(Value::as_object) {
         for key in config.keys() {
+            // Times in beats are written out as seconds, which reports itself.
+            if key == "timeUnit" {
+                continue;
+            }
             report.unmapped(
                 &at.key("config").key(key),
                 &format!("config.{key}"),
@@ -375,8 +467,8 @@ fn composite_specs(
             }
         }
         unmapped_root(object, &item_at, report);
-        let stream = Stream::read(object, Some(root), i, &item_at, report);
-        streams.push((stream, object, item_at));
+        let stream = shorthand::write_out(object, Some(root), &item_at, report);
+        streams.push((i, stream, item_at));
     }
     if streams.is_empty() {
         return Err(ImportError::NoStreams(if key == "overlay" {
@@ -387,16 +479,33 @@ fn composite_specs(
     }
     let shared = streams
         .iter()
-        .all(|(_, object, _)| !object.contains_key("data") && !object.contains_key("transform"));
+        .all(|(_, stream, _)| !stream.contains_key("data") && !stream.contains_key("transform"));
+    if key == "overlay" {
+        for (_, stream, item_at) in &mut streams {
+            let encoding = stream.get_mut("encoding").and_then(Value::as_object_mut);
+            if encoding.is_some_and(|e| e.remove("repeat").is_some()) {
+                report.unmapped(
+                    &item_at.key("encoding").key("repeat"),
+                    "encoding.repeat",
+                    "Erie does not repeat a stream inside an overlay",
+                );
+            }
+        }
+    }
     if key == "overlay" && shared {
-        let spec = Group::overlay(root, &streams, datasets, at, report)?;
+        let read: Vec<Stream> = streams
+            .iter()
+            .map(|(i, stream, item_at)| Stream::read(stream, Some(root), *i, item_at, report))
+            .collect();
+        let read: Vec<&Stream> = read.iter().collect();
+        let spec = build(root, &read, None, datasets, at, report)?;
         return Ok((vec![spec], Composition::Overlay));
     }
     let composition = if key == "overlay" {
         report.approximated(
             &list_at,
             "overlay",
-            "the streams use different data, and a v0.1 spec has one dataset; each stream is imported as its own spec, to be played together",
+            "the streams use different data or transforms, and a v0.1 spec has one dataset; each stream is imported as its own spec, to be played together",
         );
         Composition::Overlay
     } else {
@@ -408,8 +517,8 @@ fn composite_specs(
         Composition::Sequence
     };
     let mut specs = Vec::new();
-    for (stream, object, item_at) in &streams {
-        let mut context: Map<String, Value> = (*object).clone();
+    for (i, stream, item_at) in &streams {
+        let mut context = stream.clone();
         for shared_key in ["data", "transform", "title", "description"] {
             if !context.contains_key(shared_key)
                 && let Some(value) = root.get(shared_key)
@@ -417,7 +526,8 @@ fn composite_specs(
                 context.insert(shared_key.to_owned(), value.clone());
             }
         }
-        specs.push(Group::single(&context, stream, datasets, item_at, report)?);
+        let (imported, _) = unit(&context, Some(root), *i, datasets, item_at, report)?;
+        specs.extend(imported);
     }
     Ok((specs, composition))
 }
@@ -426,6 +536,10 @@ fn composite_specs(
 struct Stream {
     track: Map<String, Value>,
     time: Option<Time>,
+    /// The field of `time2`, where tones end.
+    time2: Option<(String, Ptr)>,
+    /// The fields the channels read, with where they are named.
+    read_at: Vec<(String, Ptr)>,
     /// Field name → (type, label), from channel `type`s and `scale.title`s.
     fields: BTreeMap<String, Map<String, Value>>,
     /// The instruments the Erie spec defines, in the stream or at its root, by name, with
@@ -438,18 +552,42 @@ struct Stream {
 struct Time {
     field: Option<String>,
     timing: Timing,
+    /// The interval of the tick, in seconds.
+    tick: Option<f64>,
     at: String,
+}
+
+impl Time {
+    /// Whether tones lie at their time value, not one after another.
+    fn is_absolute(&self) -> bool {
+        matches!(self.timing, Timing::Absolute { .. })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum Timing {
-    /// Positions proportional to the field over `length` seconds.
-    Absolute { length: Option<f64> },
+    /// Positions proportional to the field: its `domain` over `length` seconds.
+    Absolute {
+        length: Option<f64>,
+        domain: Option<[f64; 2]>,
+    },
     /// One tone after another, each `band` seconds.
     Relative { band: Option<f64> },
 }
 
 impl Stream {
+    /// A channel of the track.
+    fn channel(&self, name: &str) -> Option<&Map<String, Value>> {
+        self.track.get("channels")?.get(name)?.as_object()
+    }
+
+    fn channel_mut(&mut self, name: &str) -> Option<&mut Map<String, Value>> {
+        self.track
+            .get_mut("channels")?
+            .get_mut(name)?
+            .as_object_mut()
+    }
+
     fn read(
         stream: &Map<String, Value>,
         root: Option<&Map<String, Value>>,
@@ -460,6 +598,8 @@ impl Stream {
         let mut out = Self {
             track: Map::new(),
             time: None,
+            time2: None,
+            read_at: Vec::new(),
             fields: BTreeMap::new(),
             defined: [root, Some(stream)]
                 .into_iter()
@@ -544,6 +684,7 @@ impl Stream {
                 report.unmapped(&channel_at, name, "a channel that is not an object");
                 continue;
             };
+            let channel_at = origin(spec).unwrap_or(channel_at);
             match name.as_str() {
                 "time" => self.time = Some(self.time(spec, &channel_at, report)),
                 "pitch" => {
@@ -609,11 +750,13 @@ impl Stream {
                     let channel = self.timbre(spec, &channel_at, report);
                     channels.insert("timbre".to_owned(), channel);
                 }
-                "time2" => report.unmapped(
-                    &channel_at,
-                    "encoding.time2",
-                    "intervals with an end field have no v0.1 equivalent; tones start at `time` and use the duration channel",
-                ),
+                // Imported with the pace, which gives its length in seconds.
+                "time2" => {
+                    self.time2 = spec
+                        .get("field")
+                        .and_then(Value::as_str)
+                        .map(|field| (field.to_owned(), channel_at));
+                }
                 "panY" | "panZ" | "panRadius" | "panPolar" | "panAzimuth" => report.unmapped(
                     &channel_at,
                     &format!("encoding.{name}"),
@@ -624,11 +767,8 @@ impl Stream {
                     &format!("encoding.{name}"),
                     "per-tone speech has no v0.1 channel; spoken legends come from `context.legend` (SDR-18)",
                 ),
-                "repeat" => report.unmapped(
-                    &channel_at,
-                    "encoding.repeat",
-                    "data-driven repetition over categories has no v0.1 equivalent; split the data into one track per category with `filter`",
-                ),
+                // Expanded, or reported, before the stream is read.
+                "repeat" => {}
                 other => report.unmapped(
                     &channel_at,
                     &format!("encoding.{other}"),
@@ -650,12 +790,9 @@ impl Stream {
         for (key, note) in [
             (
                 "aggregate",
-                "inline aggregation is not imported; add an `aggregate` transform",
+                "inline aggregation is imported for one function per channel out of count, valid, sum, mean, median, min, max, variance, stdev and the quantiles 0, 0.5 and 1, and only when every aggregated channel has one",
             ),
-            (
-                "bin",
-                "inline binning is not imported; add a `bin` transform",
-            ),
+            ("bin", "a bin needs a `field`, and is `true` or an object"),
             ("condition", "conditional values have no v0.1 equivalent"),
             (
                 "format",
@@ -684,6 +821,7 @@ impl Stream {
             );
             return None;
         };
+        self.read_at.push((field.to_owned(), at.key("field")));
         let entry = self.fields.entry(field.to_owned()).or_default();
         if let Some(kind) = spec.get("type").and_then(Value::as_str) {
             if ["quantitative", "temporal", "ordinal", "nominal"].contains(&kind) {
@@ -724,6 +862,7 @@ impl Stream {
             let note = match key.as_str() {
                 "description" => "scale announcements follow the spoken legend (SDR-18)",
                 "maxDistinct" | "times" => "no v0.1 equivalent; the range is used as given",
+                "exponent" | "constant" => "applies only to `pow` and `symlog` scales",
                 _ => "no v0.1 equivalent",
             };
             report.unmapped(
@@ -736,17 +875,15 @@ impl Stream {
 
     fn time(&mut self, spec: &Map<String, Value>, at: &Ptr, report: &mut ImportReport) -> Time {
         let field = self.field(spec, at, "time", report);
-        if spec.contains_key("tick") {
-            report.approximated(
-                &at.key("tick"),
-                "encoding.time.tick",
-                "the tick track follows the context defaults (SDR-16: on for discrete tones, off for glides); its interval is not imported",
-            );
-        }
+        let tick = spec.get("tick").map(|tick| {
+            tick.get("interval")
+                .and_then(Value::as_f64)
+                .filter(|interval| *interval > 0.0)
+        });
         let scale = spec.get("scale");
         Self::scale_rest(
             scale,
-            &["timing", "length", "band", "domain", "range"],
+            &["timing", "length", "band", "domain", "range", "type"],
             at,
             "time",
             report,
@@ -771,19 +908,41 @@ impl Stream {
                         .and_then(Value::as_array)
                         .and_then(|r| Some(r.last()?.as_f64()? - r.first()?.as_f64()?))
                 });
-                if get("domain").is_some() {
+                let domain = numbers(scale, "domain")
+                    .filter(|d| d.len() == 2 && d[0] < d[1] && length.is_some());
+                if get("domain").is_some() && domain.is_none() {
                     report.unmapped(
                         &at.key("scale").key("domain"),
                         "encoding.time.scale.domain",
-                        "an explicit time domain is not imported; time spans the data",
+                        "only a time domain of two increasing numbers with a stream length is imported; time spans the data",
                     );
                 }
-                Timing::Absolute { length }
+                if let Some(kind) = get("type").and_then(Value::as_str)
+                    && kind != "linear"
+                {
+                    report.unmapped(
+                        &at.key("scale").key("type"),
+                        "encoding.time.scale.type",
+                        "time is linear in spec v0.1",
+                    );
+                }
+                Timing::Absolute {
+                    length,
+                    domain: domain.map(|d| [d[0], d[1]]),
+                }
             }
         };
+        if let Some(None) = tick {
+            report.unmapped(
+                &at.key("tick"),
+                "encoding.time.tick",
+                "no tick with a positive `interval` is defined under this name; ticks follow the context defaults (SDR-16)",
+            );
+        }
         Time {
             field,
             timing,
+            tick: tick.flatten(),
             at: at.0.clone(),
         }
     }
@@ -801,7 +960,8 @@ impl Stream {
             );
         }
         let scale = spec.get("scale");
-        Self::scale_rest(scale, MAPPING_KEYS, at, "pitch", report);
+        let times = times(scale, "pitch", at, &mut channel, report);
+        Self::scale_rest(scale, times, at, "pitch", report);
         let mut flip = false;
         if let Some(range) = scale.and_then(|s| s.get("range"))
             && let Some([low, high]) = hz_range(range, &at.key("scale").key("range"), report)
@@ -811,8 +971,10 @@ impl Stream {
             channel.insert("range".to_owned(), json!({ "hz": [low, high] }));
         }
         let kind = spec.get("type").and_then(Value::as_str);
-        flip ^= Self::domain(scale, kind, at, "pitch", &mut channel, report);
-        polarity(scale, flip, &mut channel);
+        if times != TIMES_KEYS {
+            flip ^= Self::domain(scale, kind, at, "pitch", &mut channel, report);
+            polarity(scale, flip, &mut channel);
+        }
         if let Some(value) = spec.get("value") {
             match pitch_hz(value) {
                 Some(hz) if (20.0..=20_000.0).contains(&hz) => {
@@ -845,16 +1007,11 @@ impl Stream {
         channel: &mut Map<String, Value>,
         report: &mut ImportReport,
     ) -> bool {
-        let mut out = Map::new();
-        match kind {
-            Some("nominal") => {
-                out.insert("type".to_owned(), json!("band"));
-            }
-            Some("ordinal") => {
-                out.insert("type".to_owned(), json!("ordinal"));
-            }
-            _ => {}
-        }
+        let mut out = match kind {
+            Some("nominal") => Map::from_iter([("type".to_owned(), json!("band"))]),
+            Some("ordinal") => Map::from_iter([("type".to_owned(), json!("ordinal"))]),
+            _ => scale_type(scale, at, name, report),
+        };
         let mut flip = false;
         let domain = scale.and_then(|s| s.get("domain"));
         let numbers: Option<Vec<f64>> = domain
@@ -998,13 +1155,7 @@ impl Stream {
             channel.insert("field".to_owned(), json!(field));
         }
         let scale = spec.get("scale");
-        Self::scale_rest(
-            scale,
-            &["domain", "range", "polarity", "zero", "band"],
-            at,
-            name,
-            report,
-        );
+        Self::scale_rest(scale, &[MAPPING_KEYS, &["band"]].concat(), at, name, report);
         for key in [
             "pauseRate",
             "pauseLength",
@@ -1138,7 +1289,8 @@ impl Stream {
             channel.insert("field".to_owned(), json!(field));
         }
         let scale = spec.get("scale");
-        Self::scale_rest(scale, MAPPING_KEYS, at, "pan", report);
+        let times = times(scale, "pan", at, &mut channel, report);
+        Self::scale_rest(scale, times, at, "pan", report);
         let range = numbers(scale, "range");
         let mut flip = false;
         if let Some(range) = range.filter(|r| r.len() >= 2) {
@@ -1162,8 +1314,10 @@ impl Stream {
             }
         }
         let kind = spec.get("type").and_then(Value::as_str);
-        flip ^= Self::domain(scale, kind, at, "pan", &mut channel, report);
-        polarity(scale, flip, &mut channel);
+        if times != TIMES_KEYS {
+            flip ^= Self::domain(scale, kind, at, "pan", &mut channel, report);
+            polarity(scale, flip, &mut channel);
+        }
         if let Some(value) = spec.get("value").and_then(Value::as_f64) {
             channel.insert("value".to_owned(), json!(value.clamp(-1.0, 1.0)));
         }
@@ -1251,14 +1405,138 @@ fn polarity(scale: Option<&Value>, flip: bool, channel: &mut Map<String, Value>)
 }
 
 /// The `scale` keys every mapped channel imports.
-const MAPPING_KEYS: &[&str] = &["domain", "range", "polarity", "zero"];
+const MAPPING_KEYS: &[&str] = &[
+    "domain", "range", "polarity", "zero", "type", "exponent", "constant",
+];
+
+/// The `scale` keys of a channel whose values are its data multiplied (`times`).
+const TIMES_KEYS: &[&str] = &["times", "polarity", "zero", "type"];
+
+/// `scale.type` with its parameter, for a field of numbers.
+fn scale_type(
+    scale: Option<&Value>,
+    at: &Ptr,
+    name: &str,
+    report: &mut ImportReport,
+) -> Map<String, Value> {
+    let mut out = Map::new();
+    let Some(scale) = scale.and_then(Value::as_object) else {
+        return out;
+    };
+    let at = at.key("scale");
+    let kind = scale.get("type").and_then(Value::as_str);
+    let construct = format!("encoding.{name}.scale.type");
+    match kind {
+        None | Some("linear") => {}
+        Some("log") => {
+            let above_zero = listed(scale.get("domain"))
+                .is_none_or(|domain| domain.iter().all(|end| *end > 0.0))
+                && scale.get("zero").and_then(Value::as_bool) != Some(true);
+            if above_zero {
+                out.insert("type".to_owned(), json!("log"));
+            } else {
+                report.unmapped(
+                    &at.key("type"),
+                    &construct,
+                    "a log scale needs a domain above zero; the scale is linear",
+                );
+            }
+        }
+        Some("sqrt") => {
+            out.insert("type".to_owned(), json!("sqrt"));
+        }
+        Some("symlog") => {
+            out.insert("type".to_owned(), json!("symlog"));
+            if scale.get("constant").and_then(Value::as_f64) != Some(1.0) {
+                report.approximated(
+                    &at.key("type"),
+                    &construct,
+                    "a SONARITHM symlog scale has the constant 1",
+                );
+            }
+        }
+        Some("pow") => match scale.get("exponent").and_then(Value::as_f64) {
+            Some(exponent) if exponent > 0.0 => {
+                out.insert("type".to_owned(), json!("pow"));
+                out.insert("exponent".to_owned(), json!(exponent));
+            }
+            _ => report.unmapped(
+                &at.key("type"),
+                &construct,
+                "a pow scale needs an `exponent` above zero; the scale is linear",
+            ),
+        },
+        Some(other) => report.unmapped(
+            &at.key("type"),
+            &construct,
+            format!("`{other}` is not a scale type of Erie's documentation; the scale is linear"),
+        ),
+    }
+    for (key, owner) in [("exponent", "pow"), ("constant", "symlog")] {
+        if scale.contains_key(key) && kind != Some(owner) {
+            report.unmapped(
+                &at.key(key),
+                &format!("encoding.{name}.scale.{key}"),
+                format!("applies only to a `{owner}` scale"),
+            );
+        }
+    }
+    out
+}
+
+/// `scale.times`: the channel's values are the data multiplied, within the channel's range.
+/// Written as a linear scale over the data that gives that range. Returns the scale keys that
+/// were imported.
+fn times(
+    scale: Option<&Value>,
+    name: &str,
+    at: &Ptr,
+    channel: &mut Map<String, Value>,
+    report: &mut ImportReport,
+) -> &'static [&'static str] {
+    let get = |key: &str| scale.and_then(|s| s.get(key));
+    let Some(factor) = get("times").and_then(Value::as_f64).filter(|t| *t > 0.0) else {
+        return MAPPING_KEYS;
+    };
+    // A factor so small or large that the data's end cannot be written is left alone.
+    let written = |end: f64| (end / factor).is_finite();
+    let mapped = ["domain", "range"].iter().any(|key| get(key).is_some())
+        || get("polarity").and_then(Value::as_str) == Some("negative")
+        || get("type").is_some_and(|kind| kind != "linear");
+    if mapped || !written(PITCH_HZ[1]) || !channel.contains_key("field") {
+        return MAPPING_KEYS;
+    }
+    let ([low, high], range) = if name == "pitch" {
+        channel.insert("space".to_owned(), json!("linear-frequency"));
+        report.approximated(
+            &at.key("scale").key("times"),
+            "encoding.pitch.scale.times",
+            "pitches are the data multiplied, within the 20 to 20000 Hz of spec v0.1",
+        );
+        (PITCH_HZ, json!({ "hz": PITCH_HZ }))
+    } else {
+        ([-1.0, 1.0], json!([-1.0, 1.0]))
+    };
+    channel.insert("range".to_owned(), range);
+    channel.insert(
+        "scale".to_owned(),
+        json!({ "domain": [low / factor, high / factor] }),
+    );
+    channel.insert("polarity".to_owned(), json!("positive"));
+    TIMES_KEYS
+}
+
+/// The frequencies a spec v0.1 can write.
+const PITCH_HZ: [f64; 2] = [20.0, 20_000.0];
 
 /// `scale.<key>` as a list of numbers, if it is one.
 fn numbers(scale: Option<&Value>, key: &str) -> Option<Vec<f64>> {
-    scale
-        .and_then(|s| s.get(key))
-        .and_then(Value::as_array)
-        .and_then(|list| list.iter().map(Value::as_f64).collect())
+    listed(scale.and_then(|s| s.get(key)))
+}
+
+/// A list of numbers.
+fn listed(value: Option<&Value>) -> Option<Vec<f64>> {
+    value?.as_array()?.iter().map(Value::as_f64).collect()
 }
 
 /// Erie durations start at 0 s; spec v0.1 durations are positive, so a range starting at
@@ -1361,13 +1639,23 @@ fn pitch_hz(value: &Value) -> Option<f64> {
         _ => return None,
     };
     let rest: String = chars.collect();
-    let (shift, octave) = if let Some(octave) = rest.strip_prefix('#') {
-        (1, octave)
-    } else if let Some(octave) = rest.strip_prefix('b') {
-        (-1, octave)
-    } else {
-        (0, rest.as_str())
-    };
+    // Erie writes the accidental before or after the octave: `Bb2`, `B2flat`.
+    let (shift, octave) = [
+        ("flat", -1),
+        ("#", 1),
+        ("s", 1),
+        ("S", 1),
+        ("b", -1),
+        ("B", -1),
+    ]
+    .into_iter()
+    .find_map(|(accidental, shift)| {
+        let octave = rest
+            .strip_prefix(accidental)
+            .or_else(|| rest.strip_suffix(accidental))?;
+        Some((shift, octave))
+    })
+    .unwrap_or((0, rest.as_str()));
     let octave: i32 = octave.parse().ok()?;
     let midi = 12 * (octave + 1) + class + shift;
     Some(sonarithm_core::units::Midi(f64::from(midi)).to_hz().0)
@@ -1394,12 +1682,18 @@ fn hz_range(range: &Value, at: &Ptr, report: &mut ImportReport) -> Option<[f64; 
             "a piecewise range is imported as its two ends",
         );
     }
-    let (first, last) = (values[0], values[values.len() - 1]);
-    let clamp = |hz: f64| (hz * 1000.0).round() / 1000.0;
-    let (first, last) = (
-        clamp(first.clamp(20.0, 20_000.0)),
-        clamp(last.clamp(20.0, 20_000.0)),
-    );
+    let ends = [values[0], values[values.len() - 1]];
+    let [low, high] = PITCH_HZ;
+    let [first, last] = ends.map(|hz| (hz.clamp(low, high) * 1000.0).round() / 1000.0);
+    if ends.iter().any(|hz| !(low..=high).contains(hz)) {
+        report.approximated(
+            at,
+            "encoding.pitch.scale.range",
+            format!(
+                "pitches lie within 20 and 20000 Hz in spec v0.1; the range is {first} to {last} Hz"
+            ),
+        );
+    }
     if first == last {
         report.unmapped(
             at,
@@ -1411,102 +1705,174 @@ fn hz_range(range: &Value, at: &Ptr, report: &mut ImportReport) -> Option<[f64; 
     Some([first, last])
 }
 
-/// One SONARITHM spec built from streams that share data.
-struct Group;
-
-impl Group {
-    fn single(
-        context: &Map<String, Value>,
-        stream: &Stream,
-        datasets: &BTreeMap<String, Value>,
-        at: &Ptr,
-        report: &mut ImportReport,
-    ) -> Result<Value, ImportError> {
-        Self::build(context, &[stream], datasets, at, report)
+/// One SONARITHM spec from streams that share the data and transforms of `context`. `turn`
+/// keeps the rows of one turn of a `repeat`; scales and time span the data before it.
+fn build(
+    context: &Map<String, Value>,
+    streams: &[&Stream],
+    turn: Option<&str>,
+    datasets: &BTreeMap<String, Value>,
+    at: &Ptr,
+    report: &mut ImportReport,
+) -> Result<Value, ImportError> {
+    let mut spec = Map::new();
+    spec.insert("specVersion".to_owned(), json!("0.1"));
+    for (from, to) in [("title", "name"), ("description", "description")] {
+        if let Some(text) = context.get(from).and_then(Value::as_str) {
+            spec.insert(to.to_owned(), json!(text));
+        }
     }
-
-    fn overlay(
-        root: &Map<String, Value>,
-        streams: &[(Stream, &Map<String, Value>, Ptr)],
-        datasets: &BTreeMap<String, Value>,
-        at: &Ptr,
-        report: &mut ImportReport,
-    ) -> Result<Value, ImportError> {
-        let refs: Vec<&Stream> = streams.iter().map(|(stream, _, _)| stream).collect();
-        Self::build(root, &refs, datasets, at, report)
-    }
-
-    fn build(
-        context: &Map<String, Value>,
-        streams: &[&Stream],
-        datasets: &BTreeMap<String, Value>,
-        at: &Ptr,
-        report: &mut ImportReport,
-    ) -> Result<Value, ImportError> {
-        let mut spec = Map::new();
-        spec.insert("specVersion".to_owned(), json!("0.1"));
-        for (from, to) in [("title", "name"), ("description", "description")] {
-            if let Some(text) = context.get(from).and_then(Value::as_str) {
-                spec.insert(to.to_owned(), json!(text));
+    let (mut data, values) = data(context, datasets, at, report)?;
+    let mut fields = Map::new();
+    for stream in streams {
+        for (field, meta) in &stream.fields {
+            if !fields.contains_key(field) {
+                fields.insert(field.clone(), Value::Object(meta.clone()));
             }
         }
-        let (data, values) = data(context, datasets, at, report)?;
-        let mut data = data;
-        let mut fields = Map::new();
-        for stream in streams {
-            for (field, meta) in &stream.fields {
-                if !fields.contains_key(field) {
-                    fields.insert(field.clone(), Value::Object(meta.clone()));
-                }
-            }
+    }
+    if !fields.is_empty() {
+        data.insert("fields".to_owned(), Value::Object(fields));
+    }
+    spec.insert("data".to_owned(), Value::Object(data));
+    let mut steps = transforms(
+        context.get("transform"),
+        &at.key("transform"),
+        values.as_deref().and_then(Probe::new),
+        report,
+    );
+    let pace = pace(streams, steps.probe.as_ref(), report);
+    let mut tracks = Vec::new();
+    let mut ids = std::collections::BTreeSet::new();
+    for (i, stream) in streams.iter().enumerate() {
+        let mut track = stream.track.clone();
+        let id = track
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("stream")
+            .to_owned();
+        let id = if ids.contains(&id) {
+            format!("{id}-{}", i + 1)
+        } else {
+            id
+        };
+        ids.insert(id.clone());
+        track.insert("id".to_owned(), json!(id));
+        let duration = duration(stream, pace.seconds_per_unit, &mut steps, report);
+        if let Some(duration) = duration
+            && let Some(channels) = track.get_mut("channels").and_then(Value::as_object_mut)
+        {
+            channels.insert("duration".to_owned(), duration);
         }
-        if !fields.is_empty() {
-            data.insert("fields".to_owned(), Value::Object(fields));
-        }
-        spec.insert("data".to_owned(), Value::Object(data));
-        let transforms = transforms(context.get("transform"), &at.key("transform"), report);
-        if !transforms.is_empty() {
-            spec.insert("transform".to_owned(), Value::Array(transforms));
-        }
-        let times: Vec<&Time> = streams.iter().filter_map(|s| s.time.as_ref()).collect();
-        let mut tracks = Vec::new();
-        let mut ids = std::collections::BTreeSet::new();
-        for (i, stream) in streams.iter().enumerate() {
-            let mut track = stream.track.clone();
-            let id = track
-                .get("id")
-                .and_then(Value::as_str)
-                .unwrap_or("stream")
-                .to_owned();
-            let id = if ids.contains(&id) {
-                format!("{id}-{}", i + 1)
+        tracks.push(Value::Object(track));
+    }
+    missing_fields(streams, steps.probe.as_ref(), report);
+    if let Some(turn) = turn {
+        steps.push(json!({ "op": "filter", "expr": turn }));
+    }
+    if !steps.list.is_empty() {
+        spec.insert("transform".to_owned(), Value::Array(steps.list));
+    }
+    spec.insert("tracks".to_owned(), Value::Array(tracks));
+    if let Some(time) = pace.time {
+        spec.insert("substrate".to_owned(), json!({ "time": time }));
+    }
+    if let Some(every) = pace.tick {
+        spec.insert(
+            "context".to_owned(),
+            json!({ "ticks": { "every": every, "enabled": true } }),
+        );
+    }
+    Ok(Value::Object(spec))
+}
+
+/// The duration channel that the time mapping gives a stream: the `band` of tones that follow
+/// one another, or the interval from `time` to `time2`.
+fn duration(
+    stream: &Stream,
+    seconds_per_unit: Option<f64>,
+    steps: &mut Steps,
+    report: &mut ImportReport,
+) -> Option<Value> {
+    let own = stream.channel("duration").is_some();
+    let tone = track_mark_is_tone(&stream.track);
+    let Some((end, at)) = &stream.time2 else {
+        let Some(Timing::Relative { band: Some(band) }) = stream.time.as_ref().map(|t| &t.timing)
+        else {
+            return None;
+        };
+        return (tone && !own).then(|| json!({ "value": { "s": band } }));
+    };
+    let construct = "encoding.time2";
+    let start = stream.time.as_ref().and_then(|time| time.field.as_ref());
+    let (Some(start), Some(seconds), true, false) = (start, seconds_per_unit, tone, own) else {
+        report.unmapped(
+            at,
+            construct,
+            if own {
+                "the stream maps `duration` too, which sets the length of its tones"
+            } else if tone {
+                "the length of an interval needs a `time` field in numbers, a stream length, and data in the spec or a time domain"
             } else {
-                id
-            };
-            ids.insert(id.clone());
-            track.insert("id".to_owned(), json!(id));
-            if let Some(Time {
-                timing: Timing::Relative { band: Some(band) },
-                ..
-            }) = &stream.time
-            {
-                let channels = track
-                    .entry("channels")
-                    .or_insert_with(|| Value::Object(Map::new()));
-                if let Some(channels) = channels.as_object_mut()
-                    && !channels.contains_key("duration")
-                    && track_mark_is_tone(&stream.track)
-                {
-                    channels.insert("duration".to_owned(), json!({ "value": { "s": band } }));
-                }
+                "a glide has no single tones to end"
+            },
+        );
+        return None;
+    };
+    let length = format!("{end}__length");
+    let known = steps.probe.as_ref().and_then(|probe| {
+        let (starts, ends) = (probe.numbers(start)?, probe.numbers(end)?);
+        extent(ends.iter().zip(&starts).map(|(end, start)| end - start))
+    });
+    let floor = MIN_DURATION_S / seconds;
+    if known.is_none_or(|[low, _]| low < floor) {
+        report.approximated(
+            at,
+            construct,
+            format!("an interval shorter than {MIN_DURATION_S} s plays for {MIN_DURATION_S} s"),
+        );
+    }
+    let in_seconds = |units: f64| (units * seconds * 1e6).round() / 1e6;
+    match known {
+        Some([low, high]) if low == high || high <= floor => {
+            return Some(json!({ "value": { "s": in_seconds(high.max(floor)) } }));
+        }
+        _ => {}
+    }
+    let [low, high] = known.map_or([floor, 1000.0 * floor], |[low, high]| {
+        [low.max(floor), high]
+    });
+    let derive =
+        json!({ "op": "derive", "expr": format!("{} - {}", col(end), col(start)), "as": length });
+    if !steps.list.contains(&derive) {
+        steps.push(derive);
+    }
+    Some(json!({
+        "field": length,
+        "scale": { "domain": [low, high] },
+        "range": { "s": [in_seconds(low), in_seconds(high)] },
+        "polarity": "positive",
+    }))
+}
+
+/// Reports the channels whose field nothing in the imported spec makes, as after a transform
+/// that was left out: a compile stops there.
+fn missing_fields(streams: &[&Stream], probe: Option<&Probe>, report: &mut ImportReport) {
+    let Some(probe) = probe else {
+        return;
+    };
+    for stream in streams {
+        for (field, at) in &stream.read_at {
+            if !probe.has(field) {
+                report.unmapped(
+                    at,
+                    "encoding.field",
+                    format!(
+                        "the imported data has no field `{field}`; without it the spec does not compile. Add it to the data, or remove the channel"
+                    ),
+                );
             }
-            tracks.push(Value::Object(track));
         }
-        spec.insert("tracks".to_owned(), Value::Array(tracks));
-        if let Some(substrate) = substrate(&times, values.as_deref(), report) {
-            spec.insert("substrate".to_owned(), substrate);
-        }
-        Ok(Value::Object(spec))
     }
 }
 
@@ -1592,13 +1958,24 @@ fn data(
     Ok((out, None))
 }
 
-/// `substrate.time` from the streams' `time` channels.
-fn substrate(
-    times: &[&Time],
-    values: Option<&[Value]>,
-    report: &mut ImportReport,
-) -> Option<Value> {
-    let first = times.first()?;
+/// What the `time` channels of a spec's streams become.
+#[derive(Default)]
+struct Pacing {
+    /// `substrate.time`.
+    time: Option<Value>,
+    /// Seconds for each unit of the time field, when tones lie at their time value.
+    seconds_per_unit: Option<f64>,
+    /// `context.ticks.every`, in units of the time field.
+    tick: Option<f64>,
+}
+
+/// `substrate.time` and the ticks from the streams' `time` channels.
+fn pace(streams: &[&Stream], probe: Option<&Probe>, report: &mut ImportReport) -> Pacing {
+    let times: Vec<&Time> = streams.iter().filter_map(|s| s.time.as_ref()).collect();
+    let mut out = Pacing::default();
+    let Some(first) = times.first() else {
+        return out;
+    };
     for other in &times[1..] {
         if (other.field.as_ref(), &other.timing) != (first.field.as_ref(), &first.timing) {
             report.approximated(
@@ -1624,28 +2001,23 @@ fn substrate(
         ),
         Timing::Absolute {
             length: Some(length),
+            domain,
         } if *length > 0.0 => {
-            let extent = first
-                .field
-                .as_ref()
-                .and_then(|field| numeric_extent(values?, field));
-            match extent {
-                Some(span) if span > 0.0 => {
-                    time.insert(
-                        "pace".to_owned(),
-                        json!({ "secondsPerUnit": length / span }),
-                    );
-                }
-                _ => {
-                    report.approximated(
-                        &at,
-                        "encoding.time.scale.length",
-                        format!(
-                            "tone positions proportional to the time field need numeric inline data; the {length} s are spread evenly over the data points instead"
-                        ),
-                    );
-                    time.insert("pace".to_owned(), json!({ "duration": { "s": length } }));
-                }
+            let seconds = span(streams, first, *domain, probe, report)
+                .map(|span| length / span)
+                .filter(|seconds| seconds.is_finite() && *seconds > 0.0);
+            if let Some(seconds) = seconds {
+                time.insert("pace".to_owned(), json!({ "secondsPerUnit": seconds }));
+                out.seconds_per_unit = Some(seconds);
+            } else {
+                report.approximated(
+                    &at,
+                    "encoding.time.scale.length",
+                    format!(
+                        "tone positions proportional to the time field need numeric inline data; the {length} s are spread evenly over the data points instead"
+                    ),
+                );
+                time.insert("pace".to_owned(), json!({ "duration": { "s": length } }));
             }
         }
         Timing::Absolute { .. } => report.approximated(
@@ -1654,241 +2026,71 @@ fn substrate(
             "no stream length is given; the SONARITHM default pace applies (3 points/s, SDR-19)",
         ),
     }
-    (!time.is_empty()).then(|| json!({ "time": time }))
-}
-
-/// `max − min` of a numeric field in inline values, if every present value is a number.
-fn numeric_extent(values: &[Value], field: &str) -> Option<f64> {
-    let mut extent: Option<(f64, f64)> = None;
-    for row in values {
-        match row.get(field) {
-            None | Some(Value::Null) => {}
-            Some(value) => {
-                let x = value.as_f64()?;
-                extent = Some(extent.map_or((x, x), |(lo, hi)| (lo.min(x), hi.max(x))));
-            }
+    if let Some((interval, time)) = times.iter().find_map(|t| Some((t.tick?, t))) {
+        let at = Ptr(time.at.clone()).key("tick");
+        if let Some(seconds) = out.seconds_per_unit {
+            out.tick = Some(interval / seconds);
+            report.approximated(
+                &at,
+                "encoding.time.tick",
+                format!(
+                    "a tick every {interval} s is imported as ticks at multiples of its length on the time axis; their sound is SONARITHM's (SDR-16)"
+                ),
+            );
+        } else {
+            report.approximated(
+                &at,
+                "encoding.time.tick",
+                "the tick track follows the context defaults (SDR-16: on for discrete tones, off for glides); its interval is not imported, because tones do not lie at their time value",
+            );
         }
     }
-    extent.map(|(lo, hi)| hi - lo)
+    if !time.is_empty() {
+        out.time = Some(Value::Object(time));
+    }
+    out
 }
 
-/// SONARITHM transforms from Erie's `transform` list.
-fn transforms(list: Option<&Value>, at: &Ptr, report: &mut ImportReport) -> Vec<Value> {
-    let Some(list) = list else {
-        return Vec::new();
-    };
-    let Some(list) = list.as_array() else {
-        report.unmapped(at, "transform", "`transform` is not an array");
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for (i, transform) in list.iter().enumerate() {
-        let at = at.index(i);
-        let Some(transform) = transform.as_object() else {
-            report.unmapped(&at, "transform", "a transform that is not an object");
-            continue;
-        };
-        if let Some(expr) = transform.get("filter").and_then(Value::as_str) {
-            let expr = expression(expr, &at.key("filter"), "transform.filter", report);
-            out.push(json!({ "op": "filter", "expr": expr }));
-        } else if let Some(expr) = transform.get("calculate").and_then(Value::as_str) {
-            let Some(name) = transform.get("as").and_then(Value::as_str) else {
-                report.unmapped(&at, "transform.calculate", "a calculation without `as`");
-                continue;
-            };
-            if transform.contains_key("groupby") {
-                report.unmapped(
-                    &at.key("groupby"),
-                    "transform.calculate.groupby",
-                    "grouped calculations have no v0.1 equivalent",
-                );
-            }
-            let expr = expression(expr, &at.key("calculate"), "transform.calculate", report);
-            out.push(json!({ "op": "derive", "expr": expr, "as": name }));
-        } else if transform.contains_key("aggregate") {
-            if let Some(aggregate) = aggregate(transform, &at, report) {
-                out.push(aggregate);
-            }
-        } else if let Some(field) = transform.get("bin").and_then(Value::as_str) {
-            out.push(bin(field, transform, &at, report));
-        } else {
-            let kind = transform.keys().next().map_or("transform", String::as_str);
+/// How many units of the time field the stream's length covers: its `domain`, or its values,
+/// with the ends of the intervals.
+fn span(
+    streams: &[&Stream],
+    time: &Time,
+    domain: Option<[f64; 2]>,
+    probe: Option<&Probe>,
+    report: &mut ImportReport,
+) -> Option<f64> {
+    let field = time.field.as_ref()?;
+    let starts = probe.and_then(|p| p.extent(field));
+    let at = Ptr(time.at.clone()).key("scale").key("domain");
+    if let Some([low, high]) = domain {
+        if probe.is_some_and(|p| p.has(field) && !p.is_numeric(field)) {
             report.unmapped(
                 &at,
-                &format!("transform.{kind}"),
-                "no v0.1 transform (fold, density, quantile, boxplot and diffing are not in spec v0.1)",
+                "encoding.time.scale.domain",
+                "a time domain in numbers does not fit a field of dates; time spans the data",
             );
-        }
-    }
-    out
-}
-
-fn aggregate(transform: &Map<String, Value>, at: &Ptr, report: &mut ImportReport) -> Option<Value> {
-    let groupby: Vec<String> = transform
-        .get("groupby")
-        .and_then(Value::as_array)
-        .map(|g| {
-            g.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default();
-    let mut ops = Vec::new();
-    for (i, op) in transform
-        .get("aggregate")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .enumerate()
-    {
-        let at = at.key("aggregate").index(i);
-        let name = op.get("op").and_then(Value::as_str).unwrap_or("");
-        let function = match name {
-            "mean" | "average" => "mean",
-            "count" | "sum" | "median" | "min" | "max" => name,
-            other => {
-                report.unmapped(
-                    &at,
-                    &format!("transform.aggregate.{other}"),
-                    "spec v0.1 aggregates are sum, mean, median, min, max and count",
-                );
-                continue;
-            }
-        };
-        let field = op
-            .get("field")
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .or_else(|| {
-                (function == "count")
-                    .then(|| groupby.first().cloned())
-                    .flatten()
-            });
-        let Some(field) = field else {
-            report.unmapped(&at, "transform.aggregate", "an aggregation without a field");
-            continue;
-        };
-        let output = op.get("as").and_then(Value::as_str).map_or_else(
-            || {
-                if function == "count" {
-                    "count".to_owned()
-                } else {
-                    format!("{function}_{field}")
-                }
-            },
-            str::to_owned,
-        );
-        ops.push(json!({ "op": function, "field": field, "as": output }));
-    }
-    if ops.is_empty() {
-        return None;
-    }
-    Some(json!({ "op": "aggregate", "groupby": groupby, "ops": ops }))
-}
-
-fn bin(field: &str, transform: &Map<String, Value>, at: &Ptr, report: &mut ImportReport) -> Value {
-    let mut out = Map::new();
-    out.insert("op".to_owned(), json!("bin"));
-    out.insert("field".to_owned(), json!(field));
-    let output = transform
-        .get("as")
-        .and_then(Value::as_str)
-        .map_or_else(|| format!("{field}__bin"), str::to_owned);
-    out.insert("as".to_owned(), json!(output));
-    if let Some(edges) = transform.get("exact").and_then(Value::as_array) {
-        out.insert("method".to_owned(), json!("edges"));
-        out.insert("edges".to_owned(), Value::Array(edges.clone()));
-    } else {
-        let count = transform
-            .get("maxbins")
-            .and_then(Value::as_u64)
-            .unwrap_or(10);
-        out.insert("count".to_owned(), json!(count));
-        if transform.contains_key("step") {
-            report.unmapped(
-                &at.key("step"),
-                "transform.bin.step",
-                "a bin width is not in spec v0.1; `maxbins` sets the bin count",
-            );
-        }
-        if transform.get("nice").and_then(Value::as_bool) != Some(false) {
-            report.approximated(
-                at,
-                "transform.bin.nice",
-                "Erie rounds bins to nice values by default; v0.1 equal-width bins span the data exactly",
-            );
-        }
-    }
-    if transform.contains_key("end") {
-        report.unmapped(
-            &at.key("end"),
-            "transform.bin.end",
-            "v0.1 bins give the bin start only",
-        );
-    }
-    Value::Object(out)
-}
-
-/// Translates an Erie (JavaScript) expression to the SONARITHM expression subset:
-/// `datum.f` and `datum["f"]` become field references, `===`/`!==` become `==`/`!=`,
-/// `Math.f(` becomes `f(`, and single-quoted text becomes double-quoted. Always reported as
-/// approximated, since the languages differ.
-fn expression(expr: &str, at: &Ptr, construct: &str, report: &mut ImportReport) -> String {
-    let mut out = String::with_capacity(expr.len());
-    let mut rest = expr;
-    while !rest.is_empty() {
-        if let Some(after) = rest.strip_prefix("datum.") {
-            let end = after
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                .unwrap_or(after.len());
-            out.push_str(&after[..end]);
-            rest = &after[end..];
-        } else if let Some(after) = rest.strip_prefix("datum[") {
-            let quote = after.chars().next().filter(|c| *c == '"' || *c == '\'');
-            let parsed = quote.and_then(|q| {
-                let inner = &after[1..];
-                let close = inner.find(q)?;
-                let tail = inner[close + 1..].strip_prefix(']')?;
-                Some((&inner[..close], tail))
-            });
-            if let Some((name, tail)) = parsed {
-                out.push_str("col(\"");
-                out.push_str(name);
-                out.push_str("\")");
-                rest = tail;
-            } else {
-                out.push_str("datum[");
-                rest = after;
-            }
-        } else if let Some(after) = rest.strip_prefix("===") {
-            out.push_str("==");
-            rest = after;
-        } else if let Some(after) = rest.strip_prefix("!==") {
-            out.push_str("!=");
-            rest = after;
-        } else if let Some(after) = rest.strip_prefix("Math.") {
-            rest = after;
-        } else if let Some(after) = rest.strip_prefix('\'')
-            && let Some(close) = after.find('\'')
-        {
-            // JavaScript text in single quotes; the expression language uses double quotes.
-            out.push('"');
-            out.push_str(&after[..close].replace('"', "\\\""));
-            out.push('"');
-            rest = &after[close + 1..];
         } else {
-            let mut chars = rest.chars();
-            if let Some(c) = chars.next() {
-                out.push(c);
+            if starts.is_none_or(|[first, last]| first != low || last > high) {
+                report.approximated(
+                    &at,
+                    "encoding.time.scale.domain",
+                    "the domain sets the pace, but the sound begins at the first value and ends with the last",
+                );
             }
-            rest = chars.as_str();
+            return Some(high - low);
         }
     }
-    report.approximated(
-        at,
-        construct,
-        format!("the JavaScript expression `{expr}` is translated to `{out}`; check it against the SONARITHM expression language"),
-    );
-    out
+    let ends = streams.iter().filter_map(|s| s.time2.as_ref()).filter_map(|(end, at)| {
+        let ends = probe?.extent(end)?;
+        report.approximated(
+            at,
+            "encoding.time2",
+            "Erie's documentation does not say whether the time scale spans the ends of the intervals; here it does, so that the last one ends with the stream",
+        );
+        Some(ends)
+    });
+    extent(starts?.into_iter().chain(ends.flatten()))
+        .map(|[low, high]| high - low)
+        .filter(|span| *span > 0.0)
 }
