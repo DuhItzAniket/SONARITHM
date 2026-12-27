@@ -2327,3 +2327,14 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (reproduced by the tests, then fixed)
 - **Affects:** C02-T06, B05-T09
 - **Papers:** none
+
+### F-320 · In smooth data `outliers` calls ordinary values outliers, thousands an hour in a live stream, and misses a second spike
+
+- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T02, B06) · **Type:** engineering (detector design, false alarms) · **Status:** open: reproduced and measured, a change is proposed
+- **Statement:** in a live wave (50 ± 20, period 10 s, 5 rows a second) an alarm named an ordinary value of 69.44 from 26 s earlier. On the recorded 323 rows, with windows of 30 s, the detector finds an outlier in 153 of 204 windows and names 81 rows, though only two are spikes. The second spike is not found until 8 rows after it came.
+- **Cause:** where data rise or fall steadily, the median of a window is the value in its middle, so the residual is exactly 0. When just under half of the residuals are 0, their MAD is almost 0 (0.13 here) and every bend of the curve is an outlier. When half or more are 0, the MAD is 0, the rule of F-208 applies, and two equal spikes hide each other. A sliding window goes from one to the other and back. Pearson et al. (2016) describe the first half as the "implosion" of this filter's scale.
+- **How often:** on one window a second, for data without any outlier, ordinary values named per hour: 3,954 in a wave of 20 with a period of 10 s and noise 1; 5,695 with 20 s; 7,842 on a ramp of 1 a row with noise 1; 162 in plain noise.
+- **Evidence:** the Rust detector at 2b07c571 on the recorded rows; made series of two hours each at 5 rows a second. R. K. Pearson, Y. Neuvo, J. Astola & M. Gabbouj (2016), "Generalized Hampel filters", *EURASIP Journal on Advances in Signal Processing*, [doi:10.1186/s13634-016-0383-6](https://doi.org/10.1186/s13634-016-0383-6) (only extracts from a web search were read, not the paper; TODO(verify) before it is cited in ADR-0031).
+- **Evidence level / confidence:** EV-C / Strong for the cause; the rates are from made series
+- **Affects:** `detect/outliers.rs`, live alarms (`crates/sonarithm-app/src/alarms.rs`), ADR-0031, F-205, F-208
+- **Papers:** none
