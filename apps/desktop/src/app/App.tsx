@@ -63,6 +63,7 @@ import { useListening } from "../streams/useListening.ts";
 import { useLiveNotice } from "../streams/useLiveNotice.ts";
 import { useStreams } from "../streams/useStreams.ts";
 import { DatasetTable } from "../table/DatasetTable.tsx";
+import type { FindWhat } from "../table/find.ts";
 import { Inspector } from "../inspector/Inspector.tsx";
 import { ExportDialog } from "../export/ExportDialog.tsx";
 import { OpenFileDialog } from "../open/OpenFileDialog.tsx";
@@ -701,8 +702,9 @@ export function App({
   // The Points tab goes when data that is not from a chart is shown.
   const shownTab =
     workspaceTab === "points" && !isChart ? "plot" : workspaceTab;
-  // Ctrl+F, Cmd+F by where the focus is (keyboard §5.18); the editor and the explorer have
-  // their own commands for it. What it cannot search yet, or at all, is said, with speech
+  const [lastFind, setLastFind] = useState<FindWhat | null>(null);
+  // Ctrl+F, Cmd+F by where the focus is (keyboard §5.18); the editor, the explorer and
+  // the table have their own commands for it. What it cannot search yet, or at all, is said, with speech
   // off too, and the focus stays.
   const findRefused = (place: string) => {
     announcer.announce({
@@ -723,14 +725,12 @@ export function App({
       registry.run("nav.findValue");
     } else if (region === "workspace" && shownTab === "spec") {
       registry.run("spec.find");
+    } else if (inTable && dataset !== null && dataset.rows > 0) {
+      registry.run("table.find");
+    } else if (inTable) {
+      findRefused("no-rows");
     } else {
-      findRefused(
-        inTable && (dataset === null || dataset.rows === 0)
-          ? "no-rows"
-          : region === "workspace"
-            ? String(shownTab)
-            : "elsewhere",
-      );
+      findRefused(region === "workspace" ? String(shownTab) : "elsewhere");
     }
   });
   // Each moves the focus into the Points tab, so it never drops to the page (the
@@ -944,6 +944,8 @@ export function App({
                   dataset={dataset}
                   announcer={announcer}
                   cursor={cursor}
+                  lastFind={lastFind}
+                  onFind={setLastFind}
                 />
               ) : (
                 startText

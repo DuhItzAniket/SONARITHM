@@ -2,12 +2,13 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
 
 .scroller {
-  block-size: 18rem;
-  overflow: auto;
   border: var(--border-width) solid var(--border);
 }
 
+/* The grid itself scrolls: React Aria measures what is in view by it, sideways too. */
 .table {
+  block-size: 18rem;
+  overflow: auto;
   inline-size: 100%;
   outline: none;
   color: var(--text-1);

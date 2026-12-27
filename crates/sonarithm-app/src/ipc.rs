@@ -6,7 +6,8 @@
 //!
 //! A request is `{"command": "<name>", "args": {...}}` (no `args` for commands without
 //! any); a reply is tagged by `reply` and an event by `event`. Field names are camelCase.
-//! [`crate::App::dispatch`] is the only entry point; a host only moves this JSON.
+//! [`crate::App::dispatch`] is the only entry point; a host only moves this JSON. The one
+//! exception is [`Request::TableFind`], which a host runs with [`crate::App::table_search`].
 //!
 //! ```
 //! use sonarithm_app::ipc::Request;
@@ -126,6 +127,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("choices_reset", "effective"),
     ("braille_route", "cursor"),
     ("nav_query", "announce"),
+    ("table_find", "table_match"),
 ];
 
 /// The commands whose reply is a binary view (ADR-0017 §6), sent with
@@ -730,6 +732,26 @@ pub enum Request {
         /// The question.
         query: NavQuery,
     },
+    /// Finds the next cell of a dataset that matches, in the order the data table shows, or
+    /// the previous one (keyboard §5.18, ADR-0017 "Finding a cell"). Nothing moves and
+    /// nothing is announced. Replies [`Reply::TableMatch`]. A host runs it with
+    /// [`crate::App::table_search`], so that other commands need not wait for it. Added in
+    /// protocol 1 (additive, approved by the coordinator on 2026-12-27).
+    TableFind {
+        /// The dataset's ID.
+        dataset: String,
+        /// What to find.
+        query: TableQuery,
+        /// The one field to search; by default all.
+        field: Option<String>,
+        /// The order shown, as in [`Request::TablePage`].
+        sort: Option<TableSort>,
+        /// The cell to search from, which comes last itself; by default the search starts at
+        /// the first cell, or with `backward` at the last.
+        from: Option<TableCell>,
+        /// Whether to find the previous match.
+        backward: bool,
+    },
     /// A downsampled view of two fields of a dataset for drawing (03 §7). Binary: a view of
     /// kind `m4Tile` or `lttbTile` with the columns `row`, `x` and `y` (ADR-0017 §6).
     ViewGet {
@@ -809,6 +831,48 @@ pub struct TableSort {
     pub field: String,
     /// Largest first.
     pub descending: bool,
+}
+
+/// What [`Request::TableFind`] looks for. A cell matches if any part does; the app core never
+/// sees localized words or number formats, which the UI turns into the last three.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TableQuery {
+    /// Text and dates match when they contain this, ignoring case. At most 256 characters
+    /// (`SNR-APP-105`); blank text finds nothing.
+    pub text: String,
+    /// The number the text is in the user's locale, as plain decimal text: digits, with a
+    /// minus sign or a fraction if it has them (`-1234.5`). Text, because a JavaScript number
+    /// cannot hold every 64-bit integer.
+    pub number: Option<String>,
+    /// Set when the text is the word shown for true or for false.
+    pub truth: Option<bool>,
+    /// Whether the text is the word shown for a missing value.
+    pub missing: bool,
+}
+
+/// A cell of the data table, as shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TableCell {
+    /// The row's index in the dataset, `__snr_row`, as in [`Request::CursorSet`].
+    pub row: u64,
+    /// 0 is the row number, 1 to n the fields, n + 1 the provenance.
+    pub column: u32,
+}
+
+/// The cell [`Request::TableFind`] found.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundCell {
+    /// The row's place in the order shown, from 0: the `offset` of a page that starts there.
+    pub position: u64,
+    /// The field.
+    pub field: String,
+    /// The match's number in the order shown, from 1.
+    pub index: u64,
+    /// Whether the search went on from the other end of the table.
+    pub wrapped: bool,
 }
 
 impl Request {
@@ -903,6 +967,7 @@ impl Request {
             Self::ChoicesReset => "choices_reset",
             Self::BrailleRoute { .. } => "braille_route",
             Self::NavQuery { .. } => "nav_query",
+            Self::TableFind { .. } => "table_find",
             Self::ViewGet { .. } => "view_get",
             Self::TablePage { .. } => "table_page",
             Self::PlayheadMap { .. } => "playhead_map",
@@ -1125,6 +1190,13 @@ pub enum Reply {
     Corrections(CorrectionsState),
     /// What a correction file would do, or did.
     CorrectionsImport(ImportPreview),
+    /// What a search in the data table found.
+    TableMatch {
+        /// The cell to go to; `None` when none matches.
+        found: Option<FoundCell>,
+        /// How many cells match.
+        matches: u64,
+    },
 }
 
 /// A chart dataset's corrections (C02-T06, RFC-0005).

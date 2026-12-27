@@ -1,7 +1,14 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { Client, CursorState, DatasetSummary } from "@sonarithm/ipc";
+import type {
+  Client,
+  CursorState,
+  DatasetSummary,
+  FoundCell,
+  TableCell,
+  TableSort,
+} from "@sonarithm/ipc";
 import { readView } from "@sonarithm/ipc";
 import type { DataSort } from "@sonarithm/ui";
 import { Button, DataTable } from "@sonarithm/ui";
@@ -19,10 +26,16 @@ import { useCommand, useCommands } from "../commands/context.tsx";
 import { FocusReturn, inDialog } from "../cursor/moves.ts";
 import { useCursorMoves } from "../cursor/useCursorMoves.ts";
 import { useLocalizer } from "../i18n.ts";
+import type { FindWhat } from "./find.ts";
+import { queryOf } from "./find.ts";
+import type { FindResult } from "./FindInTable.tsx";
+import { FindInTable } from "./FindInTable.tsx";
 import { GoToRow } from "./GoToRow.tsx";
 import type { CellPlace, TableWindow } from "./paging.ts";
 import {
   WINDOW_ROWS,
+  fieldColumnId,
+  headingOf,
   lastWindowStart,
   rangeText,
   steppedBy,
@@ -30,7 +43,7 @@ import {
   windowStart,
 } from "./paging.ts";
 import styles from "./table.module.css";
-import { rowsUnread, tableUnread } from "./unread.ts";
+import { rowsUnread, tableUnread, unsearched } from "./unread.ts";
 
 /** A move to another window, from the key press until its cell has the focus. */
 interface Move {
@@ -42,11 +55,29 @@ interface Move {
   readonly fromTable: boolean;
   /** Whether the person has gone elsewhere since: then it takes no focus and says nothing. */
   left: boolean;
+  /** What is said once the cell has the focus, instead of which rows are loaded. */
+  say: string | undefined;
+}
+
+/** A cell to search from, and its place in the order shown. */
+interface Start {
+  readonly cell: TableCell;
+  readonly position: number;
 }
 
 /** The field a column ID sorts by (`field:<name>`, paging.ts). */
 function fieldOf(column: string): string {
   return column.startsWith("field:") ? column.slice("field:".length) : column;
+}
+
+/** The order as the app core takes it. */
+function sortOf(order: DataSort | null): TableSort | null {
+  return order === null
+    ? null
+    : {
+        field: fieldOf(order.column),
+        descending: order.direction === "descending",
+      };
 }
 
 /** The focused cell's row (0-based, in the window) and column, if the focus is in a cell. */
@@ -103,6 +134,31 @@ function scrollToRow(element: HTMLElement, count: number, row: number): void {
   }
 }
 
+/**
+ * Scrolls column `column` (1-based, of `count`) near the start of the grid: like the rows,
+ * the columns out of view are not rendered.
+ */
+function scrollToColumn(
+  element: HTMLElement,
+  count: number,
+  column: number,
+): void {
+  const grid = element.querySelector<HTMLElement>('[role="grid"]');
+  // The grid is wider than itself even where it is the element around it that scrolls.
+  const scroller = [grid, element].find(
+    (candidate) =>
+      candidate !== null &&
+      candidate.scrollWidth > candidate.clientWidth &&
+      /auto|scroll/.test(getComputedStyle(candidate).overflowX),
+  );
+  if (scroller === undefined || scroller === null) return;
+  // The columns are of one width (DataTable).
+  const columnPx = scroller.scrollWidth / count;
+  const left = Math.max(0, (column - 1.5) * columnPx);
+  scroller.scrollLeft =
+    getComputedStyle(scroller).direction === "rtl" ? -left : left;
+}
+
 /** Waits for the next frame, so the virtualizer has rendered what a scroll exposed. */
 function frame(): Promise<void> {
   return new Promise((resolve) => {
@@ -126,6 +182,9 @@ function frame(): Promise<void> {
  * - A person who has left the table while a move loads stays where they are, and hears no
  *   range; the window still changes (F-247).
  * - "Go to row…" (command palette) loads the window holding a row and focuses it.
+ * - Primary+F, F3 and Shift+F3 find a cell (keyboard §5.18): the app core searches the whole
+ *   table in the order shown, and the found cell gets the focus as "Go to row…" gives it.
+ *   Which match it is, is said instead of the rows loaded.
  * - Enter on a column header sorts through `table_page`, starting again at row 1.
  * - Rows that cannot be read leave the table, its order and the person where they are, and
  *   that is said, once per attempt (an error: with speech off too). With no rows to show at
@@ -146,12 +205,17 @@ export function DatasetTable({
   dataset,
   announcer,
   cursor,
+  lastFind,
+  onFind,
 }: {
   readonly client: Client;
   readonly dataset: DatasetSummary;
   readonly announcer: RoutedAnnouncer;
   /** The one cursor, as Rust last reported it. */
   readonly cursor: CursorState | null;
+  /** The last search. The app keeps it, since the table goes when another tab is shown. */
+  readonly lastFind: FindWhat | null;
+  readonly onFind: (what: FindWhat) => void;
 }) {
   const t = useLocalizer();
   const platform = useCommands().platform;
@@ -243,13 +307,7 @@ export function DatasetTable({
             dataset: dataset.id,
             offset: start,
             limit: WINDOW_ROWS,
-            sort:
-              order === null
-                ? null
-                : {
-                    field: fieldOf(order.column),
-                    descending: order.direction === "descending",
-                  },
+            sort: sortOf(order),
           },
         });
         const next = windowOf(t, dataset, readView(buffer), start);
@@ -281,14 +339,15 @@ export function DatasetTable({
 
   /** Loads the window that holds `target`, focuses `target` in it and says its range. */
   const moveTo = useCallback(
-    (target: CellPlace, fromTable: boolean) => {
+    (target: CellPlace, fromTable: boolean, say?: string) => {
       const start = windowStart(target.row);
       if (moving.current?.start === start) {
         // That window is on its way: only the cell is another.
         moving.current.target = target;
+        moving.current.say = say;
         return;
       }
-      const move: Move = { start, target, fromTable, left: false };
+      const move: Move = { start, target, fromTable, left: false, say };
       moving.current = move;
       void load(start, sort).then(
         () => {
@@ -352,10 +411,14 @@ export function DatasetTable({
         const rowElement = element.querySelector<HTMLElement>(
           `[role="row"][aria-rowindex="${String(rowOf() + 2)}"]`,
         );
-        const cell =
-          rowElement?.querySelector<HTMLElement>(
-            `[aria-colindex="${String(move.target.column)}"]`,
-          ) ?? rowElement;
+        const found = rowElement?.querySelector<HTMLElement>(
+          `[aria-colindex="${String(move.target.column)}"]`,
+        );
+        if (rowElement !== null && found == null && attempt < 4) {
+          scrollToColumn(element, window.columns.length, move.target.column);
+          continue;
+        }
+        const cell = found ?? rowElement;
         if (cell !== null) {
           // Scrolled now, not by the focus: WebKit does that later, and by then the next move
           // may have scrolled elsewhere (F-247).
@@ -367,10 +430,13 @@ export function DatasetTable({
       moving.current = null;
       if (move.left) return;
       announcer.announce({
-        text: rangeText(t, window.start, window.rows.length, dataset.rows),
+        text:
+          move.say ??
+          rangeText(t, window.start, window.rows.length, dataset.rows),
         assertive: false,
-        // Each page replaces the last window in the history (keyboard §9.1).
-        live: "table-window",
+        // Each page replaces the last window in the history (keyboard §9.1), and each match
+        // the last one.
+        live: move.say === undefined ? "table-window" : "table-find",
       });
     })();
   }, [window, announcer, dataset.rows, t]);
@@ -528,6 +594,183 @@ export function DatasetTable({
     setGoToOpen(true);
   });
 
+  // Finding a cell (keyboard §5.18). The dialog is for one dataset: another one closes it.
+  const [findIn, setFindIn] = useState<DatasetSummary | null>(null);
+  // Where the dialog was opened from: by the time it searches, the focus is in it.
+  const findFrom = useRef<Start | null>(null);
+  // The search by F3 that runs: a press meanwhile does nothing. Its answer is a place in one
+  // order of one dataset, so another order, or other rows, drop it.
+  const finding = useRef<symbol | null>(null);
+  useEffect(
+    () => () => {
+      finding.current = null;
+    },
+    [dataset, sort],
+  );
+  const refuse = (text: string) => {
+    announcer.announce({ text, assertive: false, error: true, passing: true });
+  };
+  /**
+   * The focused cell; on a column heading nowhere, so that the search starts at the top; from
+   * elsewhere in the tab the start of the cursor's row, if it is loaded.
+   */
+  const startHere = (): Start | null => {
+    if (window === null) return null;
+    const element = container.current;
+    const cell = element === null ? null : focusedCell(element);
+    const row = cell === null ? undefined : window.datasetRows[cell.row];
+    if (cell !== null && row !== undefined) {
+      return {
+        cell: { row, column: cell.column - 1 },
+        position: window.start + cell.row,
+      };
+    }
+    return cursorRow === null ||
+      selectedPosition < 0 ||
+      element?.contains(document.activeElement) === true
+      ? null
+      : {
+          cell: { row: cursorRow, column: 0 },
+          position: window.start + selectedPosition,
+        };
+  };
+  const columnOf = (field: string) =>
+    (window?.columns.findIndex((c) => c.id === fieldColumnId(field)) ?? -1) + 1;
+  const search = (what: FindWhat, from: Start | null, backward: boolean) =>
+    client.call({
+      command: "table_find",
+      args: {
+        dataset: dataset.id,
+        query: queryOf(t, what.text),
+        field: what.field,
+        sort: sortOf(sort),
+        from: from?.cell ?? null,
+        backward,
+      },
+    });
+  const nothingFound = ({ text, field }: FindWhat) => {
+    const summary = dataset.fields.find(({ name }) => name === field);
+    return t.format("ui-find-none", {
+      where: field === null ? "all" : "field",
+      text,
+      field: summary === undefined ? (field ?? "") : headingOf(t, summary),
+    });
+  };
+  const goToFound = (
+    found: FoundCell,
+    matches: number,
+    backward: boolean,
+    fromTable: boolean,
+  ) => {
+    moveTo(
+      { row: found.position, column: columnOf(found.field) },
+      fromTable,
+      t.format("ui-find-match", {
+        index: { number: found.index },
+        total: { number: matches },
+        wrapped: found.wrapped ? (backward ? "backward" : "forward") : "no",
+      }),
+    );
+  };
+  // What a search that waited needs as it is by then, not as it was at the key press.
+  const now = useRef({ startHere, search, goToFound, columnOf });
+  useEffect(() => {
+    now.current = { startHere, search, goToFound, columnOf };
+  });
+
+  const openFind = () => {
+    if (dataset.rows === 0) {
+      refuse(t.format("ui-find-refused", { place: "no-rows" }));
+      return;
+    }
+    if (window === null) {
+      refuse(unread ?? t.format("ui-table-loading"));
+      return;
+    }
+    // The dialog's search is the one that counts from now on.
+    finding.current = null;
+    findFrom.current = startHere();
+    setFindIn(dataset);
+  };
+  const findFromDialog = async (what: FindWhat): Promise<FindResult> => {
+    onFind(what);
+    try {
+      const { found, matches } = await now.current.search(
+        what,
+        findFrom.current,
+        false,
+      );
+      return found === null
+        ? { why: nothingFound(what) }
+        : {
+            go: () => {
+              now.current.goToFound(found, matches, false, false);
+            },
+          };
+    } catch (error) {
+      return { why: unsearched(t, error) };
+    }
+  };
+  /** F3 and Shift+F3: the next match from here, or the previous one. */
+  const findAgain = async (backward: boolean) => {
+    if (lastFind === null) {
+      openFind();
+      return;
+    }
+    if (finding.current !== null) return;
+    const mine = Symbol("find");
+    finding.current = mine;
+    const at = document.activeElement;
+    /** Whether the answer is still wanted: nothing takes a person who has gone on back. */
+    const wanted = () => {
+      const active = document.activeElement;
+      return (
+        finding.current === mine &&
+        (active === at || container.current?.contains(active) === true)
+      );
+    };
+    // A field that this data does not have is all of them, as in the dialog.
+    const what: FindWhat = dataset.fields.some(
+      ({ name }) => name === lastFind.field,
+    )
+      ? lastFind
+      : { ...lastFind, field: null };
+    try {
+      // From where a move under way goes, not from the cell it leaves (F-247).
+      while (moving.current !== null) {
+        await frame();
+        if (finding.current !== mine) return;
+      }
+      const from = now.current.startHere();
+      const { found, matches } = await now.current.search(what, from, backward);
+      if (!wanted()) return;
+      const inTable =
+        container.current?.contains(document.activeElement) === true;
+      if (found === null) {
+        refuse(nothingFound(what));
+      } else if (
+        matches === 1 &&
+        from?.position === found.position &&
+        from.cell.column === now.current.columnOf(found.field) - 1
+      ) {
+        refuse(t.format("ui-find-only"));
+      } else {
+        now.current.goToFound(found, matches, backward, inTable);
+      }
+    } catch (error) {
+      if (wanted()) refuse(unsearched(t, error));
+    } finally {
+      if (finding.current === mine) finding.current = null;
+    }
+  };
+  useCommand("table.find", openFind);
+  useCommand("table.findNext", () => {
+    void findAgain(false);
+  });
+  useCommand("table.findPrevious", () => {
+    void findAgain(true);
+  });
+
   const onSortChange = (next: DataSort) => {
     setSort(next);
     const header = window?.columns.find((c) => c.id === next.column)?.name;
@@ -584,6 +827,18 @@ export function DatasetTable({
           selectedKey={selectedKey}
         />
       )}
+      <FindInTable
+        isOpen={findIn === dataset}
+        onClose={() => {
+          setFindIn(null);
+        }}
+        fields={dataset.fields.map((field) => ({
+          name: field.name,
+          heading: headingOf(t, field),
+        }))}
+        last={lastFind}
+        onFind={findFromDialog}
+      />
       <GoToRow
         isOpen={goToOpen}
         onOpenChange={setGoToOpen}

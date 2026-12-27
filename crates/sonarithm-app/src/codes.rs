@@ -622,6 +622,26 @@ pub const LIVE_NOT_PLAYED: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// A text to find in a table is longer than a search takes (`table_find`).
+pub const FIND_TEXT: CodeInfo = CodeInfo {
+    code: "SNR-APP-105",
+    severity: Severity::Error,
+    summary: "The text to find is too long",
+    help: "Search for at most 256 characters: a part of the text in the cell is enough.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// A search in a table ended because a newer one was asked for (`table_find`).
+pub const FIND_REPLACED: CodeInfo = CodeInfo {
+    code: "SNR-APP-106",
+    severity: Severity::Info,
+    summary: "A newer search has taken the place of this one",
+    help: "One search runs at a time. Use the answer of the newest one.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every `SNR-APP` code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::App,
@@ -683,6 +703,8 @@ pub const CODES: CodeTable = CodeTable {
         NOT_WHILE_LIVE,
         LIVE_OUT_OF_RANGE,
         LIVE_NOT_PLAYED,
+        FIND_TEXT,
+        FIND_REPLACED,
     ],
 };
 

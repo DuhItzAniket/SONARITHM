@@ -24,6 +24,13 @@ function withReason(t: Localizer, text: string, error: unknown): string {
   return reason === undefined ? text : `${text} ${t.format(reason)}`;
 }
 
+/** What is said when a table could not be searched. Only a closed dataset has a reason here. */
+export function unsearched(t: Localizer, error: unknown): string {
+  const closed = error instanceof IpcFailure && error.code === "SNR-APP-002";
+  const text = t.format("ui-find-failed");
+  return closed ? `${text} ${t.format("ui-table-unread-closed")}` : text;
+}
+
 /** What is shown and said when a table has no rows to show because none could be read. */
 export function tableUnread(t: Localizer, error: unknown): string {
   return withReason(t, t.format("ui-table-unread"), error);

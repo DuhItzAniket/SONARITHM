@@ -123,6 +123,10 @@ fn requests(dir: &TempDir) -> Vec<Value> {
         json!({ "command": "nav_where" }),
         json!({ "command": "braille_route", "args": { "cell": 0 } }),
         json!({ "command": "nav_query", "args": { "query": { "query": "maximum" } } }),
+        json!({ "command": "table_find", "args": { "dataset": "d1",
+            "query": { "text": "7", "number": "7", "truth": null, "missing": false },
+            "field": null, "sort": { "field": "temp", "descending": true },
+            "from": { "row": 0, "column": 0 }, "backward": false } }),
         json!({ "command": "stream_offer", "args": { "transport": "tail", "path": csv } }),
         // The first offer's token.
         json!({ "command": "stream_connect", "args": { "token": 1 } }),

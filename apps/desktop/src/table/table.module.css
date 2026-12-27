@@ -22,3 +22,12 @@
   font-size: var(--type-13-size);
   line-height: var(--type-13-line);
 }
+
+/* "Find in the table". */
+.find {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  inline-size: 28rem;
+  max-inline-size: 100%;
+}

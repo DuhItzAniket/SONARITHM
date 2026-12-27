@@ -34,7 +34,7 @@ Chosen option: **A**, because the whole protocol, including command names, then 
 
 ### 1. Where it lives
 
-`sonarithm-app` has a module `ipc` with `Request`, `Reply`, `Event`, `IpcError`, `PROTOCOL_VERSION` and the binary view header. `App::dispatch(Request) -> Result<Reply, IpcError>` is the only entry point for commands; `App` is `Send`, and a host keeps it behind one lock. The app core drives itself: its own control thread owns the audio player (whose device stream is not `Send` on every OS) and ticks it every 10 ms, and long work runs in the job queue on worker threads. Those threads hand events to the host's `EventSink` directly, so the host never polls. `sonarithm-app` has no Tauri, Electron or webview types.
+`sonarithm-app` has a module `ipc` with `Request`, `Reply`, `Event`, `IpcError`, `PROTOCOL_VERSION` and the binary view header. `App::dispatch(Request) -> Result<Reply, IpcError>` is the only entry point for commands (with one exception, "Finding a cell"); `App` is `Send`, and a host keeps it behind one lock. The app core drives itself: its own control thread owns the audio player (whose device stream is not `Send` on every OS) and ticks it every 10 ms, and long work runs in the job queue on worker threads. Those threads hand events to the host's `EventSink` directly, so the host never polls. `sonarithm-app` has no Tauri, Electron or webview types.
 
 ### 2. Commands and replies (JSON)
 
@@ -121,6 +121,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-26 | No protocol change: after `project_save_as`, `ProjectSummary.name` follows the new file when it was "Untitled" or the old file's name (RFC-0002 §15). Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | `settings_notices` added, with the `settings_notices` reply, and `notice` in the `settings_notice` event ("Settings notices"; F-239, F-286, task B01-T08). A settings file that cannot be used is kept before it is replaced, and changes that cannot be saved apply for the session instead of failing. Approved by the coordinator under the owner's delegation, 2026-12-26; additive |
 | 2026-12-26 | "Listen live": `stream_fields` and `spec_live` added; `live_start` gains `play` (default `false`); `TransportState` gains `liveStream` and `liveWaiting`; `StreamInfo` gains `topic`, `playable`, `quiet` and `repaired`, and its `target` drops the URL's query. Changed behaviour, no new shape: `live_start` unloads the old Score, `live_stop` and `transport_stop` end listening and unload the last window, and `compile` checks a stream spec against the rows received, `ok` with no `score` before any come. Approved by the coordinator under the owner's delegation, 2026-12-26; additive |
+| 2026-12-27 | "Finding a cell": `table_find` added, with the `table_match` reply, `TableQuery`, `TableCell`, `FoundCell`, `SNR-APP-105` and `SNR-APP-106`. A host runs it outside its lock on the app core (`App::table_search`), the one exception to §1's single entry point. Approved by the coordinator under the owner's delegation, 2026-12-27; additive |
 
 #### Cursor
 
@@ -500,6 +501,26 @@ What a person needs to hear a stream: the app core reads its rows, suggests a fi
 * **`compile` of a stream spec** checks it against the rows received, and never ends listening, which goes on with the spec it started with. Before any row the report is `ok` with no `score`. So a compile the user did not ask for, such as the one after a correction, cannot end it either: while a stream is heard the session's spec is the stream's, unless the user changed it.
 * **While a stream is heard** `transport_set_speed`, `transport_set_loop` with a range and `export_render` are refused (`SNR-APP-102`). `cursor_set` moves the cursor and gives its text, with no point cue. Pause says "Paused" and no value.
 * **The window** (`data.source.window`) counts rows when the spec has no time field: as many as play in it at the spec's pace. A spec without one gets 30 seconds of sound, and one `live_notice` with the warning `SNR-SPEC-049` when listening starts; `live_start` refuses one longer than a Score can last (`SNR-APP-073`; 04 §6.4). When the time field goes back by more than 5 seconds of sound, as after a sensor restarts, the rows since then follow the ones before on the timeline, and the last window from before stays until it has been heard (F-266, F-267).
+
+#### Finding a cell
+
+> Added 2026-12-27, approved by the coordinator under the owner's delegation, additive.
+
+`table_find` finds the next or previous cell of a dataset that matches a query, in the order the table shows (keyboard §5.18). It replies `table_match`: the cell, if any, and how many cells match. It changes nothing and announces nothing; the UI moves the focus, and the focused row becomes the cursor as always.
+
+- **Order:** rows in `table_page`'s order for the same `sort` (stable, missing values last), then the fields in table order. The search starts after `from` and goes on from the other end; `from` itself comes last, so a single match is found again with `wrapped: true`. Without `from`, or when the dataset no longer has its row, it starts at the first cell, and backward at the last.
+- **Places:** `from` names a row by `__snr_row`, as `cursor_set` does, and a column as shown: 0 is the row number, 1 to n the fields, n + 1 the provenance. The reply names the row by its place in the order shown, which is a page's `offset`, and the column by its field.
+- **Text, dates and timestamps** match when the text a page carries contains `text`, ignoring case (the two small letters of the Greek sigma count as one). `text` has at most 256 characters; a longer one is refused (`SNR-APP-105`). Blank text matches nothing.
+- **Numbers:** `number` is plain decimal text: digits, with a minus sign or a fraction if it has them. It is text because a JavaScript number cannot hold every 64-bit integer, and it is compared after it is parsed as a decimal, so `28.70` is `28.7`, `5.0` is also the integer 5, and `-0` is 0. Anything else, such as `1e3` or `+5`, is refused (`SNR-APP-009`). The UI reads the number in the user's locale: it sends `5` for a typed `+5`, and no number for `1e3`, which is then only text.
+  - Integers match when they are equal, all 64 bits of them.
+  - Floats match within half of the sixth decimal, the precision the table shows. So 0 also finds 0.0000001, which the table shows as 0. Infinities and NaN cannot be searched.
+- **Booleans** match `truth`, and **missing values** match `missing`. The UI sets both by comparing the text with its own words, so the app core never sees localized text. A cell matches if any part of the query does.
+- `__snr_prov` and `__snr_conf` are not searched.
+- **Errors:** `SNR-APP-002` for a dataset that is not open, `SNR-DATA-050` for an unknown field, `SNR-DATA-051` for an order the data cannot have, and `SNR-APP-009`, `SNR-APP-105` and `SNR-APP-106` as said here.
+
+**Outside the lock.** A search reads the whole table, since it also counts the matches. The host takes the table under its lock on the app core with `App::table_search`, which shares the data and copies none of it, and searches after releasing the lock, on a thread for blocking work, so no command waits for a search, `stop_all` least of all (A11Y-15). `App::dispatch` answers the same command with the same code, for hosts and tests that do not need this.
+
+**One at a time.** The app core runs one search at a time, whoever asks. A newer one takes the place of an older one, which ends within the next 10,000 rows or matches with `SNR-APP-106`; so a search that was dropped in the UI does not make the next one wait for its end. The UI sends no second search while it waits for one, except from the dialog, which drops a search by F3.
 
 #### Meter frames
 

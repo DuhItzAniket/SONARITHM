@@ -230,7 +230,8 @@ The Table tab is a React Aria `Table` following the APG grid pattern (A11Y-03).
 | PageUp / PageDown | Previous / next page of rows; on the first or last loaded row, the previous or next window of rows (B04-T05) |
 | Space | Play or pause from the focused row |
 | Enter (on a column header) | Sort |
-| Primary+F | Search the table (planned; says so until then, §5.18) |
+| Primary+F | Find in the table (§5.18) |
+| F3 / Shift+F3 (macOS also Primary+G / Shift+Primary+G) | Next / previous match (`table.findNext`, `table.findPrevious`) [CHECK] |
 | Go to row… (command palette) | Load the window that holds a row number and focus that row, in the same column |
 
 The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). When rows cannot be read, the table, its order and the focus stay where they are: "Rows 1,001 to 2,000 could not be read. You are still on row 1,000.", with a plain reason where one is known. It is an error, so it is spoken with speech off too, once per press; pressing the key again tries again. A person on no row (a column header, another region) hears the first sentence only. When no rows can be shown at all, the tab says "The table could not be read." and has a Try again button, which keeps the focus until the rows are there; then the first cell has it. The app core's own message is never shown.
@@ -473,15 +474,27 @@ Primary+F (`edit.find`; also "Find in this region" in the palette) is never sile
 |---|---|
 | Chart explorer, or anywhere else in the Plot tab | "Find a value" (`nav.findValue`, §4.2). Afterwards the focus is where it was |
 | Spec editor, or anywhere else in the Spec tab | The editor's search panel (`spec.find`, §5.9) |
-| Table tab | "Find does not work in the Table tab yet.", and how to go to a row; without data, "There are no rows to search." Searching the table needs a command of the app core |
+| Table tab | "Find in the table", below; without data, "There are no rows to search." |
 | Points tab | "Find does not work in the Points tab yet." |
-| Top bar, Project, Inspector, Status | "There is nothing to search here. Find works in the Plot and Spec tabs." The filter of the project tree comes with the tree (§5.7) |
+| Top bar, Project, Inspector, Status | "There is nothing to search here. Find works in the Plot, Table and Spec tabs." The filter of the project tree comes with the tree (§5.7) |
 | Nowhere | What the shown tab does |
 | An open dialog, menu or list | Nothing. Only "Stop all audio" works there, and help in a dialog (§2) |
 
 A refusal keeps the focus, is polite, and is spoken with speech off too, since it answers a key (§5.5).
 
 **"Find a value"** searches the data the explorer's keys move through. When there is none (no spec, nothing compiled, a live stream), the reason is said at once instead of after a value has been typed. When another dataset is shown than the one that plays, the field's description names the one it searches: "This searches a.csv, the data that plays now." It starts with the value found last, selected: Enter alone goes on to its next point, and typing replaces it. Enter on an empty field says "Type a number first.", each time, and the focus stays in the field; the same holds for "Go to an x value" and "Value at x" with a number axis.
+
+**"Find in the table"** (`table.find`) searches the whole table, not only the rows loaded, in the order it is sorted in ([ADR-0017 "Finding a cell"](../decisions/0017-ipc-protocol-v1.md#finding-a-cell)). The dialog has **Find**, **Look in** (all fields, or one by its heading), Cancel and Find. It starts with the last search, its text selected, also after another tab or other data was shown; a field that the data does not have becomes all fields.
+
+- **What matches:** text and dates when the cell contains what was typed, ignoring case; numbers when the whole value is the number typed, as the locale writes it, with the six decimals the table shows; "yes", "no" and "no value" the cells that say so. Row numbers and provenance are not searched. The field's description gives the main rules.
+- **Where it starts:** after the focused cell. From a column heading it starts at the top; from elsewhere in the tab at the cursor's row if that is loaded, else at the top. It goes on from the other end.
+- **Found:** the dialog closes and the focus goes to the cell, which the screen reader reads. Then "Match 3 of 37." is said, politely, with "from the top again" or "from the end again" after going around. The range of rows is not said as well. The cell's row becomes the cursor, as with the arrows.
+- **Nothing found:** the dialog stays, the focus stays where it is, and an alert in it says "No cell in temperature (°C) matches 28.", again for each press. So do an empty field, a text over 256 characters and a table that could not be searched.
+- **Escape or Cancel** gives the focus back to where the dialog was opened from, and drops a search that is running.
+- **F3 and Shift+F3** go to the next and the previous match without the dialog, from where the focus is, or from where a move that is still loading goes. Before any search F3 opens the dialog. When nothing matches, or the focused cell is the only match, that is said and the focus stays; as the answers to a key they are spoken with speech off too.
+- **One search at a time:** a press while one is running does nothing; opening the dialog drops a search by F3. Sorting the table, or showing other data, drops it too, since its answer is a place in the old order. After a second the dialog says "Searching…" (INFER). An answer that comes after the person has left the table moves nothing.
+
+[CHECK] in B07: that the old cell is not read before the found one, since the closing dialog gives the focus back to it for a moment, and that no screen reader takes F3.
 
 ## 6. Where am I
 
@@ -663,6 +676,7 @@ Reserved for the C02 experiment: `E-ESTIMATE` (low-confidence region).
 | Jump+arrows (explorer) | Ctrl+arrows: paragraph navigation in browse mode only | Same | Scan mode only | Option+arrows: not VO keys | Browse mode only | Same as above |
 | Escape (explorer) | May leave focus mode [CHECK] | Usually passed in forms mode [CHECK] | — | Passed | — | Stop also on Ctrl+Period and toolbar |
 | F6, Shift+F6, F1, Shift+F1 | No default conflict known | No default conflict known (JAWS help is Insert+F1) | No default conflict known | No default conflict known; Fn may be needed | No default conflict known | — |
+| F3, Shift+F3 (table) | [CHECK] | [CHECK] | [CHECK] | [CHECK], also Cmd+G and Shift+Cmd+G | [CHECK] | "Find the next match" in the palette |
 | Ctrl+Shift+Space, Ctrl+Period, Ctrl+Shift+C/H/P | No default conflict known | No default conflict known [CHECK] | No default conflict known | Cmd variants [CHECK] | No default conflict known | Verified in B03 |
 
 "No default conflict known" means no conflict was found in the research or the AT's well-known defaults; it is not a test result. B07 runs the full matrix ([conformance plan](accessibility-conformance-plan.md)).
@@ -733,3 +747,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-27 | §5.17 added: help for the focused element. §2: F1 also works in a dialog. The explorer's hint names F1. Approved by the coordinator. | Lane U session |
 | 2026-12-27 | §5.18 added: what Primary+F does in each region; §4.2's "Find a value" is refused before it asks when there is nothing to find. Approved by the coordinator. | Lane U session |
 | 2026-12-27 | §5.3: `transport.level`, without a default key. §9.2 item 4: its answer is said over the sound (INFER). Approved by the coordinator. | PLOTSONA lane |
+| 2026-12-27 | §5.18 and §5.6: "Find in the table", with F3 and Shift+F3 (macOS also Cmd+G and Shift+Cmd+G) as new default keys, [CHECK] with every screen reader. Approved by the coordinator. | Lane U session |

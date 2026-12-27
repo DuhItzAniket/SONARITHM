@@ -177,6 +177,9 @@ pub fn typescript() -> String {
     declare::<ViewRange>(&mut out, &cfg);
     declare::<ViewMethod>(&mut out, &cfg);
     declare::<TableSort>(&mut out, &cfg);
+    declare::<crate::ipc::TableQuery>(&mut out, &cfg);
+    declare::<crate::ipc::TableCell>(&mut out, &cfg);
+    declare::<crate::ipc::FoundCell>(&mut out, &cfg);
     declare::<Settings>(&mut out, &cfg);
     declare::<AudioSettings>(&mut out, &cfg);
     declare::<Theme>(&mut out, &cfg);
