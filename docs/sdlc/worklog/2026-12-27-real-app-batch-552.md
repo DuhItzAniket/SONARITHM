@@ -83,4 +83,4 @@ F-307 is logged and repaired on another branch. In this build, with two recent p
 - [x] Whether the sound of 0.046 s goes out: it does (above).
 - [ ] Decide whether the first play of so short a sound may stay 19 dB quieter. The ramp is a safety rule, so nothing changes without a decision.
 - [ ] The words of the refusal in "Choose what to hear" (coordinator).
-- [ ] F-249 and F-307 again in the build that has their repairs.
+- [x] F-249 and F-307 again in the build that has their repairs: [both pass](2026-12-28-real-app-pr-558.md).
