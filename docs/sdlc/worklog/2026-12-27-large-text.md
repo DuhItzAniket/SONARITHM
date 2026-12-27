@@ -29,14 +29,17 @@
 - A comparison of every element, before and after, found what the eye did not: the wrapping polarity buttons, and then a sentence below them that broke its lines elsewhere.
 - An independent review of the first commit found what the tests had missed: the frame's new background covered the lower side of the focus ring in the top bar, the polarity buttons still wrapped beside a real scrollbar, and three tests could pass with their subject broken. All are repaired.
 - React Aria scrolls to a focused menu item only in the menu itself. With the popover as the part that scrolls, fast keys now and then left the item out of view.
+- Firefox, in CI, left the region that F6 went to mostly out of view: it scrolls less for a focus than the other two. The frame now scrolls by itself, and a test takes the browser's scrolling away.
+- `points.spec.ts`, also Firefox in CI: a compile was held back after the correction it follows, but it starts by itself 600 ms after that, and a slow browser got there later. The test holds it first now. Play did wait, also for a compile that had started.
 - Under a scrolling page, WebKit counts a mouse that lies still as used, and the focus rings go. The test uses the mouse last.
 
 ## Next steps
 
 - [x] Page Down in the data table left the focused cell out of view at every window size tried, before this change too. Lane U repaired it (F-295), and the new test has Page Down since both branches are joined.
 - [x] The height of table rows at large text: repaired by Lane U (F-296).
-- [ ] A column heading of two lines shows only the first.
+- [x] A column heading of two lines showed only the first: each column is at least as wide as its heading, up to 16rem.
+- [ ] A heading of more than about 30 characters still loses its end.
 - [ ] Space in the chart explorer: keyboard §5.3 gives it to Play, but nothing binds it yet, so it scrolls the workspace.
-- [ ] The Inspector at 200 % text from 960 px wide: breakpoints that follow the text size would give it the whole width. That changes design-language §4.3, so it is the coordinator's decision.
+- [x] The Inspector at 200 % text from 960 px wide: the breakpoints and the side widths follow the text size (coordinator's decision; design-language §4.3). The focus stays in its region when the layout changes; before, it was lost.
 - [ ] Try it in the real app, with the text size of Windows: not known whether WebView2 follows it.
 - [ ] The chart image of the Points tab is 2 px wider than its place, so the workspace can scroll sideways by that much. Older than this change.

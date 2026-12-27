@@ -162,11 +162,32 @@ function scrollToColumn(
       /auto|scroll/.test(getComputedStyle(candidate).overflowX),
   );
   if (scroller === undefined || scroller === null) return;
-  // The columns are of one width (DataTable).
+  // A guess, since the columns are not all of one width (DataTable): from the nearest heading
+  // that is rendered, so that a second attempt starts closer.
   const columnPx = scroller.scrollWidth / count;
-  const left = Math.max(0, (column - 1.5) * columnPx);
-  scroller.scrollLeft =
-    getComputedStyle(scroller).direction === "rtl" ? -left : left;
+  const rtl = getComputedStyle(scroller).direction === "rtl";
+  const view = scroller.getBoundingClientRect();
+  const [from] = [
+    ...element.querySelectorAll<HTMLElement>('[role="columnheader"]'),
+  ]
+    .map((heading) => {
+      const at = heading.getBoundingClientRect();
+      return {
+        column: Number(heading.getAttribute("aria-colindex")),
+        start:
+          Math.abs(scroller.scrollLeft) +
+          (rtl ? view.right - at.right : at.left - view.left),
+      };
+    })
+    .toSorted(
+      (a, b) => Math.abs(a.column - column) - Math.abs(b.column - column),
+    );
+  const start =
+    from === undefined
+      ? (column - 1) * columnPx
+      : from.start + (column - from.column) * columnPx;
+  const left = Math.max(0, start - columnPx / 2);
+  scroller.scrollLeft = rtl ? -left : left;
 }
 
 /** Waits for the next frame, so the virtualizer has rendered what a scroll exposed. */

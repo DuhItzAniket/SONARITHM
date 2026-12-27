@@ -104,6 +104,47 @@ function useRowPx(): [number, RefCallback<HTMLElement>] {
   return [px, measure];
 }
 
+/** The least width of a column in pixels, with short headings (React Aria's own). */
+const COLUMN_PX = 75;
+
+/**
+ * The width in pixels that shows each heading in one line, by its column, and the `ref` of the
+ * element they are measured in. A heading has one line, so in a narrower column its end was
+ * cut off, which is where the unit is (F-248).
+ */
+function useHeadingPx(
+  columns: readonly DataColumn[],
+): readonly [ReadonlyMap<string, number>, RefObject<HTMLDivElement | null>] {
+  const [px, setPx] = useState<ReadonlyMap<string, number>>(new Map());
+  const headings = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = headings.current;
+    if (element === null) return;
+    // Called at once, and when the text size changes or the font has loaded.
+    const observer = new ResizeObserver(() => {
+      // 0 while the table is not shown.
+      if (element.offsetWidth === 0) return;
+      const now = new Map(
+        columns.map((column, i) => [
+          column.id,
+          Math.ceil(element.children[i]?.getBoundingClientRect().width ?? 0),
+        ]),
+      );
+      setPx((before) =>
+        before.size === now.size &&
+        [...now].every(([id, width]) => before.get(id) === width)
+          ? before
+          : now,
+      );
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, [columns]);
+  return [px, headings];
+}
+
 /**
  * A row's key for React Aria, always text: its table layout (react-stately 3.52.0) takes the
  * number 0 for no row at all, does not render that row when it is out of view, and so
@@ -178,6 +219,7 @@ export function DataTable({
 }: DataTableProps) {
   const state = useRef<TableState | null>(null);
   const [rowPx, measureRow] = useRowPx();
+  const [headingPx, headings] = useHeadingPx(columns);
   const layoutOptions = useMemo(
     () => ({ rowHeight: rowPx, headingHeight: rowPx }),
     [rowPx],
@@ -201,6 +243,18 @@ export function DataTable({
       }}
     >
       <div ref={measureRow} className={cx(styles.measure)} aria-hidden="true" />
+      <div className={cx(styles.headings)} aria-hidden="true">
+        <div ref={headings}>
+          {columns.map((column) => (
+            // Drawn by the style sheet, so that no text is on the page twice.
+            <div
+              key={column.id}
+              data-heading={column.name}
+              className={cx(styles.column, column.numeric && styles.numeric)}
+            />
+          ))}
+        </div>
+      </div>
       <Virtualizer layout={TableLayout} layoutOptions={layoutOptions}>
         <Table
           ref={ownScrollKeys}
@@ -227,10 +281,15 @@ export function DataTable({
                 },
               })}
         >
-          <TableHeader columns={columns} className={cx(styles.header)}>
+          <TableHeader
+            columns={columns}
+            dependencies={[headingPx]}
+            className={cx(styles.header)}
+          >
             {(column) => (
               <Column
                 id={column.id}
+                minWidth={Math.max(COLUMN_PX, headingPx.get(column.id) ?? 0)}
                 isRowHeader={column.isRowHeader ?? false}
                 allowsSorting={column.allowsSorting ?? false}
                 className={cx(styles.column, column.numeric && styles.numeric)}

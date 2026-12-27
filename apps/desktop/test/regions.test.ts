@@ -37,6 +37,22 @@ test("the breakpoints are 960 and 1280 pixels", () => {
   assert.equal(layoutFor(959), "narrow");
 });
 
+test("a11y_25_the_breakpoints_grow_with_the_text", () => {
+  for (const [scale, medium, wide] of [
+    [1, 960, 1280],
+    [1.5, 1440, 1920],
+    [2, 1920, 2560],
+  ] as const) {
+    assert.equal(layoutFor(medium - 1, scale), "narrow");
+    assert.equal(layoutFor(medium, scale), "medium");
+    assert.equal(layoutFor(wide - 1, scale), "medium");
+    assert.equal(layoutFor(wide, scale), "wide");
+  }
+  // Smaller text leaves them where they are.
+  assert.equal(layoutFor(1279, 0.8), "medium");
+  assert.equal(layoutFor(959, 0.8), "narrow");
+});
+
 test("only the side and centre regions switch in the narrow layout", () => {
   assert.deepEqual(
     REGIONS.filter((region) => isSwitchable(region)),

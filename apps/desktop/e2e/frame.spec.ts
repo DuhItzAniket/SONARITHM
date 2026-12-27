@@ -101,6 +101,38 @@ for (const size of SIZES) {
   });
 }
 
+for (const size of SIZES.slice(-2)) {
+  test(`a11y_05_f6_scrolls_to_its_region_by_itself: ${size.name}`, async ({
+    page,
+  }) => {
+    // Browsers differ in how far they scroll for a focus: Firefox leaves a region where it is
+    // when part of it is in view. Here none scrolls at all, so what is seen is the frame's.
+    await page.addInitScript(() => {
+      const focus = Object.getOwnPropertyDescriptor(
+        HTMLElement.prototype,
+        "focus",
+      )?.value as (this: HTMLElement, options?: FocusOptions) => void;
+      HTMLElement.prototype.focus = function (options) {
+        focus.call(this, { ...options, preventScroll: true });
+      };
+    });
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await page.goto("/e2e.html");
+    await page.addStyleTag({ content: `:root { font-size: ${size.text}; }` });
+    await expect.poll(() => focusedRegion(page)).not.toBeNull();
+    await startOutsideRegions(page);
+    // `cycle` looks at what has the focus after each press.
+    expect(await cycle(page, "F6")).toEqual(ORDER);
+    expect(await cycle(page, "Shift+F6")).toEqual([
+      "inspector",
+      "workspace",
+      "project",
+      "top",
+      "status",
+    ]);
+  });
+}
+
 test("narrow: F6 into a hidden region shows it", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 600 });
   await page.goto("/e2e.html");

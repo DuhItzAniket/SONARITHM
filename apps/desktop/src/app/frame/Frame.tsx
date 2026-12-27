@@ -7,8 +7,8 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "@sonarithm/ui";
-import type { FocusEvent, ReactNode } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import type { FocusEvent, ReactNode, RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { useCommand } from "../../commands/context.tsx";
 import { useLocalizer } from "../../i18n.ts";
@@ -19,6 +19,7 @@ import {
   layoutFor,
   nextRegion,
   REGIONS,
+  ROOT_PX,
   SIDE_WIDTH,
   SWITCHABLE,
 } from "./regions.ts";
@@ -51,7 +52,8 @@ const TABBABLE =
 /**
  * Focuses `remembered` if it is still inside `element` and shown, otherwise the first shown
  * Tab stop of the region's `data-lands-first` part (the transport in the top bar, keyboard
- * §3), otherwise the region's first shown Tab stop, otherwise the region itself.
+ * §3), otherwise the region's first shown Tab stop, otherwise the region itself. What has the
+ * focus is brought into view: all of it, or its start where it is higher than the window.
  */
 function focusIn(
   element: HTMLElement | undefined,
@@ -75,21 +77,66 @@ function focusIn(
       ? remembered
       : (first ?? element);
   target.focus();
+  // Browsers differ in how far they scroll for a focus. Firefox leaves a region where it is
+  // when part of it is in view, so in a low window F6 went to one that was mostly out of it.
+  target.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
-/** The current layout, from the window width (design-language §4.3). */
-function useLayout(): Layout {
-  const [layout, setLayout] = useState(() => layoutFor(window.innerWidth));
+/** How the window and the text size lay out the frame. */
+interface Room {
+  readonly layout: Layout;
+  /** The text size: 1 is 100 %, 2 is 200 %. */
+  readonly textScale: number;
+}
+
+function roomNow(): Room {
+  const rootPx = Number.parseFloat(
+    getComputedStyle(document.documentElement).fontSize,
+  );
+  const textScale = rootPx > 0 ? rootPx / ROOT_PX : 1;
+  return { layout: layoutFor(window.innerWidth, textScale), textScale };
+}
+
+/**
+ * The current layout and text size (design-language §4.3), and the `ref` of an element whose
+ * height is the root font size: nothing else says that the text size changed.
+ */
+function useRoom(
+  onLayout: (layout: Layout) => void,
+): readonly [Room, RefObject<HTMLDivElement | null>] {
+  const [room, setRoom] = useState(roomNow);
+  const sized = useRef<HTMLDivElement>(null);
+  const known = useRef(room);
+  const changed = useRef(onLayout);
+  useLayoutEffect(() => {
+    changed.current = onLayout;
+  });
   useEffect(() => {
     const update = () => {
-      setLayout(layoutFor(window.innerWidth));
+      const next = roomNow();
+      const { layout, textScale } = known.current;
+      if (next.layout === layout && next.textScale === textScale) return;
+      known.current = next;
+      if (next.layout !== layout) changed.current(next.layout);
+      setRoom(next);
     };
     window.addEventListener("resize", update);
+    const observer = new ResizeObserver(update);
+    if (sized.current !== null) observer.observe(sized.current);
     return () => {
       window.removeEventListener("resize", update);
+      observer.disconnect();
     };
   }, []);
-  return layout;
+  return [room, sized];
+}
+
+/** The region that holds the focus. */
+function focusedRegion(): RegionId | null {
+  return (
+    (document.activeElement?.closest<HTMLElement>("[data-region]")?.dataset
+      .region as RegionId | undefined) ?? null
+  );
 }
 
 /**
@@ -104,7 +151,6 @@ function useLayout(): Layout {
  */
 export function Frame(props: FrameProps) {
   const t = useLocalizer();
-  const layout = useLayout();
   const workspaceTitle = useId();
   const ids = { project: useId(), inspector: useId() };
   // Registries filled by ref callbacks and focus events; stable for the frame's lifetime.
@@ -122,6 +168,23 @@ export function Frame(props: FrameProps) {
     medium: { project: true, inspector: true },
     narrow: { project: false, inspector: false },
   });
+  const [shown, setShown] = useState<SwitchableRegion>("workspace");
+  // Where the focus belongs once a new layout is drawn.
+  const focusedBefore = useRef<RegionId | null>(null);
+  // What the start gave the focus to (below): nobody has chosen that region.
+  const startFocus = useRef<Element | null>(null);
+  const [{ layout, textScale }, sized] = useRoom((next) => {
+    const byStart =
+      startFocus.current !== null &&
+      document.activeElement === startFocus.current;
+    // Narrow starts in the region it shows (design-language §4.3), so it goes there too.
+    const region = next === "narrow" && byStart ? shown : focusedRegion();
+    focusedBefore.current = region;
+    // Narrow shows one of the three: the one with the focus, not another.
+    if (next === "narrow" && region !== null && isSwitchable(region)) {
+      setShown(region);
+    }
+  });
   const collapsed = collapsedBy[layout];
   const setCollapsed = (side: Side, value: boolean) => {
     setCollapsedBy((all) => ({
@@ -129,7 +192,6 @@ export function Frame(props: FrameProps) {
       [layout]: { ...all[layout], [side]: value },
     }));
   };
-  const [shown, setShown] = useState<SwitchableRegion>("workspace");
   const [focusRequest, setFocusRequest] = useState<{
     region: RegionId;
     seq: number;
@@ -146,9 +208,6 @@ export function Frame(props: FrameProps) {
   };
 
   // The region commands (KB-05, keyboard §5.2), dispatched by the command registry.
-  const focusedRegion = (): RegionId | null =>
-    (document.activeElement?.closest<HTMLElement>("[data-region]")?.dataset
-      .region as RegionId | undefined) ?? null;
   useCommand("view.nextRegion", () => {
     goTo(nextRegion(focusedRegion(), false));
   });
@@ -176,6 +235,22 @@ export function Frame(props: FrameProps) {
     }
   }, [focusRequest, regions, lastFocused]);
 
+  // A new layout can take the focused control away, as when a side region becomes a rail: the
+  // focus stays in its region then, there on "Expand". As the layout is drawn, not after: the
+  // next change can come first, and this would forget what that one noted.
+  useLayoutEffect(() => {
+    const region = focusedBefore.current;
+    focusedBefore.current = null;
+    const active = document.activeElement;
+    const lost =
+      active === null ||
+      active === document.body ||
+      active.getClientRects().length === 0;
+    if (region !== null && lost) {
+      focusIn(regions.get(region), lastFocused.get(region));
+    }
+  }, [layout, regions, lastFocused]);
+
   // Start-up (09 §7, B01-T07): once ready, the focus lands in the project region, without
   // a splash or a dialog in the way. In Narrow, where the workspace is shown first
   // (design-language §4.3), it lands there instead. A focus the user already moved stays.
@@ -193,6 +268,7 @@ export function Frame(props: FrameProps) {
     const region =
       layout === "narrow" && isSwitchable(startIn) ? shown : startIn;
     focusIn(regions.get(region), undefined);
+    startFocus.current = document.activeElement;
   }, [startIn, layout, shown, regions]);
 
   const region = (id: RegionId) => ({
@@ -206,6 +282,8 @@ export function Frame(props: FrameProps) {
     "data-region": id,
     tabIndex: -1,
     onFocus: (event: FocusEvent<HTMLElement>) => {
+      // From here on the person moves the focus, also back to where the start put it.
+      if (event.target !== startFocus.current) startFocus.current = null;
       if (event.target !== event.currentTarget) {
         lastFocused.set(id, event.target);
       }
@@ -222,20 +300,22 @@ export function Frame(props: FrameProps) {
     const name = sideNames[id];
     const isCollapsed = layout !== "narrow" && collapsed[id];
     const limits = SIDE_WIDTH[id];
+    // The widths are kept for text at 100 %, and shown and set as they are now.
+    const px = (value: number) => Math.round(value * textScale);
     const splitter = layout === "wide" && !isCollapsed && (
       <Splitter
         helpTopic="splitter"
         label={t.format("ui-resize-region", { name })}
         controls={ids[id]}
-        value={widths[id]}
-        min={limits.min}
-        max={limits.max}
+        value={px(widths[id])}
+        min={px(limits.min)}
+        max={px(limits.max)}
         valueText={t.format("ui-width-pixels", {
-          value: { number: widths[id] },
+          value: { number: px(widths[id]) },
         })}
         edge={id === "project" ? "end" : "start"}
         onChange={(value) => {
-          setWidths((w) => ({ ...w, [id]: value }));
+          setWidths((w) => ({ ...w, [id]: value / textScale }));
         }}
         onCollapse={() => {
           setCollapsed(id, true);
@@ -265,10 +345,13 @@ export function Frame(props: FrameProps) {
   const project = side("project", props.project);
   const inspector = side("inspector", props.inspector);
   const width = (id: Side, isCollapsed: boolean) =>
-    layout === "narrow" || isCollapsed ? undefined : { inlineSize: widths[id] };
+    layout === "narrow" || isCollapsed
+      ? undefined
+      : { inlineSize: `${String(widths[id] / ROOT_PX)}rem` };
 
   return (
     <div className={styles.frame} data-layout={layout}>
+      <div ref={sized} className={styles.textSize} aria-hidden="true" />
       <header {...region("top")} className={styles.top}>
         {props.top}
         {layout === "narrow" && (

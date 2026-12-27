@@ -689,28 +689,50 @@ test("c02_t11_f246_play_right_after_a_correction_has_the_new_value_and_keeps_pla
   await expect(polite(page)).toHaveText("Series 1#3: 50, edited");
 });
 
-test("c02_t11_f246_stop_all_audio_wins_over_a_play_that_waits_for_the_compile", async ({
-  page,
-}) => {
-  await openWithSpec(page);
-  await correct(page, "Series 1#3", "50");
-  await page.evaluate(() => {
-    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).hold("compile");
+// Corrections compile by themselves after a rest, so Play finds the compile either still to
+// come or already under way. It is held back before the correction: a slow browser could take
+// longer than the rest to get there, and find it done.
+for (const [when, waiting] of [
+  ["still_rests", 0],
+  ["has_started", 1],
+] as const) {
+  test(`c02_t11_f246_stop_all_audio_wins_over_a_play_that_waits_for_the_compile_that_${when}`, async ({
+    page,
+  }) => {
+    await openWithSpec(page);
+    await page.evaluate(() => {
+      (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).hold("compile");
+    });
+    await correct(page, "Series 1#3", "50");
+    const started = () =>
+      page.evaluate(() =>
+        (
+          Reflect.get(window, "__SONARITHM_MOCK__") as {
+            waiting(command: string): number;
+          }
+        ).waiting("compile"),
+      );
+    if (waiting > 0) await expect.poll(started).toBe(waiting);
+    await page
+      .getByRole("button", { name: "Play", exact: true })
+      .press("Enter");
+    // Play now waits for the held compile.
+    await expect.poll(started).toBe(1);
+    await page.waitForTimeout(200);
+    expect(await commands(page)).not.toContain("transport_play");
+    await run(page, "Stop all audio");
+    await expect.poll(() => commands(page)).toContain("stop_all");
+    await page.evaluate(() => {
+      (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).release(
+        "compile",
+      );
+    });
+    await expect.poll(() => compiles(page)).toBe(1);
+    await page.waitForTimeout(300);
+    expect(await commands(page)).not.toContain("transport_play");
+    expect(await status(page)).not.toBe("playing");
   });
-  await page.getByRole("button", { name: "Play", exact: true }).press("Enter");
-  // Play now waits for the held compile.
-  await page.waitForTimeout(200);
-  expect(await commands(page)).not.toContain("transport_play");
-  await run(page, "Stop all audio");
-  await expect.poll(() => commands(page)).toContain("stop_all");
-  await page.evaluate(() => {
-    (Reflect.get(window, "__SONARITHM_MOCK__") as HoldMock).release("compile");
-  });
-  await expect.poll(() => compiles(page)).toBe(1);
-  await page.waitForTimeout(300);
-  expect(await commands(page)).not.toContain("transport_play");
-  expect(await status(page)).not.toBe("playing");
-});
+}
 
 test("c02_t11_f246_a_burst_of_undos_compiles_once", async ({ page }) => {
   await openWithSpec(page);
