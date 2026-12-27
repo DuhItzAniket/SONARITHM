@@ -1963,6 +1963,21 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** B04-T05; keyboard §5.6
 - **Papers:** none
 
+### F-248 · With text at 200 %, the frame of the desktop app cuts off or covers controls, because only its regions scroll and its toolbars do not wrap
+
+- **Date:** 2026-12-27 · **Phase:** B05 (B02-T06 code) · **Type:** engineering (accessibility, layout) · **Status:** open; a repair is described and waits for the coordinator
+- **Statement:** measured at 100 % and 200 % text, from 1280 px down to 320 px wide.
+  - **Covered:** in a window of 640 × 480 px, the smallest the app allows, at 200 % text, the switch between Project, Workspace and Inspector lies wholly under the workspace. The top bar needs 243 px and gets 159, because the frame is as high as the window and lets the bar shrink. A mouse cannot reach the three buttons, and their focus is not seen. F6 still shows each region. The workspace is 48 px high then.
+  - **Cut off, but reachable:** at 200 % text the transport toolbar is 1012 px wide, so in a window of 960 px or less its last controls are off the right edge. At 320 px the Status tabs are too: their row is 612 px wide. Both need scrolling sideways; focus brings a cut control into view. At 320 px and 100 % text, which is what 400 % zoom gives a 1280 px window, the toolbar is cut as well (513 px), which WCAG 1.4.10 does not allow.
+  - At 100 % text and 640 px or more, nothing is cut or covered.
+- **Why no test noticed:** the frame's tests use 100 % text and no window lower than 600 px. The tests at 200 % text are about dialogs and the output level.
+- **Repair, tried as a style in the page and not built:** let the toolbars, the rows of tabs and the groups of toggle buttons wrap, stop the top bar from shrinking, and let the page scroll down when the window is too low for a usable workspace. Wrapping alone makes it worse: at 640 × 800 px and 200 % text, the top bar grows to 361 px and the workspace shrinks from 217 to 99 px.
+- **Not known:** whether the text size of Windows reaches the page in WebView2. The text was enlarged by the page's root font size.
+- **Evidence:** a temporary Playwright test in Chromium on commit `611fdaa6`, which measured every control and looked at nine points of each with the focus on it
+- **Evidence level / confidence:** EV-C / Strong for the layout; none for how often it is met
+- **Affects:** A11Y-05, A11Y-25; design-language §4.3 and §13; the notes of v0.4.0
+- **Papers:** none
+
 ### F-270 · The spec editor lost typed letters when React was slower than the typing
 
 - **Date:** 2026-12-25 · **Phase:** B05-T03 · **Type:** engineering (defect) · **Status:** fixed
