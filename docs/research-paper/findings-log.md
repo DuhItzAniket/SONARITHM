@@ -2587,3 +2587,15 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C03-T08c, SDR-31, FR-061, F-258, F-291, NFR-12
 - **Papers:** none
+
+### F-325 · "New function…" rounded typed numbers to three decimals without a word
+
+- **Date:** 2026-12-28 · **Phase:** C03 (C03-T08) · **Type:** engineering (input, wrong data) · **Status:** fixed in "New function…"; the app's other number fields are F-351
+- **Statement:** From x and To x kept three decimals of what was typed. 3.14159 became 3.142, and 0.0001 became 0, so a function was sampled over another range than the one that was meant. The field showed the rounded number once it was left, and nothing said that it had changed.
+- **Cause:** React Aria's number field formats what was typed, reads that text back and keeps the result. Its format has at most three decimals unless it is told otherwise.
+- **How it was found:** by reading React Aria's code before a field for the step was added, where 0.0005 would have become 0.001.
+- **The fix:** every field for a real number in the dialog (the range, the step and the values of names) has a format with 15 significant digits.
+- **Evidence:** `commit` in React Aria's `useNumberFieldState`; `c03_t08_the_range_is_divided_by_a_step_instead_of_a_number_of_samples` and `c03_t08_names_in_an_expression_get_values_by_keyboard_alone` in `apps/desktop/e2e/function.spec.ts`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** C03-T08, NFR-12
+- **Papers:** none

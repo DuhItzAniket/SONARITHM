@@ -1130,11 +1130,14 @@ function mockFit(
 
 /**
  * The function commands (C03-T08b), simplified: an expression reads unless its brackets
- * do not balance or it ends with an operator, and every function opens with the same four
- * critical points. The app core's own tests cover reading and sampling; the E2E checks
+ * do not balance, it ends with an operator or it has a name that is neither known nor one of
+ * the variables, and every function opens with the same four critical points. The app core's own tests cover reading and sampling; the E2E checks
  * what the UI does with the replies.
  */
-function checkExpression(expr: string): {
+function checkExpression(
+  expr: string,
+  variables: Readonly<Record<string, number | undefined>> = {},
+): {
   ok: boolean;
   canonical: string | null;
   diagnostics: {
@@ -1181,6 +1184,32 @@ function checkExpression(expr: string): {
   if (stop === null && (depth > 0 || /[-+*/^]$/.test(text))) {
     stop = expr.length;
   }
+  const unknown = [...expr.matchAll(/[A-Za-z][A-Za-z0-9_]*/g)].find(
+    ([name]) => !KNOWN_NAMES.has(name) && variables[name] === undefined,
+  );
+  if (unknown !== undefined && (stop === null || unknown.index < stop)) {
+    const [name] = unknown;
+    const called = expr
+      .slice(unknown.index + name.length)
+      .trim()
+      .startsWith("(");
+    return {
+      ok: false,
+      canonical: null,
+      diagnostics: [
+        {
+          severity: "error",
+          code: "SNR-ENG-401",
+          rules: [],
+          message: called
+            ? `\`${name}\` is not a known function; the functions are listed in 07 CURVASONA (at character ${String(unknown.index + 1)})`
+            : `\`${name}\` is not \`x\`, a constant or a declared variable; declare it in \`variables\` (at character ${String(unknown.index + 1)})`,
+          pointer: null,
+        },
+      ],
+      span: [unknown.index + 1, name.length],
+    };
+  }
   if (stop === null) {
     return { ok: true, canonical: text, diagnostics: [], span: null };
   }
@@ -1201,6 +1230,11 @@ function checkExpression(expr: string): {
     span: [stop + 1, 1],
   };
 }
+
+/** The names that the app core knows, as far as the tests use them. */
+const KNOWN_NAMES = new Set(
+  "x pi tau e sin cos tan exp ln log10 sqrt abs floor".split(" "),
+);
 
 /** The functions opened so far, by dataset ID, for `function_info`. */
 const functions = new Map<string, FunctionInfo>();
@@ -1228,9 +1262,33 @@ function openFunction(args: {
   readonly expr: string;
   readonly domain: readonly [number, number];
   readonly samples: number | null;
+  readonly step: number | null;
+  readonly variables: Readonly<Record<string, number | undefined>>;
 }) {
-  const canonical = checkExpression(args.expr).canonical ?? args.expr;
-  const rows = args.samples ?? 1000;
+  // As the app core: an expression that does not read opens nothing.
+  const check = checkExpression(args.expr, args.variables);
+  if (check.canonical === null) {
+    throw new IpcFailure({
+      code: check.diagnostics[0]?.code ?? "SNR-ENG-400",
+      message: check.diagnostics[0]?.message ?? "",
+      hint: null,
+      pointer: null,
+    });
+  }
+  const values = Object.entries(args.variables)
+    .map(([name, value]) => `${name} = ${String(value)}`)
+    .join(", ");
+  const canonical =
+    values === "" ? check.canonical : `${check.canonical} with ${values}`;
+  const width = args.domain[1] - args.domain[0];
+  const rows =
+    args.step === null
+      ? (args.samples ?? 1000)
+      : Math.floor(width / args.step + 1e-9) + 1;
+  const grid =
+    args.step === null
+      ? `${String(rows)} samples`
+      : `a step of ${String(args.step)}`;
   const field = (name: string) => ({
     name,
     dataType: "Float64",
@@ -1252,9 +1310,9 @@ function openFunction(args: {
       chartSpec: null,
     },
     function: {
-      canonical,
-      summary: `f(x) = ${canonical} from x = ${String(min)} to ${String(max)}: 2 zeros, 1 local maximum and 1 horizontal asymptote.`,
-      spoken: `2 zeros, 1 local maximum and 1 horizontal asymptote. f(x) = ${canonical} from x = ${String(min)} to ${String(max)}`,
+      canonical: check.canonical,
+      summary: `f(x) = ${canonical} from x = ${String(min)} to ${String(max)}, ${grid}: 2 zeros, 1 local maximum and 1 horizontal asymptote.`,
+      spoken: `2 zeros, 1 local maximum and 1 horizontal asymptote. f(x) = ${canonical} from x = ${String(min)} to ${String(max)}, ${grid}`,
       criticalPoints: [
         {
           kind: "zero",
@@ -1675,7 +1733,7 @@ const handlers: MockHandlers = {
   }),
   function_check: (request) => ({
     reply: "function_check" as const,
-    ...checkExpression(request.args.expr),
+    ...checkExpression(request.args.expr, request.args.variables),
   }),
   function_open: (request) => openFunction(request.args),
   function_info: (request) => ({

@@ -168,6 +168,8 @@ function sampleArgs(style: string): MessageArgs {
     // Choose what to hear: whether it replaces a spec.
     replaces: "yes",
     audify: "yes",
+    at: "4",
+    values: "31",
     restored: "yes",
     // Notices about the settings: the command names come from the catalogue.
     kept: "yes",

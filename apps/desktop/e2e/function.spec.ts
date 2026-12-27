@@ -776,3 +776,139 @@ test("c03_t08b_a_second_function_shows_its_own_critical_points", async ({
     ).length,
   ).toBeGreaterThanOrEqual(2);
 });
+
+const spokenText = (page: Page) =>
+  page.locator('[data-announcer] [aria-live="polite"]');
+const number = (page: Page, name: string) =>
+  dialog(page).getByRole("textbox", { name, exact: true });
+const valueButton = (page: Page, name: string) =>
+  dialog(page).getByRole("button", { name: `Set a value for ${name}` });
+const opens = async (page: Page) =>
+  (await (await host(page)).evaluate((mock) => mock.commands())).filter(
+    (command) => command === "function_open",
+  ).length;
+
+test("c03_t08_names_in_an_expression_get_values_by_keyboard_alone", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await page.keyboard.type("a*x^2 + b");
+  await expect(expression(page)).toHaveAccessibleDescription(
+    /a is not known \(at character 1\)\. Check the spelling, or set a value for it with the next button\.$/,
+  );
+  expect(await seriousViolations(page)).toEqual([]);
+  // The next stop is the button, and it hands the focus on to the value, ready to type over.
+  await page.keyboard.press("Tab");
+  await expect(valueButton(page, "a")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(number(page, "Value of a")).toBeFocused();
+  await expect(number(page, "Value of a")).toHaveValue("1");
+  await expect(valueButton(page, "a")).toHaveCount(0);
+  await page.keyboard.type("0.00025");
+  // The expression reads on to the next name.
+  await expect(valueButton(page, "b")).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(valueButton(page, "b")).toBeFocused();
+  // Every digit is kept.
+  await expect(number(page, "Value of a")).toHaveValue("0.00025");
+  await page.keyboard.press("Enter");
+  await expect(number(page, "Value of b")).toBeFocused();
+  await expect(expression(page)).toHaveAccessibleDescription(
+    "Reads as: a*x^2 + b",
+  );
+  expect(await seriousViolations(page)).toEqual([]);
+  await page.keyboard.type("-3");
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(spokenText(page)).toContainText(
+    "f(x) = a*x^2 + b with a = 0.00025, b = -3 from x = -10 to 10, 1000 samples",
+  );
+});
+
+test("c03_t08_a_mistyped_name_never_becomes_a_number_by_itself", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await page.keyboard.type("pie*x");
+  // Enter before the check: it says what is wrong and opens nothing.
+  await page.keyboard.press("Enter");
+  await expect(spokenText(page)).toContainText(
+    "pie is not known (at character 1). Check the spelling, or set a value for it with the next button.",
+  );
+  await expect(dialog(page)).toBeVisible();
+  await expect(number(page, "Value of pie")).toHaveCount(0);
+  expect(await opens(page)).toBe(0);
+  // An unknown function cannot have a value: the app core's own reason, and no button.
+  await expression(page).fill("sn(x)");
+  await expect(expression(page)).toHaveAccessibleDescription(
+    /`sn` is not a known function/,
+  );
+  await expect(
+    dialog(page).getByRole("button", { name: /^Set a value/ }),
+  ).toHaveCount(0);
+});
+
+test("c03_t08_a_value_goes_with_its_name_and_an_empty_one_is_asked_for", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await page.keyboard.type("a*x");
+  await valueButton(page, "a").press("Enter");
+  await page.keyboard.type("7");
+  await page.keyboard.press("Shift+Tab");
+  await expect(expression(page)).toBeFocused();
+  await expression(page).fill("x");
+  await expect(number(page, "Value of a")).toHaveCount(0);
+  await expect(expression(page)).toHaveAccessibleDescription("Reads as: x");
+  await expression(page).fill("x + a");
+  await expect(number(page, "Value of a")).toHaveValue("7");
+  // Emptied, it is named before the range is looked at, and nothing opens.
+  await number(page, "Value of a").fill("");
+  await number(page, "From x").fill("");
+  await expression(page).press("Enter");
+  await expect(spokenText(page)).toContainText(
+    "Enter a number for Value of a.",
+  );
+  await expect(number(page, "Value of a")).toHaveAccessibleDescription(
+    /Enter a number for Value of a\./,
+  );
+  expect(await opens(page)).toBe(0);
+});
+
+test("c03_t08_the_range_is_divided_by_a_step_instead_of_a_number_of_samples", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await page.keyboard.type("x^2");
+  await expect(expression(page)).toHaveAccessibleDescription("Reads as: x^2");
+  // Each number keeps the digits that were typed: before, 3.14159 became 3.142.
+  await number(page, "From x").fill("0");
+  await number(page, "To x").fill("3.14159");
+  await number(page, "To x").press("Tab");
+  await expect(number(page, "To x")).toHaveValue("3.14159");
+  const sampling = dialog(page).getByRole("button", { name: /Sampling$/ });
+  await expect(sampling).toBeFocused();
+  await expect(sampling).toHaveAccessibleName(/Number of samples/);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(sampling).toBeFocused();
+  // It starts near the thousand samples that there would have been.
+  await expect(number(page, "Samples")).toHaveCount(0);
+  await expect(number(page, "Step in x")).toHaveValue("0.003");
+  await expect(number(page, "Step in x")).toHaveAccessibleDescription(
+    "The distance from one sample to the next.",
+  );
+  expect(await seriousViolations(page)).toEqual([]);
+  await page.keyboard.press("Tab");
+  await expect(number(page, "Step in x")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("0.0005");
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(spokenText(page)).toContainText(
+    "f(x) = x^2 from x = 0 to 3.14159, a step of 0.0005",
+  );
+});

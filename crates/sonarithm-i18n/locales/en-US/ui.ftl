@@ -455,10 +455,22 @@ ui-function-expression-refused = The expression cannot be used: { $detail }
 ui-function-expression-unreadable = The expression does not read.
 # A number field left empty when Open is pressed; $name is the field's label.
 ui-function-number-needed = Enter a number for { $name }.
+# A name in the expression without a value, at character $at. The button that gives it one
+# comes next in the dialog, and then the field with the value.
+ui-function-unknown = { $name } is not known (at character { $at }). Check the spelling, or set a value for it with the next button.
+ui-function-unknown-too-many = { $name } is not known (at character { $at }). Check the spelling. No more than { $count } names can have a value.
+ui-function-set-value = Set a value for { $name }
+ui-function-value-of = Value of { $name }
 ui-function-from = From x
 ui-function-to = To x
 ui-function-domain-hint = The x range the function is sampled over.
+# How the range is divided into samples: by their number, or by the distance between them.
+ui-function-sampling = Sampling
+ui-function-by-samples = Number of samples
+ui-function-by-step = Step in x
 ui-function-samples = Samples
+ui-function-step = Step in x
+ui-function-step-hint = The distance from one sample to the next.
 ui-function-open = Open the function
 # Said once, and shown in the dialog, when opening the function takes longer than a second.
 ui-function-computing = Computing the function…
