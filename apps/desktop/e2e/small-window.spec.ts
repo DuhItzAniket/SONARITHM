@@ -64,136 +64,185 @@ async function openTab(page: Page, name: string) {
   await expect(tab).toHaveAttribute("aria-selected", "true");
 }
 
+/** The platform's Primary modifier as the app sees it (KB-07; WebKit reports a Mac). */
+async function primary(page: Page): Promise<"Meta" | "Control"> {
+  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
+  return mac ? "Meta" : "Control";
+}
+
+/** Opens the command palette, and runs the command with this name if one is given. */
+async function palette(page: Page, command?: string) {
+  await page.keyboard.press(`${await primary(page)}+Shift+P`);
+  const shown = page.getByRole("dialog", { name: "Command palette" });
+  await expect(shown).toBeVisible();
+  if (command !== undefined) {
+    await page.keyboard.type(command);
+    await page.keyboard.press("Enter");
+    await expect(shown).toBeHidden();
+  }
+  return shown;
+}
+
 /**
- * Focuses every enabled control that is shown, first to last and then back, and says what is
- * wrong with each: outside what its regions and the window show, under something else, or
- * without a focus ring.
+ * Focuses every enabled control shown inside `scope`, first to last and then back, and says
+ * what is wrong with each: outside what its regions and the window show, under something
+ * else, or without a focus ring. The cells of a table have their own test: they are drawn
+ * again while the focus moves.
  */
-async function faults(page: Page) {
-  return page.evaluate(async () => {
-    const controls = [
-      ...document.querySelectorAll<HTMLElement>(
-        'button, input, textarea, select, a[href], [role="tab"], [role="textbox"], [role="application"], [role="grid"]',
-      ),
-    ].filter(
-      (el) =>
-        !el.matches(":disabled") &&
-        el.closest(
-          '[inert], [hidden], [aria-hidden="true"], [data-announcer]',
-        ) === null &&
-        el.getClientRects().length > 0,
-    );
-    /** What the window and every scrolling part around an element leave to be seen. */
-    const viewOf = (of: Element) => {
-      const view = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
-      for (let up = of.parentElement; up !== null; up = up.parentElement) {
-        if (
-          getComputedStyle(up).overflow === "visible" ||
-          up === document.documentElement ||
-          up === document.body
-        )
-          continue;
-        const box = up.getBoundingClientRect();
-        const left = box.left + up.clientLeft;
-        const top = box.top + up.clientTop;
-        view.left = Math.max(view.left, left);
-        view.top = Math.max(view.top, top);
-        view.right = Math.min(view.right, left + up.clientWidth);
-        view.bottom = Math.min(view.bottom, top + up.clientHeight);
-      }
-      return view;
-    };
-    const found = new Set<string>();
-    for (const el of [...controls, ...controls.toReversed()]) {
-      el.focus();
-      // A group of controls first gives the focus to the one that had it last.
-      if (!el.contains(document.activeElement)) el.focus();
-      // A frame for the scrolling, and one for the ring.
-      for (let i = 0; i < 2; i++) {
-        await new Promise((done) => requestAnimationFrame(done));
-      }
-      // A radio button or switch is hidden; its label is what is seen and clicked.
-      const label = el instanceof HTMLInputElement ? el.closest("label") : null;
-      const shown = label ?? el;
-      const name = (el.getAttribute("aria-label") ?? shown.textContent).trim();
-      const say = (what: string) =>
-        found.add(
-          `${el.closest("[data-region]")?.getAttribute("data-region") ?? "page"}: ${el.getAttribute("role") ?? el.tagName.toLowerCase()} "${name.slice(0, 40)}" ${what}`,
-        );
-      // A grid hands the focus to one of its cells.
-      if (!el.contains(document.activeElement)) {
-        say("does not take the focus");
-        continue;
-      }
-      const view = viewOf(shown);
-      const box = shown.getBoundingClientRect();
-      const tall = box.height > view.bottom - view.top;
-      const wide = box.width > view.right - view.left;
-      const slack = 0.5;
-      // Where a hidden input has the focus, the browser scrolls to that and not to its row.
-      // WebKit then leaves a few pixels of the row out; the part with the ring is checked
-      // in full below.
-      const edge = shown === el ? slack : box.height / 4;
-      if (
-        (!wide &&
-          (box.left < view.left - slack || box.right > view.right + slack)) ||
-        (!tall &&
-          (box.top < view.top - edge || box.bottom > view.bottom + edge))
-      ) {
-        say("is cut off");
-      }
-      // Nine points of it, or of the part that a window this small can show.
-      const left = Math.max(box.left, view.left);
-      const top = Math.max(box.top, view.top);
-      const width = Math.min(box.right, view.right) - left;
-      const height = Math.min(box.bottom, view.bottom) - top;
-      const hits = [0.2, 0.5, 0.8].flatMap((x) =>
-        [0.2, 0.5, 0.8].map((y) =>
-          document.elementFromPoint(left + width * x, top + height * y),
+async function faults(page: Page, scope = "body") {
+  // Firefox scrolls to a focused control only when next to nothing of it is in view. No
+  // webview of the app is Firefox, so there the test scrolls the rest of the way.
+  const helps = page.context().browser()?.browserType().name() === "firefox";
+  return page.evaluate(
+    async ({ scope, helps }) => {
+      const inside = document.querySelector(scope);
+      if (inside === null) throw new Error(`nothing matches ${scope}`);
+      const controls = [
+        ...inside.querySelectorAll<HTMLElement>(
+          'button, input, textarea, select, a[href], [role="tab"], [role="textbox"], [role="application"]',
         ),
+      ].filter(
+        (el) =>
+          !el.matches(":disabled") &&
+          el.closest(
+            '[inert], [hidden], [aria-hidden="true"], [data-announcer]',
+          ) === null &&
+          el.getClientRects().length > 0,
       );
-      if (
-        width <= 0 ||
-        height <= 0 ||
-        !hits.every((at) => shown.contains(at))
-      ) {
-        say("is covered");
+      /** What the window and every scrolling part around an element leave to be seen. */
+      const viewOf = (of: Element) => {
+        const view = {
+          left: 0,
+          top: 0,
+          right: innerWidth,
+          bottom: innerHeight,
+        };
+        for (let up = of.parentElement; up !== null; up = up.parentElement) {
+          if (
+            getComputedStyle(up).overflow === "visible" ||
+            up === document.documentElement ||
+            up === document.body
+          )
+            continue;
+          const box = up.getBoundingClientRect();
+          const left = box.left + up.clientLeft;
+          const top = box.top + up.clientTop;
+          view.left = Math.max(view.left, left);
+          view.top = Math.max(view.top, top);
+          view.right = Math.min(view.right, left + up.clientWidth);
+          view.bottom = Math.min(view.bottom, top + up.clientHeight);
+        }
+        return view;
+      };
+      const found = new Set<string>();
+      for (const el of [...controls, ...controls.toReversed()]) {
+        el.focus();
+        // A group of controls first gives the focus to the one that had it last.
+        if (!el.contains(document.activeElement)) el.focus();
+        if (helps) document.activeElement?.scrollIntoView({ block: "nearest" });
+        // A frame for the scrolling, and one for the ring.
+        for (let i = 0; i < 2; i++) {
+          await new Promise((done) => requestAnimationFrame(done));
+        }
+        // A radio button or switch is hidden; its label is what is seen and clicked.
+        // So is the input of a slider: its thumb is what is seen.
+        const label =
+          el instanceof HTMLInputElement ? el.closest("label") : null;
+        const thumb = el.matches('[type="range"]')
+          ? el.closest('[style*="clip"]')?.parentElement
+          : null;
+        const shown = label ?? thumb ?? el;
+        const name = (
+          el.getAttribute("aria-label") ?? shown.textContent
+        ).trim();
+        const say = (what: string) =>
+          found.add(
+            `${el.closest("[data-region]")?.getAttribute("data-region") ?? "page"}: ${el.getAttribute("role") ?? el.tagName.toLowerCase()} "${name.slice(0, 40)}" ${what}`,
+          );
+        if (!el.contains(document.activeElement)) {
+          say("does not take the focus");
+          continue;
+        }
+        const view = viewOf(shown);
+        const box = shown.getBoundingClientRect();
+        const tall = box.height > view.bottom - view.top;
+        const wide = box.width > view.right - view.left;
+        const slack = 0.5;
+        // Where a hidden input has the focus, the browser scrolls to that and not to its row.
+        // WebKit then leaves a few pixels of the row out; the part with the ring is checked
+        // in full below.
+        const edge = shown === el ? slack : box.height / 4;
+        if (
+          (!wide &&
+            (box.left < view.left - slack || box.right > view.right + slack)) ||
+          (!tall &&
+            (box.top < view.top - edge || box.bottom > view.bottom + edge))
+        ) {
+          say("is cut off");
+        }
+        // Nine points of it, or of the part that a window this small can show.
+        const left = Math.max(box.left, view.left);
+        const top = Math.max(box.top, view.top);
+        const width = Math.min(box.right, view.right) - left;
+        const height = Math.min(box.bottom, view.bottom) - top;
+        const hits = [0.2, 0.5, 0.8].flatMap((x) =>
+          [0.2, 0.5, 0.8].map((y) =>
+            document.elementFromPoint(left + width * x, top + height * y),
+          ),
+        );
+        if (
+          width <= 0 ||
+          height <= 0 ||
+          !hits.every((at) => shown.contains(at))
+        ) {
+          say("is covered");
+        }
+        // The ring is on the control, on a part of it such as a switch's track, on the cell
+        // that has the focus, or on the editor around the text.
+        const ringed = [
+          el.closest(".cm-editor"),
+          shown,
+          ...shown.querySelectorAll("*"),
+        ].find((part) => {
+          if (part === null) return false;
+          const style = getComputedStyle(part);
+          return style.outlineStyle !== "none" && style.outlineWidth !== "0px";
+        });
+        if (ringed === null || ringed === undefined) {
+          say("shows no focus");
+          continue;
+        }
+        const style = getComputedStyle(ringed);
+        const reach =
+          Number.parseFloat(style.outlineOffset) +
+          Number.parseFloat(style.outlineWidth);
+        const ring = ringed.getBoundingClientRect();
+        const seen = viewOf(ringed);
+        const cut = [
+          ring.left - reach < seen.left - slack && "left",
+          ring.right + reach > seen.right + slack && "right",
+          ring.top - reach < seen.top - slack && "top",
+          ring.bottom + reach > seen.bottom + slack && "bottom",
+        ].filter((side) => side !== false);
+        // The top bar's first row stands at the window's edge, where the ring's upper side has
+        // no room. What is higher than its place cannot show both ends, but must show some.
+        const atEdge =
+          cut.join() === "top" &&
+          scrollY === 0 &&
+          el.closest('[data-region="top"]') !== null;
+        // The editor's ring is around the text that has the focus, so the browser does not
+        // scroll to it: three sides are enough there too.
+        const around = cut.length === 1 && !shown.contains(ringed);
+        const high = ring.height > seen.bottom - seen.top;
+        const gone = ring.bottom <= seen.top || ring.top >= seen.bottom;
+        if (gone || (cut.length > 0 && !atEdge && !around && !high)) {
+          say(`has its ring cut off: ${cut.join(", ")}`);
+        }
       }
-      // The ring is on the control, on a part of it such as a switch's track, on the cell
-      // that has the focus, or on the editor around the text.
-      const ringed = [
-        el.closest(".cm-editor"),
-        shown,
-        ...shown.querySelectorAll("*"),
-      ].find((part) => {
-        if (part === null) return false;
-        const style = getComputedStyle(part);
-        return style.outlineStyle !== "none" && style.outlineWidth !== "0px";
-      });
-      if (ringed === null || ringed === undefined) {
-        say("shows no focus");
-        continue;
-      }
-      const style = getComputedStyle(ringed);
-      const reach =
-        Number.parseFloat(style.outlineOffset) +
-        Number.parseFloat(style.outlineWidth);
-      const ring = ringed.getBoundingClientRect();
-      const seen = viewOf(ringed);
-      const cut = [
-        ring.left - reach < seen.left - slack && "left",
-        ring.right + reach > seen.right + slack && "right",
-        ring.top - reach < seen.top - slack && "top",
-        ring.bottom + reach > seen.bottom + slack && "bottom",
-      ].filter((side) => side !== false);
-      // The top bar's first row stands at the window's edge, so three sides are enough. What
-      // is higher than its place cannot show both ends.
-      if (cut.length > 1 && !(ring.height > seen.bottom - seen.top)) {
-        say(`has its ring cut off: ${cut.join(", ")}`);
-      }
-    }
-    return { count: controls.length, found: [...found] };
-  });
+      return { count: controls.length, found: [...found] };
+    },
+    { scope, helps },
+  );
 }
 
 /** The regions that are wider than their place, which would need scrolling sideways. */
@@ -246,6 +295,19 @@ for (const size of SIZES) {
           await show.focus();
           await page.keyboard.press("Enter");
           await expect(show).toBeChecked();
+          const id = `[data-region="${region.toLowerCase()}"]`;
+          if (region === "Inspector" && view.dataset !== null) {
+            // Its sections are closed at first.
+            const closed = page.locator(
+              `${id} button[aria-expanded="false"][slot="trigger"]`,
+            );
+            for (let left = await closed.count(); left > 0; left--) {
+              await closed.first().focus();
+              await page.keyboard.press("Enter");
+              await expect(closed).toHaveCount(left - 1);
+            }
+            expect((await faults(page, id)).count).toBeGreaterThan(12);
+          }
           expect.soft((await faults(page)).found, region).toEqual([]);
           expect.soft(await sideways(page), `${region}, sideways`).toEqual([]);
         }
@@ -264,10 +326,17 @@ for (const size of SIZES) {
       page,
     }) => {
       await start(page, size, { rows: 1000 });
-      await page.getByRole("application", { name: /^Chart explorer/ }).focus();
+      const explorer = page.getByRole("application", {
+        name: /^Chart explorer/,
+      });
+      await explorer.focus();
       const before = await scrolled(page);
+      const workspace = () =>
+        page.getByRole("main").evaluate((main) => main.scrollTop);
+      const inside = await workspace();
       // The page can move both ways, so a key that scrolled it would show.
       expect(before).toBeGreaterThan(0);
+      const place = await explorer.textContent();
       for (const key of [
         "ArrowRight",
         "ArrowDown",
@@ -276,11 +345,15 @@ for (const size of SIZES) {
         "PageUp",
         "End",
         "Home",
-        "Space",
+        // Not Space: it has no command in the explorer yet (keyboard §5.4), so it scrolls the
+        // workspace as in any page.
       ]) {
         await page.keyboard.press(key);
         expect.soft(await scrolled(page), key).toBe(before);
+        expect.soft(await workspace(), `${key}, workspace`).toBe(inside);
       }
+      // The keys did reach the explorer.
+      await expect(explorer).not.toHaveText(place ?? "");
     });
 
     test("a11y_05_the_cell_with_the_focus_stays_in_view_in_the_table", async ({
@@ -292,6 +365,7 @@ for (const size of SIZES) {
       await grid.getByRole("gridcell").first().focus();
       // The grid can be higher than the window, so the workspace and the page follow the
       // cell. Page Down is not here: it leaves the cell out of view at every window size.
+      const rows: (string | null)[] = [];
       for (const key of [
         "ArrowRight",
         ...Array.from({ length: 16 }, () => "ArrowDown"),
@@ -299,27 +373,31 @@ for (const size of SIZES) {
       ]) {
         await page.keyboard.press(key);
         await page.waitForTimeout(100);
-        await expect
-          .soft(grid.locator(":focus"), key)
-          .toBeInViewport({ ratio: 0.99 });
+        const cell = grid.locator(":focus");
+        await expect.soft(cell, key).toBeInViewport({ ratio: 0.99 });
+        rows.push(
+          await cell.evaluate(
+            (el) =>
+              el.closest("[aria-rowindex]")?.getAttribute("aria-rowindex") ??
+              null,
+          ),
+        );
       }
+      // Down 16 rows and back.
+      expect(rows[16]).not.toBe(rows[0]);
+      expect(rows.at(-1)).toBe(rows[0]);
     });
 
     test("a11y_05_a_dialog_holds_the_page_still", async ({ page }) => {
       await start(page, size, { rows: 1000 });
       await page.getByRole("application", { name: /^Chart explorer/ }).focus();
       const before = await scrolled(page);
-      const mac = await page.evaluate(() =>
-        navigator.userAgent.includes("Mac"),
-      );
-      await page.keyboard.press(mac ? "Meta+Shift+P" : "Control+Shift+P");
-      const palette = page.getByRole("dialog", { name: "Command palette" });
-      await expect(palette).toBeVisible();
-      await palette.hover();
+      const shown = await palette(page);
+      await shown.hover();
       await page.mouse.wheel(0, 4000);
       expect(await scrolled(page)).toBe(before);
       await page.keyboard.press("Escape");
-      await expect(palette).toBeHidden();
+      await expect(shown).toBeHidden();
       await expect(
         page.getByRole("application", { name: /^Chart explorer/ }),
       ).toBeFocused();
@@ -334,11 +412,58 @@ for (const size of SIZES) {
         scrollTo(0, 0);
         document.querySelector("main")?.scrollTo(0, 1e6);
       });
-      const at = await plot.boundingBox();
-      expect(at).not.toBeNull();
-      await page.mouse.move(size.width / 2, (at?.y ?? 0) + 8);
+      const main = await page.getByRole("main").boundingBox();
+      const at = [size.width / 2, (main?.y ?? 0) + 24] as const;
+      // The top bar can be higher than the window: then the page starts further down.
+      await page.mouse.move(...at);
+      const over = await plot.evaluate(
+        (el, [x, y]) => el.contains(document.elementFromPoint(x, y)),
+        at,
+      );
+      expect(over).toBe(true);
       await page.mouse.wheel(0, 200);
       await expect.poll(() => scrolled(page)).toBeGreaterThan(0);
+    });
+
+    test("a11y_05_every_control_of_a_long_dialog_is_seen", async ({ page }) => {
+      test.slow();
+      await start(page, size, null);
+      await palette(page, "Preferences");
+      await expect(
+        page.getByRole("dialog", { name: "Preferences" }),
+      ).toBeVisible();
+      const { count, found } = await faults(page, '[role="dialog"]');
+      expect(count).toBeGreaterThan(20);
+      expect(found).toEqual([]);
+    });
+
+    test("a11y_05_a_menu_higher_than_the_window_scrolls_to_its_items", async ({
+      page,
+    }) => {
+      await start(page, size, { rows: 1000 });
+      const seen = async (what: string) => {
+        const item = page.locator('[role="menuitem"]:focus');
+        await expect(item, `${what}, the first item`).toBeVisible();
+        for (const key of ["End", "Home", "ArrowDown", "End"]) {
+          await page.keyboard.press(key);
+          await expect
+            .soft(item, `${what}, ${key}`)
+            .toBeInViewport({ ratio: 0.99 });
+        }
+        await page.keyboard.press("Escape");
+      };
+      await page.getByRole("application", { name: /^Chart explorer/ }).focus();
+      // WebKit is still scrolling to it.
+      await scrolled(page);
+      await page.keyboard.press("q");
+      await expect(page.getByRole("menu")).toBeVisible();
+      await seen("questions");
+      await expect(page.getByRole("menu")).toBeHidden();
+      await page.getByRole("button", { name: "File", exact: true }).focus();
+      await scrolled(page);
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("menu")).toBeVisible();
+      await seen("File");
     });
 
     test("a11y_25_the_wheel_moves_the_rows_over_the_table", async ({
@@ -379,3 +504,20 @@ for (const size of [
     }
   });
 }
+
+test("a11y_05_the_ring_in_the_top_bar_is_whole_below", async ({ page }) => {
+  // The bar's last row stands at its lower edge here, and what comes next could cover it.
+  await start(page, { width: 800, height: 600, text: "100%" }, { rows: 1000 });
+  const show = page.getByRole("banner").getByRole("radio", { name: "Project" });
+  const box = await show.boundingBox();
+  if (box === null) throw new Error("the button is not shown");
+  // From the lower side of the ring, 2 px below the button.
+  const below = () =>
+    page.screenshot({
+      clip: { x: box.x + 8, y: box.y + box.height + 2, width: 24, height: 2 },
+    });
+  const without = await below();
+  await openTab(page, "Plot");
+  await show.focus();
+  await expect.poll(async () => (await below()).equals(without)).toBe(false);
+});

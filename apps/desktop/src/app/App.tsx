@@ -338,6 +338,10 @@ export function App({
     flushSync(() => {
       setWorkspaceTab("plot");
     });
+    // The menu opens at its button, which can be below a small window's edge (F-248).
+    explorer.current?.parentElement
+      ?.querySelector("button[aria-haspopup]")
+      ?.scrollIntoView({ block: "nearest" });
     setQueryOpen(true);
   };
   // The one spec store (B05-T03): the editor, the inspector and undo all go through it.

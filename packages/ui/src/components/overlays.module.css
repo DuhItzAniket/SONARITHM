@@ -23,13 +23,20 @@
   line-height: var(--type-12-line);
 }
 
+/* React Aria keeps a popover within the window. Its menu or list gets what room there is and
+   scrolls: React Aria brings a focused item into view only in the menu or list itself
+   (F-248). */
 .popover {
+  display: flex;
+  flex-direction: column;
   min-inline-size: 12rem;
   padding: var(--space-1);
   outline: none;
 }
 
 .menu {
+  min-block-size: 0;
+  overflow: auto;
   outline: none;
 }
 
@@ -114,6 +121,10 @@
 }
 
 .dialog {
+  /* It holds what is positioned inside it, so the hidden input of a switch or radio button
+     scrolls the dialog when it takes the focus (F-248). */
+  position: relative;
+  scroll-padding-block: var(--space-4);
   /* A name with no spaces, such as a file's, breaks rather than widen the dialog. */
   overflow-wrap: anywhere;
   /* A long dialog (Preferences with its keyboard table, B03-T09) scrolls inside the window

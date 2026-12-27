@@ -9,6 +9,9 @@
    runs over the window's end, and the page scrolls down to it (A11Y-25, F-248). */
 :global(body) {
   margin: 0;
+  /* Behind the part of the frame that runs over the window. Not on `.body`: that would cover
+     the lower side of a focus ring in the top bar. */
+  background: var(--surface-0);
 }
 
 /* A control that takes the focus is scrolled clear of the edge, with its ring and, where only
@@ -47,7 +50,6 @@
   display: flex;
   flex: 1;
   min-block-size: 8rem;
-  background: var(--surface-0);
 }
 
 .side {
