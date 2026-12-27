@@ -417,13 +417,11 @@ impl Function {
         let args = self
             .sampled_over(l)?
             .text("found", self.cut_at(l, found, rest)?);
-        match spoken_start(self.expr()) {
-            Some(start) => l.format("function-spoken-shortened", &args.text("expr", start)),
-            None => {
-                let expr = self.with_values(l, self.expr(), Some(SPOKEN_VALUES))?;
-                l.format("function-spoken", &args.text("expr", expr))
-            }
+        if let Some(start) = spoken_start(self.expr()) {
+            return l.format("function-spoken-shortened", &args.text("expr", start));
         }
+        let expr = self.with_values(l, self.expr(), Some(SPOKEN_VALUES))?;
+        l.format("function-spoken", &args.text("expr", expr))
     }
 
     /// How many there are of each kind, in the order they are first met, and the note where

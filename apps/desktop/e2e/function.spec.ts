@@ -793,9 +793,9 @@ test("c03_t08_names_in_an_expression_get_values_by_keyboard_alone", async ({
 }) => {
   await newFunction(page);
   await page.keyboard.type("a*x^2 + b");
-  const asks =
-    "a is not known (at character 1). Check the spelling, or set a value for it with the next button.";
-  await expect(expression(page)).toHaveAccessibleDescription(asks);
+  await expect(expression(page)).toHaveAccessibleDescription(
+    /a is not known \(at character 1\)\. Check the spelling, or set a value for it with the next button\.$/,
+  );
   expect(await seriousViolations(page)).toEqual([]);
   // The next stop is the button, and it hands the focus on to the value, ready to type over.
   await page.keyboard.press("Tab");

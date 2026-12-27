@@ -525,6 +525,9 @@ export function FunctionDialog({
             </Select>
             {sampling === "samples" ? (
               <NumberField
+                // Two fields, not one that changes: React Aria links a hint only to a field
+                // that had it from the start.
+                key="samples"
                 label={t.format("ui-function-samples")}
                 value={samples}
                 minValue={SAMPLES.min}
@@ -542,6 +545,7 @@ export function FunctionDialog({
               />
             ) : (
               <NumberField
+                key="step"
                 label={t.format("ui-function-step")}
                 description={t.format("ui-function-step-hint")}
                 formatOptions={ALL_DIGITS}
