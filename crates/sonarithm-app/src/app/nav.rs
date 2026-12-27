@@ -824,6 +824,93 @@ mod tests {
         live_alarms("nav-live-alarms-glide", "glide", None);
     }
 
+    /// F-320: a live wave of 50 ± 20 with a period of 10 s, a little noise and a value of 400
+    /// twice has exactly two alarms, both about a 400. Both are spoken: the second comes more
+    /// than 10 s after the first, when that condition is over (keyboard §9.1).
+    #[test]
+    fn f_320_a_live_wave_with_two_spikes_has_two_alarms() {
+        let dir = TempDir::new("nav-live-wave");
+        let (mut app, sink) = on_the_first_filter(&dir);
+        let file = dir.path().join("wave.ndjson");
+        std::fs::write(&file, "").unwrap();
+        let stream = json!({ "kind": "stream", "transport": "tail", "path": file,
+            "window": { "s": 30 } });
+        let spec = json!({
+            "specVersion": "0.1",
+            "mode": "monitoring",
+            "data": { "source": stream },
+            "substrate": { "time": { "field": "t", "pace": { "secondsPerUnit": 1 } } },
+            "tracks": [{ "id": "load", "mark": "glide", "channels": { "pitch": {
+                "field": "load", "scale": { "domain": [0, 100] } } } }],
+            "analysis": { "detect": ["outliers"] },
+            "playback": { "monitor": { "alarms": [
+                { "detector": "outliers", "salience": "high" }] } }
+        });
+        let offer =
+            json!({ "command": "stream_offer", "args": { "transport": "tail", "path": file } });
+        let token = send(&mut app, &offer)["token"].clone();
+        for request in [
+            json!({ "command": "stream_connect", "args": { "token": token } }),
+            json!({ "command": "spec_set", "args": { "text": spec.to_string() } }),
+            json!({ "command": "live_start", "args": { "stream": "s1" } }),
+        ] {
+            send(&mut app, &request);
+        }
+        let list = json!({ "command": "stream_list" });
+        let begin = Instant::now();
+        while send(&mut app, &list)["streams"][0]["connection"] != "connected" {
+            assert!(begin.elapsed() < Duration::from_secs(10), "no connection");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut out = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap();
+        // Five rows a second, after 25 s of them at once. The spikes come 14 s apart.
+        let spikes = [160, 230];
+        let load = |row: u32| {
+            let wave =
+                20.0 * sonarithm_core::math::sin(std::f64::consts::TAU * f64::from(row) / 50.0);
+            let noise = f64::from(row * 37 % 101) / 101.0 - 0.5;
+            let value = 50.0 + wave + noise;
+            if spikes.contains(&row) {
+                400.0
+            } else {
+                (value * 100.0).round() / 100.0
+            }
+        };
+        let start = Instant::now();
+        let (mut written, mut playing) = (0_u32, false);
+        // The last spike is said about 3 s after it came. A few more windows follow.
+        while start.elapsed() < Duration::from_secs(28) {
+            let due = 125 + u32::try_from(start.elapsed().as_millis() / 200).unwrap();
+            for row in written..due {
+                let line = json!({ "t": f64::from(row) / 5.0, "load": load(row) });
+                writeln!(out, "{line}").unwrap();
+            }
+            written = due;
+            std::thread::sleep(Duration::from_millis(20));
+            let state = send(&mut app, &json!({ "command": "transport_state" }));
+            if !playing && state["positionS"].as_f64().unwrap() > 0.5 {
+                send(&mut app, &json!({ "command": "transport_play" }));
+                playing = true;
+            }
+        }
+        send(&mut app, &json!({ "command": "live_stop" }));
+        let said: Vec<(String, bool)> = sink
+            .events()
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Announcement(info) if info.speech.starts_with("Alarm") => {
+                    Some((info.speech, info.muted))
+                }
+                _ => None,
+            })
+            .collect();
+        let alarm = || ("Alarm: outlier. load. 400".to_owned(), false);
+        assert_eq!(said, [alarm(), alarm()]);
+    }
+
     /// Plays a live stream with alarms as `mark`, with the newest `window` rows or all of
     /// them, and checks what is said.
     fn live_alarms(label: &str, mark: &str, window: Option<u32>) {

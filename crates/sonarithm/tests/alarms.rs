@@ -17,15 +17,25 @@ use sonarithm_core::{EarconKind, ScoreEvent, TableId};
 /// A Monitoring stream of 40 rows at 20 per second, level but for a spike at row 20, played
 /// with `mark`, whose outliers are an alarm of `salience`.
 fn monitor(mark: &str, salience: &str) -> Compiled {
+    monitor_with(mark, salience, 1_000)
+}
+
+/// [`monitor`] with a spike of `spike`; the other values are 0, 1 and 2.
+fn monitor_with(mark: &str, salience: &str, spike: u32) -> Compiled {
     let rows: Vec<String> = (0..40)
-        .map(|t| format!("{t},{}", if t == 20 { 1_000 } else { t % 3 }))
+        .map(|t| format!("{t},{}", if t == 20 { spike } else { t % 3 }))
         .collect();
+    compile(mark, salience, &rows)
+}
+
+/// The Score of a Monitoring stream that has `rows`, lines of `t,v`.
+fn compile(mark: &str, salience: &str, rows: &[String]) -> Compiled {
     let csv = format!("t,v\n{}\n", rows.join("\n"));
     let options = ReadOptions::default();
     let loaded = sonarithm::read_bytes(csv.as_bytes(), Format::Csv, "live.csv", &options).unwrap();
     let table = loaded.bundle.primary().unwrap();
     let schema = table.schema().clone();
-    let mut stream = StreamTable::new(TableId(1), "live", schema, Capacity::rows(100)).unwrap();
+    let mut stream = StreamTable::new(TableId(1), "live", schema, Capacity::rows(1_000)).unwrap();
     for batch in table.batches() {
         stream.append(batch.clone()).unwrap();
     }
@@ -98,6 +108,49 @@ fn sdr_35_an_alarm_sounds_however_its_series_plays() {
             matches!(log.as_slice(), [line] if line.ends_with("outlier, v")),
             "{mark}: {log:?}"
         );
+    }
+}
+
+/// F-320, RFC-0009 §3: an outlier with a robust z-score between 3.5 and 5 is no alarm, though
+/// one is configured. It is still heard as the calm cue: `E-STREAM` on notes, `E-LANDMARK` on a
+/// glide and on an audification.
+#[test]
+fn f_320_a_weak_outlier_has_the_calm_cue() {
+    for (mark, cue) in [
+        ("tone", EarconKind::Stream),
+        ("glide", EarconKind::Landmark),
+        ("audify", EarconKind::Landmark),
+    ] {
+        let compiled = monitor_with(mark, "high", 8);
+        let found = earcons(&compiled);
+        assert!(
+            matches!(found.as_slice(), [(kind, _, Some(20))] if *kind == cue),
+            "{mark}: {found:?}"
+        );
+        assert!(compiled.alarms().is_empty(), "{mark}");
+        assert_eq!(compiled.score().markers.len(), 1, "{mark}");
+        // A little higher, and it is an alarm.
+        let alarm = monitor_with(mark, "high", 11);
+        assert_eq!(alarm.alarms().len(), 1, "{mark}");
+    }
+}
+
+/// F-320 review: a sensor that has a value in every 15th row only, as when another one shares
+/// its stream. Its spike is an alarm as soon as its next value is there, 15 rows later.
+#[test]
+fn f_320_a_sensor_without_a_value_in_every_row_alarms() {
+    for mark in ["tone", "glide"] {
+        let rows: Vec<String> = (0..=315)
+            .map(|t| match t {
+                300 => format!("{t},90"),
+                t if t % 15 == 0 => format!("{t},{}", 45 + t / 15 % 3),
+                t => format!("{t},"),
+            })
+            .collect();
+        assert_eq!(compile(mark, "high", &rows[..315]).alarms(), []);
+        let alarms = compile(mark, "high", &rows).alarms();
+        let named: Vec<Option<u64>> = alarms.iter().map(|a| a.src.map(|src| src.row)).collect();
+        assert_eq!(named, [Some(300)], "{mark}");
     }
 }
 
