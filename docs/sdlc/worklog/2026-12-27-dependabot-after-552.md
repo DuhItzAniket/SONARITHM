@@ -32,5 +32,5 @@ Not checked: Linux and macOS, Firefox and WebKit, a build or an installer made w
 ## Next steps
 
 - [ ] See the `desktop` job build the app with the new Tauri CLI, and the next nightly its installers.
-- [ ] Close #527, #532 and #536 by hand.
-- [ ] Storybook 11 in a step of its own, after v0.4.0.
+- [x] Close #527, #532 and #536 by hand: done on 2026-12-27, with #555 to #557.
+- [ ] Storybook 11 in a step of its own, after v0.4.0 (B02-T12). Dependabot now groups its packages, so the next update comes as one pull request.

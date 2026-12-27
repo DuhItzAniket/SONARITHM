@@ -39,12 +39,22 @@ updates:
     groups:
       # vitest and @vitest/* are released together and must stay on one version, and
       # vitest-browser-* follows Vitest's majors. Every update to them, majors included,
-      # comes as one PR. `npm` excludes them, so the split does not depend on group order.
+      # comes as one PR. `npm` excludes them and Storybook's packages, so the split does not
+      # depend on group order.
       vitest:
         patterns: ["vitest", "@vitest/*", "vitest-browser-*"]
+      # Storybook's packages ask for each other's version, so one alone cannot move to a new
+      # major (#555 to #557). Majors included, they come as one PR (B02-T12).
+      storybook:
+        patterns: ["storybook", "@storybook/*"]
       npm:
         patterns: ["*"]
-        exclude-patterns: ["vitest", "@vitest/*", "vitest-browser-*"]
+        exclude-patterns:
+          - "vitest"
+          - "@vitest/*"
+          - "vitest-browser-*"
+          - "storybook"
+          - "@storybook/*"
         update-types: [minor, patch]
     ignore:
       # Tauri's npm packages must have the same minor versions as its Rust crates. `tauri` 2.13
