@@ -748,6 +748,27 @@ fn b01_t04_anchors_come_on_changes_not_on_every_tick() {
     );
 }
 
+/// ADR-0016, F-032: the state says which output the open device plays through, and nothing
+/// while none is open.
+#[test]
+fn the_transport_says_which_output_is_open() {
+    let mut h = Harness::new("output");
+    h.open_and_compile();
+    let state = h.ok(&json!({ "command": "transport_state" }));
+    assert_eq!(
+        (&state["device"], &state["output"]),
+        (&Value::Null, &Value::Null)
+    );
+    let state = h.ok(&json!({ "command": "transport_play" }));
+    assert_eq!(
+        (&state["device"], &state["output"]),
+        (&json!("null"), &json!("silent"))
+    );
+    h.app.unplug_audio();
+    let state = h.wait_for(|s| status(s) == "paused");
+    assert_eq!(state["output"], "silent", "opened again: {state}");
+}
+
 #[test]
 fn b04_t04_a_stored_latency_replaces_the_backends_on_the_anchors() {
     let mut h = Harness::new("calibrated");

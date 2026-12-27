@@ -20,6 +20,7 @@ const stopped: TransportState = {
   loopRange: null,
   loaded: true,
   device: null,
+  output: null,
   live: false,
   liveBand: null,
   liveStream: null,

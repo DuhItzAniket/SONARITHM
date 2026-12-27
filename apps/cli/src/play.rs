@@ -20,8 +20,8 @@ use serde::Serialize;
 use sonarithm::Compiled;
 use sonarithm::units::{Frames, SampleRate, Seconds};
 use sonarithm_audio::{
-    AudioBackend, CpalBackend, DeviceInfo, NullBackend, NullConfig, Player, PlayerEvent,
-    StreamConfig,
+    AudioBackend, DeviceInfo, NullBackend, NullConfig, Player, PlayerEvent, StreamConfig,
+    SystemBackend, SystemMemory,
 };
 use sonarithm_axonote_live::{Consent, LivePlayer, MidiSink, OscSink, Sinks};
 use sonarithm_render::PlanConfig;
@@ -157,6 +157,11 @@ fn live(
     Ok(Some((player, sinks)))
 }
 
+/// The system's devices, as the desktop app opens them (ADR-0016).
+fn system() -> SystemBackend {
+    SystemBackend::new(SystemMemory::default())
+}
+
 /// Plays `compiled` on the chosen backend until it ends or the listener stops it.
 pub(crate) fn play(
     compiled: &Compiled,
@@ -164,7 +169,7 @@ pub(crate) fn play(
     settings: &Playback<'_>,
 ) -> Result<Played, String> {
     match backend {
-        BackendArg::Default => run(CpalBackend::new(), compiled, settings),
+        BackendArg::Default => run(system(), compiled, settings),
         BackendArg::Null => run(
             NullBackend::new(NullConfig::new(48_000, 256)),
             compiled,
@@ -223,6 +228,13 @@ struct Transport {
 }
 
 impl Transport {
+    /// The Score's end in frames of the device that plays now.
+    fn end(&self) -> Frames {
+        Seconds(self.duration)
+            .to_frames(rate_of(self.rate))
+            .unwrap_or(Frames(0))
+    }
+
     /// Acts on a key; `false` when the listener stopped playback.
     fn press<B: AudioBackend>(
         &mut self,
@@ -290,9 +302,6 @@ fn run<B: AudioBackend>(
     }
     let (mut player, device, rate) = open(backend, compiled, settings)?;
     let duration = compiled.score().header.duration.0;
-    let end = Seconds(duration)
-        .to_frames(rate_of(rate))
-        .unwrap_or(Frames(0));
     let raw = if !settings.json && std::io::stdin().is_terminal() {
         RawMode::enter()
     } else {
@@ -322,10 +331,22 @@ fn run<B: AudioBackend>(
         rate,
     };
     let mut finished = false;
+    let mut position = 0.0;
     loop {
         match player.tick() {
             Ok(Some(PlayerEvent::DeviceChanged { device })) => {
                 transport.playing = false;
+                if let Some(stream) = player.stream() {
+                    transport.rate = stream.sample_rate();
+                }
+                // It never plays on by itself (HS-05), and nobody can ask for it.
+                if raw.is_none() {
+                    say.say(format!(
+                        "Playback stopped: the audio device changed to {device}, and there is no \
+                         keyboard to resume it with."
+                    ));
+                    break;
+                }
                 say.say(format!(
                     "Audio device changed to {device}; playback is paused. Press space to resume."
                 ));
@@ -337,19 +358,17 @@ fn run<B: AudioBackend>(
             }
         }
         let state = player.state();
-        let position = state.graph.position;
+        // An engine that has just been opened says nothing yet.
+        if state.blocks > 0 {
+            position = seconds(state.graph.position, transport.rate);
+        }
         if let Some((live, sinks)) = &mut live
-            && let Err(err) = live.advance(
-                Seconds(seconds(position, rate)),
-                state.graph.playing,
-                LIVE_SEEK,
-                sinks,
-            )
+            && let Err(err) = live.advance(Seconds(position), state.graph.playing, LIVE_SEEK, sinks)
         {
             say.say(format!("Live output stopped: {err}."));
             break;
         }
-        if position >= end {
+        if state.graph.position >= transport.end() {
             player.send(Command::Stop);
             let _ = player.tick();
             finished = true;
@@ -357,7 +376,7 @@ fn run<B: AudioBackend>(
             break;
         }
         if let Some(pressed) = next_key(raw.is_some())
-            && !transport.press(pressed, seconds(position, rate), &mut player, &mut say)
+            && !transport.press(pressed, position, &mut player, &mut say)
         {
             break;
         }
@@ -370,11 +389,7 @@ fn run<B: AudioBackend>(
     Ok(Played {
         device,
         duration_s: duration,
-        stopped_at_s: if finished {
-            duration
-        } else {
-            seconds(state.graph.position, rate)
-        },
+        stopped_at_s: if finished { duration } else { position },
         finished,
         xruns: state.xruns,
         events: say.lines,
@@ -384,8 +399,54 @@ fn run<B: AudioBackend>(
 /// The output devices of a backend.
 pub(crate) fn devices(backend: BackendArg) -> Result<Vec<DeviceInfo>, String> {
     let result = match backend {
-        BackendArg::Default => CpalBackend::new().devices(),
+        BackendArg::Default => system().devices(),
         BackendArg::Null => NullBackend::new(NullConfig::new(48_000, 256)).devices(),
     };
     result.map_err(|err| err.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// HS-05: playback never goes on by itself on another device. Without a keyboard nobody can
+    /// resume it, so it ends there and says why, with the place in that device's time.
+    #[test]
+    fn a_changed_device_ends_playback_that_nobody_can_resume() {
+        let folder =
+            std::env::temp_dir().join(format!("sonarithm-cli-play-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let data = folder.join("t.csv");
+        std::fs::write(&data, "x,y\n1,2\n2,3\n3,1\n").unwrap();
+        let compiled = sonarithm::Sonarithm::new()
+            .quick()
+            .data_file(&data)
+            .unwrap()
+            .x("x")
+            .y("y")
+            .compile()
+            .unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        // About a tenth of a second at 48 kHz, then a device at twice the rate.
+        let mut device = NullConfig::new(48_000, 256);
+        device.replaced = Some((20, 96_000));
+        let settings = Playback {
+            name: "t",
+            device: None,
+            speed: None,
+            json: true,
+            osc: None,
+            midi_out: None,
+        };
+        let played = run(NullBackend::new(device), &compiled, &settings).unwrap();
+        assert!(!played.finished);
+        let last = played.events.last().unwrap();
+        assert!(last.contains("there is no keyboard to resume it"), "{last}");
+        let expected = 20.0 * 256.0 / 48_000.0;
+        assert!(
+            (played.stopped_at_s - expected).abs() < 0.05,
+            "{} s, not {expected}",
+            played.stopped_at_s
+        );
+    }
 }

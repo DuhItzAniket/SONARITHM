@@ -57,6 +57,7 @@ let transport: TransportState = {
   loopRange: null,
   loaded: false,
   device: null,
+  output: null,
   live: false,
   liveBand: null,
   liveStream: null,

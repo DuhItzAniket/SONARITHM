@@ -57,6 +57,10 @@ While playback is live, `liveBand` (a `LiveBand`, `{ startS, endS }` in Score se
 
 `transport_seek_by { deltaS }` moves the playhead by `deltaS` seconds from where the app core's playhead is now, not from the last state the UI saw, which can be one anchor period (2 s) old. Back and Forward send it. The app core clamps every seek, absolute or relative, to the Score and, while live, to `liveBand`; the UI says the position of the reply, never one it computed.
 
+> Amended 2026-12-27, A05-T13: `TransportState.output` added. Approved by the coordinator under the owner's delegation, 2026-12-27; additive, so `PROTOCOL_VERSION` stays 1.
+
+`output` says which output the open device plays through ([ADR-0016](0016-windows-low-latency-backend.md)), and is `null` while no device is open: `raw` (Windows, the device gets the sound as it was sent), `normal` (Windows, because RAW failed: the computer's sound enhancements can make it louder), `cpal` (the usual output on macOS and Linux, the last resort on Windows, there with the same enhancements) or `silent` (a device for tests). It is for a diagnosis: the app core does not announce it, and a step from `raw` to another output is not announced beyond "Audio device changed to …".
+
 Spec and data problems are results, not errors: `compile` replies with a `CompileReport` (diagnostics with codes, rules and JSON pointers, and whether a Score was produced). `IpcError` is for commands that could not run.
 
 ### 3. Errors
@@ -121,6 +125,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-26 | No protocol change: after `project_save_as`, `ProjectSummary.name` follows the new file when it was "Untitled" or the old file's name (RFC-0002 §15). Approved by the coordinator under the owner's delegation |
 | 2026-12-26 | `settings_notices` added, with the `settings_notices` reply, and `notice` in the `settings_notice` event ("Settings notices"; F-239, F-286, task B01-T08). A settings file that cannot be used is kept before it is replaced, and changes that cannot be saved apply for the session instead of failing. Approved by the coordinator under the owner's delegation, 2026-12-26; additive |
 | 2026-12-26 | "Listen live": `stream_fields` and `spec_live` added; `live_start` gains `play` (default `false`); `TransportState` gains `liveStream` and `liveWaiting`; `StreamInfo` gains `topic`, `playable`, `quiet` and `repaired`, and its `target` drops the URL's query. Changed behaviour, no new shape: `live_start` unloads the old Score, `live_stop` and `transport_stop` end listening and unload the last window, and `compile` checks a stream spec against the rows received, `ok` with no `score` before any come. Approved by the coordinator under the owner's delegation, 2026-12-26; additive |
+| 2026-12-27 | `TransportState.output` and `OutputMode` added (A05-T13, ADR-0016): which output the open device plays through, for a diagnosis (F-032). Approved by the coordinator under the owner's delegation, 2026-12-27; additive |
 
 #### Cursor
 
