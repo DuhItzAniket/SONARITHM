@@ -2633,18 +2633,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **What it does not show:** that CI met this. Work in the page delays the test's own commands too, so the change then always came after the answer. It takes a machine that draws late while the page still answers. The other two suspects, late settings and a scroll of WebKit's own, moved nothing in these runs.
 - **The fix:** a control that has just got the focus counts as in view until the observer answers, since the browser brings it there; a wheel or a touch before that ends it.
 - **Evidence:** `apps/desktop/src/app/frame/focus-in-view.ts` (b77c3f15); `e2e/focus-in-view.spec.ts`, two tests that hold the observer back by 2 s; the dialog's test and these two passed 20 times each in WebKit. The table comes from a throwaway test, not kept
-- **Correction (2026-12-28, after traces on Linux):** this fault does not explain why the button was out of view on the way back too. At 100 % text it is in view by itself, unless something else moved it or the look came too early. It was taken for a consequence of the first loss, wrongly. What the traces confirm is the fault itself: in 112 traced changes of the dialog's test, the observer had never answered when the size changed, though the test waits 100 ms. The loss on the way back is F-353's open part.
+- **Correction (2026-12-28, after traces on Linux):** this fault does not explain why the button was out of view on the way back too. At 100 % text it is in view by itself, unless something else moved it or the look came too early. It was taken for a consequence of the first loss, wrongly. What the traces confirm is the fault itself: in 112 traced changes of the dialog's test, the observer had never answered when the size changed, though the test waits 100 ms. The loss on the way back is explained in F-353.
 - **Evidence level / confidence:** EV-C / Strong for the fault, Weak for its part in the CI failure
 - **Affects:** A11Y-05, WCAG 2.4.7, 2.4.11; F-248, F-249
 - **Papers:** none
 
-### F-353 · The focused control came back a frame late after a change of size, and once in a while in WebKit it did not come back in time at all
+### F-353 · The focused control came back a frame late after a change of size, and once in a while in WebKit it did not come back at all
 
-- **Date:** 2026-12-28 · **Phase:** B02-T06 (repair of F-249) · **Type:** accessibility · **Status:** the late frame is fixed; the rare loss is open
+- **Date:** 2026-12-28 · **Phase:** B02-T06 (repair of F-249) · **Type:** accessibility · **Status:** fixed
 - **Statement:** The watch of F-249 noticed a change of size in the frame in which it was laid out, and put the focused control back in the next one. So one frame was drawn without it. WebKit on GitHub's Linux machines needed 0.22 to 0.49 s for that frame in Preferences, the longest dialog.
 - **How it was found:** the new test of F-352 failed in PR 558 at 150 % text. A traced run on Linux repeated its four changes 15 times: 21 of 60 were out of view when the test looked, about 0.65 s after the change, and all 21 were in view 1.5 s later. No content had arrived after the focus, and nothing else had scrolled.
 - **The fix:** the control is put back at once, in the frame of the change, before it is drawn (`focus-in-view.ts`, 989eddec). A test looks at the frame that was drawn: with the old code the button was 2,125 px below the dialog there in WebKit.
-- **The open part:** the last button of Preferences was out of view after the change to 150 % text and again on the way back, both 0.6 s after the change.
+- **A second, rare loss:** the last button of Preferences was out of view after the change to 150 % text and again on the way back, both 0.6 s after the change.
 
 | WebKit on Linux, the dialog's test | Code | Failed |
 |---|---|---|
@@ -2653,10 +2653,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 | 15 repeats, not traced | with this fix | 1: this pattern, in the first test of a fresh machine |
 | 28 and 20 cold starts, 30 in a row, 12 on a busy machine, traced | with this fix | 0 of 90 |
 | 100 repeats of the change to 150 % and back only, traced | with this fix | 0 |
+| 100 repeats on ten new machines, not traced | with this fix | 1: this pattern, with its picture |
 
-- **Ruled out, as far as these runs go:** cold starts of the server and the browser; a machine under load; content that arrives after the focus; another scroll position put back by WebKit; fonts that arrive after the focus (tried on Windows, WebKit and Chromium: the dialog keeps its height). None of the traces caught the pattern, so nothing is known about the moment itself: neither where the dialog was scrolled to, nor whether the button came back later.
-- **Not ruled out:** that it is the known lateness, with a frame of more than 0.6 s; and that the traces hid it, since even cheap notes change the timing.
-- **Evidence:** runs 52174444083, 52175477838, 52176271153, 52177268856, 52178640102 and 52179367323 on a branch that was never merged; `e2e/focus-in-view.spec.ts`, `a11y_05_no_frame_is_drawn_without_the_focused_control`. On Windows the six affected test files pass in Chromium and WebKit, 159 each
-- **Evidence level / confidence:** EV-C / Strong for the late frame; the open part has no explanation
+- **Ruled out, as far as these runs go:** cold starts of the server and the browser; a machine under load; content that arrives after the focus; another scroll position put back by WebKit; fonts that arrive after the focus (tried on Windows, WebKit and Chromium: the dialog keeps its height). None of the traces caught the pattern.
+- **What hid it:** the traces. Even cheap notes changed the timing.
+- **The rare loss, found and fixed (the same day).** The test's failure now says where everything is, and an untraced run on ten new machines gave the picture, once in 100: at 150 % text the dialog still stood at 3519 of 6543 with the button 2,125 px below it, 1.5 s later too. On the way back it stood at 2369 of 4393, the same place in the content, which WebKit had kept; so the loss on the way back follows from the first.
+  - **The cause:** WebKit scrolls to a focused control a moment after the focus (seen before, in F-247). When a frame falls between, the observer rightly says "out of view", and nothing corrects that before the next frame, which is slow on a new machine. The watch then took the control for one that the person had scrolled away from.
+  - **How that was tested:** a test forces the order (focus, frames, then the scroll and the change together). The code before fails it in WebKit and Chromium with the same picture, 3511 and 2361. No trace has shown that frame on Linux itself.
+  - **The fix:** of a control that has just got the focus, the observer's "out of view" counts only once the control has been in view (727634bd).
+  - **What changes for people:** after a scroll by a wheel or by touch nothing changes. Somebody who scrolls with a tool that sends neither, such as voice control, before the observer has seen the control in view, gets it back at the next change of size; that is a frame or two, up to half a second on a slow machine. After it, their scroll is respected as before. The command palette gives the focus back without a scroll, so as not to move the page; a control that was scrolled away from before that comes back at the next change of size too.
+  - **Proof:** two untraced rounds on 35 new machines each, with the dialog's test first on most of them. In the first, 144 of 145 runs of that test passed. The other one was out of view 0.6 s after the change and back 1.5 s later: one frame had taken longer than the test waits. The test now waits up to 1 s more for that frame, while the test that no frame is drawn without the control waits for nothing. In the second round every job passed: 145 runs of the dialog's test, 105 of the test that had failed in PR 558, and the whole file five times.
+- **Evidence:** runs 52174444083, 52175477838, 52176271153, 52177268856, 52178640102, 52179367323 and 52180915730, and the proof in 52186188097 and 52187120918, on a branch that was never merged; `e2e/focus-in-view.spec.ts`, `a11y_05_no_frame_is_drawn_without_the_focused_control`. On Windows the six affected test files pass in Chromium and WebKit, 159 each
+- **Evidence level / confidence:** EV-C / Strong for the late frame, Moderate for the cause of the rare loss on Linux
 - **Affects:** A11Y-05, WCAG 2.4.7, 2.4.11; F-248, F-249, F-352
 - **Papers:** none
