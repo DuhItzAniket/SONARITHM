@@ -6,7 +6,8 @@
 //! A table may carry `__snr_prov` (the [`ProvenanceClass`] of each row) and `__snr_conf`
 //! (its [`Confidence`], null when not applicable). Absent columns mean `exact`. Sources
 //! accept the class as text, as a text dictionary or as a `UInt8` code, and the confidence
-//! as `Float32` or `Float64`; [`normalize`] rewrites both into one canonical form, so
+//! as `Float32` or `Float64`, and either column in any type when it has no value at all;
+//! [`normalize`] rewrites both into one canonical form, so
 //! fingerprints do not depend on how a file stored them.
 //!
 //! Propagation (03 §4 rule 2) works on [`RowProvenance`]: rows that move keep their
@@ -273,7 +274,18 @@ fn invalid(reason: String) -> DataError {
     DataError::InvalidProvenance { reason }
 }
 
+/// Whether `column` has rows and none of them has a value. Its type then says nothing: a
+/// reader has to give a column of nothing but nulls some type, and JSON and CSV make it text
+/// (F-371). Without rows, the type is all there is to judge, so it is still checked.
+fn is_all_null(column: &ArrayRef) -> bool {
+    !column.is_empty() && column.logical_null_count() == column.len()
+}
+
 fn read_classes(column: &ArrayRef) -> Result<Vec<ProvenanceClass>, DataError> {
+    // Absent means exact, for a whole column as for one row (03 §4 rule 1).
+    if is_all_null(column) {
+        return Ok(vec![ProvenanceClass::Exact; column.len()]);
+    }
     let by_name = |name: Option<&str>| -> Result<ProvenanceClass, DataError> {
         match name {
             None => Ok(ProvenanceClass::Exact),
@@ -315,6 +327,10 @@ fn read_classes(column: &ArrayRef) -> Result<Vec<ProvenanceClass>, DataError> {
 }
 
 fn read_confidence(column: &ArrayRef) -> Result<Vec<Option<Confidence>>, DataError> {
+    // Null means not applicable (03 §4), for a whole column as for one row.
+    if is_all_null(column) {
+        return Ok(vec![None; column.len()]);
+    }
     let check = |value: Option<f64>| -> Result<Option<Confidence>, DataError> {
         match value {
             None => Ok(None),
@@ -510,6 +526,43 @@ mod tests {
             RowProvenance::read(&forms[0]).unwrap().get(1).class,
             ProvenanceClass::CvEstimate
         );
+    }
+
+    /// F-371: null means not applicable (confidence) or exact (class), so a column of nothing
+    /// but nulls says that for every row, whatever type a reader gave it. Text with a value
+    /// in it is still no confidence.
+    #[test]
+    fn f_371_a_reserved_column_of_nulls_is_read_whatever_its_type() {
+        use arrow_array::{Int64Array, NullArray};
+        let v: ArrayRef = Arc::new(Float64Array::from(vec![1.0, 2.0]));
+        let nulls: [ArrayRef; 5] = [
+            Arc::new(NullArray::new(2)),
+            Arc::new(StringArray::from(vec![None::<&str>, None])),
+            Arc::new(Int64Array::from(vec![None, None])),
+            Arc::new(Float32Array::from(vec![None, None])),
+            Arc::new(DictionaryArray::<arrow_array::types::Int8Type>::from_iter(
+                [None::<&str>, None],
+            )),
+        ];
+        for column in [CONF_COLUMN, PROV_COLUMN] {
+            let read: Vec<Table> = nulls
+                .iter()
+                .map(|nulls| {
+                    normalize(&table(vec![("v", v.clone()), (column, nulls.clone())])).unwrap()
+                })
+                .collect();
+            for table in &read {
+                assert_eq!(table, &read[0], "one canonical form, so one fingerprint");
+                assert!(RowProvenance::read(table).unwrap().is_all_exact());
+            }
+        }
+        let text: ArrayRef = Arc::new(StringArray::from(vec![None, Some("0.5")]));
+        let err = normalize(&table(vec![("v", v), (CONF_COLUMN, text)])).unwrap_err();
+        assert!(err.to_string().contains("not Utf8"), "{err}");
+        // Without rows nothing is null, and the type is checked as before.
+        let none: ArrayRef = Arc::new(Float64Array::from(Vec::<f64>::new()));
+        let text: ArrayRef = Arc::new(StringArray::from(Vec::<&str>::new()));
+        normalize(&table(vec![("v", none), (CONF_COLUMN, text)])).unwrap_err();
     }
 
     #[test]

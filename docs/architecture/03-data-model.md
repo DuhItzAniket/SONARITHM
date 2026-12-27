@@ -147,7 +147,7 @@ Propagation by transform (A04, `sonarithm_data::provenance` and the transforms i
 | `resample` (`last`) | The chosen row's provenance |
 | `resample` (`interpolate`) | `derived` combined with the two neighbouring rows; a grid point that is an input row keeps that row's provenance |
 
-An invalid class, code or confidence stops loading with `SNR-DATA-041`.
+A reserved column without any value is read whatever its type, because a reader has to give a column of nulls some type (JSON and CSV make it text): every row is then `exact`, or without a confidence (F-371). Otherwise an invalid class, code, confidence or type stops loading with `SNR-DATA-041`.
 
 ## 5. Missing values and special numbers
 
