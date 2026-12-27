@@ -38,5 +38,6 @@
 - [ ] A column heading of two lines shows only the first.
 - [ ] Space in the chart explorer: keyboard §5.3 gives it to Play, but nothing binds it yet, so it scrolls the workspace.
 - [ ] The Inspector at 200 % text from 960 px wide: breakpoints that follow the text size would give it the whole width. That changes design-language §4.3, so it is the coordinator's decision.
-- [ ] Try it in the real app, with the text size of Windows: not known whether WebView2 follows it.
+- [x] B05: the real app on Windows (462ce430) at 640 × 480 and 1280 × 800 px, with the text enlarged in the page: no fault.
+- [ ] The text size of Windows: not known whether WebView2 follows it.
 - [ ] The chart image of the Points tab is 2 px wider than its place, so the workspace can scroll sideways by that much. Older than this change.

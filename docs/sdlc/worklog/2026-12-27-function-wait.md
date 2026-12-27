@@ -32,6 +32,7 @@ Read in the code, not tried in the real app. `ipc_dispatch` is `#[tauri::command
 
 ## Next steps
 
+- [x] B05: both texts in the real app on Windows (462ce430), with a function of 8.3 s in a debug build. The page does speak during the wait: 1.1 s after Open.
 - [ ] Hear both texts with a screen reader (HP-22), with a function that really takes seconds.
 - [ ] Making a function's sound and opening a project with one compute as long, and say nothing meanwhile.
 - [ ] The names of the chart explorer, the table and the points hold a function's whole expression.
