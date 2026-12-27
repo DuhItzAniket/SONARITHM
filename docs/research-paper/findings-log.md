@@ -143,12 +143,13 @@ These entries record the kickoff research of 2026-10-18 as citable findings. All
 
 ### F-013 · About 20 minutes of training can halve point-estimation error
 
-- **Date:** 2026-10-18 · **Phase:** Kickoff · **Type:** literature · **Status:** triaged
+- **Date:** 2026-10-18 · **Phase:** Kickoff · **Type:** literature · **Status:** superseded
 - **Statement:** "A brief training period (around 20 min) can reduce performance error by 50% on a point estimation sonification task."
 - **Evidence:** Walker & Nees (2011), *The Sonification Handbook* ch. 2, citing Walker & Nees (2005b), [URL](https://sonification.de/handbook/chapters/chapter2/) (`walker2011theory`)
 - **Evidence level / confidence:** EV-L (secondary citation of the 2005b study) / Moderate
 - **Affects:** SDR-37, A11Y-30; H-10
 - **Papers:** P05
+- **Superseded by:** F-373 (the study itself says which training helped, and whom it tested)
 
 ### F-014 · Continuous soundscapes support peripheral monitoring, on thin evidence
 
@@ -2587,3 +2588,12 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C03-T08c, SDR-31, FR-061, F-258, F-291, NFR-12
 - **Papers:** none
+
+### F-373 · Practice with feedback, not training as such, lowered the error in reading values by ear
+
+- **Date:** 2026-12-28 · **Phase:** B07 · **Type:** literature · **Status:** new
+- **Statement:** Of four kinds of training for reading values from a sonified graph (20–25 minutes, 40 sighted students in five groups, tested at once), only practice with feedback did significantly better than an unrelated task: adjusted RMS error 8.45 against 25.04 dollars. Practice alone (22.47), visual prompts (14.38) and an explanation of the task (18.00) did not differ significantly. In a second study, 150 students with explanation and practice with feedback (25–30 minutes) had an error of 10.50 against 17.64 dollars without training.
+- **Evidence:** Walker & Nees (2005), ICAD 2005, [PDF of the authors' laboratory](https://sonify.psych.gatech.edu/publications/pdfs/2005ICAD-WalkerNees-training.pdf) (`walker2005training`), read in full; Smith & Walker (2005), study 2, *Applied Cognitive Psychology* 19(8):1065–1087, [doi:10.1002/acp.1146](https://doi.org/10.1002/acp.1146) (`smith2005effects`), its study 2 read. The first paper was still gathering data. Neither shows an effect for blind listeners, for another task, after days, or for a shorter training. In the second, a dynamic reference tone helped untrained listeners and not trained ones; SONARITHM has that tone on by default, so its tutorial may gain less
+- **Evidence level / confidence:** EV-L / Moderate (two studies of one laboratory, sighted students)
+- **Affects:** SDR-37, A11Y-30; H-10; B07-T01. Corrects F-013, which quoted a handbook's summary
+- **Papers:** P05
