@@ -1063,7 +1063,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-318 · One spike makes `changepoints` report false changes, and a bounded loss stops that without losing real ones
 
-- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new; a change is proposed, none is built
+- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** open; the bounded loss was built and not taken (F-322)
 - **Statement:** with one spike of 12 noise standard deviations in a series of 100 values without any change, today's detector reports a change in 95 % of 1,000 series (noise alone: 9 %). The bounded loss of Fearnhead and Rigaill, prototyped with segments of at least 5 values, reports one in 6 % (noise alone: 8 %).
 - **Size of the spike:** at 100 values, spikes of 4, 6, 8 and 20 standard deviations give 12, 27, 53 and 100 % today, and 6 to 7 % with the bounded loss.
 - **A real step of 6 with a spike of 12 within 4 values of it:** today one change at the right place in 0.4 to 94 % of the series, below 5 % in 14 of 18 positions; with the bounded loss in 94.8 to 96.2 % at every position.
@@ -1214,7 +1214,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-264 · One outlier gives two change points
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new; measured in F-318, where a change is proposed
+- **Date:** 2026-12-26 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** open; two repairs were built and not taken (F-322)
 - **Statement:** on a rising 20-row series with one spike at row 12 (95, among values near 46), `changepoints` reports a change at row 8 and one at row 13. The level never shifts.
 - **Cause (read, not tested):** a segment has at least 5 rows (`MIN_SEGMENT`), so the spike and the four rows before it become a level of their own.
 - **Consequence:** with `changepoints` on, a lone outlier gets two false insights, each with a marker and a cue. `outliers` finds the same row correctly, once.
@@ -2391,4 +2391,27 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** a Parquet file with values on both sides of each limit, opened in the app core at ff7761f0 (Windows): `table_page`, `compile`, `cursor_set`, `nav_move` and `nav_where`. The search was read from the code. Not tried in the desktop window or with a screen reader. Dates before the year -9999 were not tried in sound or speech.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** 03 §7, 08 §4, ADR-0017, A11Y-08, A11Y-10, FR-046
+- **Papers:** none
+
+### F-322 · Two repairs of `changepoints` for spikes each lost real steps in exact data, so PELT stays as it is
+
+- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design, negative result) · **Status:** open: the detector is unchanged and F-264 remains
+- **Statement:** a single large spike still gives false change points (F-264). Two ways to repair that were built and measured. Both nearly end the false changes, and both lost real steps that PELT finds in data without noise. The rule was that no such step may be lost, so neither was taken.
+- **First way, a bounded cost in the search itself** (F-318, after Fearnhead & Rigaill 2019):
+  - **Where it failed:** the slope of the trend was then chosen by the bounded cost, and a tilted line through an exact staircase costs less than its levels. The levels 10, 20, 30 and 40 for 12 values each had no change at all. Each of three repairs failed in another shape.
+- **Second way, a second look at PELT's changes with the bounded cost.** When a spike is large, PELT also runs without it, and the result that explains the values better is kept.
+  - **What it gains:** one spike of 12 standard deviations among 100 values gives a false change in 6 % of series (PELT 95 %, noise alone 8 to 9 %). A step with a spike within 4 values of it is found at its place in 94 to 97 % (PELT 0 to 94 %). Real steps in normal or rounded noise without spikes are missed at most 1.1 points more often.
+  - **Exact levels:** in 35,900 made staircases (level ones in whole numbers and tenths, and on a ramp of 1 a row) it finds just what PELT finds.
+  - **Where it failed:** staircases on a ramp whose slope has no exact binary form. `round(-3 + 1.1·i + 5 (from row 15) - 8 (from row 54), 1)` for 66 rows has changes at 15 and 54; PELT finds both, the second look only 54. The same numbers times 10 are found. In 600 made series with slopes of 0.7, 1.1 and 1/3 and levels of 10 to 39 rows it lost 24 of 1,755 true changes; with a slope of 0.5 none of 591.
+  - **Cause (read in the code):** steps of 1.1 differ from each other by rounding errors. Their MAD is then about 1e-15 and not 0, the rounding counts as noise, every value is far beyond 3 of such deviations, and no change is worth its penalty.
+- **Not tried, by the stop rule:** taking departures of a few rounding steps for 0, as `outliers` does. That would also change the noise that PELT itself uses.
+- **Also seen, in PELT as it is today:**
+  - **On such ramps it names as many false changes as true ones:** 2,196 beside 1,755 true ones in the 600 series.
+  - **A spike in the first or the last row** gives a false change in 97 to 100 % of series, with a shift of 0 in exact data. The second look does not always help there either.
+- **For another attempt:**
+  - Tests need decimal slopes, spikes in the end rows, and two equal spikes in exact levels. The second look could take out the true change there and keep the false ones.
+  - PELT keeps exact staircases partly by accident: after a slope is taken off, what is left is rounding noise, and that makes every other slope dear.
+- **Evidence:** branch `changepoints-spikes-unfinished` (e130e034; not merged, its texts are wrong about decimal ramps) with tests and prototypes; two independent reviews; release builds on HW-01, mostly 300 to 600 seeds a row
+- **Evidence level / confidence:** EV-C / Strong for the failures (reproduced); all data are made, none are real level shifts
+- **Affects:** `detect/changepoints.rs` (unchanged), F-261, F-264, F-318
 - **Papers:** none
