@@ -287,7 +287,7 @@ const release = (page: Page, command: string) =>
 const points = (page: Page) =>
   page.getByRole("grid", { name: "Points of Readings" });
 const header = (page: Page, id: string) =>
-  points(page).getByRole("rowheader", { name: id });
+  points(page).getByRole("rowheader", { name: id, exact: true });
 const form = (page: Page) =>
   page.getByRole("region", { name: "Selected point" });
 
@@ -1166,5 +1166,99 @@ for (const count of [6, 60]) {
     await press(page, "Delete point");
     await seen(`Series 1#${String(count - 2)}`);
     await expectChosen(page, `Series 1#${String(count - 2)}`);
+  });
+}
+
+for (const mouse of ["rests", "moves"] as const) {
+  // WebKit makes a mouse move itself when the rows change under a resting mouse; React Aria
+  // then no longer counts the keyboard as in use (F-295).
+  const start = async (page: Page) => {
+    await page.addInitScript((moves) => {
+      Reflect.set(window, "__SONARITHM_MOCK_DATASET__", {
+        rows: 60,
+        chart: true,
+      });
+      if (!moves) return;
+      const move = () => {
+        if (Reflect.get(window, "__MOUSE_MOVES__") !== true) return;
+        document.body.dispatchEvent(
+          new PointerEvent("pointermove", {
+            bubbles: true,
+            pointerType: "mouse",
+          }),
+        );
+      };
+      for (const type of ["scroll", "focusin"]) {
+        window.addEventListener(type, move, { capture: true });
+      }
+      new MutationObserver(move).observe(document, {
+        subtree: true,
+        childList: true,
+      });
+    }, mouse === "moves");
+    await page.reload();
+    await expect(
+      page.getByRole("application", { name: /^Chart explorer/ }),
+    ).toBeVisible();
+    await openPoints(page);
+  };
+  /** From here on the mouse moves whenever something on the page does, if it moves. */
+  const moveNow = (page: Page) =>
+    page.evaluate(() => {
+      Reflect.set(window, "__MOUSE_MOVES__", true);
+    });
+  const toLastRow = async (page: Page, id: string) => {
+    await header(page, "Series 1#0").focus();
+    await page.keyboard.press(`${await primary(page)}+End`);
+    await page.keyboard.press("Home");
+    await expect(header(page, id)).toBeFocused();
+    await expect.poll(() => inView(page)).toBe(true);
+  };
+  const seen = async (page: Page, id: string) => {
+    await expect(header(page, id)).toBeFocused();
+    // React Aria's own scroll comes a frame later.
+    await page.waitForTimeout(400);
+    await expect.poll(() => inView(page)).toBe(true);
+    await expect(page.locator("[data-focus-visible]:focus")).toHaveCount(1);
+  };
+
+  test(`f_295_a_point_put_back_above_the_focused_row_leaves_it_in_view_mouse_${mouse}`, async ({
+    page,
+  }) => {
+    await start(page);
+    await header(page, "Series 1#1").focus();
+    await press(page, "Delete point");
+    await expect(header(page, "Series 1#2")).toBeFocused();
+    await toLastRow(page, "Series 1#59");
+    await moveNow(page);
+    await undoElsewhere(page);
+    await expect(points(page)).toHaveAttribute("aria-rowcount", "61");
+    await seen(page, "Series 1#59");
+  });
+
+  test(`f_295_the_neighbour_of_a_focused_point_that_goes_is_seen_mouse_${mouse}`, async ({
+    page,
+  }) => {
+    await start(page);
+    const form = page.getByRole("region", { name: "Add a point" });
+    await form.getByRole("textbox", { name: "x", exact: true }).fill("60");
+    await form.getByRole("textbox", { name: "Value" }).fill("5");
+    await press(page, "Add point");
+    await expect(points(page)).toHaveAttribute("aria-rowcount", "62");
+    await toLastRow(page, "+e1");
+    await moveNow(page);
+    await undoElsewhere(page);
+    await expect(points(page)).toHaveAttribute("aria-rowcount", "61");
+    await seen(page, "Series 1#59");
+  });
+
+  test(`f_295_the_row_after_a_delete_shows_its_focus_mouse_${mouse}`, async ({
+    page,
+  }) => {
+    await start(page);
+    await toLastRow(page, "Series 1#59");
+    await moveNow(page);
+    await press(page, "Delete point");
+    await seen(page, "Series 1#58");
   });
 }

@@ -124,9 +124,12 @@
   background: var(--surface-1);
 }
 
-/* Regions take focus when F6 lands on them with nothing to focus inside. */
+/* Regions take focus when F6 lands on them with nothing to focus inside. The part of a side
+   region that scrolls is a Tab stop of its own while it does: always in Firefox, and in
+   Chromium when nothing in it takes the focus. */
 .top:focus-visible,
 .side:focus-visible,
+.sideContent:focus-visible,
 .workspace:focus-visible,
 .status:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus);

@@ -133,6 +133,40 @@ for (const size of SIZES.slice(-2)) {
   });
 }
 
+test("a11y_05_a_side_region_that_scrolls_shows_the_focus_ring_of_the_app", async ({
+  page,
+}) => {
+  // Low enough for the open Inspector to scroll. Firefox makes its scrolling part a Tab stop;
+  // here it is made one in every browser.
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: 6 });
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILED__", true);
+  });
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.goto("/e2e.html");
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  const mapping = inspector.getByRole("button", { name: /^Mapping/ });
+  await mapping.focus();
+  await page.keyboard.press("Enter");
+  await expect(mapping).toHaveAttribute("aria-expanded", "true");
+  const scrolls = inspector
+    .getByRole("heading", { name: "Inspector" })
+    .locator("xpath=..");
+  await expect
+    .poll(() => scrolls.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(0);
+  await scrolls.evaluate((el) => {
+    el.tabIndex = 0;
+  });
+  await mapping.focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(scrolls).toBeFocused();
+  // Inside its edge, where the regions around it cannot cover it.
+  await expect(scrolls).toHaveCSS("outline-style", "solid");
+  await expect(scrolls).toHaveCSS("outline-width", "2px");
+  await expect(scrolls).toHaveCSS("outline-offset", "-2px");
+});
+
 test("narrow: F6 into a hidden region shows it", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 600 });
   await page.goto("/e2e.html");

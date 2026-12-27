@@ -17,6 +17,7 @@
 - `e2e/frame.spec.ts`: landmarks, F6, the Tab walk and axe at the two new sizes.
 - The points table (after the join with the table search): "Points", "Next point of lowest confidence" and a delete bring the row's place into view first, since the table renders only the rows inside the window (F-295).
 - React Aria 3.54.0: of the workarounds for F-295, the text row keys and the keyboard modality are still needed (six tests fail without either, Chromium). `preventDefault` and Cmd+Home/End now come from the library too; they stay until WebKit is tried without them.
+- The points table keeps the focused row in view, with its ring, when its rows change (F-295): an undo that puts a point back above it, or takes it away, and a delete.
 
 ## Decisions
 
@@ -31,6 +32,7 @@
 - React Aria scrolls to a focused menu item only in the menu itself. With the popover as the part that scrolls, fast keys now and then left the item out of view.
 - Firefox, in CI, left the region that F6 went to mostly out of view: it scrolls less for a focus than the other two. The frame now scrolls by itself, and a test takes the browser's scrolling away.
 - `points.spec.ts`, also Firefox in CI: a compile was held back after the correction it follows, but it starts by itself 600 ms after that, and a slow browser got there later. The test holds it first now. Play did wait, also for a compile that had started.
+- Firefox makes every part that scrolls a Tab stop. Imitated in Chromium, the Tab walks still pass; the only such stops are the scrolling parts of Project and Inspector, which had the browser's own thin ring and now have the app's. In dialogs React Aria handles Tab itself, so there are none.
 - Under a scrolling page, WebKit counts a mouse that lies still as used, and the focus rings go. The test uses the mouse last.
 
 ## Next steps
