@@ -12,6 +12,7 @@ The desktop app is released for the first time, as a preview. Its parts that are
 
 ### Added
 
+- Find in the table: Ctrl+F (Cmd+F) in the Table tab finds text, numbers, dates and missing values in the whole table, in one field or in all, and says which match it is and how many there are. F3 and Shift+F3 go to the next and the previous one.
 - Help on F1 in the whole window: it says what the place you are in is for and which keys it has, as they are bound now. In a dialog it explains dialogs in general; it does not open over a menu or a list. In the chart explorer, H does the same, and the help says what to switch in your screen reader when the arrow keys do not move through the chart.
 - The output level in the Status region: whether sound goes out, how loud it is, and whether it is being limited, in words, a number and a bar. "Say whether sound goes out, and its level" in the command palette says it, and gives a reason for silence when the app knows one, such as sonification that is off. It cannot see the system volume.
 - The playhead in the plot (B04-T04): a solid line that moves smoothly at the data that is heard, also when the values are unevenly spaced. It is not there when the sound is of other data or of a live stream.
@@ -95,7 +96,7 @@ The desktop app is released for the first time, as a preview. Its parts that are
 
 ### Fixed
 
-- Ctrl+F (Cmd+F) is no longer silent outside the chart explorer and the spec editor: it works everywhere in the Plot and Spec tabs. The table and the points cannot be searched yet, and it says so there. In the rest of the main window it says where Find works. "Find a value" says at once when there is nothing to find a value in, and names the data it searches when another file is shown.
+- Ctrl+F (Cmd+F) is no longer silent outside the chart explorer and the spec editor: it works everywhere in the Plot, Table and Spec tabs. The points cannot be searched yet, and it says so there. In the rest of the main window it says where Find works. "Find a value" says at once when there is nothing to find a value in, and names the data it searches when another file is shown.
 - "New function…" opens one function however often Enter is pressed, and none when the dialog is closed, or the text is changed, while the expression is still being checked.
 - Announcements made while a dialog, a menu or a list is open are now in the part of the page that screen readers can read: the number of results in the command palette, the start and the result of an export, the checks of a chart image, and errors. Until now that part was hidden from them. Not yet tried with a screen reader.
 - A change of speed while something is playing now reaches the sound that is already heard: a continuous sound, a held note and audified data go on at the new speed, in step with the playhead, and end where the data ends. Before, they kept their old speed, so a slowed sound ended too early and the end of a faster one was never heard.

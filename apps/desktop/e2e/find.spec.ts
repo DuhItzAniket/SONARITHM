@@ -157,7 +157,7 @@ test("edit_find_says_where_it_cannot_search_and_leaves_the_focus", async ({
 }) => {
   await start(page, { chart: true, rows: 6 });
   const nowhere =
-    "There is nothing to search here. Find works in the Plot and Spec tabs.";
+    "There is nothing to search here. Find works in the Plot, Table and Spec tabs.";
   await refused(
     page,
     page.getByRole("button", { name: "File", exact: true }),
@@ -169,12 +169,6 @@ test("edit_find_says_where_it_cannot_search_and_leaves_the_focus", async ({
     nowhere,
   );
   await refused(page, tab(page, "Announcements"), nowhere);
-  await tab(page, "Table").press("Enter");
-  await refused(
-    page,
-    page.getByRole("gridcell").first(),
-    /^Find does not work in the Table tab yet\. .*"Go to row…"/,
-  );
   await tab(page, "Points").press("Enter");
   await refused(
     page,

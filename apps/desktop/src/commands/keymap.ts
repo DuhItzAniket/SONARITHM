@@ -554,6 +554,29 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     scope: "table",
     keys: [],
   },
+  {
+    // Keyboard §5.18: Primary+F in the Table tab, before the global "Find in this region".
+    id: "table.find",
+    name: "command-table-find",
+    scope: "table",
+    keys: ["Ctrl+F"],
+    macKeys: ["Meta+F"],
+  },
+  {
+    // As the spec editor's search has it; Cmd+G is macOS's own key for it.
+    id: "table.findNext",
+    name: "command-table-find-next",
+    scope: "table",
+    keys: ["F3"],
+    macKeys: ["F3", "Meta+G"],
+  },
+  {
+    id: "table.findPrevious",
+    name: "command-table-find-previous",
+    scope: "table",
+    keys: ["Shift+F3"],
+    macKeys: ["Shift+F3", "Shift+Meta+G"],
+  },
   // The spec editor (B05-T03; keyboard-and-navigation §5.9). CodeMirror keeps its editing,
   // selection, search-panel and text-undo keys; these are the app's, so the palette lists
   // them and users can remap them. Completion is Primary+I, never Ctrl+Space (KB-04).

@@ -58,6 +58,9 @@ fn sample_args(style: UnitStyle) -> Args {
         .number("applies", 3.0)
         .number("rows", 12.0)
         .number("row", 3.0)
+        // Find in the table (keyboard §5.18).
+        .text("where", "field")
+        .text("wrapped", "forward")
         .number("speed", 1.5)
         .number("conflicts", 1.0)
         .number("duplicates", 0.0)
