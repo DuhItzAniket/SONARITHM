@@ -23,5 +23,5 @@
 ## Next steps
 
 - [x] Built and tested in the joined batch (857e53ae, Windows): 2,064 workspace tests passed, the new one with them.
-- [ ] Repeat the check in the real app on the next build.
+- [x] Repeated in the real app ([worklog](2026-12-27-real-app-batch-552.md)).
 - [x] An output that is gone when it is chosen: Preferences now says and shows the refusal ([worklog](2026-12-27-output-refused.md)).
