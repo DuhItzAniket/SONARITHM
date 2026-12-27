@@ -25,7 +25,7 @@
 
 ## Findings to log
 
-- To be assigned: the number fields of "New function…" rounded what was typed to three decimals without a word, because React Aria's number field does so unless it is told otherwise. From x = 0.0001 became 0, and 3.14159 became 3.142. Fixed in this dialog. By reading the code, four other places have the same: the value of an anchor when a chart image is calibrated, a corrected and an added point of a chart, and "Find a value". There it changes data. Not changed here. The lowest and highest value of "Listen live" keep 12 decimals already.
+- F-325: the number fields of "New function…" rounded what was typed to three decimals without a word. Fixed here. The app's other number fields, some of which change data, are F-351 (PLOTSONA).
 
 ## Next steps
 
