@@ -177,6 +177,49 @@ const whole = (shown: Locator) =>
     return true;
   });
 
+/** Where a control is, and every area around it with its place and how it is scrolled. */
+const picture = (shown: Locator) =>
+  shown.evaluate((el) => {
+    const place = (of: Element) => {
+      const { top, bottom, left, right } = of.getBoundingClientRect();
+      const [t, b, l, r] = [top, bottom, left, right].map((n) => n.toFixed(1));
+      return `top ${t ?? ""}, bottom ${b ?? ""}, left ${l ?? ""}, right ${r ?? ""}`;
+    };
+    const lines = [
+      `window: ${String(innerWidth)} by ${String(innerHeight)}, scrolled to ${String(scrollY)}, text ${getComputedStyle(document.documentElement).fontSize}`,
+      `control: ${place(el)}`,
+    ];
+    for (
+      let area = el.parentElement;
+      area !== null;
+      area = area.parentElement
+    ) {
+      const scrolls = area.scrollHeight > area.clientHeight;
+      if (!scrolls && getComputedStyle(area).overflowY === "visible") continue;
+      lines.push(
+        `${area.tagName.toLowerCase()} ${area.getAttribute("role") ?? ""}: ${place(area)}, scrolled to ${String(area.scrollTop)} of ${String(area.scrollHeight)}, ${String(area.clientHeight)} high`,
+      );
+    }
+    return lines.join("\n  ");
+  });
+
+/**
+ * Expects a control to be in view. If it is not, the failure says where everything is, and
+ * whether the control comes back later: too late is another fault than never (F-353).
+ */
+async function expectInView(shown: Locator, when: string): Promise<void> {
+  if (await whole(shown)) return;
+  const now = await picture(shown);
+  await shown.page().waitForTimeout(1500);
+  const back = await whole(shown);
+  expect
+    .soft(
+      false,
+      `${when}: out of view\n  ${now}\n1.5 s later: ${back ? "back in view" : "still out of view"}\n  ${await picture(shown)}`,
+    )
+    .toBe(true);
+}
+
 /** The change has been followed to its end, and a browser that scrolls slowly has too. */
 const settled = (page: Page) => page.waitForTimeout(600);
 
@@ -219,13 +262,13 @@ for (const { name, find } of CONTROLS) {
       await change.make(page);
       await settled(page);
       await expect(focused.control, change.name).toBeFocused();
-      expect.soft(await whole(shown), change.name).toBe(true);
+      await expectInView(shown, change.name);
       // And back again.
       await page.setViewportSize(change.from ?? START);
       await setText(page, 100);
       await settled(page);
       await expect(focused.control, `${change.name}, back`).toBeFocused();
-      expect.soft(await whole(shown), `${change.name}, back`).toBe(true);
+      await expectInView(shown, `${change.name}, back`);
     }
   });
 }
@@ -263,7 +306,7 @@ test("a11y_05_a_change_right_after_the_focus_keeps_it_in_view", async ({
     await change.make(page);
     await settled(page);
     await expect(button, change.name).toBeFocused();
-    expect.soft(await whole(button), change.name).toBe(true);
+    await expectInView(button, change.name);
   }
 });
 
@@ -324,7 +367,7 @@ test("a11y_05_a_change_of_size_keeps_the_caret_of_the_editor_in_view", async ({
     await settled(page);
     await expect(editor, change.name).toBeFocused();
     await expect(line, change.name).toHaveCount(1);
-    expect.soft(await whole(line), change.name).toBe(true);
+    await expectInView(line, change.name);
   }
 });
 
