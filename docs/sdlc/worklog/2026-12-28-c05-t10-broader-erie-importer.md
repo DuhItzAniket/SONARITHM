@@ -39,7 +39,8 @@ A06's importer took the subset of Erie that maps onto spec v0.1 line by line. Wh
 
 ## Next steps
 
-- [ ] Coordinator: join after v0.4.0. It changes generated files of the replication gallery (`frequency`, `interval`), in a commit of their own.
+- [ ] Coordinator: agree to the change of the replication gallery, then `cargo xtask replication --update`. Two of its eight Erie examples are imported better: `frequency` becomes three specs (`frequency-1.json` to `-3.json`; `frequency.json` goes, by hand), and `interval` gets its durations. With them change `manifests.json` and the gallery's README, which says nine specs and 19 constructs. No other render changed. Until then `cargo xtask replication` fails on this branch.
+- [ ] Join after v0.4.0.
 - [ ] With the join, a line for the changelog, whose open section is v0.4.0's until then: "Erie import takes over much more: repeats, intervals, bins and aggregates inside channels, scale types, standard deviations, times in beats and tick intervals. The report names what is still left out."
 - [ ] A fuzz target for the importer. The project asks for one per importer, and this one has had none since A06; the test with odd values covers part of it.
 - [ ] Somebody listens to the new fixtures.
