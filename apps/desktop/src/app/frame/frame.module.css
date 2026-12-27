@@ -23,6 +23,9 @@
 }
 
 .frame {
+  /* Whatever in it lies over something else does so within the frame: a dialog, a menu or a
+     list is beside it in the page, and so over all of it (design-language §4.1, F-305). */
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   block-size: 100vh;

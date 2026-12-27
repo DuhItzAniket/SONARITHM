@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 // Devices, sonification volume and stop all audio (B01-T08; A11Y-15, T-13, FR-118).
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
@@ -18,6 +18,11 @@ interface Mock {
     };
     gpu: string;
   };
+  unplug(id: string): void;
+  fail(command: string, times?: number, code?: string): void;
+  hold(command: string): void;
+  waiting(command: string): number;
+  release(command: string): void;
 }
 
 const host = (page: Page) =>
@@ -102,6 +107,143 @@ test("fr_118_preferences_choose_the_device_and_set_the_volume_by_keyboard", asyn
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect.poll(() => focused(page)).toBe(opener);
+});
+
+/** Opens Preferences and returns the dialog and its output select, ready to use. */
+async function outputSelect(page: Page) {
+  await page.keyboard.press(`${await primary(page)}+Comma`);
+  const dialog = page.getByRole("dialog", { name: "Preferences" });
+  const device = dialog.getByRole("button", { name: /Output device/ });
+  await expect(device).toBeEnabled();
+  return { dialog, device };
+}
+
+/** Chooses an output by keyboard, until the list is gone and the select has the focus. */
+async function choose(page: Page, device: Locator, name: string) {
+  await device.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("option", { name }).press("Enter");
+  await expect(page.getByRole("option")).toHaveCount(0);
+  await expect(device).toBeFocused();
+}
+
+const polite = (page: Page) =>
+  page.locator('[data-announcer] [aria-live="polite"]');
+
+const logged = (page: Page, text: string) =>
+  page
+    .getByRole("log", { name: "Announcements", includeHidden: true })
+    .getByRole("listitem", { includeHidden: true })
+    .filter({ hasText: text });
+
+test("f_304_an_output_unplugged_since_the_dialog_opened_is_refused_in_words", async ({
+  page,
+}) => {
+  const { dialog, device } = await outputSelect(page);
+  await (
+    await host(page)
+  ).evaluate((m) => {
+    m.unplug("headphones");
+  });
+  await choose(page, device, "Headphones");
+
+  // Said and shown, without the device's ID; the old choice stays and keeps the focus.
+  const gone =
+    "Headphones is no longer available. The output device is still System default.";
+  await expect(polite(page)).toHaveText(gone);
+  await expect(dialog.getByText(gone)).toBeVisible();
+  await expect(device).toHaveAccessibleName(/System default/);
+  await expect(device).toBeFocused();
+  expect((await audio(page)).device).toBeNull();
+  await expect(logged(page, gone)).toHaveCount(1);
+  // The announcer has said it, so it describes the select only when the focus comes back
+  // (F-294).
+  await expect(device).not.toHaveAccessibleDescription(gone);
+  await page.keyboard.press("Tab");
+  await expect(device).toHaveAccessibleDescription(gone);
+  expect(await seriousViolations(page)).toEqual([]);
+
+  // The output that is gone has left the list, and another choice takes the words away.
+  await choose(page, device, "Speakers");
+  await expect.poll(async () => (await audio(page)).device).toBe("speakers");
+  await expect(dialog.getByText(gone)).toHaveCount(0);
+  await device.press("Enter");
+  await expect(page.getByRole("option")).toHaveText([
+    "System default",
+    "Speakers",
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("option")).toHaveCount(0);
+  await expect(device).toHaveAccessibleName(/Speakers/);
+});
+
+test("f_304_an_output_refused_for_another_reason_is_said_and_can_be_tried_again", async ({
+  page,
+}) => {
+  const { dialog, device } = await outputSelect(page);
+  await (
+    await host(page)
+  ).evaluate((m) => {
+    m.fail("device_select", 1, "SNR-APP-007");
+  });
+  await choose(page, device, "Headphones");
+  const failed = "SONARITHM could not switch the output to Headphones.";
+  await expect(polite(page)).toHaveText(failed);
+  await expect(dialog.getByText(failed)).toBeVisible();
+  await expect(device).toHaveAccessibleName(/System default/);
+
+  // It is still in the list, and the next try works.
+  await choose(page, device, "Headphones");
+  await expect.poll(async () => (await audio(page)).device).toBe("headphones");
+  await expect(device).toHaveAccessibleName(/Headphones/);
+  await expect(dialog.getByText(failed)).toHaveCount(0);
+});
+
+test("f_304_a_refusal_after_the_dialog_closed_is_said_and_not_shown_later", async ({
+  page,
+}) => {
+  const { dialog, device } = await outputSelect(page);
+  const mock = await host(page);
+  await mock.evaluate((m) => {
+    m.unplug("headphones");
+    m.hold("device_select");
+  });
+  await choose(page, device, "Headphones");
+  await expect
+    .poll(() => mock.evaluate((m) => m.waiting("device_select")))
+    .toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await mock.evaluate((m) => {
+    m.release("device_select");
+  });
+  const gone = "Headphones is no longer available.";
+  await expect(polite(page)).toContainText(gone);
+  await outputSelect(page);
+  await expect(dialog.getByText(gone)).toHaveCount(0);
+});
+
+test("f_304_a_refusal_is_not_said_once_another_output_was_chosen", async ({
+  page,
+}) => {
+  const { dialog, device } = await outputSelect(page);
+  const mock = await host(page);
+  await mock.evaluate((m) => {
+    m.unplug("headphones");
+    m.hold("device_select");
+  });
+  await choose(page, device, "Headphones");
+  await expect
+    .poll(() => mock.evaluate((m) => m.waiting("device_select")))
+    .toBe(1);
+  await choose(page, device, "Speakers");
+  await mock.evaluate((m) => {
+    m.release("device_select");
+  });
+  await expect.poll(async () => (await audio(page)).device).toBe("speakers");
+  await expect(device).toHaveAccessibleName(/Speakers/);
+  await expect(dialog.getByText("no longer available")).toHaveCount(0);
+  await expect(logged(page, "no longer available")).toHaveCount(0);
 });
 
 test("f_044_the_gpu_switch_saves_the_setting_or_says_why_it_cannot", async ({

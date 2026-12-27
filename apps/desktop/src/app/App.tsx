@@ -1233,6 +1233,7 @@ export function App({
       />
       <Preferences
         client={client}
+        announcer={announcer}
         isOpen={preferencesOpen}
         onOpenChange={setPreferencesOpen}
         onKeysChange={reloadKeys}

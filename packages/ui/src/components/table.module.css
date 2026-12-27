@@ -1,7 +1,10 @@
 /* SPDX-FileCopyrightText: 2026 SONARITHM contributors */
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
 
+/* React Aria draws the header, which stays in view, over the rows with a z-index of its own.
+   That is a matter within the table: it is not over what lies over the table (F-305). */
 .scroller {
+  isolation: isolate;
   border: var(--border-width) solid var(--border);
 }
 

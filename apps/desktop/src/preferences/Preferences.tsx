@@ -19,6 +19,7 @@ import {
 } from "@sonarithm/ui";
 import { useEffect, useRef, useState } from "react";
 
+import type { Announcer } from "../announcer/announcer.ts";
 import { displayChord } from "../commands/chords.ts";
 import { useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
@@ -58,9 +59,13 @@ const GPU_CHOOSABLE = navigator.userAgent.includes("Windows");
  * sonification volume, which is SONARITHM's own level and never the system volume (A11Y-15).
  * Rust owns both values (09 §3): the dialog shows what the app core reports, and saves only
  * the setting the person changed ({@link changeSettings}).
+ *
+ * An output that cannot be used, such as one unplugged since the dialog opened, is refused
+ * in words beside the select and by the announcer, and the old choice stays (F-304).
  */
 export function Preferences({
   client,
+  announcer,
   isOpen,
   onOpenChange,
   onKeysChange,
@@ -70,6 +75,7 @@ export function Preferences({
   onEffective,
 }: {
   readonly client: Client | null;
+  readonly announcer: Announcer;
   readonly isOpen: boolean;
   readonly onOpenChange: (isOpen: boolean) => void;
   /** Called after the keyboard section saved, so the app applies the new keys. */
@@ -125,21 +131,71 @@ export function Preferences({
     }
   }, [ready]);
 
-  const selectDevice = (key: string) => {
-    if (client === null) {
-      return;
+  /** Why the output chosen last was refused, until another is chosen or the dialog closes. */
+  const [refusal, setRefusal] = useState<string | null>(null);
+  // The announcer says it, and some screen readers also read a focused control's description
+  // again when it changes, so it describes the select only once the focus has left it (08 §4,
+  // F-294).
+  const onDevice = useRef(false);
+  const [spoken, setSpoken] = useState(false);
+  /** The output choice whose answer the dialog waits for; none once it has closed. */
+  const choosing = useRef<symbol | null>(null);
+
+  /** The words for the refusal of `id`, from the outputs and the choice there are now. */
+  const refusalOf = (
+    id: string | null,
+    kept: string | null,
+    list: readonly DeviceSummary[] | null,
+  ): string => {
+    const nameOf = (wanted: string | null) =>
+      wanted === null
+        ? t.format("ui-system-default-device")
+        : [...(list ?? []), ...devices].find((d) => d.id === wanted)?.name;
+    const name = nameOf(id) ?? "";
+    // The app core's own message holds the device's ID, which means nothing to a person.
+    if (id === null || list === null || list.some((d) => d.id === id)) {
+      return t.format("ui-output-device-failed", { name });
     }
-    const id = key === SYSTEM_DEFAULT ? null : key;
-    inTurn(client, () =>
+    const current = nameOf(kept);
+    return current === undefined || kept === id
+      ? t.format("ui-output-device-gone", { name })
+      : t.format("ui-output-device-gone-kept", { name, device: current });
+  };
+
+  const chooseDevice = async (client: Client, id: string | null) => {
+    const mine = Symbol("output");
+    choosing.current = mine;
+    const latest = () => choosing.current;
+    setRefusal(null);
+    const worked = await inTurn(client, () =>
       client.call({ command: "device_select", args: { id } }),
-    )
-      .then(() => client.call({ command: "settings_get" }))
-      .then(
-        (current) => {
-          setSettings(settingsOf(current));
-        },
-        () => undefined,
-      );
+    ).then(
+      () => true,
+      () => false,
+    );
+    // What is true now, whatever the answer was: the choice, and after a refusal also the
+    // outputs, so one that is gone leaves the list.
+    const [current, list] = await Promise.all([
+      client.call({ command: "settings_get" }).then(settingsOf, () => null),
+      worked
+        ? null
+        : client.call({ command: "devices_list" }).then(
+            (reply) => reply.devices,
+            () => null,
+          ),
+    ]);
+    if (current !== null) setSettings(current);
+    if (list !== null) setDevices(list);
+    // Another output was chosen meanwhile: its answer is the one that counts.
+    const replaced = latest() !== null && latest() !== mine;
+    if (worked || replaced) return;
+    const kept = (current ?? settings)?.audio.device ?? null;
+    const text = refusalOf(id, kept, list);
+    if (latest() === mine) {
+      setSpoken(onDevice.current);
+      setRefusal(text);
+    }
+    announcer.announce({ text, assertive: false, error: true });
   };
 
   /** Saves one change over the current settings, then shows what was saved. */
@@ -230,7 +286,15 @@ export function Preferences({
     <ModalDialog
       title={t.format("ui-preferences")}
       isOpen={isOpen}
-      onOpenChange={onOpenChange}
+      onOpenChange={(open) => {
+        if (!open) {
+          choosing.current = null;
+          setRefusal(null);
+          // A control that goes away with the dialog is not told that it loses the focus.
+          onDevice.current = false;
+        }
+        onOpenChange(open);
+      }}
     >
       {(close) => (
         <>
@@ -246,9 +310,23 @@ export function Preferences({
               label={t.format("ui-output-device")}
               value={settings?.audio.device ?? SYSTEM_DEFAULT}
               onChange={(key) => {
-                if (key !== null) selectDevice(String(key));
+                if (key === null || client === null) return;
+                void chooseDevice(
+                  client,
+                  key === SYSTEM_DEFAULT ? null : String(key),
+                );
+              }}
+              onFocus={() => {
+                onDevice.current = true;
+              }}
+              onBlur={() => {
+                onDevice.current = false;
+                setSpoken(false);
               }}
               isDisabled={settings === null}
+              {...(refusal !== null && !spoken
+                ? { "aria-describedby": "preferences-output-refusal" }
+                : {})}
             >
               <Option id={SYSTEM_DEFAULT}>
                 {t.format("ui-system-default-device")}
@@ -259,6 +337,11 @@ export function Preferences({
                 </Option>
               ))}
             </Select>
+            {refusal !== null && (
+              <p id="preferences-output-refusal" className={styles.refusal}>
+                {refusal}
+              </p>
+            )}
             <Slider
               label={t.format("ui-sonification-volume")}
               minValue={VOLUME.min}

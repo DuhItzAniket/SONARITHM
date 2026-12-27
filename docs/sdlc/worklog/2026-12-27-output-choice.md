@@ -24,4 +24,4 @@
 
 - [x] Built and tested in the joined batch (857e53ae, Windows): 2,064 workspace tests passed, the new one with them.
 - [ ] Repeat the check in the real app on the next build.
-- [ ] An output that is gone when it is chosen: Preferences says nothing about the refusal (F-304, open part).
+- [x] An output that is gone when it is chosen: Preferences now says and shows the refusal ([worklog](2026-12-27-output-refused.md)).
