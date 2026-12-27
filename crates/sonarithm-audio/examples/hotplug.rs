@@ -22,7 +22,7 @@ use std::io::BufRead as _;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use sonarithm_audio::{CpalBackend, Player, PlayerEvent, StreamConfig};
+use sonarithm_audio::{Player, PlayerEvent, StreamConfig, SystemBackend, SystemMemory};
 use sonarithm_core::{
     Cents, Db, EngineId, InstrumentRef, Mode, Note, SampleRate, Score, ScoreEvent, ScoreHeader,
     ScoreTrack, Seconds, SpecVersion, TrackId, TrackRole,
@@ -55,9 +55,17 @@ fn score() -> Score {
     score
 }
 
+/// The device and how it is opened (ADR-0016), such as `Speakers (Raw)`.
+fn output(player: &Player<SystemBackend>) -> String {
+    player.stream().map_or_else(
+        || "nothing".to_owned(),
+        |stream| format!("{} ({:?})", stream.device(), stream.output()),
+    )
+}
+
 fn main() {
     let mut player = match Player::open(
-        CpalBackend::new(),
+        SystemBackend::new(SystemMemory::default()),
         score(),
         PlanConfig::new(SampleRate::HZ_48000),
         StreamConfig::default(),
@@ -69,12 +77,9 @@ fn main() {
             return;
         }
     };
-    let device = player
-        .stream()
-        .map(|s| s.device().to_owned())
-        .unwrap_or_default();
     println!(
-        "Playing on {device}. Unplug or switch the output device; press Enter to resume after a change."
+        "Playing on {}. Unplug or switch the output device; press Enter to resume after a change.",
+        output(&player)
     );
     let (enter_tx, enter) = mpsc::channel();
     std::thread::spawn(move || {
@@ -90,7 +95,10 @@ fn main() {
     while start.elapsed() < Duration::from_secs(u64::from(60 * MINUTES)) {
         match player.tick() {
             Ok(Some(PlayerEvent::DeviceChanged { device })) => {
-                println!("Audio device changed to {device}; paused. Press Enter to resume.");
+                println!(
+                    "Audio device changed to {device}; paused. Press Enter to resume. Playing on {}.",
+                    output(&player)
+                );
             }
             Ok(_) => {}
             Err(error) => println!("no device yet ({error}); retrying"),

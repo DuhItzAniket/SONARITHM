@@ -9,8 +9,9 @@
 //! cargo run -p sonarithm-audio --example soak --release [--features count-allocations] -- [options]
 //!   --backend wasapi-raw|wasapi-exclusive|cpal|null   (default: wasapi-raw on Windows, cpal elsewhere)
 //!   --seconds N        soak length (default 600)
-//!   --buffer N         buffer to request in frames (default 128; cpal and null. WASAPI uses the
-//!                      engine period in shared mode and the minimum period in exclusive mode)
+//!   --buffer N         buffer to request in frames (default 128). WASAPI takes at least the
+//!                      engine period in shared mode, and the driver may give another buffer
+//!                      (F-030); exclusive mode ignores it and uses the minimum period
 //!   --level DB         master level in dB (default -120: inaudible). Capped at -30.
 //!   --strict           exit with status 1 on any allocating callback or fault (CI). Xruns are
 //!                      reported, not gated: CI machines miss deadlines for reasons of their own

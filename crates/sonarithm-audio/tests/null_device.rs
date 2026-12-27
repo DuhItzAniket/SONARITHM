@@ -237,6 +237,53 @@ fn wasapi_opens_the_default_device_raw_and_silently() {
     wasapi_silent(sonarithm_audio::WasapiMode::SharedRaw);
 }
 
+/// ADR-0016: the same with the device's own processing, for devices without RAW.
+#[cfg(windows)]
+#[test]
+#[ignore = "needs an audio output device"]
+fn wasapi_opens_the_default_device_in_normal_mode_and_silently() {
+    wasapi_silent(sonarithm_audio::WasapiMode::Shared);
+}
+
+/// ADR-0016: the output that applications open works on this computer, and says which one it
+/// is. Silent.
+#[test]
+#[ignore = "needs an audio output device"]
+fn the_system_output_opens_the_default_device_silently() {
+    let backend = sonarithm_audio::SystemBackend::new(sonarithm_audio::SystemMemory::default());
+    let default = backend
+        .devices()
+        .unwrap()
+        .into_iter()
+        .find(|d| d.is_default);
+    let mut player = Player::open(
+        backend,
+        Score::new(ScoreHeader::new(SpecVersion::V0_1, Mode::Analysis, 0)),
+        PlanConfig::new(sonarithm_core::SampleRate::HZ_48000),
+        StreamConfig::default(),
+        256,
+    )
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(3_000));
+    assert_eq!(player.tick().unwrap(), None, "nothing was lost");
+    let state = player.state();
+    assert_eq!(player.device_id(), default.as_ref().map(|d| d.id.as_str()));
+    let stream = player.stream().unwrap();
+    println!(
+        "output {:?}, {} Hz, {} channels, buffer {:?}, reported latency {:?}, callbacks {}, late {}, xruns {}",
+        stream.output(),
+        stream.sample_rate(),
+        stream.channels(),
+        stream.latency().buffer_frames,
+        stream.latency().reported,
+        stream.status().callbacks(),
+        stream.status().late_callbacks(),
+        stream.status().xruns()
+    );
+    assert!(state.blocks > 0, "the callback ran");
+    assert!(state.graph.peak.iter().all(|p| *p == 0.0), "silence");
+}
+
 /// Set to `yes` to let a test take the audio device exclusively. Only the owner of the
 /// computer sets it, and only while nobody there depends on a screen reader.
 #[cfg(windows)]
@@ -261,7 +308,7 @@ fn wasapi_opens_the_default_device_exclusively_and_silently() {
 
 #[cfg(windows)]
 fn wasapi_silent(mode: sonarithm_audio::WasapiMode) {
-    use sonarithm_audio::WasapiBackend;
+    use sonarithm_audio::{OutputPath, WasapiBackend, WasapiMode};
     let mut header = ScoreHeader::new(SpecVersion::V0_1, Mode::Analysis, 0);
     header.duration = Seconds(1.0);
     let backend = WasapiBackend::new(mode);
@@ -290,6 +337,12 @@ fn wasapi_silent(mode: sonarithm_audio::WasapiMode) {
         stream.status().late_callbacks(),
         stream.status().xruns()
     );
+    let expected = match mode {
+        WasapiMode::SharedRaw => OutputPath::Raw,
+        WasapiMode::Shared => OutputPath::Normal,
+        _ => OutputPath::Exclusive,
+    };
+    assert_eq!(stream.output(), expected, "a device without RAW falls back");
     assert!(state.blocks > 0, "the callback ran");
     assert!(state.graph.peak.iter().all(|p| *p == 0.0), "silence");
 }

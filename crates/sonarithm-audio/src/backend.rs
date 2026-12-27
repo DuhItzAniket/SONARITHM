@@ -4,9 +4,9 @@
 //! The `AudioBackend` contract (06 §6, ADR-0004): every device API sits behind it, so cpal,
 //! WASAPI and the test null device are interchangeable.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use sonarithm_core::SampleRate;
 use sonarithm_render::Processor;
@@ -95,14 +95,56 @@ pub enum AudioError {
     Backend(String),
 }
 
+/// Which output a stream plays through (ADR-0016). It says what can still change the sound
+/// after SONARITHM's limiter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OutputPath {
+    /// WASAPI, shared, RAW: the sound reaches the device as it was sent (F-032).
+    Raw,
+    /// WASAPI, shared, with the device's own processing, which can add gain (F-032).
+    Normal,
+    /// WASAPI, exclusive. Only the measuring tools open it: it silences screen readers.
+    Exclusive,
+    /// cpal: the system's normal output. On Windows the same processing as
+    /// [`OutputPath::Normal`].
+    Cpal,
+    /// A device without sound, for tests.
+    Silent,
+}
+
+/// An output that did not open.
+pub(crate) struct Refused {
+    pub(crate) error: AudioError,
+    /// What was to be played, as it was given, so that another output can play it. `None`
+    /// when the device API kept it.
+    pub(crate) processor: Option<Box<Processor>>,
+}
+
+#[cfg(any(windows, test))]
+impl Refused {
+    /// Refused before anything was played.
+    pub(crate) fn unplayed(error: AudioError, processor: Processor) -> Self {
+        Self {
+            error,
+            processor: Some(Box::new(processor)),
+        }
+    }
+}
+
 /// Counters and flags an open stream shares with the control thread. The audio callback
-/// and the device's error callback write them with relaxed atomics: RT-safe.
+/// and the device's error callback write them with relaxed atomics: RT-safe. Only a loss, which
+/// is the end of the stream, also stores its time.
 #[derive(Debug, Default)]
 pub struct StreamStatus {
     callbacks: AtomicU64,
     late: AtomicU64,
     xruns: AtomicU64,
     device_lost: AtomicBool,
+    /// When the device was lost.
+    lost_at: OnceLock<Instant>,
+    /// Whether it counts as lost only because another device became the default.
+    replaced: AtomicBool,
     device_changed: AtomicBool,
     fault: AtomicBool,
     /// The backend's latest `playback − callback` estimate, in nanoseconds.
@@ -124,7 +166,30 @@ impl StreamStatus {
     }
 
     pub(crate) fn lose_device(&self) {
+        self.lose_device_after(Duration::ZERO);
+    }
+
+    /// The device is lost, and has said nothing for `quiet`.
+    pub(crate) fn lose_device_after(&self, quiet: Duration) {
+        let now = Instant::now();
+        let _ = self.lost_at.set(now.checked_sub(quiet).unwrap_or(now));
         self.device_lost.store(true, Ordering::Release);
+    }
+
+    /// Another device became the default, so the stream has to move there. One flag for the
+    /// player to see, so that it cannot see half of it.
+    #[cfg(any(windows, test))]
+    pub(crate) fn lose_to_another_default(&self) {
+        self.replaced.store(true, Ordering::Release);
+        self.lose_device();
+    }
+
+    pub(crate) fn lost_at(&self) -> Option<Instant> {
+        self.lost_at.get().copied()
+    }
+
+    pub(crate) fn replaced(&self) -> bool {
+        self.replaced.load(Ordering::Acquire)
     }
 
     pub(crate) fn change_device(&self) {
@@ -200,6 +265,8 @@ pub struct Stream {
     pub(crate) device: String,
     pub(crate) sample_rate: u32,
     pub(crate) channels: u16,
+    pub(crate) device_id: Option<String>,
+    pub(crate) output: OutputPath,
     /// Keeps the device stream alive (not `Send`: cpal streams are not on every OS).
     pub(crate) _keep: Box<dyn std::any::Any>,
 }
@@ -225,6 +292,18 @@ impl Stream {
     #[must_use]
     pub fn device(&self) -> &str {
         &self.device
+    }
+
+    /// The identifier of the device it was opened on, as in [`DeviceInfo::id`], if known.
+    #[must_use]
+    pub fn device_id(&self) -> Option<&str> {
+        self.device_id.as_deref()
+    }
+
+    /// Which output it plays through.
+    #[must_use]
+    pub fn output(&self) -> OutputPath {
+        self.output
     }
 
     /// The stream's sample rate.
