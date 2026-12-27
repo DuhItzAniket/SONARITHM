@@ -444,6 +444,10 @@ export function App({
     setQuickOpen(true);
   });
   const playButton = useRef<HTMLButtonElement>(null);
+  /** The button that made a sound goes away with "No spec yet": Play is the next step. */
+  const playNext = () => {
+    keepFocusOn(playButton);
+  };
   const showSpec = () => {
     flushSync(() => {
       setWorkspaceTab("spec");
@@ -1012,6 +1016,8 @@ export function App({
                   dataset={dataset}
                   cursor={cursor}
                   announcer={announcer}
+                  listening={monitoring}
+                  onMade={playNext}
                 />
               )}
             </>
@@ -1135,10 +1141,7 @@ export function App({
         onClose={() => {
           setQuickOpen(false);
         }}
-        onMade={() => {
-          // The button that asked goes away with "No spec yet": Play is the next step.
-          keepFocusOn(playButton);
-        }}
+        onMade={playNext}
       />
       <ExportDialog
         client={client}

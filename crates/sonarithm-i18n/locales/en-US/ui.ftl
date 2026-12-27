@@ -499,8 +499,26 @@ ui-audify-apply-to = Apply k to track { $track }
 ui-audify-apply-track = Track
 ui-audify-apply-edit = Set the speed-up of { $track }
 ui-audify-applied = Track { $track } now plays at speed-up k { $k }.
+# The same while a live stream is heard, which a compile would end; and when the spec, which has
+# the speed-up now, does not compile: $cause is the app core's message.
+ui-audify-set = The speed-up of track { $track } is set to k { $k }.
+ui-audify-set-not-compiled = { ui-audify-set } No sound could be made with it. { $cause }
 ui-audify-apply-refused = The speed-up was not applied. { $detail }
-ui-audify-apply-no-track = To apply k, the spec needs an audification track that reads this dataset.
+# The button when the spec has no audification of the shown data (F-324), and what it will do,
+# read with it. $field is the series, $k the speed-up and $replaces whether the project has a
+# spec already.
+ui-audify-make = Make an audification
+ui-audify-make-summary =
+    { $replaces ->
+        [yes] Plays { $field } as one sound at speed-up k { $k }. This replaces the project's spec; Undo brings the old spec back.
+       *[no] Plays { $field } as one sound at speed-up k { $k }.
+    }
+# What is said once it is made; $duration is its length.
+ui-audify-made =
+    { $replaces ->
+        [yes] Ready to play: { $field } as an audification, { $duration }. The old spec was replaced; Undo brings it back.
+       *[no] Ready to play: { $field } as an audification, { $duration }.
+    }
 ui-audify-apply-blocked = This speed-up will not compile, so it cannot be applied.
 
 ## Commands (B02-T07; keyboard-and-navigation §5). Names say what the command does.
@@ -807,6 +825,8 @@ ui-spec-applied-stream =
         [yes] Spec applied. You will hear the change when you stop listening and start again.
        *[no] Spec applied. "Listen live" in the Streams tab plays it.
     }
+# After the app core's message that the sound of an applied spec would last too long.
+ui-spec-too-long = Use less data or a faster pace.
 ui-spec-not-applied = Spec not applied: { $cause }
 # Apply set the spec (Undo steps it back), but the compile could not run at all.
 ui-spec-applied-compile-failed = Spec applied, but it could not be compiled: { $cause }
@@ -880,6 +900,10 @@ ui-inspector-no-spec = No spec yet. Choose what to hear to make one.
 ui-inspector-migrated = This spec is from an older version, so it is shown here without editing. Update it with `sonarithm spec migrate` to edit it here.
 ui-inspector-track = Track
 ui-inspector-mark = Mark
+# Said when another mark was chosen and settings that it cannot take were removed with the same
+# edit (F-324); $names lists them, such as Pitch, Pan.
+ui-inspector-mark-removed = Removed, because the new mark does not take it: { $names }.
+ui-inspector-audify-settings = Speed-up
 ui-mark-tone = Tone
 ui-mark-glide = Glide
 ui-mark-grain = Grain
@@ -1362,6 +1386,13 @@ ui-quick-failed-ended =
     { $restored ->
         [yes] The sound could not be made, and you no longer hear the live stream. The spec was not changed. { $cause }
        *[no] The sound could not be made, and you no longer hear the live stream. { $cause }
+    }
+# After $cause, when the sound would last too long: what can be done from here. $audify is
+# whether the data can be audified, and $duration how long $field then lasts.
+ui-quick-too-long =
+    { $audify ->
+        [yes] Open a file with fewer rows, or hear { $field } as an audification of { $duration }: the audification calculator in the Inspector makes one.
+       *[no] Open a file with fewer rows.
     }
 ui-quick-no-data = No data is open yet. Open a data file or make a new function first.
 ui-quick-no-numbers = Nothing in { $name } can be heard: it has no field with numbers.

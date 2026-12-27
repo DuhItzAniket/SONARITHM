@@ -2235,7 +2235,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Statement:** The app core makes a first spec with `spec_quick`, but no UI code ever sent it. After opening a CSV or a function, a person could not play or explore it unless they wrote a JSON spec by hand. Play was disabled with no reason that a screen reader could reach, the explorer's keys did nothing silently, and three texts named a "Quick spec" command that did not exist. Chart files were not affected: they bring their own spec.
 - **Why the tests passed:** the mock host was more generous than the app core. It played and explored any dataset, and reached a function's critical points, without a compiled spec. T-18's test passed in this way, and F-290's "resolved" and its changelog entry relied on it. The author of that entry (this lane) made the mistake.
 - **The fix:** "Choose what to hear" (keyboard §5.15). The mock host now refuses what the app core refuses, with its codes: play, seek and loop (`SNR-APP-004`), explore (`SNR-APP-090`), export and compile without a spec. 20 of the 248 Chromium tests that were run then failed: T-18 now goes through the dialog, and the others (braille, explorer, export, cursor, points) declare a session that starts with a chosen sound.
-- **Found on the way, open:** (1) `spec_quick` needs two number or date fields, so a table of text months and one number column has no first sound. (2) Undo, Redo, the Inspector's edits and the calculator's Apply do not compile, so Play keeps the old sound; nothing says so. The audification calculator even says "Track a now plays at speed-up k …" after such an edit.
+- **Found on the way, open:** (1) `spec_quick` needs two number or date fields, so a table of text months and one number column has no first sound. (2) Undo, Redo, the Inspector's edits and the calculator's Apply do not compile, so Play keeps the old sound; nothing says so. The audification calculator even says "Track a now plays at speed-up k …" after such an edit. (Since F-324 the calculator's Apply compiles, so this is true; the rest is open.)
 - **Lesson:** a mock that succeeds where the real host refuses hides exactly the missing step. A mock host needs the refusals before the successes.
 - **Checked in the built app (2026-12-26, a Windows debug build of 18d88003):** by keyboard, over WebView2's debugging port. A CSV with dates, one with text and gaps, one without numbers, a function, replace and Undo, save, close, reopen and play all work: the app core's playhead moves on a real device, and the explorer's values are the file's. The mock host had hidden three more faults: (3) a column name that is no valid track ID, such as "Temp (°C)", made no sound (`SNR-SPEC-012`), and the dialog closed on it with an error code; it now stays open, undoes the edit and says why, and the mock has such names; (4) a function's sound is 335 seconds long, its 1,000 samples at 3 a second; (5) the explorer says "-0" at a zero. (3)'s cause, (4) and (5) are the app core's.
 - **Evidence:** `apps/desktop/e2e/quick.spec.ts`; `apps/desktop/test/quick.test.ts`; the refusals in `crates/sonarithm-app/src/transport.rs::require_score` and `src/app/nav.rs`
@@ -2564,4 +2564,26 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** a throwaway test through the facade at abc28545 (four functions, 10 to 1,000 samples), not kept; `row_from` in `sonarithm-curvasona/src/lib.rs` and `cues` in `cues.rs`. The golden case `function-cues` has its window edges just before a row for this reason. Not tried in the real app
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** A11Y-28, RFC-0007 §2, ADR-0029, C03-T04
+- **Papers:** none
+
+### F-324 · Nobody could reach an audification of hourly data in the app without writing the spec by hand
+
+- **Date:** 2026-12-27 · **Phase:** C03, B05 (affects C03-T08c) · **Type:** engineering (integration gap, usability, accessibility) · **Status:** fixed in the UI, the compiler and AUDAXIS; not yet tried in the real app
+- **Statement:** F-258 made the audification of hourly data work and called it fixed. In the app nobody could get to it:
+  - **"Make the sound"** plays one note for each row, 3 a second. Ten years of hours (87,672 rows) would last 8.1 hours, over the compiler's 6, so it was refused; 64,800 rows are the most that work. The reason read "Compilation stopped: the Score would last longer than 21600 s. Shorten the data or the pace, or raise the budget." The dialog has no pace, and nobody can raise a budget in the app.
+  - **The audification calculator** gave the right k and length, but its one button, Apply, was disabled: the spec had to have an audification track, and nothing in the app made one.
+  - **The Inspector** offered "Audification" as a mark. After "Make the sound" of a smaller file it always failed, because the track kept its pitch channel (`SNR-SPEC-022`).
+  - **What was left** was a spec typed by hand with the dataset's internal ID, which only an error message shows.
+- **False words besides:** every audification had the warning that the reference tone was left out because the track "has fewer than two different values" (`SNR-ENG-105`), and one about ticks (`SNR-ENG-106`).
+- **How it was found:** B05's run in the real app (1a1e681a) stopped at "Make the sound" with this file, twice. The app core was then asked with the page's own requests.
+- **Why no test saw it:** the tests of F-258 began at a spec with an audification track, in Rust and in the browser. The mock host took a pitch channel on such a track, which the app core refuses. This is F-291 again: each part was tested, the way to it was not.
+- **The fix:**
+  - **"Make an audification"** in the calculator, while the spec has none of the shown data: one undoable edit, compiled, with the k that is shown. Before it is pressed it says that it replaces a spec, changes the mode or ends the listening.
+  - **The message** says how long the sound would be. The dialog adds what can be done from there, with the length of the audification; the spec editor adds "Use less data or a faster pace."
+  - **Another mark** removes what it cannot take in the same edit, and says so.
+  - **Apply** compiles, so that "now plays at speed-up k …" is true (F-291, point 2).
+  - **The two warnings** are not given for an audification with the default context. A spec that asks for ticks or a reference tone gets the true reason.
+- **Evidence:** `crates/sonarithm-app/tests/audify_reach.rs`; `apps/desktop/e2e/audify.spec.ts`, by keyboard alone from the opened file to Play, in Chromium and WebKit, and `inspector.spec.ts`; each new test fails without its repair. The browser tests run on the mock host, which reads no file and now refuses what the app core refuses here
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** C03-T08c, SDR-31, FR-061, F-258, F-291, NFR-12
 - **Papers:** none

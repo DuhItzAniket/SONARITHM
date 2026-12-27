@@ -39,6 +39,27 @@ export function audifyTracks(session: Json, dataset: string): AudifyTrack[] {
 }
 
 /**
+ * The spec of an audification of the open `dataset` at speed-up `k` (F-324). It names no
+ * series and no time field: the app core then takes the ones that its calculator took, so the
+ * sound is the one the readout is about. The rest is the app core's defaults.
+ */
+export function audifySpec(
+  dataset: { readonly id: string; readonly name: string },
+  k: number,
+): string {
+  return JSON.stringify(
+    {
+      specVersion: "0.4",
+      name: dataset.name,
+      data: { source: { kind: "dataset", id: dataset.id } },
+      tracks: [{ id: "audification", mark: "audify", audify: { k } }],
+    },
+    null,
+    2,
+  );
+}
+
+/**
  * The patch that sets track `index`'s speed-up to `k` (`/tracks/<i>/audify/k`), building
  * `audify` if the track has none: one undoable `spec_apply` edit.
  */

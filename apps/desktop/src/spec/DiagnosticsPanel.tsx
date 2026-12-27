@@ -13,6 +13,7 @@ import {
   place,
   severityLabel,
 } from "./place.ts";
+import { messageOf } from "./speech.ts";
 
 const noop = () => () => undefined;
 const none = () => null;
@@ -50,7 +51,7 @@ export default function DiagnosticsPanel({
     severity: d.severity,
     severityLabel: severityLabel(t, d.severity),
     code: d.info.code,
-    message: d.info.message,
+    message: messageOf(t, d.info),
     location: locationText(t, d.at),
   }));
   return (

@@ -17,6 +17,7 @@ import {
   applyPatch,
   at,
   inspectorModel,
+  markPatch,
   rangeJson,
   resetPatch,
   setPatch,
@@ -219,4 +220,43 @@ test("the inspector's choices are the spec schema's", () => {
   assert.deepEqual([...SCALE_TYPES], choices("ScaleType"));
   assert.deepEqual([...PITCH_SPACES], choices("PitchSpace"));
   assert.deepEqual([...REFERENCE_KINDS], choices("ReferenceKind"));
+});
+
+test("f_324_a_new_mark_removes_what_it_does_not_take_in_one_patch", () => {
+  const session: Json = {
+    tracks: [
+      { id: "a", mark: "tone", channels: { pitch: { field: "y" }, pan: {} } },
+      {
+        id: "b",
+        mark: "glide",
+        channels: { pitch: { field: "y" }, loudness: { value: { db: -20 } } },
+      },
+      { id: "c", mark: "audify", audify: { k: 400 } },
+    ],
+  };
+  const all = markPatch(session, 0, "audify");
+  assert.deepEqual(all.removed, { channels: ["pitch", "pan"], audify: false });
+  assert.deepEqual(at(applyPatch(session, all.patch), "/tracks/0"), {
+    id: "a",
+    mark: "audify",
+  });
+  // An audification takes a loudness, so that stays.
+  const some = markPatch(session, 1, "audify");
+  assert.deepEqual(some.removed.channels, ["pitch"]);
+  assert.deepEqual(at(applyPatch(session, some.patch), "/tracks/1"), {
+    id: "b",
+    mark: "audify",
+    channels: { loudness: { value: { db: -20 } } },
+  });
+  // The way back: no other mark takes a speed-up.
+  const back = markPatch(session, 2, "tone");
+  assert.deepEqual(back.removed, { channels: [], audify: true });
+  assert.deepEqual(at(applyPatch(session, back.patch), "/tracks/2"), {
+    id: "c",
+    mark: "tone",
+  });
+  // Between two marks of notes nothing goes.
+  assert.deepEqual(markPatch(session, 0, "glide").patch, [
+    { op: "add", path: "/tracks/0/mark", value: "glide" },
+  ]);
 });

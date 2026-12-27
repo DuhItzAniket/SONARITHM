@@ -91,6 +91,20 @@ export function detailOf(info: DiagnosticInfo): string {
   return `${info.code}: ${info.message}`;
 }
 
+/** The app core's code for a compile that takes more than it may. */
+export const OVER_BUDGET = "SNR-COMP-021";
+
+/**
+ * The app core's message, and for a sound that would last too long what to do about it in the
+ * spec, where the pace is. The message itself does not say it, because "Choose what to hear"
+ * has no pace to change (F-324). Too many events have the same code, but no place.
+ */
+export function messageOf(t: Localizer, info: DiagnosticInfo): string {
+  return info.code === OVER_BUDGET && info.pointer !== null
+    ? `${info.message} ${t.format("ui-spec-too-long")}`
+    : info.message;
+}
+
 /** What F8 and Enter on a diagnostic say (keyboard §5.9, §5.10). */
 export function diagnosticSpeech(
   t: Localizer,
@@ -101,7 +115,7 @@ export function diagnosticSpeech(
     severity: severityLabel(t, placed.severity),
     line: { number: at.line },
     column: { number: at.column },
-    detail: detailOf(placed.info),
+    detail: `${placed.info.code}: ${messageOf(t, placed.info)}`,
   });
 }
 
@@ -129,7 +143,7 @@ export function applySpeech(t: Localizer, outcome: ApplyOutcome): string {
   const first = report.diagnostics.find((d) => d.severity === "error");
   return t.format("ui-spec-applied-not-compiled", {
     errors: { number: report.counts.errors },
-    detail: first === undefined ? "" : `${first.code}: ${first.message}`,
+    detail: first === undefined ? "" : `${first.code}: ${messageOf(t, first)}`,
   });
 }
 

@@ -46,6 +46,7 @@ import {
   SCALE_TYPES,
   TOGGLES,
   inspectorModel,
+  markPatch,
   rangeJson,
   resetPatch,
   setPatch,
@@ -219,6 +220,38 @@ export function Inspector({
         );
       });
   };
+  /** Sets a track's mark, and says which settings went because the mark cannot take them. */
+  const writeMark = (index: number, mark: string) => {
+    const store = context?.store;
+    if (store === undefined || session === null) return;
+    const { patch, removed } = markPatch(session, index, mark);
+    const names = [
+      ...removed.channels.map((channel) => t.format(`ui-channel-${channel}`)),
+      ...(removed.audify ? [t.format("ui-inspector-audify-settings")] : []),
+    ];
+    store
+      .patch(
+        ipcPatch(patch),
+        t.format("ui-edit-set", { name: t.format("ui-inspector-mark") }),
+      )
+      .then(
+        () => {
+          if (names.length === 0) return;
+          say(
+            t.format("ui-inspector-mark-removed", { names: names.join(", ") }),
+          );
+        },
+        (error: unknown) => {
+          say(
+            t.format("ui-inspector-refused", {
+              cause:
+                error instanceof IpcFailure ? error.message : String(error),
+            }),
+            true,
+          );
+        },
+      );
+  };
   const reset = (setting: Setting<unknown>, name: string) => {
     const store = context?.store;
     if (store === undefined || session === null) return;
@@ -289,11 +322,7 @@ export function Inspector({
                 {...optional("description", defaultNote(t, track.mark))}
                 onChange={(key: Key | null) => {
                   if (key !== null && key !== track.mark.value) {
-                    write(
-                      track.mark,
-                      t.format("ui-inspector-mark"),
-                      String(key),
-                    );
+                    writeMark(track.index, String(key));
                   }
                 }}
               >
