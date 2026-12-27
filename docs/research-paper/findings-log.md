@@ -2014,9 +2014,10 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Fix:** `apps/desktop/src/app/frame/focus-in-view.ts` knows whether the focused control was in view before a change and, if it was, scrolls to it afterwards, by as little as shows it. It follows the change for 20 frames, since the tables measure their rows after the frame has chosen its layout.
 - **What it leaves alone:** a control that is still in view, one that the person had scrolled away from, and everything once the person scrolls, presses or types while the change is followed. A scroll by a tool, such as voice control, sends no wheel and no key; it is known by a scroll position that changes while no size does. `focusInView` of F-295 did not fit: it takes the focus again and switches the focus ring on, also for a person with a mouse.
 - **The spec editor, looked at after B05 saw only part of it in the real app at 1280 × 800 px and 200 % text:** the caret and its line are in view there, for every way in (Chromium). The editor is 315 px high and its region has 256, so a part is always out of view. In WebKit there was a fault of its own, at every text size: when a long spec got the focus back, by Tab or F6, WebKit scrolled the text to its start, and the caret was out of view until a key was typed. The editor (`CodeEditor.tsx`) now shows its caret when it gets the focus other than by a press.
+- **In the real app (B05, 2026-12-28, Windows debug build of 6435a720, nobody at the laptop):** the six checks that had failed on 1a1e681a pass: the focus stays in view in Project and in the Inspector as the text grows to 150 and 200 %, and the line of the caret in the spec editor at 1280 × 800 px and 200 % text ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)). The text was enlarged in the page.
 - **Evidence:** `apps/desktop/e2e/focus-in-view.spec.ts`. Without the repair of the sizes, eight of its tests fail in both browsers; without that of the editor, two fail in WebKit. The guards against moving too much fail when their rule is taken out
 - **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit
-- **Not checked:** the real app, the text size of Windows, a screen magnifier, which follows the focus itself, and Firefox
+- **Not checked:** the text size of Windows, a screen magnifier, which follows the focus itself, and Firefox
 - **Affects:** A11Y-05; WCAG 1.4.4, 1.4.10, 2.4.7, 2.4.11; design-language §4.3
 - **Papers:** none
 
@@ -2458,12 +2459,13 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-307 · A submenu opened by itself over a resting mouse and took the focus from the keyboard
 
-- **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** repaired in the next batch (2026-12-27), in the UI; not tried in the real app, with a real mouse or with a screen reader
+- **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** repaired in the next batch (2026-12-27), in the UI; seen in the real app (2026-12-28); not tried with a real mouse or with a screen reader
 - **Statement:** With the File menu opened by a key, and the mouse at rest where "Open recent" appears, the submenu opened within a second and took the focus (found by B05 on the mock page, then reproduced in Chromium and WebKit). The browser says that the mouse enters an item also when the menu opens, or scrolls, under a mouse that rests. For an ordinary menu item and an option of a list, React Aria 3.54.0 moves the focus on such an "enter" only if the mouse is in use. For an item with a submenu it starts a timer of 200 ms without that check.
 - **How long it took:** the submenu had the focus about 220 ms after the browser's "enter" in Chromium and about 260 ms in WebKit, where the "enter" itself comes about 200 ms after the menu opens (one trace each).
 - **Also:** the same when a key scrolls the menu in a small window (320 × 256 px) and brings "Open recent" under the mouse. It is the only submenu in the app.
 - **Not affected:** ordinary items of the File, Speed and query menus, and the options of a select (Theme in Preferences), in both browsers.
 - **The fix:** the submenu's item hears of the mouse only once that has moved since the last key (`RealHoverItem`, through React Aria's own `render` option). A move opens the submenu as before, also within the item, and so does a click without a move. A click made by a screen reader counts as a key; that follows how React Aria recognizes such clicks and was not tried with one.
+- **In the real app (B05, 2026-12-28, Windows debug build of 6435a720, nobody at the laptop):** the submenu stayed shut six of six times, at 1280 × 800 px and at 640 × 480 px with 200 % text, and the keys went on in the menu; a move opened it. Before the fix, on 1a1e681a, it had opened by itself three of three times at 1280 × 800 px. The mouse moves were sent to the page ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)).
 - **Evidence:** `a11y_05_a_submenu_stays_shut_*` in `apps/desktop/e2e/menu-mouse.spec.ts`, which fail in both browsers without the fix; react-aria 3.54.0, `menu/useSubmenuTrigger` (`onHoverChange`), `menu/useMenuItem`, `listbox/useOption`. Numbers of the runs: [worklog](../sdlc/worklog/2026-12-27-resting-mouse.md)
 - **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
 - **Affects:** A11Y-05; every item with a submenu
@@ -2568,7 +2570,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-324 · Nobody could reach an audification of hourly data in the app without writing the spec by hand
 
-- **Date:** 2026-12-27 · **Phase:** C03, B05 (affects C03-T08c) · **Type:** engineering (integration gap, usability, accessibility) · **Status:** fixed in the UI, the compiler and AUDAXIS; not yet tried in the real app
+- **Date:** 2026-12-27 · **Phase:** C03, B05 (affects C03-T08c) · **Type:** engineering (integration gap, usability, accessibility) · **Status:** fixed in the UI, the compiler and AUDAXIS; seen in the real app (2026-12-28)
 - **Statement:** F-258 made the audification of hourly data work and called it fixed. In the app nobody could get to it:
   - **"Make the sound"** plays one note for each row, 3 a second. Ten years of hours (87,672 rows) would last 8.1 hours, over the compiler's 6, so it was refused; 64,800 rows are the most that work. The reason read "Compilation stopped: the Score would last longer than 21600 s. Shorten the data or the pace, or raise the budget." The dialog has no pace, and nobody can raise a budget in the app.
   - **The audification calculator** gave the right k and length, but its one button, Apply, was disabled: the spec had to have an audification track, and nothing in the app made one.
@@ -2583,6 +2585,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
   - **Another mark** removes what it cannot take in the same edit, and says so.
   - **Apply** compiles, so that "now plays at speed-up k …" is true (F-291, point 2).
   - **The two warnings** are not given for an audification with the default context. A spec that asks for ticks or a reference tone gets the true reason.
+- **In the real app (B05, 2026-12-28, Windows debug build of 6435a720, nobody at the laptop):** ten years of hours by keyboard alone, from the refused "Make the sound" to Play. The 10.959 s played to the end, and Undo took the spec back. A spec that is replaced, another k and the mark work too ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)).
 - **Evidence:** `crates/sonarithm-app/tests/audify_reach.rs`; `apps/desktop/e2e/audify.spec.ts`, by keyboard alone from the opened file to Play, in Chromium and WebKit, and `inspector.spec.ts`; each new test fails without its repair. The browser tests run on the mock host, which reads no file and now refuses what the app core refuses here
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C03-T08c, SDR-31, FR-061, F-258, F-291, NFR-12
@@ -2595,13 +2598,14 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Cause:** React Aria's number field formats what was typed, reads that text back and keeps the result. Its format has at most three decimals unless it is told otherwise.
 - **How it was found:** by reading React Aria's code before a field for the step was added, where 0.0005 would have become 0.001.
 - **The fix:** every field for a real number in the dialog (the range, the step and the values of names) has a format with 15 significant digits.
+- **In the real app (B05, 2026-12-28, Windows debug build of 6435a720, nobody at the laptop):** a range to 3.14159, a step of 0.0005137 and the values 0.00025 and -3 reach the app core as typed, also after the project was saved and opened ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)).
 - **Evidence:** `commit` in React Aria's `useNumberFieldState`; `c03_t08_the_range_is_divided_by_a_step_instead_of_a_number_of_samples` and `c03_t08_names_in_an_expression_get_values_by_keyboard_alone` in `apps/desktop/e2e/function.spec.ts`
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C03-T08, NFR-12
 
 ### F-351 · Number fields rounded what was typed to three decimals, and wrote the rounded number into the data
 
-- **Date:** 2026-12-28 · **Phase:** C02-T10, C02-T11, B03, B05, B06, C03 (screens) · **Type:** engineering (data integrity, accessibility) · **Status:** fixed in the UI; not yet tried in the real app
+- **Date:** 2026-12-28 · **Phase:** C02-T10, C02-T11, B03, B05, B06, C03 (screens) · **Type:** engineering (data integrity, accessibility) · **Status:** fixed in the UI; partly seen in the real app (2026-12-28)
 - **Statement:** React Aria's number field writes back the number it can show, and shows three decimals unless it is told otherwise. In our fields 0.0001234 became 0 on Enter or on leaving the field, and the app then used the 0. No message said that a value had been changed.
 - **Where it changed data:** the value of an anchor when a chart image is calibrated, which every value read from that chart depends on; a corrected and an added point of a chart; "Find a value" and "Go to an x value", which then looked for another number; the speed-up k of an audification. "Listen live" kept 12 decimals and lost only smaller numbers. "New function…" was found first, by the CURVASONA session, and is repaired on its own branch.
 - **Two more ways to the same fault,** found while it was repaired:
@@ -2610,6 +2614,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Beside the fields:** the correction view, the calibration, the Inspector and the audification calculator also wrote small numbers as 0 in what they show and say. The Inspector's own field (`UnitNumberField`) kept what was typed. It showed 0 for a value under 0.0005, and a prefix left noise (0.3 ms was kept as 0.00029999999999999997 s).
 - **The fix,** once in our `NumberField` for all its uses: it shows every digit of the number, so what it writes back is the same number, in every locale and at every size; a field of plain numbers without steps takes an exponent. Fields with steps (a pixel, a row, a latency, braille cells) still keep multiples of the step, and show it. What the app says of a typed number is the whole number up to ten digits; a longer one is rounded, but never to 0.
 - **Not changed:** the data table still shows six decimals, so a value under 0.0000005 stands there as 0. It is a display only; the data keeps its value.
+- **In the real app (B05, 2026-12-28, Windows debug build of 6435a720, nobody at the laptop):** 0.0001, 1e-5 and 0.0001234 as corrected points of a chart and 2.5e-6 as an added one are kept, shown and said as typed; fields that nobody typed in change nothing ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)). The calibration, "Find a value" and "Go to an x value" were not tried there.
 - **Why no test saw it:** every test typed whole numbers.
 - **Evidence:** `packages/ui/src/components/exact-number.ts`, `Fields.tsx` (`everyDigit`, `TakesExponents`), `apps/desktop/src/number-text.ts`; `e2e/number-fields.spec.ts` and the stories `NumberKeptAsTyped`, `NumberLeftAlone` and `NumberInGerman`. With the old field the three browser tests and the three stories fail (0 in place of 0.0001234, of 0.00012 and of 0.00042). With the new one the stories pass in the four themes, and the affected browser tests in Chromium (212) and WebKit (210), on Windows with the mock host
 - **Evidence level / confidence:** EV-C / Strong
@@ -2633,6 +2638,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **What it does not show:** that CI met this. Work in the page delays the test's own commands too, so the change then always came after the answer. It takes a machine that draws late while the page still answers. The other two suspects, late settings and a scroll of WebKit's own, moved nothing in these runs.
 - **The fix:** a control that has just got the focus counts as in view until the observer answers, since the browser brings it there; a wheel or a touch before that ends it.
 - **Evidence:** `apps/desktop/src/app/frame/focus-in-view.ts` (b77c3f15); `e2e/focus-in-view.spec.ts`, two tests that hold the observer back by 2 s; the dialog's test and these two passed 20 times each in WebKit. The table comes from a throwaway test, not kept
+- **In the real app (B05, 2026-12-28, Windows debug build of 6435a720, nobody at the laptop):** the last button of Preferences stays in view with text to 150 % 0, 50 and 300 ms after the focus, also with the processor slowed six times, and when the window shrinks right after it ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)). This is WebView2, not WebKit. On the mock page in Chromium the same checks failed 4 of 17 without the repair (f150c1f8).
 - **Correction (2026-12-28, after traces on Linux):** this fault does not explain why the button was out of view on the way back too. At 100 % text it is in view by itself, unless something else moved it or the look came too early. It was taken for a consequence of the first loss, wrongly. What the traces confirm is the fault itself: in 112 traced changes of the dialog's test, the observer had never answered when the size changed, though the test waits 100 ms. The loss on the way back is F-353's open part.
 - **Evidence level / confidence:** EV-C / Strong for the fault, Weak for its part in the CI failure
 - **Affects:** A11Y-05, WCAG 2.4.7, 2.4.11; F-248, F-249
