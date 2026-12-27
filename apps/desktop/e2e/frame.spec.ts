@@ -12,9 +12,19 @@ import { startOutsideRegions, tabThrough } from "./keyboard.ts";
 const ORDER = ["top", "project", "workspace", "inspector", "status"];
 
 const SIZES = [
-  { layout: "wide", width: 1440, height: 900 },
-  { layout: "medium", width: 1100, height: 800 },
-  { layout: "narrow", width: 800, height: 600 },
+  { name: "wide", layout: "wide", width: 1440, height: 900, text: "100%" },
+  { name: "medium", layout: "medium", width: 1100, height: 800, text: "100%" },
+  { name: "narrow", layout: "narrow", width: 800, height: 600, text: "100%" },
+  // The page scrolls in these two (F-248): the smallest window with large text, and what
+  // 400 % zoom leaves of a 1280 x 1024 px window.
+  {
+    name: "smallest, 200 % text",
+    layout: "narrow",
+    width: 640,
+    height: 480,
+    text: "200%",
+  },
+  { name: "320 px", layout: "narrow", width: 320, height: 256, text: "100%" },
 ] as const;
 
 /** The region that holds the focus. */
@@ -32,15 +42,20 @@ async function cycle(page: Page, key: "F6" | "Shift+F6"): Promise<string[]> {
   for (const press of ORDER.map(() => key)) {
     await page.keyboard.press(press);
     seen.push((await focusedRegion(page)) ?? "none");
+    // What has the focus is in view, also where the page scrolls.
+    await expect(page.locator(":focus")).toBeInViewport({ ratio: 0.9 });
   }
   return seen;
 }
 
 for (const size of SIZES) {
-  test.describe(`${size.layout} layout`, () => {
+  test.describe(`${size.name} layout`, () => {
     test.beforeEach(async ({ page }) => {
       await page.setViewportSize({ width: size.width, height: size.height });
       await page.goto("/e2e.html");
+      await page.addStyleTag({
+        content: `:root { font-size: ${size.text}; }`,
+      });
       await expect(
         page.getByRole("main").getByText("No dataset is open."),
       ).toBeVisible();

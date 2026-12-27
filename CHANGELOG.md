@@ -97,6 +97,7 @@ The desktop app is released for the first time, as a preview. Its parts that are
 
 ### Fixed
 
+- With large text or in a small window, the buttons and tabs in the bars of the main window are no longer covered or off the edge: they go on in a second line, and the page scrolls down when the window is too low (F-248). In the Points tab and in long dialogs, Tab to a switch or radio button that is out of view now scrolls to it. A menu higher than the window scrolls.
 - After the audio device changed, the playhead and the pause for speech used the latency that was stored for the old device. A chosen device whose sound stops for a moment, as when its settings are changed in Windows, now keeps the sound instead of giving it to the default device.
 - After the audio device changed to one with another sample rate, a loop repeated another passage, and `sonarithm play` ended at the wrong time. A jump made just before the change was forgotten.
 - `sonarithm play` without a keyboard, as in a script or with `--json`, waited for ever after the audio device changed. It now stops and says why.

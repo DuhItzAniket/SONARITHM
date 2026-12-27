@@ -126,6 +126,8 @@ Three breakpoints, measured in CSS pixels after UI zoom (proposal):
 | Medium | 960–1279 px | Project and Inspector collapse to labelled rails; expanding one overlays the Workspace edge as an anchored side sheet, still a landmark, still in the F6 cycle. |
 | Narrow | < 960 px | One of Project, Workspace or Inspector is visible at a time, chosen with a region switcher (tabs). The top bar wraps to two rows. The status panel collapses to its last announcement. This is the layout at 200–400 % zoom on common displays. |
 
+At every breakpoint, toolbars, rows of tabs and groups of toggle buttons that do not fit in one line go on in the next; none scrolls sideways (WCAG 1.4.10). The frame is as high as the window and only its regions scroll. In a window too low for the bars and a usable middle part, such as 640 × 480 px with text at 200 %, the middle part keeps 8rem and the page scrolls down (A11Y-25, [F-248](../research-paper/findings-log.md)).
+
 At every breakpoint the F6 order from §4.1 is unchanged. In Narrow, moving to a region with F6 makes that region the visible one, so keyboard and screen-reader users do not need to learn a second model.
 
 Narrow variant at 800×600 CSS px (for example 1600×1200 at 200 % zoom):
