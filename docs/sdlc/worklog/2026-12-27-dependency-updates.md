@@ -27,6 +27,7 @@
 
 - The workaround for the Firefox crash is gone, in a commit of its own (F-226).
 - Checked on the Windows development PC, without a Rust build: `cargo deny check`, the npm licence check, every lockfile, lint, types, 367 unit tests, all 376 Chromium browser tests, the 76 story tests in each of the four themes, and the seeded axe violation. All pass. `pnpm audit` finds nothing.
+- The Rust run (AXONOTE, on 3476f2ad, Windows) passes: 1,997 workspace tests with the desktop host (9 skipped), 15 doctests, the no-allocation test, WebAssembly, 25 packages on Rust 1.89, 28 Python tests, clippy and formatting. The 51 golden cases and the 129 gallery files are identical.
 
 ## Decisions
 
@@ -43,7 +44,7 @@
 
 ## Next steps
 
-- [ ] Compile and test the Rust side, with the core crates on Rust 1.89. The new jiff test is in `crates/sonarithm-data/src/view.rs`.
+- [ ] Check the desktop crate with Rust 1.90, the version it declares. Neither this run nor CI does: both build it with 1.99. None of its 667 locked packages declares a higher version; 176 declare none.
 - [ ] Firefox and WebKit, the stories and the screenshots in CI's image, which moves to Playwright 1.66.1. Close #487 when the Firefox shards pass.
 - [ ] After the merge, check that the nine alerts are closed.
 - [ ] Tauri 2.13, once the desktop crate may need Rust 1.92.
