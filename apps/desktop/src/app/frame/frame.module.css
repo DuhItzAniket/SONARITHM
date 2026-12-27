@@ -4,9 +4,19 @@
 /* Fixed regions separated by hairlines (design-language §4, §8). Only Medium's expanded
    side rails overlay the workspace, as anchored sheets with the overlay shadow. */
 
-/* The frame is the whole window: the page itself never scrolls. */
+/* The frame is the whole window, and its regions scroll. In a window too low for the bars and a
+   usable body, as with large text in a small one, the body keeps a least height, the frame
+   runs over the window's end, and the page scrolls down to it (A11Y-25, F-248). */
 :global(body) {
   margin: 0;
+}
+
+/* A control that takes the focus is scrolled clear of the edge, with its ring and, where only
+   a hidden input has the focus, with the rest of its row (A11Y-05). */
+:global(html),
+.sideContent,
+.workspace {
+  scroll-padding-block: var(--space-4);
 }
 
 .frame {
@@ -22,6 +32,7 @@
 
 .top {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   gap: var(--space-3);
   align-items: center;
@@ -35,7 +46,8 @@
   position: relative;
   display: flex;
   flex: 1;
-  min-block-size: 0;
+  min-block-size: 8rem;
+  background: var(--surface-0);
 }
 
 .side {
@@ -57,6 +69,15 @@
 .side[data-collapsed] {
   align-items: flex-start;
   padding: var(--space-1);
+}
+
+/* Each scrolling part holds what is positioned inside it. A switch's or radio button's hidden
+   input would otherwise be placed against the body, make the page longer, and scroll the page
+   instead of its region when it takes the focus (F-248). */
+.sideContent,
+.workspace,
+.status {
+  position: relative;
 }
 
 .sideContent {

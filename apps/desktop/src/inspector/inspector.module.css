@@ -34,8 +34,21 @@
   align-items: flex-end;
 }
 
+/* At the Inspector's first width the three buttons are a little wider than their section. They
+   may use the padding at its end; only where that is too little does the last one go on in a
+   new line. */
+.polarity {
+  composes: row;
+  margin-inline-end: calc(-1 * var(--space-4));
+}
+
 .note,
 .none {
   margin: 0;
   color: var(--text-2);
+}
+
+/* The words under them keep to the section. */
+.polarity > .note {
+  margin-inline-end: var(--space-4);
 }
