@@ -33,7 +33,8 @@ The keyboard map promised F1 and Primary+F everywhere. F1 worked only in the cha
 - Browser tests in Chromium and WebKit: help, find, explorer, quick, dialogs, palette, keymap and frame; in Chromium also table and braille. All passed. The full browser run and Firefox have not been run.
 - 255 unit tests, types, lint and formatting pass; axe finds nothing in the help and in "Find a value".
 - Three read-only reviews of the changes; what they confirmed is fixed.
-- No screen reader was tried, and not the real app. B05's lane found beforehand that WebView2 takes none of F1, Ctrl+F, F3 and Ctrl+G.
+- Real app (B05, 611fdaa6, Windows): F1 opens the right help in the table, the explorer, the Spec editor, Status and over dialogs, and Escape gives the focus back; Find opens in the Plot and Spec tabs and is refused in words in the Table tab. Ctrl+F was tested as an event in the page only.
+- No screen reader was tried. B05's lane found beforehand that WebView2 takes none of F1, Ctrl+F, F3 and Ctrl+G.
 
 ## Next steps
 

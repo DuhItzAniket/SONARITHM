@@ -25,8 +25,16 @@
 | Note the grid outside the `snr.*` keys | those are part of the data's fingerprint, and every saved function would have warned | 07 CURVASONA |
 | Refuse when the samples alone cost too much | Fewer samples than asked for would change the sound without a word | `SNR-ENG-404` |
 
+## Checked in the real app (B05, 611fdaa6, Windows, debug build)
+
+- `sin(100*x)` says "only up to x = 0.4555. The list is full; there are more after that", and is the same after saving and opening the project. 100 terms of `x^x` at 100,000 samples are refused after 0.07 s, with the number that is possible.
+- The 2 seconds of F-317 are not confirmed there: expressions just under the limit took 7.7 to 9.5 s, in a build without optimisation.
+- Nothing is said while it computes, and the spoken summary begins with the whole expression (405 and 805 characters here).
+
 ## Next steps
 
+- [ ] Time a costly function in a release build of the app.
+- [ ] A shorter spoken summary for a long expression, and a word while the app computes.
 - [ ] After v0.4.0: a job outside the app's lock that can be cancelled. ADR-0017 needs a text first.
 - [ ] A compile with `critical-points` searches again what opening the function has searched.
 - [ ] C05-T15: fields of a JSON stream in the order they are sent (in the plan).
