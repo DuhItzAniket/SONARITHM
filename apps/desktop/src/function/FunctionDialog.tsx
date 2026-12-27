@@ -166,13 +166,32 @@ export function FunctionDialog({
     }
   };
 
+  // The Open under way, for as long as its dialog is there: a press meanwhile does nothing,
+  // and nothing is opened for someone who has closed the dialog or typed on.
+  const opening = useRef<symbol | null>(null);
+  const typed = useRef(expr);
   const open = async (close: () => void) => {
-    if (client === null) return;
+    if (client === null || opening.current !== null) return;
+    const mine = Symbol("open");
+    opening.current = mine;
+    try {
+      await openNow(client, close, () => opening.current !== mine);
+    } finally {
+      if (opening.current === mine) opening.current = null;
+    }
+  };
+  const openNow = async (
+    client: Client,
+    close: () => void,
+    /** Whether the dialog has been closed since. */
+    gone: () => boolean,
+  ) => {
     // Enter can come before the check of what was typed last. The check is asked for now, so
     // that its reason comes by the same route, not in an alert and then in the description.
     let result = check;
     if (result === null && expr.trim() !== "") {
       result = await checkOf(client, expr).catch(() => null);
+      if (gone() || typed.current !== expr) return;
       if (result !== null) setChecked({ expr, result });
     }
     const why = reasonOf(result);
@@ -216,11 +235,16 @@ export function FunctionDialog({
           name: null,
         },
       });
-      setFailure(null);
-      close();
+      // The app core cannot take an Open back, so one that was closed meanwhile is still
+      // shown and said, without closing a dialog that was opened since.
+      if (!gone()) {
+        setFailure(null);
+        close();
+      }
       announcer.announce({ text: reply.function.summary, assertive: false });
       onOpened({ dataset: reply.dataset, info: reply.function });
     } catch (error: unknown) {
+      if (gone()) return;
       setFailure(error instanceof Error ? error.message : String(error));
     }
   };
@@ -235,6 +259,7 @@ export function FunctionDialog({
           // A field that goes away with the dialog is not told that it loses the focus.
           focused.current = null;
           setSpoken(null);
+          opening.current = null;
           onClose();
         }
       }}
@@ -258,6 +283,7 @@ export function FunctionDialog({
               // An earlier Open's failure no longer describes what is typed (#498 review).
               setFailure(null);
               setSpoken(null);
+              typed.current = next;
               setExpr(next);
             }}
             {...follow("expr")}

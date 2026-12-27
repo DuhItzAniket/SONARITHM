@@ -11,7 +11,8 @@ import { Button, MenuButton, MenuItem, MenuSection } from "@sonarithm/ui";
 import type { RefObject } from "react";
 import { useId, useState } from "react";
 
-import { useCommands } from "../commands/context.tsx";
+import { displayChord } from "../commands/chords.ts";
+import { useAvailableCommands, useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import type { XKind } from "../plot/calendar.ts";
 import styles from "./explorer.module.css";
@@ -65,6 +66,10 @@ export function Explorer({
 }) {
   const t = useLocalizer();
   const registry = useCommands();
+  // The key for help as it is bound now: F1, unless the user has changed it.
+  const helpKey = useAvailableCommands()
+    .filter(({ spec }) => /^help\.(context|explorer)$/.test(spec.id))
+    .flatMap(({ bindings }) => bindings)[0];
   const hint = useId();
   // Value at x asks for the x first (the go-to dialog's "valueAt" kind).
   const [valueAt, setValueAt] = useState(false);
@@ -75,7 +80,7 @@ export function Explorer({
   };
   const position = cursor?.path.at(-1);
   return (
-    <div className={styles.explorer}>
+    <div className={styles.explorer} data-help="explorer">
       <div
         ref={surface}
         role="application"
@@ -98,7 +103,13 @@ export function Explorer({
         </span>
       </div>
       <p id={hint} className={styles.hint}>
-        {nothing ?? t.format("ui-explorer-hint")}
+        {nothing ??
+          t.format("ui-explorer-hint", {
+            keys:
+              helpKey === undefined
+                ? "none"
+                : displayChord(helpKey, registry.platform),
+          })}
       </p>
       {nothing !== null && (
         <Button

@@ -249,7 +249,12 @@ ui-keys-save = Save
 ## dataset's name, shown as it is.
 
 ui-explorer-label = Chart explorer, { $name }
-ui-explorer-hint = Arrow keys move through the chart. Press H for its keys.
+# $keys is the key for help as it is bound now, such as F1, or `none`.
+ui-explorer-hint =
+    { $keys ->
+        [none] Arrow keys move through the chart.
+       *[other] Arrow keys move through the chart. Press { $keys } for help.
+    }
 # Instead of the hint, and said when a key does nothing: $reason as for Play, or that the
 # sound is still that of data opened earlier; $name is the dataset shown.
 ui-explorer-nothing =
@@ -281,6 +286,20 @@ ui-explorer-date-invalid =
 ui-explorer-find = Find a value
 ui-explorer-find-value = Value
 ui-explorer-find-action = Find
+# When the explorer's keys move through other data than the data shown; $name is a file.
+ui-explorer-find-in = This searches { $name }, the data that plays now.
+ui-explorer-number-needed = Type a number first.
+# Ctrl+F or Cmd+F where there is nothing to search, or not yet. $place is the tab shown, or
+# `elsewhere` for the top bar, Project, the Inspector and Status; `no-rows` is the Table tab
+# without data, and `not-started` anywhere before the app is ready or when it cannot start.
+ui-find-refused =
+    { $place ->
+        [table] Find does not work in the Table tab yet. To go to a row by its number, use "Go to row…" in the command palette.
+        [points] Find does not work in the Points tab yet.
+        [no-rows] There are no rows to search.
+        [not-started] There is nothing to search: SONARITHM has not started.
+       *[elsewhere] There is nothing to search here. Find works in the Plot and Spec tabs.
+    }
 # The query menu (Q; keyboard §7): answers are announced and never move the cursor.
 ui-explorer-query = Ask
 ui-query-summary = Summary
@@ -514,7 +533,7 @@ command-nav-find-value = Find a value…
 command-nav-where-am-i = Where am I
 command-nav-repeat = Repeat the last announcement
 command-query-menu = Ask about this series…
-command-help-explorer = Explorer keys
+command-help-explorer = Help for the chart explorer
 command-mod-speech = Speech on or off
 command-mod-verbosity = Terse or verbose announcements
 command-mod-sonification = Sonification on or off
@@ -534,6 +553,95 @@ command-results =
 command-no-results = No commands match.
 keyboard-reference-title = Keyboard shortcuts
 keyboard-no-binding = No shortcut
+
+## Help for the focused element (F1; KB-09, keyboard §5.17). Each place has a name and a text
+## that says what it is for, in plain words and short sentences. $primary is Ctrl or Cmd.
+
+# $place is one of the names below.
+ui-help-title = Help: { $place }
+ui-help-keys = Keys
+ui-help-in-palette = In the command palette
+# $keys is the shortcut of "Keyboard shortcuts here", such as Shift+F1.
+ui-help-all-shortcuts = After you close this help, { $keys } lists all shortcuts here.
+# When a screen reader keeps the arrow keys for reading (keyboard §2).
+ui-help-reading-mode = If the arrow keys do not move through the chart, your screen reader is using them to read. In the chart explorer, use focus mode in NVDA or Orca or forms mode in JAWS, or turn off scan mode in Narrator or Quick Nav in VoiceOver.
+
+ui-help-app = SONARITHM
+ui-help-app-about = SONARITHM turns data into sound. The window has five regions: the top bar, Project, Workspace, Inspector and Status. The command palette lists everything you can do.
+ui-help-top = Top bar
+ui-help-top-about = The File menu opens, saves and exports your work. The transport beside it plays the sound.
+ui-help-transport = Transport
+ui-help-transport-about = These controls play, pause and stop the sound, move through it and set its speed. When there is nothing to play yet, Play says why.
+ui-help-project = Project
+ui-help-project-about = This is your project and the data that is open in it. Show puts a file in the workspace, and Close closes it. Data that cannot be found and work that was not saved are listed here too.
+ui-help-workspace = Workspace
+ui-help-workspace-about = The workspace shows your data in tabs. Plot has the chart explorer, Table has every value, and Spec has the text that says how the data sounds. Data read from a chart also has a Points tab.
+ui-help-explorer = Chart explorer
+ui-help-explorer-about = Here you move through the chart and hear each value. Left and right move along the data. Down goes into more detail, from the dataset to a series, a segment and a point, and up goes back out. The Ask menu answers questions about the series, such as its maximum.
+ui-help-braille = Braille line
+ui-help-braille-about = This line shows the place you are at in the chart, for a braille display. It is a review line or a small picture of the data. On the picture, a routing key goes to the point under it.
+ui-help-plot = Plot
+ui-help-plot-about = This is the chart as a picture. The buttons zoom in and out and move the part that is shown. To hear the values one by one, go to the chart explorer above the plot.
+ui-help-table = Table
+ui-help-table-about = The table has every row of the data. It loads 1,000 rows at a time and gets the next ones as you move. The row you are on is also your place in the chart explorer and in the plot.
+ui-help-points = Points
+ui-help-points-about = These are the points that were read from a chart, with how sure each value is. Choose a point in the table, then correct or delete it in the form below. You can also add points, and save the corrections to a file.
+ui-help-spec = Spec editor
+ui-help-spec-about = The spec is the text that says how the data sounds, in JSON. Your changes are heard after you apply them. Problems are counted above the editor and listed in the Diagnostics tab.
+ui-help-inspector = Inspector
+ui-help-inspector-about = The Inspector changes how the data sounds without editing the spec: what is mapped to pitch, its range, the pace and the mode. Each change can be undone.
+ui-help-function = Function and speed-up
+ui-help-function-about = For a function, this lists its critical points, such as zeros and extremes, and choosing one goes there. The audification calculator shows what happens when data is played directly as a waveform: its length and whether you can hear its frequencies.
+ui-help-splitter = Region edge
+ui-help-splitter-about = This edge sets the width of the region beside it. You can also collapse the region. A collapsed region has an Expand button.
+ui-help-status = Status
+ui-help-status-about = This region says where you are and what happened. Its tabs are Announcements, which keeps the latest things that were said, Diagnostics, which lists problems in the spec, and Streams, which has the live streams.
+ui-help-announcements = Announcements
+# $limit is how many are kept.
+ui-help-announcements-about = The last { $limit } things that SONARITHM said are written here, the newest last, also while speech is off. Read them with your screen reader's reading keys.
+ui-help-diagnostics = Diagnostics
+ui-help-diagnostics-about = These are the errors, warnings and notes about the spec. Each one says what is wrong and where.
+ui-help-streams = Streams
+ui-help-streams-about = Each live stream you connected to is listed here. Listen live starts and ends its sound. Pause and Hide notices keep the connection, and Stop ends it.
+ui-help-dialog = Dialog
+ui-help-dialog-about = A dialog is a small window over the app. The rest of the app waits until you close it. After this help is closed, you are back in the dialog.
+ui-help-palette = Command palette
+ui-help-palette-about = The palette lists every command with its shortcut. Type part of a name to find a command.
+
+ui-help-key-arrows = Arrow keys
+ui-help-key-left-right = Left and Right
+ui-help-key-up-down = Up and Down
+ui-help-key-home-end = Home and End
+ui-help-key-page = Page Up and Page Down
+ui-help-key-primary-home-end = { $primary }+Home and { $primary }+End
+ui-help-key-enter = Enter
+ui-help-key-enter-header = Enter on a column heading
+ui-help-key-section = Enter or Space on a section heading
+ui-help-key-braille-review = Arrow keys, Home and End
+ui-help-key-tab = Tab
+ui-help-key-escape = Escape
+ui-help-grid-arrows = Move between cells
+ui-help-grid-home-end = First or last cell of the row
+ui-help-grid-page = Previous or next page of rows
+ui-help-grid-ends = First or last cell of the whole table
+ui-help-grid-sort = Sort by that column
+ui-help-toolbar = Move between the buttons
+ui-help-tabs = Previous or next tab, on the row of tabs
+ui-help-list-move = Previous or next in the list
+ui-help-braille-review = Read along the line
+ui-help-braille-enter = On the picture, go to the point under the caret
+ui-help-spec-tab = Leave the editor
+ui-help-inspector-section = Open or close the section
+ui-help-inspector-step = Change a number by one step
+ui-help-inspector-page = Change a number by ten steps
+ui-help-splitter-width = Move the edge; with Shift, in larger steps
+ui-help-splitter-ends = Narrowest or widest
+ui-help-splitter-enter = Collapse the region
+ui-help-diagnostics-enter = Go to its place in the spec
+ui-help-dialog-tab = Next control
+ui-help-dialog-escape = Close the dialog
+ui-help-palette-enter = Run the command
+ui-help-palette-escape = Clear the text, or close the palette when there is none
 
 ## Chart image calibration (C02-T10; 10 §3.1, §5; keyboard-and-navigation §5.11). A PNG or
 ## JPEG chart is read through anchors the user enters on each axis: a pixel and the value it

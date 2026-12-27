@@ -156,6 +156,7 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     macKeys: ["Meta+Comma"],
   },
   {
+    // KB-09, keyboard §5.17: also in a dialog. The explorer has its own command for F1.
     id: "help.context",
     name: "command-help-context",
     scope: "global",

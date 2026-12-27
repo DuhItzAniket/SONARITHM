@@ -26,6 +26,12 @@ export interface AvailableCommand {
  */
 export const OVERLAY_SAFE: ReadonlySet<string> = new Set(["transport.stopAll"]);
 
+/**
+ * Commands that run while a dialog is open too, but not in a menu or a list: help opens over
+ * the dialog and gives the focus back to it (KB-09; keyboard §2).
+ */
+export const DIALOG_SAFE: ReadonlySet<string> = new Set(["help.context"]);
+
 /** Letters that are text editing with Primary: undo, redo, select all, copy, cut, paste. */
 const EDITING_LETTERS = new Set(["Z", "Y", "A", "C", "X", "V"]);
 
@@ -165,7 +171,10 @@ export class CommandRegistry {
       const match = this.snapshot.find(
         ({ spec, bindings }) =>
           spec.scope === scope &&
-          (!inOverlay || scope === "overlay" || OVERLAY_SAFE.has(spec.id)) &&
+          (!inOverlay ||
+            scope === "overlay" ||
+            OVERLAY_SAFE.has(spec.id) ||
+            (active.modal === true && DIALOG_SAFE.has(spec.id))) &&
           bindings.some((b) => normalize(b) === wanted),
       );
       if (match !== undefined) {

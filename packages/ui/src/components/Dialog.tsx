@@ -28,12 +28,17 @@ export interface ModalDialogProps {
   /** Open state when a command, not a trigger, opens it (the command palette). */
   readonly isOpen?: boolean;
   readonly onOpenChange?: (isOpen: boolean) => void;
+  /** What context help (F1) explains in it: `data-help`. Without it, dialogs in general. */
+  readonly helpTopic?: string;
 }
 
 /**
  * A modal dialog (APG Dialog): focus moves inside and stays there, Escape closes it, and
  * focus returns to the control that opened it. Put it in a {@link DialogTrigger} after that
  * control, or control it with `isOpen` when a command opens it.
+ *
+ * `data-modal-dialog` tells it from the popovers of menus and lists, which React Aria gives
+ * the dialog role too: context help opens over a dialog, never over those.
  */
 export function ModalDialog({
   title,
@@ -42,6 +47,7 @@ export function ModalDialog({
   isDismissable = true,
   isOpen,
   onOpenChange,
+  helpTopic,
 }: ModalDialogProps) {
   return (
     <ModalOverlay
@@ -51,7 +57,12 @@ export function ModalDialog({
       {...(onOpenChange === undefined ? {} : { onOpenChange })}
     >
       <Modal className={cx(overlays.modal)}>
-        <AriaDialog role={role} className={cx(overlays.dialog)}>
+        <AriaDialog
+          role={role}
+          className={cx(overlays.dialog)}
+          data-modal-dialog=""
+          data-help={helpTopic}
+        >
           {({ close }) => (
             <>
               <Heading slot="title" className={cx(overlays.title)}>

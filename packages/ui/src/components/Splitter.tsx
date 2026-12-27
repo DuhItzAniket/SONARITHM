@@ -28,6 +28,8 @@ export interface SplitterProps {
   readonly edge: "end" | "start";
   /** Pixels per arrow press; Shift multiplies by four. */
   readonly step?: number;
+  /** What context help (F1) explains on it: `data-help`. */
+  readonly helpTopic?: string;
 }
 
 /**
@@ -47,6 +49,7 @@ export function Splitter({
   onCollapse,
   edge,
   step = 8,
+  helpTopic,
 }: SplitterProps) {
   const { focusProps, isFocusVisible } = useFocusRing();
   const { hoverProps, isHovered } = useHover({});
@@ -107,6 +110,7 @@ export function Splitter({
       className={cx(styles.splitter)}
       data-focus-visible={isFocusVisible || undefined}
       data-hovered={isHovered || undefined}
+      data-help={helpTopic}
       onKeyDown={onKeyDown}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

@@ -190,6 +190,88 @@ test("f_294_enter_before_the_check_says_the_reason_by_one_route", async ({
   );
 });
 
+/** Holds back every `command` from now on, or answers those held and later ones. */
+const answers = (
+  page: Page,
+  method: "hold" | "release",
+  command: "function_check" | "function_open",
+) =>
+  page.evaluate(
+    ([name, held]) => {
+      const mock = Reflect.get(window, "__SONARITHM_MOCK__") as Record<
+        "hold" | "release",
+        (command: string) => void
+      >;
+      mock[name](held);
+    },
+    [method, command] as const,
+  );
+const waiting = (page: Page, command: string) =>
+  page.evaluate(
+    (name) =>
+      (
+        Reflect.get(window, "__SONARITHM_MOCK__") as {
+          waiting(command: string): number;
+        }
+      ).waiting(name),
+    command,
+  );
+const sent = async (page: Page, command: string) =>
+  (await (await host(page)).evaluate((mock) => mock.commands())).filter(
+    (name) => name === command,
+  ).length;
+
+test("open_waiting_for_the_check_opens_nothing_once_the_dialog_is_closed_or_the_text_changed", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await answers(page, "hold", "function_check");
+  await page.keyboard.type("x^2");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => waiting(page, "function_check")).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await answers(page, "release", "function_check");
+  await newFunction(page);
+  await expect(expression(page)).toHaveAccessibleDescription("Reads as: x^2");
+
+  await answers(page, "hold", "function_check");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" + 1");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("0");
+  await answers(page, "release", "function_check");
+  await expect(expression(page)).toHaveAccessibleDescription(
+    "Reads as: x^2 + 10",
+  );
+  await expect(dialog(page)).toBeVisible();
+  expect(await sent(page, "function_open")).toBe(0);
+});
+
+test("open_pressed_again_while_it_is_under_way_opens_one_function", async ({
+  page,
+}) => {
+  await newFunction(page);
+  await page.keyboard.type("x^2");
+  await expect(expression(page)).toHaveAccessibleDescription("Reads as: x^2");
+  await answers(page, "hold", "function_open");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => waiting(page, "function_open")).toBe(1);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  expect(await waiting(page, "function_open")).toBe(1);
+  // Closed meanwhile, it is still opened, and leaves a dialog opened since alone.
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await newFunction(page);
+  await answers(page, "release", "function_open");
+  await expect(
+    page.locator('[role="log"]').getByText("x^2").first(),
+  ).toBeAttached();
+  await expect(dialog(page)).toBeVisible();
+  expect(await sent(page, "function_open")).toBe(1);
+});
+
 test("f_294_with_two_numbers_missing_the_focused_one_keeps_its_own_reason", async ({
   page,
 }) => {

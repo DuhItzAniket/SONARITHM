@@ -56,7 +56,7 @@ export function FunctionInspector({
   }, [client, dataset.id]);
   const info = details?.dataset === dataset.id ? details.info : null;
   return (
-    <div className={styles.inspector}>
+    <div className={styles.inspector} data-help="function">
       {info !== null && (
         <Disclosure title={t.format("ui-function-section")} defaultExpanded>
           <p className={styles.summary}>{info.summary}</p>

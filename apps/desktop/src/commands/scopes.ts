@@ -29,6 +29,11 @@ export interface ActiveScopes {
    * letter is the app's, since there is no typing to undo or select (B05-T06).
    */
   readonly control?: boolean;
+  /**
+   * The overlay is one of the app's dialogs, not a menu or a list: context help (F1) opens
+   * over it.
+   */
+  readonly modal?: boolean;
 }
 
 /** Input types that take typed text; every other input type is a control. */
@@ -58,11 +63,13 @@ const WIDGET_SCOPES = new Set<Scope>([
 /** The active scopes for `element` (the focused element, or `null` for the page). */
 export function activeScopes(element: Element | null): ActiveScopes {
   const scopes: Scope[] = [];
-  if (
-    element?.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')
-  ) {
+  const overlay = element?.closest(
+    '[role="dialog"], [role="alertdialog"], [role="menu"]',
+  );
+  if (overlay) {
     scopes.push("overlay");
   }
+  const modal = overlay?.matches("[data-modal-dialog]") === true;
   const widget = element?.closest<HTMLElement>("[data-scope]")?.dataset
     .scope as Scope | undefined;
   if (widget !== undefined && WIDGET_SCOPES.has(widget)) {
@@ -78,5 +85,5 @@ export function activeScopes(element: Element | null): ActiveScopes {
     element instanceof HTMLInputElement ||
     element instanceof HTMLTextAreaElement ||
     (element instanceof HTMLElement && element.isContentEditable);
-  return { scopes, typing, control };
+  return { scopes, typing, control, modal };
 }

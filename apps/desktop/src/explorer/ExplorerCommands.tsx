@@ -67,7 +67,9 @@ const TOGGLES: readonly (readonly [string, ToggleTarget])[] = [
  * lives with the explorer in the Plot tab (`onQueryMenu`).
  *
  * A key that the app core refuses because nothing is compiled is answered (`onRefused`),
- * never met with silence.
+ * never met with silence. "Find a value" asks for its value first, so it is refused before
+ * that (`refusal`). It searches the data the explorer's keys move through; when another is
+ * shown, the dialog names it (`searches`).
  *
  * Shift+B (`mod.brailleMode`, keyboard §5.5, B03-T10) switches the braille line between
  * the review line and the sparkline. That is a device setting, not a modality, so it is
@@ -80,6 +82,8 @@ export function ExplorerCommands({
   onEffective,
   onQueryMenu,
   onRefused,
+  refusal,
+  searches,
   x,
 }: {
   readonly client: Client | null;
@@ -90,6 +94,10 @@ export function ExplorerCommands({
   readonly x: XKind;
   /** The app core refused to move or to say where the cursor is. */
   readonly onRefused: (error: unknown) => void;
+  /** Why there is nothing to find a value in, in words; `null` when there is. */
+  readonly refusal: string | null;
+  /** The name of the data the keys explore, when another one is shown. */
+  readonly searches: string | null;
 }) {
   const t = useLocalizer();
   const [dialog, setDialog] = useState<ValueKind | null>(null);
@@ -108,7 +116,16 @@ export function ExplorerCommands({
     setDialog("goTo");
   });
   useCommand("nav.findValue", () => {
-    setDialog("find");
+    if (refusal === null) {
+      setDialog("find");
+      return;
+    }
+    announcer.announce({
+      text: refusal,
+      assertive: false,
+      error: true,
+      passing: true,
+    });
   });
   useCommand("query.menu", onQueryMenu);
   useCommand("nav.whereAmI", () => {
@@ -161,6 +178,7 @@ export function ExplorerCommands({
     <ValueDialog
       kind={dialog}
       x={x}
+      searches={searches}
       onClose={() => {
         setDialog(null);
       }}

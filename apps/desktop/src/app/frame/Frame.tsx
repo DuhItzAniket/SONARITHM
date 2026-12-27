@@ -224,6 +224,7 @@ export function Frame(props: FrameProps) {
     const limits = SIDE_WIDTH[id];
     const splitter = layout === "wide" && !isCollapsed && (
       <Splitter
+        helpTopic="splitter"
         label={t.format("ui-resize-region", { name })}
         controls={ids[id]}
         value={widths[id]}

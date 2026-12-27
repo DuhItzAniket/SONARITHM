@@ -124,6 +124,7 @@ export function CommandPalette({
     <ModalDialog
       title={title}
       isOpen={isOpen}
+      helpTopic="palette"
       onOpenChange={(open) => {
         setQuery("");
         onOpenChange(open);

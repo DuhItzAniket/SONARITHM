@@ -37,7 +37,7 @@ Precedence, highest first: overlay → text input or editor → focused widget s
 - the command palette (React Aria Autocomplete; the result count is announced);
 - the Shift+F1 reference.
 
-While a dialog or menu is open, only overlay commands and `transport.stopAll` run, so no command moves focus out from under a modal. A text field keeps every key without Ctrl, Alt or Meta, except function keys. A lint test (`apps/desktop/test/commands.test.ts`) checks every default binding against KB-02, KB-03, KB-04 and the reserved keys of §13 rule 6, on Windows, Linux and macOS. The palette lists a command once its feature registers a handler (KB-01).
+While a dialog or menu is open, only overlay commands and `transport.stopAll` run, so no command moves focus out from under a modal. The one exception is help: F1 (`help.context`) also works in a dialog, where it opens over it and gives the focus back to it (§5.17). It does not work in an open menu or list. A text field keeps every key without Ctrl, Alt or Meta, except function keys. A lint test (`apps/desktop/test/commands.test.ts`) checks every default binding against KB-02, KB-03, KB-04 and the reserved keys of §13 rule 6, on Windows, Linux and macOS. The palette lists a command once its feature registers a handler (KB-01).
 
 **The chart explorer** is a single Tab stop inside the Plot tab. Tab and Shift+Tab leave it. Its keys only work when the screen reader passes keys through (NVDA and JAWS focus or forms mode, Narrator scan mode off, VoiceOver Quick Nav off, Orca focus mode). The explorer therefore exposes a role that makes NVDA and JAWS switch automatically; which role, and how Narrator and Orca behave with it, is decided in [08](../architecture/08-interaction-and-accessibility.md) and verified in the A02 spike and B07 [CHECK]. Help and the tutorial explain how to switch modes manually.
 
@@ -133,7 +133,7 @@ Columns give Windows and Linux bindings, then macOS where it differs. Command ID
 | `file.saveAs` | Save project as | Ctrl+Shift+S | Cmd+Shift+S |
 | `file.export` | Export audio | Ctrl+E | Cmd+E |
 | `edit.undo` / `edit.redo` | Undo / redo | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z | Cmd+Z / Cmd+Shift+Z |
-| `edit.find` | Find in focused region (tree filter, table search, value search in the explorer) | Ctrl+F | Cmd+F |
+| `edit.find` | Find in focused region (tree filter, table search, value search in the explorer); as built, §5.18 | Ctrl+F | Cmd+F |
 | `app.preferences` | Preferences | Ctrl+Comma | Cmd+Comma |
 | `help.context` | Help for the focused element | F1 | F1 |
 | `help.keyboard` | Keyboard reference for the focused scope | Shift+F1 | Shift+F1 |
@@ -193,7 +193,7 @@ Movement keys are in section 4.2. The remaining explorer commands:
 | `query.menu` | Open the query menu (section 7) | Q |
 | `map.flipPolarity` | Flip polarity of the current series (undoable; SDR-15) | P |
 | `plot.zoomToNode` / `plot.zoomOut` | Zoom the plot to the current node or selection / zoom out one step (keyboard alternative to drag zoom; A11Y-26) | Z / Shift+Z |
-| `help.explorer` | Explorer help (same as F1 here) | H |
+| `help.explorer` | Explorer help, the same as F1 here (§5.17) | H |
 | — | Leave the explorer (reserved; not remappable) | Tab / Shift+Tab |
 
 Letters used in the explorer: B, C, D, F, G, H, I, L, N, P, Q, R, S, T, V, W, X, Y, Z. Free: A, J, K, M, O, U. Reserved: E (edges, for networks).
@@ -229,7 +229,7 @@ The Table tab is a React Aria `Table` following the APG grid pattern (A11Y-03).
 | PageUp / PageDown | Previous / next page of rows; on the first or last loaded row, the previous or next window of rows (B04-T05) |
 | Space | Play or pause from the focused row |
 | Enter (on a column header) | Sort |
-| Primary+F | Search the table |
+| Primary+F | Search the table (planned; says so until then, §5.18) |
 | Go to row… (command palette) | Load the window that holds a row number and focus that row, in the same column |
 
 The table holds a window of rows. Its first column, a row header, is each row's number in the whole table, and a line above the grid gives the loaded range ("Rows 1 to 1,000 of 1,000,000"), announced politely when the window changes (09 §3, B04-T05). When rows cannot be read, the table, its order and the focus stay where they are: "Rows 1,001 to 2,000 could not be read. You are still on row 1,000.", with a plain reason where one is known. It is an error, so it is spoken with speech off too, once per press; pressing the key again tries again. A person on no row (a column header, another region) hears the first sentence only. When no rows can be shown at all, the tab says "The table could not be read." and has a Try again button, which keeps the focus until the rows are there; then the first cell has it. The app core's own message is never shown.
@@ -447,6 +447,40 @@ While listening: **Play** and **Pause** act on the live sound, before its first 
 **Choosing another sound ends the listening,** whether that sound can be made or not: the app core stops listening for the compile of any spec that is not a stream's. So while a stream is heard, the description of "Make the sound" (§5.15) goes on: "You will stop hearing the live stream." When no sound can be made, the alert says what has changed: "The sound could not be made, and you no longer hear the live stream. The spec was not changed. …"
 
 **With several streams,** `stream.listen` ends the one that is heard, else it goes to the Streams tab; `stream.setUp` asks which. With none, both open the connect dialog.
+
+### 5.17 Help for the focused element
+
+F1 (`help.context`; also "Help for the focused element" in the palette) opens a dialog about the place that has the focus (KB-09, A11Y-30). In the explorer H does the same (`help.explorer`).
+
+**What it says:** "Help: Table", then what the place is and what it is for, in a few sentences, then its keys. The keys that its control has by itself come first, then its commands with their bindings as they are now, so a remapped key is right here too. A command without a key, or whose key works only elsewhere, says "In the command palette". On the page the last line names the key for all shortcuts, "After you close this help, Shift+F1 lists all shortcuts here."; it is left out over a dialog, where Shift+F1 does nothing.
+
+**Which place:** the nearest one around the focused element, else its region, else the app as a whole. The places are the transport, the chart explorer, the braille line, the plot, the table, the points, the spec editor, the function and the speed-up, the edge that resizes a region, the announcements, the diagnostics, the streams, the command palette and dialogs in general. Dialogs have no help of their own yet.
+
+**The explorer's help starts with the reading mode** (§2): what to switch in each screen reader when the arrow keys do not move through the chart. The help of the plot, the workspace and the app ends with it, because then the focus may not be where the listener thinks. The hint of the explorer names the key for help as it is bound now, "Press F1 for help."; it named H before, which does nothing when the single keys are off (KB-02).
+
+**Focus and speech:** the focus is on the dialog itself, as for the Shift+F1 list, and the text is read as any dialog's is. Nothing is announced, so speech off changes nothing. The dialog has no `aria-describedby`: F-237 suggests that NVDA would then read the text twice (INFER). [CHECK] in B07 with every screen reader: what is read when it opens, whether every line can be reached, and whether F1 pressed in browse mode or scan mode reaches the app. Escape or Close gives the focus back to where F1 was pressed; the shared cursor does not move, and a field keeps its text.
+
+**Over a dialog** F1 opens the help on top, and Escape closes the help alone. Pressed in the help itself it changes nothing. Pressed in the key recorder it is recorded like any other key.
+
+Help items in a menu come with the native menu bar ([09 §3](../architecture/09-desktop-app.md)).
+
+### 5.18 Find in the focused region
+
+Primary+F (`edit.find`; also "Find in this region" in the palette) is never silent in the main window. What it does depends on where the focus is:
+
+| Focus | What happens |
+|---|---|
+| Chart explorer, or anywhere else in the Plot tab | "Find a value" (`nav.findValue`, §4.2). Afterwards the focus is where it was |
+| Spec editor, or anywhere else in the Spec tab | The editor's search panel (`spec.find`, §5.9) |
+| Table tab | "Find does not work in the Table tab yet.", and how to go to a row; without data, "There are no rows to search." Searching the table needs a command of the app core |
+| Points tab | "Find does not work in the Points tab yet." |
+| Top bar, Project, Inspector, Status | "There is nothing to search here. Find works in the Plot and Spec tabs." The filter of the project tree comes with the tree (§5.7) |
+| Nowhere | What the shown tab does |
+| An open dialog, menu or list | Nothing. Only "Stop all audio" works there, and help in a dialog (§2) |
+
+A refusal keeps the focus, is polite, and is spoken with speech off too, since it answers a key (§5.5).
+
+**"Find a value"** searches the data the explorer's keys move through. When there is none (no spec, nothing compiled, a live stream), the reason is said at once instead of after a value has been typed. When another dataset is shown than the one that plays, the field's description names the one it searches: "This searches a.csv, the data that plays now." It starts with the value found last, selected: Enter alone goes on to its next point, and typing replaces it. Enter on an empty field says "Type a number first.", each time, and the focus stays in the field; the same holds for "Go to an x value" and "Value at x" with a number axis.
 
 ## 6. Where am I
 
@@ -695,3 +729,5 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-26 | §5.16 added: listening to a live stream; §5.3 and §5.10 follow. Designed by the Lane U session, approved by the coordinator. | B05 UI session |
 | 2026-12-26 | §9.2 item 3: two messages about the live sound itself do not wait for a pause (F-311, F-313; INFER). Approved by the coordinator. | ECHOMETRIC lane |
 | 2026-12-26 | §9.2 item 3: status and stream messages may be spoken whenever nothing sounds, also while a live stream waits or has run dry (INFER). Approved by the coordinator. | ECHOMETRIC lane |
+| 2026-12-27 | §5.17 added: help for the focused element. §2: F1 also works in a dialog. The explorer's hint names F1. Approved by the coordinator. | Lane U session |
+| 2026-12-27 | §5.18 added: what Primary+F does in each region; §4.2's "Find a value" is refused before it asks when there is nothing to find. Approved by the coordinator. | Lane U session |

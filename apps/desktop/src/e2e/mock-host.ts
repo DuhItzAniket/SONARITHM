@@ -1716,7 +1716,17 @@ let nextId = 1;
 
 // Commands a test holds back (`hold`): each request waits until the test releases it, as an
 // app core that is busy answers late. Held requests are answered in the order they came.
-const held = new Map<string, { until: Promise<void>; open: () => void }>();
+const held = new Map<
+  string,
+  { until: Promise<void>; open: () => void; waiting: number }
+>();
+/** Waits while a test holds `command` back. */
+async function whileHeld(command: string): Promise<void> {
+  const hold = held.get(command);
+  if (hold === undefined) return;
+  hold.waiting += 1;
+  await hold.until;
+}
 // Binary commands whose next requests fail (`fail`), with the error's code.
 const failing = new Map<string, { code: string; times: number }>();
 
@@ -1731,7 +1741,7 @@ mockIPC(async (command, payload) => {
     case "ipc_dispatch": {
       const { request } = args;
       if (request === undefined) return null;
-      await held.get(request.command)?.until;
+      await whileHeld(request.command);
       const answer = await host.invoke(request);
       // A slow answer to `settings_get`: what it holds can be old when it arrives.
       const slow: unknown = Reflect.get(window, "__SONARITHM_MOCK_SLOW_GET__");
@@ -1747,7 +1757,7 @@ mockIPC(async (command, payload) => {
       return null;
     case "ipc_binary": {
       if (args.request === undefined) return null;
-      await held.get(args.request.command)?.until;
+      await whileHeld(args.request.command);
       const fault = failing.get(args.request.command);
       if (fault !== undefined && fault.times > 0) {
         fault.times -= 1;
@@ -1838,7 +1848,11 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     const until = new Promise<void>((resolve) => {
       open = resolve;
     });
-    held.set(command, { until, open });
+    held.set(command, { until, open, waiting: 0 });
+  },
+  /** How many `command` requests wait for `release`. */
+  waiting(command: string): number {
+    return held.get(command)?.waiting ?? 0;
   },
   /** Answers the held `command` requests, and later ones at once. */
   release(command: string) {

@@ -31,6 +31,9 @@ import { useKeymapSettings } from "../commands/useKeymapSettings.ts";
 import { KeyboardReference } from "../commands/KeyboardReference.tsx";
 import type { Scope } from "../commands/scopes.ts";
 import { activeScopes } from "../commands/scopes.ts";
+import type { HelpRequest } from "../help/HelpDialog.tsx";
+import { HelpDialog } from "../help/HelpDialog.tsx";
+import { helpTopic } from "../help/topics.ts";
 import { useLocalizer } from "../i18n.ts";
 import { Preferences } from "../preferences/Preferences.tsx";
 import { ChartImageDialog } from "../calibrate/ChartImageDialog.tsx";
@@ -191,9 +194,16 @@ export function App({
   useCommand("help.keyboard", () => {
     setReferenceScopes(activeScopes(document.activeElement).scopes);
   });
-  // H in the chart explorer: its own keys first (keyboard §5.4).
+  // F1 (keyboard §5.17). Pressed in the help itself it changes nothing.
+  const [help, setHelp] = useState<HelpRequest | null>(null);
+  useCommand("help.context", () => {
+    const place = document.activeElement;
+    const inDialog = activeScopes(place).modal === true;
+    setHelp((open) => open ?? { topic: helpTopic(place), inDialog });
+  });
+  // H and F1 in the chart explorer (keyboard §5.4).
   useCommand("help.explorer", () => {
-    setReferenceScopes(["explorer", "global"]);
+    setHelp((open) => open ?? { topic: "explorer", inDialog: false });
   });
   // Stop all audio from any scope, even in a dialog (A11Y-15, T-13): sonification,
   // earcons and self-voicing, through the app core's `stop_all` (B01-T08).
@@ -678,6 +688,41 @@ export function App({
   // carries the extraction summary (10 §5).
   const isChart =
     dataset?.diagnostics.some((d) => d.code === SUMMARY_CODE) ?? false;
+  // The Points tab goes when data that is not from a chart is shown.
+  const shownTab =
+    workspaceTab === "points" && !isChart ? "plot" : workspaceTab;
+  // Ctrl+F, Cmd+F by where the focus is (keyboard §5.18); the editor and the explorer have
+  // their own commands for it. What it cannot search yet, or at all, is said, with speech
+  // off too, and the focus stays.
+  const findRefused = (place: string) => {
+    announcer.announce({
+      text: t.format("ui-find-refused", { place }),
+      assertive: false,
+      error: true,
+      passing: true,
+    });
+  };
+  useCommand("edit.find", () => {
+    const region =
+      document.activeElement?.closest<HTMLElement>("[data-region]")?.dataset
+        .region ?? "workspace";
+    const inTable = region === "workspace" && shownTab === "table";
+    if (client === null) {
+      findRefused("not-started");
+    } else if (region === "workspace" && shownTab === "plot") {
+      registry.run("nav.findValue");
+    } else if (region === "workspace" && shownTab === "spec") {
+      registry.run("spec.find");
+    } else {
+      findRefused(
+        inTable && (dataset === null || dataset.rows === 0)
+          ? "no-rows"
+          : region === "workspace"
+            ? String(shownTab)
+            : "elsewhere",
+      );
+    }
+  });
   // Each moves the focus into the Points tab, so it never drops to the page (the
   // cross-lane review of C02-T11).
   const [pointsFocus, setPointsFocus] = useState(0);
@@ -764,7 +809,7 @@ export function App({
               }}
             />
             {/* The File menu comes first, but F6 lands on Play (keyboard §3). */}
-            <div data-lands-first="">
+            <div data-lands-first="" data-help="transport">
               <TransportBar
                 transport={transportView}
                 nothing={
@@ -819,10 +864,7 @@ export function App({
         }
         workspace={
           <Tabs
-            // The Points tab goes when data that is not from a chart is shown.
-            selectedKey={
-              workspaceTab === "points" && !isChart ? "plot" : workspaceTab
-            }
+            selectedKey={shownTab}
             onSelectionChange={setWorkspaceTab}
             // The editor scrolls, not the workspace, so the tabs stay in view (F-236).
             fill={workspaceTab === "spec"}
@@ -873,7 +915,7 @@ export function App({
                 startText
               )}
             </TabPanel>
-            <TabPanel id="table">
+            <TabPanel id="table" data-help="table">
               <LiveNote live={monitoring} name={dataset?.name ?? null} />
               {client !== null && dataset !== null ? (
                 <DatasetTable
@@ -886,7 +928,7 @@ export function App({
                 startText
               )}
             </TabPanel>
-            <TabPanel id="spec" shouldForceMount={specOpened}>
+            <TabPanel id="spec" shouldForceMount={specOpened} data-help="spec">
               {client !== null ? (
                 <ChunkBoundary
                   fallback={chunkFailed(t.format("ui-spec-editor"))}
@@ -913,7 +955,7 @@ export function App({
               )}
             </TabPanel>
             {isChart && client !== null && dataset !== null && (
-              <TabPanel id="points">
+              <TabPanel id="points" data-help="points">
                 <LiveNote live={monitoring} name={dataset.name} />
                 <PointsView
                   // A new dataset is a new view: nothing of the last one's points remains.
@@ -965,10 +1007,10 @@ export function App({
                 <Tab id="diagnostics">{t.format("ui-tab-diagnostics")}</Tab>
                 <Tab id="streams">{t.format("ui-tab-streams")}</Tab>
               </TabList>
-              <TabPanel id="announcements">
+              <TabPanel id="announcements" data-help="announcements">
                 <AnnouncementLog entries={log} />
               </TabPanel>
-              <TabPanel id="diagnostics">
+              <TabPanel id="diagnostics" data-help="diagnostics">
                 <ChunkBoundary
                   fallback={chunkFailed(t.format("ui-tab-diagnostics"))}
                 >
@@ -986,7 +1028,7 @@ export function App({
                   </Suspense>
                 </ChunkBoundary>
               </TabPanel>
-              <TabPanel id="streams">
+              <TabPanel id="streams" data-help="streams">
                 <StreamsPanel
                   client={client}
                   streams={streams.streams}
@@ -1007,6 +1049,21 @@ export function App({
         onEffective={showEffective}
         onQueryMenu={openQueryMenu}
         onRefused={exploreRefused}
+        refusal={
+          client === null
+            ? t.format("ui-find-refused", { place: "not-started" })
+            : nothing === null || nothing === "other-data"
+              ? null
+              : exploreReason(t, nothing, dataset?.name ?? "")
+        }
+        searches={
+          nothing === "other-data"
+            ? (openData.datasets
+                .filter(({ id }) => readsDataset(specText, id))
+                .map(({ id, name }) => openData.labels.get(id) ?? name)[0] ??
+              null)
+            : null
+        }
         x={explored}
       />
       <SpecCommands
@@ -1162,6 +1219,12 @@ export function App({
         isOpen={paletteOpen}
         onOpenChange={setPaletteOpen}
         announcer={announcer}
+      />
+      <HelpDialog
+        request={help}
+        onClose={() => {
+          setHelp(null);
+        }}
       />
       <KeyboardReference
         scopes={referenceScopes}

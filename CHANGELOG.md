@@ -10,6 +10,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Added
 
+- Help on F1, everywhere: it says what the place you are in is for and which keys it has, as they are bound now. It also works while a dialog is open. In the chart explorer, H does the same, and the help says what to switch in your screen reader when the arrow keys do not move through the chart.
 - The playhead in the plot: a solid line at the data that is heard, also when the values are unevenly spaced. It is not there when the sound is of other data or of a live stream.
 - A spec whose configured alarm can never sound, because `analysis.detect` does not name its detector, now warns (`SNR-SPEC-048`).
 - Theme: Preferences › Display lets you choose Light, Dark, High contrast light, High contrast dark or the same as the system. It changes at once and is kept. A Windows contrast theme always wins.
@@ -94,6 +95,8 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- Ctrl+F (Cmd+F) is no longer silent outside the chart explorer and the spec editor: it works everywhere in the Plot and Spec tabs, and elsewhere it says where Find works. The table cannot be searched yet, and it says so. "Find a value" says at once when there is nothing to find a value in, and names the data it searches when another file is shown.
+- "New function…" opens one function however often Enter is pressed, and none when the dialog is closed, or the text is changed, while the expression is still being checked.
 - Announcements made while a dialog, a menu or a list is open now reach the screen reader: the number of results in the command palette, the start and the result of an export, the checks of a chart image, and errors. Until now the page that held them was hidden from it. Not yet tried with a screen reader.
 - A change of speed while something is playing now reaches the sound that is already heard: a continuous sound, a held note and audified data go on at the new speed, in step with the playhead, and end where the data ends. Before, they kept their old speed, so a slowed sound ended too early and the end of a faster one was never heard.
 - **Functions say when their list of critical points is cut (F-316):** a function with more than 1,000 zeros, extrema and other points, or one that takes too much computing, now says up to which x they are listed: in the summary, the list, the explorer and a warning (`SNR-ENG-408` for a full list, new; `SNR-ENG-407` for a search that stopped). Before, `sin(100*x)` ended at x = 0.47 without a word, a long expression could block the app for minutes, and a function could be called undefined where nobody had looked. A saved project with such a function warns when its sound is made; that sound can lose the last points of the list and their cues. An expression that needs too much computing for its samples is refused, with the number that is possible (`SNR-ENG-404`); a project that holds one says why it cannot be opened.
