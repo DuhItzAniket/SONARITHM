@@ -2504,3 +2504,29 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong for the failures (reproduced); all data are made, none are real level shifts
 - **Affects:** `detect/changepoints.rs` (unchanged), F-261, F-264, F-318
 - **Papers:** none
+
+### F-323 · With few samples, the cue for an off-screen or undefined span sounds up to one row late, even after the span is over
+
+- **Date:** 2026-12-27 · **Phase:** C03 (affects C03-T04) · **Type:** engineering (function cues, timing) · **Status:** open, not repaired
+- **Statement:** a function's table has a row of its own at each pole, hole, zero, extremum and inflection, so their cues sound at their x. The start of a span above or below the pitch window, or of an undefined span, gets no row. Its cue sounds at the first row at or after the start, which is up to one row late. If the span is shorter than the distance of two rows, the cue can come after its end.
+- **Measured** (x from 0 to 8, 8 s, so x is also the time in seconds):
+
+| Function and window | Span | Samples | Cue at | Late by |
+|---|---|---|---|---|
+| `2*sin(x) + sqrt(7 - x)/10 + 0.02/(x - 5.5)`, −1.5 to 1.5 | above the window from 5.500 to 5.507 | 33 | 5.750, when it was back inside | 0.250 s |
+| `x^2/10`, −1 to 2 | above the window from 4.472 | 10 | 5.333 | 0.861 s |
+| the same | the same | 100 | 4.525 | 0.053 s |
+| the same | the same | 1,000 | 4.477 | 0.004 s |
+| `sin(x) + sqrt(5.05 - x)`, no window | undefined from 5.05 | 33 | 5.250 | 0.200 s |
+| the same | the same | 1,000 | 5.053 | 0.003 s |
+
+- **How a listener can meet it:** "New function…" in the app takes 2 to 100,000 samples, in steps of 1, and starts with 1,000; the command line has the same default. A sound of 8 s is late by at most 8 / (samples - 1) seconds: 8 ms at 1,000, 81 ms at 100, 0.25 s at 33, 0.89 s at 10.
+  - **Undefined spans:** any function with one, opened with few samples. Nothing else is needed.
+  - **Off-screen spans:** only with a pitch `scale.domain`, which neither Quick spec nor the Inspector writes. It takes a spec edited by hand.
+  - A slower or longer sound makes the delay longer in proportion.
+- **What it means:** the text list of critical points gives the right x; only the sound is late. In the first case the listener hears "off screen" while the function is back in the window, and the list names another row (27) than the cue (28).
+- **A repair would be:** take the time of such a cue from the start of the span and not from its row. `time_at` in `cues.rs` already interpolates between rows; the annotation holds only rows, so the x has to be passed along. The cue's `src` stays a row, best the one that the list names. No row is added, so tables and data fingerprints stay as they are. Scores with such cues change: the snapshots of function cues and the golden case `function-cues` (0.796 and 4.199 s in place of 0.8 and 4.2 s) would need an update with this reason.
+- **Evidence:** a throwaway test through the facade at abc28545 (four functions, 10 to 1,000 samples), not kept; `row_from` in `sonarithm-curvasona/src/lib.rs` and `cues` in `cues.rs`. The golden case `function-cues` has its window edges just before a row for this reason. Not tried in the real app
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** A11Y-28, RFC-0007 §2, ADR-0029, C03-T04
+- **Papers:** none

@@ -45,5 +45,5 @@ The code was broken on purpose, one change at a time, and put back. HW-01, Windo
 
 - [ ] Linux and macOS: CI's `golden` and `golden-compare` jobs show whether the render is identical there. The resampler uses only `libm` and IEEE arithmetic (ADR-0030), so it should be, but it has not been compared before.
 - [ ] If it is identical, tolerances tight enough for a slightly worse kernel are possible for this case.
-- [ ] The golden case for function cues (C03-T04) is still open.
+- [x] The golden case for function cues (C03-T04): [next entry](2026-12-27-c03-function-cues-golden-case.md).
 - [ ] Nobody has listened to the case yet (testing-strategy §5.3).
