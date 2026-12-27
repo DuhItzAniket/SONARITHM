@@ -210,8 +210,8 @@ catalogs:
       specifier: 1.66.1
       version: 1.66.1
     '@storybook/addon-a11y':
-      specifier: 10.6.7
-      version: 10.6.7
+      specifier: 11.0.7
+      version: 11.0.7
     '@storybook/addon-vitest':
       specifier: 10.6.7
       version: 10.6.7
@@ -513,7 +513,7 @@ importers:
         version: link:../viz
       '@storybook/addon-a11y':
         specifier: 'catalog:'
-        version: 10.6.7(storybook@10.6.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1))
+        version: 11.0.7(storybook@10.6.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1))
       '@storybook/addon-vitest':
         specifier: 'catalog:'
         version: 10.6.7(@vitest/browser-playwright@5.1.2)(@vitest/browser@5.1.2(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2))(vitest@5.1.2))(react@19.3.1)(storybook@10.6.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1))(vitest@5.1.2)
@@ -1417,10 +1417,10 @@ packages:
       rollup:
         optional: true
 
-  '@storybook/addon-a11y@10.6.7':
-    resolution: {integrity: sha512-ARd+bjfOYoICe00+svRgFsCVqV7RbN+wgi8yfRhk31kESR7NnTMBGiZD8vWv/r3xqul/Ddr1uR6mUK4lpH7sqw==}
+  '@storybook/addon-a11y@11.0.7':
+    resolution: {integrity: sha512-jIkuC/nZZA5CvjLA690KO9ynRaUO8nfb5ci8Ph/nPchPTw4grRTrO4tFieB16P/lbwL1WFLwPwxsdZgeFkJx7w==}
     peerDependencies:
-      storybook: ^10.6.7
+      storybook: ^11.0.7
 
   '@storybook/addon-vitest@10.6.7':
     resolution: {integrity: sha512-8Pc71Al635pMfYK9mBfzBd87ta1yD7tgyn0IGPtK6HGdRM0IBrMzVW716Z0i4dfedMPma5z77sIzlr+7z4gBMA==}
@@ -3944,9 +3944,8 @@ snapshots:
       estree-walker: 2.0.2
       picomatch: 4.0.7
 
-  '@storybook/addon-a11y@10.6.7(storybook@10.6.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1))':
+  '@storybook/addon-a11y@11.0.7(storybook@10.6.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1))':
     dependencies:
-      '@storybook/global': 5.0.0
       axe-core: 4.14.1
       storybook: 10.6.7(@types/react@19.3.4)(prettier@3.10.3)(react@19.3.1)
 
