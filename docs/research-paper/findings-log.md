@@ -2229,6 +2229,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** 06 §5, FR-050, SDR-22
 - **Papers:** none
 
+### F-288 · One page of a large sorted table keeps every other command waiting for about 0.18 s
+
+- **Date:** 2026-12-27 · **Phase:** C04 lane (affects B04-T05, B01) · **Type:** engineering (desktop app) · **Status:** open, planned after v0.4.0
+- **Statement:** The data table asks for its rows in pages. For a sorted table, `table_page` puts all rows in order for each page and then returns the few that were asked for. With 1M rows × 5 columns, sorted by a float column, a page of 1,000 rows takes 177 ms. The desktop host runs it under its lock on the app core, so every other command waits as long, "Stop all audio" too (A11Y-15), again with each page that scrolling or a jump needs. The search in the table takes longer (0.28 s in the same order) but does not hold the lock.
+- **Proposal:** the same way out as for the search (ADR-0017 "Finding a cell"): the host takes the table under the lock, which shares its data, and makes the page after releasing it, on a thread for blocking work. Keeping the order of the last sort would also save the time itself; that needs memory for one index per row and a rule for when it is out of date.
+- **Evidence:** `cargo bench -p sonarithm-data --bench find_cell`, case `page, sorted`: 165 to 184 ms, median 177 ms, criterion 0.8.2, release, 10 samples, on HW-01 with the processor about 60 % busy with other work; `apps/desktop/src-tauri/src/commands.rs` (`ipc_binary`). The wait itself was read from the code, not measured in the app.
+- **Evidence level / confidence:** EV-C / Moderate (one computer, under load)
+- **Affects:** A11Y-15, FR-046, ADR-0017
+- **Papers:** none
+
 ### F-300 · A project file could carry a private dataset that nothing on screen had mentioned
 
 - **Date:** 2026-12-26 · **Phase:** B05-T09 · **Type:** engineering (privacy, accessibility) · **Status:** fixed in the UI; the core parts are F-302 and F-303
