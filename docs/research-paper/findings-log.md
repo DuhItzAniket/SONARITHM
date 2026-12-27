@@ -2005,6 +2005,19 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** A11Y-05, A11Y-25; design-language §4.3 and §13; the notes of v0.4.0
 - **Papers:** none
 
+### F-249 · When the text or the window changed size, the focused control could be left out of view
+
+- **Date:** 2026-12-27 · **Phase:** B05 (B02-T06 code) · **Type:** accessibility · **Status:** fixed
+- **Statement:** with the focus on a control of a side region, larger text left the control focused but scrolled out of view (found by B05 on the mock page). It is not only the side regions and not only the text. In Chromium and WebKit alike, a button of Project, a field and a radio button of the Inspector, a field of the Points tab, a cell of the data table, the caret of the spec editor and the last button of Preferences were lost from view at 150 or 200 % text, or in a lower or smaller window.
+- **Cause:** what is above the control grows, or its region gets lower, and every scroll position stays as it is. Neither the browser nor the app follows the focus. It is older than the breakpoints that follow the text.
+- **Fix:** `apps/desktop/src/app/frame/focus-in-view.ts` knows whether the focused control was in view before a change and, if it was, scrolls to it afterwards, by as little as shows it. It follows the change for 20 frames, since the tables measure their rows after the frame has chosen its layout.
+- **What it leaves alone:** a control that is still in view, one that the person had scrolled away from, and everything once the person scrolls, presses or types while the change is followed. `focusInView` of F-295 did not fit: it takes the focus again and switches the focus ring on, also for a person with a mouse.
+- **Evidence:** `apps/desktop/e2e/focus-in-view.spec.ts`. Without the repair eight of its 13 tests fail; the guards against moving too much fail when their rule is taken out
+- **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit
+- **Not checked:** the real app, the text size of Windows, a screen magnifier, which follows the focus itself, and Firefox
+- **Affects:** A11Y-05; WCAG 1.4.4, 1.4.10, 2.4.7, 2.4.11; design-language §4.3
+- **Papers:** none
+
 ### F-270 · The spec editor lost typed letters when React was slower than the typing
 
 - **Date:** 2026-12-25 · **Phase:** B05-T03 · **Type:** engineering (defect) · **Status:** fixed
