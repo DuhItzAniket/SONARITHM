@@ -357,6 +357,20 @@ test("a_function_still_computed_after_its_dialog_was_closed_says_so_too", async 
   await expect(dialog(page)).toBeVisible();
 });
 
+test("a_check_that_waits_for_the_app_core_is_a_wait_too", async ({ page }) => {
+  await newFunction(page);
+  await answers(page, "hold", "function_check");
+  await page.keyboard.type("x^2");
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toContainText(COMPUTING);
+  // Typing on stops this Open: it is no longer waited for.
+  await page.keyboard.type(" + 1");
+  await answers(page, "release", "function_check");
+  await expect(dialog(page)).not.toContainText(COMPUTING);
+  await expect(dialog(page)).toBeVisible();
+  expect(await sent(page, "function_open")).toBe(0);
+});
+
 test("a_function_refused_after_a_long_wait_shows_only_the_reason", async ({
   page,
 }) => {
@@ -370,6 +384,14 @@ test("a_function_refused_after_a_long_wait_shows_only_the_reason", async ({
   await answers(page, "release", "function_open");
   await expect(dialog(page).getByRole("alert")).toBeVisible();
   await expect(dialog(page)).not.toContainText(COMPUTING);
+  // Tried again, the old reason is gone while it computes, and the same one comes anew.
+  await answers(page, "hold", "function_open");
+  await failNext(page, "function_open");
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toContainText(COMPUTING);
+  await expect(dialog(page).getByRole("alert")).toHaveCount(0);
+  await answers(page, "release", "function_open");
+  await expect(dialog(page).getByRole("alert")).toBeVisible();
   // With the dialog closed there is no place for the reason, so it is said.
   await answers(page, "hold", "function_open");
   await failNext(page, "function_open");
@@ -379,7 +401,7 @@ test("a_function_refused_after_a_long_wait_shows_only_the_reason", async ({
   // The region still has the first one's text, so the log tells when it was said again.
   await expect
     .poll(async () => (await saidSoFar(page))?.split(COMPUTING).length)
-    .toBe(3);
+    .toBe(4);
   await answers(page, "release", "function_open");
   await expect(
     page.locator('[data-announcer] [aria-live="polite"]'),

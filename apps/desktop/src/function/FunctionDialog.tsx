@@ -192,16 +192,39 @@ export function FunctionDialog({
   const openNow = async (client: Client, close: () => void, mine: symbol) => {
     /** Whether the dialog has been closed since. */
     const gone = () => opening.current !== mine;
+    // A new try: the last one's failure is over, and the same one again is said again.
+    setFailure(null);
+    // From the press on, for the check waits too while the app core computes something else.
+    const wait = { opens: false, said: false };
+    const slow = window.setTimeout(() => {
+      // Once it opens, it does so whether or not the dialog is still there. Before that,
+      // closing the dialog or typing on stops it.
+      if (!wait.opens && (gone() || typed.current !== expr)) return;
+      wait.said = true;
+      if (!gone()) setComputing(mine);
+      announcer.announce({
+        text: t.format("ui-function-computing"),
+        assertive: false,
+      });
+    }, COMPUTING_DELAY_MS);
+    const over = () => {
+      window.clearTimeout(slow);
+      setComputing((shown) => (shown === mine ? null : shown));
+    };
     // Enter can come before the check of what was typed last. The check is asked for now, so
     // that its reason comes by the same route, not in an alert and then in the description.
     let result = check;
     if (result === null && expr.trim() !== "") {
       result = await checkOf(client, expr).catch(() => null);
-      if (gone() || typed.current !== expr) return;
+      if (gone() || typed.current !== expr) {
+        over();
+        return;
+      }
       if (result !== null) setChecked({ expr, result });
     }
     const why = reasonOf(result);
     if (why !== undefined) {
+      over();
       setRefused(expr);
       // With speech on, a check that came first is the field's description already.
       setSpoken(
@@ -218,6 +241,7 @@ export function FunctionDialog({
       (key) => !Number.isFinite({ from: min, to: max, samples: count }[key]),
     );
     if (empty.length > 0) {
+      over();
       setMissing(new Set(empty));
       // Only this one's reason is said; another empty field gets its own as before.
       const first = empty[0] ?? "from";
@@ -229,16 +253,7 @@ export function FunctionDialog({
       });
       return;
     }
-    // Said also when the dialog has been closed meanwhile, for the function still opens.
-    const wait = { said: false };
-    const slow = window.setTimeout(() => {
-      wait.said = true;
-      if (!gone()) setComputing(mine);
-      announcer.announce({
-        text: t.format("ui-function-computing"),
-        assertive: false,
-      });
-    }, COMPUTING_DELAY_MS);
+    wait.opens = true;
     try {
       const reply = await client.call({
         command: "function_open",
@@ -266,8 +281,7 @@ export function FunctionDialog({
       else if (wait.said)
         announcer.announce({ text, assertive: false, error: true });
     } finally {
-      window.clearTimeout(slow);
-      setComputing((shown) => (shown === mine ? null : shown));
+      over();
     }
   };
 

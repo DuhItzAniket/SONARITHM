@@ -13,7 +13,7 @@ Read in the code, not tried in the real app. `ipc_dispatch` is `#[tauri::command
 
 ## What was done
 
-- **The wait:** when `function_open` has not answered after one second, "Computing the function…" is announced once, politely, and shown in the dialog. It is no live region and describes no field, so it comes by one route (F-294). It is said also when the dialog was closed meanwhile, because the function still opens.
+- **The wait:** when Open has not finished one second after it was pressed, the check of the expression included, "Computing the function…" is announced once, politely, and shown in the dialog. It is no live region and describes no field, so it comes by one route (F-294). It is said also when the dialog was closed meanwhile, because the function still opens.
 - **The summary to announce:** `Function::spoken` and `FunctionInfo.spoken`. What was found comes first, then the expression, the domain and the samples. The sentence to read (`summary`), in the Inspector, the command line and Python, is unchanged.
 - **A long expression:** more than 60 characters are cut, and the text says "shortened" before the expression starts.
 
@@ -25,7 +25,8 @@ Read in the code, not tried in the real app. `ipc_dispatch` is `#[tauri::command
 
 ## Checks
 
-- Browser tests of functions in Chromium and WebKit: 20 pass in each, four of them new (said once and shown; nothing for a fast function; said after the dialog was closed; a refusal shown, or said when the dialog was closed). They ran with hand-written generated types, because codegen needs a build.
+- Browser tests of functions in Chromium and WebKit: 21 pass in each, five of them new (a check that waits; said once and shown; nothing for a fast function; said after the dialog was closed; a refusal shown, or said when the dialog was closed). They ran with hand-written generated types, because codegen needs a build.
+- An independent review read the uncompiled Rust and found no fault in it. In the dialog it found two, now fixed: the second was counted only after the check, and an earlier refusal stayed beside "Computing the function…".
 - Unit tests of the desktop app (275) and the four packages, types and lint pass.
 - **Not run:** the Rust, which was written without a build, and its tests; Firefox; the real app; a screen reader.
 
