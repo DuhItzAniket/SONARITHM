@@ -1,0 +1,33 @@
+{
+  "description": "Function cues (C03-T04, RFC-0007 §2, A11Y-28): 2*sin(x) + sqrt(7 - x)/10 + 0.02/(x - 5.5) from 0 to 8, one second for each unit of x, as a mallet glide with every earcon a function can have: E-OFFSCREEN at 0.8 and 4.2 s, E-LANDMARK at 1.56, 4.75, 5.22 and 5.61 s, E-ZERO at 3.14 and 6.23 s, E-ASYMPTOTE at 5.37 s and E-UNDEFINED at 7 s, where the glide ends. Three of them stand for two or more features within 150 ms (the zeros and the asymptote). The sounds, the 150 ms and the priorities are proposals until the listening check (HP-21). Compiled with the facade.",
+  "source": {
+    "kind": "score"
+  },
+  "sampleRate": 48000,
+  "blockSize": 256,
+  "tolerances": {
+    "nullResidualDbfs": -90.0,
+    "lufsDelta": 0.1,
+    "centroidRelative": 0.01
+  },
+  "reference": {
+    "platform": "windows-x86_64",
+    "sha256": "sha256:84264083478428bde451c812f4868dfca9f650aef37c08bb00f8b8f33df4a312",
+    "frames": 343680,
+    "integratedLufs": -20.54,
+    "truePeakDbtp": -1.2,
+    "peakDbfs": -1.215,
+    "rmsDbfs": -24.975,
+    "centroidHz": [
+      2422.4,
+      2348.8,
+      2168.0,
+      1108.2,
+      1297.0,
+      1523.9,
+      1630.9,
+      1312.5
+    ]
+  },
+  "reason": "First reference (C03-T04): the function cues, which had no golden case"
+}
