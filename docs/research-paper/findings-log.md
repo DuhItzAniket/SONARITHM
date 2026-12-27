@@ -1046,6 +1046,22 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-D / Strong for the cause (the failing OS set, the zero-change local re-record, and exmex's operator source); cross-platform agreement after the fix is shown by #449's CI, not yet
 - **Affects:** ADR-0013 §1; every function spec's Score and manifest (C03-T02, C03-T06, C03-T07); the curvasona-suite records; any snapshot that holds a function's full-precision values
 
+### F-318 · One spike makes `changepoints` report false changes, and a bounded loss stops that without losing real ones
+
+- **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design) · **Status:** new; a change is proposed, none is built
+- **Statement:** with one spike of 12 noise standard deviations in a series of 100 values without any change, today's detector reports a change in 95 % of 1,000 series (noise alone: 9 %). The bounded loss of Fearnhead and Rigaill, prototyped with segments of at least 5 values, reports one in 6 % (noise alone: 8 %).
+- **Size of the spike:** at 100 values, spikes of 4, 6, 8 and 20 standard deviations give 12, 27, 53 and 100 % today, and 6 to 7 % with the bounded loss.
+- **A real step of 6 with a spike of 12 within 4 values of it:** today one change at the right place in 0.4 to 94 % of the series, below 5 % in 14 of 18 positions; with the bounded loss in 94.8 to 96.2 % at every position.
+- **Real shifts without a spike:** a shift of 4 or more standard deviations over at least 5 values is found nearly as often as today (91 to 96 %, today 94 to 96 %). A shift of 3 over 5 values falls from 91 to 77 %. Shifts of only 3 values, which today finds as two changes with wider segments (90 % at 6 standard deviations), are taken as outliers.
+- **GEN-012 with 3 spikes:** precision 39 % today and 99 % with the bounded loss; recall 100 % for both.
+- **Two simpler repairs fail:** replacing values far from their segment's median finds a step with a spike 3 values before it in 4 to 84 % of the series, and replacing values far from both neighbours' medians one with a spike 2 values before it in 35 to 88 %.
+- **Time:** today a level series of 100,000 values takes 93 s, because PELT prunes nothing without changes; the prototype takes 0.2 s. 10,000 values: 0.8 to 1.0 s and 0.01 s.
+- **Also seen:** in 15 of 500 series with five spikes, PELT with its pruning finds another result than without. The pruning rule does not hold with a shortest segment of 5, so "exactly" in the module's text is not right.
+- **Evidence:** Fearnhead & Rigaill (2019), *JASA* 114(525):169–183, [doi:10.1080/01621459.2017.1385466](https://doi.org/10.1080/01621459.2017.1385466), read in the [arXiv version](https://arxiv.org/abs/1609.07363): threshold 3 standard deviations. Measured on HW-01 in a release build with Gaussian noise, 500 or 1,000 seeds a row (120 at 1,000 values). The prototype is not in the repository and copies no code of the authors.
+- **Evidence level / confidence:** EV-C / Strong for the comparison on made series; nothing was measured on real data
+- **Affects:** `detect/changepoints.rs`, ADR-0031, F-264
+- **Papers:** none
+
 ### F-317 · Counting nodes instead of evaluations keeps the slowest function near 2 seconds and costs ordinary ones nothing
 
 - **Date:** 2026-12-27 · **Phase:** C03 (affects C03-T02, C03-T03) · **Type:** benchmark · **Status:** new
