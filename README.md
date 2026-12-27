@@ -6,7 +6,7 @@
 
 SONARITHM turns charts, spreadsheets, mathematical functions and live data streams into **structured, navigable sound**. A declarative spec describes how data becomes sound, and the engine compiles it into a reproducible score. That score plays in real time, can be explored point by point from the keyboard, and exports to audio and MIDI with a full provenance record. It is designed from the start for blind and low-vision screen-reader users, as well as for analysts, scientists, educators and researchers.
 
-> **Project status: alpha (Stage A).** The Rust core, the `sonarithm` command line tool and the `sonarithm` Python package compile specs to Scores, render them to WAV and FLAC with a provenance manifest, and play them; the desktop app follows in Stage B. The first release, v0.1.0-alpha, is being prepared ([status](docs/sdlc/status.md), [roadmap](docs/planning/roadmap.md)).
+> **Project status: alpha.** [v0.1.0-alpha](https://github.com/DuhItzAniket/SONARITHM/releases/tag/v0.1.0-alpha) has the Rust core, the `sonarithm` command line tool and the `sonarithm` Python package: they compile specs to Scores, play them, and render them to WAV and FLAC with a provenance manifest. The desktop app (Stage B) is built in large part and not released yet; its first preview, v0.4.0, is being prepared ([status](docs/sdlc/status.md), [roadmap](docs/planning/roadmap.md#where-we-are-2026-12-27)).
 
 **Try it:** the [quickstart](docs/tutorials/quickstart.md) takes you from install to your first FLAC in about five minutes, and the [examples gallery](examples/README.md) has five datasets to listen to.
 
