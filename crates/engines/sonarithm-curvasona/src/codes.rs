@@ -169,7 +169,7 @@ pub const AUDIFY_K_OUT_OF_RANGE: CodeInfo = CodeInfo {
     code: "SNR-ENG-463",
     severity: Severity::Error,
     summary: "The audification speed-up is out of range",
-    help: "k must be a finite number from 0.001 to 1 000 000 (RFC-0007 amendment 3).",
+    help: "k must be a finite number from 0.001 to 1 000 000 (RFC-0007 amendment 3). When no k is given, one is chosen from how far apart the rows are; rows too far apart, or too close together, cannot be audified. Play them as notes or as a continuous sound instead.",
     rules: &["SDR-31"],
     status: CodeStatus::Active,
 };

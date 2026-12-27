@@ -2086,13 +2086,15 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-258 · The audification calculator shows an error for data whose rows are more than about two minutes apart
 
-- **Date:** 2026-12-27 · **Phase:** maintenance (affects C03-T05, C03-T08) · **Type:** engineering (audification, usability) · **Status:** open
+- **Date:** 2026-12-27 · **Phase:** maintenance (affects C03-T05, C03-T08) · **Type:** engineering (audification, usability) · **Status:** the message is fixed; the limit is open
 - **Statement:** without a chosen speed-up, the app core takes the one that puts the top of the band at 4 kHz (SDR-44). It then refuses it when it is above 1,000,000 (RFC-0007 amendment 3). For a time field with dates the rate is in rows per second, so the limit is reached when the rows are more than 125 seconds apart: hourly and daily data always reach it. The calculator in the Inspector then shows "The speed-up k = … is outside 0.001 to 1000000" for a speed-up that nobody chose.
-- **How it was found:** in B05's run in the real app (462ce430), on a file of 60 rows a minute apart but for the last, which has the date 9999-12-31. That makes the rows about 135 years apart on average, and k was 34,120,010,196,474.58. The same follows for ordinary hourly or daily data from the code (`choose_k`, `K_MAX` in `sonarithm-curvasona`); it was not tried.
+- **How it was found:** in B05's run in the real app (462ce430), on a file of 60 rows a minute apart but for the last, which has the date 9999-12-31. That makes the rows about 135 years apart on average, and k was 34,120,010,196,474.58. The same follows for ordinary hourly or daily data from the code (`choose_k`, `K_MAX` in `sonarithm-curvasona`); it was tried later the same day, see below.
 - **What it means:** a track with the `audify` mark and no `k` is refused in the same way, with the same code (`SNR-ENG-463`). A smaller k does not help much: at the limit, daily data reach 5.8 Hz, which nobody hears, and hourly data 139 Hz.
-- **Proposal:** when the app chose the speed-up itself, say in words that the data are too slow for audification, instead of naming a number that the user did not enter. Whether the limit should be higher is a question for RFC-0007.
-- **Evidence:** `b05-real-app-runs.log`, scenario `libkeys`; reading of the code at 1a676ab0
-- **Evidence level / confidence:** EV-C / Strong for the case seen, Moderate for hourly and daily data
+- **Tried with files** (app core, 2026-12-27): rows 2 minutes apart work (k = 960,000); 3 minutes (1,440,000), hourly (28,800,000) and daily rows (691,200,000) were refused. Two more cases came up: plain numbers instead of times, 1,000 from row to row (8,000,000), and numbers so close together, 1e-9 apart, that k is below the lower limit (0.000008).
+- **The fix:** when the listener entered no k, the message says that the rows are too far apart (or too close together) for audification, how far apart they are on average, and to play the data as notes. A track with `audify` and no `k` has the same message; when its rows would play and only its `band` puts k outside, the message is about the band. A k that was entered keeps its message. In the calculator it is a note and no fault, without "cannot read this dataset", and it is announced only after the listener has emptied the field.
+- **The limit:** no reason for 10^6 is recorded, neither in RFC-0007, its commit nor ADR-0029. A higher one is a question for an amendment.
+- **Evidence:** `b05-real-app-runs.log`, scenario `libkeys`; tests `f_258_…` in `sonarithm-curvasona`, `sonarithm-app`, `apps/desktop/test/function.test.ts` and `apps/desktop/e2e/function.spec.ts`. Not yet seen in the real app
+- **Evidence level / confidence:** EV-C / Strong
 - **Affects:** SDR-31, SDR-44, RFC-0007 amendment 3, C03-T08
 - **Papers:** none
 

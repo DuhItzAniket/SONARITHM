@@ -705,6 +705,44 @@ test("sdr_31_the_calculator_reads_out_and_an_inaudible_band_will_not_compile", a
   expect(await seriousViolations(page)).toEqual([]);
 });
 
+test("f_258_rows_too_far_apart_are_a_note_and_said_only_after_an_entry", async ({
+  page,
+}) => {
+  const reason =
+    "The rows are too far apart for audification: 1 hour on average. Play the data as notes instead.";
+  await page.addInitScript((text) => {
+    Reflect.set(window, "__SONARITHM_MOCK_SLOW_ROWS__", text);
+  }, reason);
+  await page.goto("/e2e.html");
+  await expect(page.getByRole("tab", { name: "Plot" })).toBeVisible();
+  await openCubic(page);
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  await inspector
+    .getByRole("button", { name: "Audification calculator" })
+    .press("Enter");
+  // The reason stands alone: no "cannot read this dataset", no k that nobody entered.
+  await expect(inspector.getByText(reason, { exact: true })).toBeVisible();
+  await expect(inspector.getByText(/cannot read this dataset/)).toHaveCount(0);
+  const k = inspector.getByRole("textbox", { name: "Speed-up k" });
+  await expect(k).toHaveValue("");
+  // Opening the calculator says nothing by itself, like the first readout.
+  const polite = page.locator('[data-announcer] [aria-live="polite"]');
+  await expect(polite).not.toContainText("too far apart");
+  expect(await seriousViolations(page)).toEqual([]);
+  // A k of the listener's own is read out as always; emptying the field says the reason.
+  await k.fill("400");
+  await k.press("Enter");
+  await expect(polite).toContainText("k 400:");
+  await expect(inspector.getByText(reason, { exact: true })).toHaveCount(0);
+  await k.fill("");
+  await k.press("Enter");
+  await expect(inspector.getByText(reason, { exact: true })).toBeVisible();
+  await expect(polite).toContainText(reason);
+  await expect(
+    page.locator('[data-announcer] [aria-live="assertive"]'),
+  ).toHaveText("");
+});
+
 test("c03_t08b_a_second_function_shows_its_own_critical_points", async ({
   page,
 }) => {

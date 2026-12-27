@@ -125,6 +125,41 @@ function-grid-samples =
 function-grid-step = a step of { $step }
 function-list-separator = {", "}
 
+## Why data cannot be audified when the listener chose no speed-up (F-258). $gap is audify-gap;
+## in a field of plain numbers it is a number, and $field the field's name.
+audify-rows-far = The rows are too far apart for audification: { $gap } on average. Play the data as notes instead.
+audify-rows-far-in-field = The rows are too far apart for audification: { $gap } on average in { $field }. Play the data as notes instead.
+audify-rows-close = The rows are too close together for audification. Play the data as notes instead.
+## How far apart rows are, in the longest unit of time that fits.
+audify-gap =
+    { $unit ->
+        [year]
+            { $count ->
+                [one] { $count } year
+               *[other] { $count } years
+            }
+        [day]
+            { $count ->
+                [one] { $count } day
+               *[other] { $count } days
+            }
+        [hour]
+            { $count ->
+                [one] { $count } hour
+               *[other] { $count } hours
+            }
+        [minute]
+            { $count ->
+                [one] { $count } minute
+               *[other] { $count } minutes
+            }
+       *[second]
+            { $count ->
+                [one] { $count } second
+               *[other] { $count } seconds
+            }
+    }
+
 ## Insight labels in announcements (AUDAXIS): for an insight of analyzer A with label L,
 ## AUDAXIS speaks insight-A-L when the catalogue has it, else L as written (F-191).
 insight-critical-points-zero = { function-kind-zero }

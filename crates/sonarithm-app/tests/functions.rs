@@ -365,6 +365,90 @@ fn sdr_31_the_calculator_agrees_with_the_compile() {
     assert_eq!(err.code, "SNR-ENG-463", "{err}");
 }
 
+/// F-258: files with a row every hour or every day, one whose last row is in the year 9999, and
+/// plain numbers. Without a chosen k the calculator says how far apart the rows are; it names no
+/// k that nobody entered. With a chosen one, inside or outside the limits, it answers as before.
+#[test]
+fn f_258_slow_data_is_told_in_words() {
+    let mut h = Harness::new("audify-slow");
+    let far = |gap: &str| {
+        format!(
+            "The rows are too far apart for audification: {gap}. Play the data as notes instead."
+        )
+    };
+    let close = "The rows are too close together for audification. Play the data as notes instead.";
+    let times = |rows: u32, time: &dyn Fn(u32) -> String| (0..rows).map(time).collect::<Vec<_>>();
+    let files = [
+        (
+            "hourly",
+            times(700, &|i| {
+                format!("2026-01-{:02}T{:02}:00:00Z", 1 + i / 24, i % 24)
+            }),
+            Some(far("1 hour on average")),
+        ),
+        (
+            "daily",
+            times(31, &|i| format!("2026-01-{:02}", 1 + i)),
+            Some(far("1 day on average")),
+        ),
+        // B05's file: rows a minute apart but for the last one.
+        (
+            "last-far-away",
+            times(60, &|i| match i {
+                59 => "9999-12-31T00:00:00Z".to_owned(),
+                i => format!("2026-01-01T00:{i:02}:00Z"),
+            }),
+            Some(far("135 years on average")),
+        ),
+        (
+            "numbers",
+            times(100, &|i| (i * 1_500).to_string()),
+            Some(far("1,500 on average in when")),
+        ),
+        (
+            "fine-numbers",
+            times(100, &|i| format!("{i}e-9")),
+            Some(close.to_owned()),
+        ),
+        (
+            "minutes",
+            times(600, &|i| {
+                format!("2026-01-01T{:02}:{:02}:00Z", i / 60, i % 60)
+            }),
+            None,
+        ),
+    ];
+    for (n, (name, times, expected)) in files.into_iter().enumerate() {
+        let file = h.dir.path().join(format!("{name}.csv"));
+        let lines: Vec<String> = times
+            .iter()
+            .enumerate()
+            .map(|(i, time)| format!("{time},{}", i % 17))
+            .collect();
+        std::fs::write(&file, format!("when,level\n{}\n", lines.join("\n"))).unwrap();
+        h.ok(&json!({ "command": "dataset_open", "args": { "path": file } }));
+        let id = format!("d{}", n + 1);
+        let mut ask = |k: Value| {
+            let args = json!({ "dataset": id, "time": "when", "k": k });
+            h.send(&json!({ "command": "audify_calculate", "args": args }))
+        };
+        match (ask(Value::Null), expected) {
+            (Err(error), Some(text)) => {
+                assert_eq!((error.code.as_str(), error.message), ("SNR-ENG-463", text));
+            }
+            (Ok(readout), None) => assert_eq!(readout["k"], 480_000.0, "{name}"),
+            (other, _) => panic!("{name}: {other:?}"),
+        }
+        assert_eq!(ask(json!(1_000_000)).unwrap()["k"], 1_000_000.0, "{name}");
+        let error = ask(json!(2_000_000)).unwrap_err();
+        assert_eq!(
+            error.message, "The speed-up k = 2000000 is outside 0.001 to 1000000.",
+            "{name}"
+        );
+    }
+    assert_eq!(h.announcements(), Vec::<String>::new());
+}
+
 /// Format 1.1 (RFC-0002 §12) retires the autosave notice of C03-T08a: autosave keeps a
 /// function dataset as its definition, says nothing about it, and a recovery after a crash
 /// brings the function back with the rest.

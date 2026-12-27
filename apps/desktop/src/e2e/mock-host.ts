@@ -1282,6 +1282,16 @@ function openFunction(args: {
  * The default k is 400, whose band, 40 Hz to 20 kHz, is all audible.
  */
 function audifyReadout(wanted: number | null) {
+  // Data whose rows are too far apart for a speed-up of the app's own (F-258).
+  const slow: unknown = Reflect.get(window, "__SONARITHM_MOCK_SLOW_ROWS__");
+  if (wanted === null && typeof slow === "string") {
+    throw new IpcFailure({
+      code: "SNR-ENG-463",
+      message: slow,
+      hint: null,
+      pointer: null,
+    });
+  }
   const fsHz = 100;
   const samples = 1000;
   const seconds = samples / fsHz;

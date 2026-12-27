@@ -8,12 +8,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { CriticalPointInfo, CursorState } from "@sonarithm/ipc";
+import { IpcFailure } from "@sonarithm/ipc";
 
 import {
   audifySummary,
   bandState,
   currentPoint,
   expressionReason,
+  rowsDoNotFit,
   significant,
 } from "../src/function/readout.ts";
 
@@ -146,4 +148,14 @@ test("c03_t08b_a_committed_k_is_summarised_with_the_readouts_digits", () => {
     }).id,
     "ui-audify-summary-inaudible",
   );
+});
+
+test("f_258_only_a_speed_up_that_nobody_entered_is_about_the_rows", () => {
+  const error = (code: string) =>
+    new IpcFailure({ code, message: "m", hint: null, pointer: null });
+  assert.equal(rowsDoNotFit(error("SNR-ENG-463"), Number.NaN), true);
+  // The listener entered this k, so the same code is about that number.
+  assert.equal(rowsDoNotFit(error("SNR-ENG-463"), 2_000_000), false);
+  assert.equal(rowsDoNotFit(error("SNR-ENG-465"), Number.NaN), false);
+  assert.equal(rowsDoNotFit(new Error("m"), Number.NaN), false);
 });
