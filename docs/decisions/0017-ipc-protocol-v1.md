@@ -550,7 +550,7 @@ What a person needs to hear a stream: the app core reads its rows, suggests a fi
 
 **What the UI sends today: only `afterSound`, the tutorial's texts.** Every other text of the UI is said by the UI itself at once, as before, and the sound is not ducked under it. These texts move in a later step of its own, and only then does the table hold for them. That step needs:
 
-1. **The measurement:** how much later a text reaches the live region this way in the real app, with nothing playing. More than 50 ms in 5 % of cases (INFER) speaks against it.
+1. **The measurement:** how much later a text reaches the live region this way in the real app, with nothing playing. More than 50 ms in 5 % of cases (INFER) speaks against it. Measured on 2026-12-28: 0 of 200 ([F-375](../research-paper/findings-log.md)).
 2. **An answer for a text that was queued and never comes back,** for example because the control thread hangs. There is no time limit, so nobody would hear it. For the tutorial that is acceptable: its text stays in its tab and in the history. For results and errors it is not.
 3. **A decision on ducking under `passing` texts:** typing in the palette while data plays would keep the sound 20 dB down until the typing ends.
 

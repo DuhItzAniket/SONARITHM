@@ -2876,3 +2876,13 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** B05-T02, WCAG 3.3.1, 3.3.3
 - **Papers:** none
+
+### F-375 · A text of the UI is not noticeably later when it goes through the app core's queue
+
+- **Date:** 2026-12-28 · **Phase:** B07 (B07-T01 part 1) · **Type:** engineering (measurement, accessibility) · **Status:** new
+- **Statement:** With nothing playing, a text sent with `announce` was in the live region a median of 0.4 ms later than the 50 ms that every text waits there anyway. 95 % were at most 11.1 ms later, and the largest difference was 16.5 ms. None of 200 was more than 50 ms later, and none was lost. The limit was more than 50 ms in 5 % of cases (INFER).
+- **Method:** the real app on Windows, a debug build of 6a7f0a1e with a settings folder of its own, on the owner's laptop after 10 minutes without input or builds. 200 pairs, one way right after the other and in changing order: a 50 ms timer in the page, as the announcer has one, and `announce` until the text was in the live region. The timer alone took a median of 55.4 ms (95 %: 66.0), the whole way through the app core 54.6 ms (95 %: 66.2)
+- **What it does not say:** one run on one machine, with no data open, no sound and no screen reader. When a screen reader speaks the text was not measured. The first way is a timer and not a whole announcement, so the difference is an upper bound of what the queue adds, within the timer's own variation
+- **Evidence level / confidence:** EV-C / Moderate
+- **Affects:** ADR-0017 "Announcements from the UI", B07-T01, B07-T11, A11Y-17
+- **Papers:** none
