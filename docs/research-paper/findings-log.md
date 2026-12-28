@@ -2817,3 +2817,24 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** SDR-10, SDR-36, B05-T06, C04-T09
 - **Papers:** none
+
+### F-354 · A clock that is set back while a table scrolls leaves its rows without mouse clicks until the next scroll
+
+- **Date:** 2026-12-28 · **Phase:** B04-T05 · **Type:** engineering (robustness) · **Status:** worked around on our side; not reported upstream
+- **Statement:** React Aria (3.54.0) takes the pointer events from the rows of a table while it scrolls, and gives them back with a timer 300 ms after the last movement. It decides by the wall clock (`Date.now()`) whether that timer must be set. When the clock is set back in between, as a time server or a person does it, the timer is not set, and no row can be clicked, or shown as under the mouse, until the next scroll. The keyboard is not affected.
+- **How it was found:** a browser test failed once in WebKit on Linux (PR 558): a cell that was in view was not what a click would hit, for 5 s. The clock was one possible reason.
+- **Measured on Windows, with the clock of the page set back between two scrolls:**
+
+| Set back by | WebKit | Chromium |
+|---|---|---|
+| 100 ms, with the two scrolls 240 to 420 ms apart, in steps of 10 ms | stuck at 3 of 19 distances (290 to 310 ms) | stuck at 7 of 19 (280 and 300 to 340 ms) |
+| 5 s | stuck for the 7 s of the test | the same |
+| nothing | never | never |
+
+- **What it does not show:** that this was the reason on Linux. The test did not fail again there, in 200 runs with and 200 without that night's other repairs, and nothing says that the clock was corrected. Its failure now names what lies at each point and what takes no pointer events.
+- **The workaround:** `DataTable` gives the rows their pointer events back one second after the last scroll, if React Aria has not (`useScrollEnd`). Traced in six runs in the two browsers, they came back after 1.01 to 1.04 s. It heeds the scrolling of the page around the table too, as React Aria does; that part has no test, since no window was found in which the page scrolls far enough.
+- **Beside F-309:** the same timer puts the rows back in order in the page. When it is lost, the page stays out of order until the next scroll, and the `aria-owns` of F-309 goes on telling the right order. Seen in both browsers for 2.5 s after a jump, once with and once without the change of the clock: the order told was right throughout, and a click reached its row.
+- **Evidence:** `packages/ui/src/components/DataTable.tsx`; `e2e/table.spec.ts`, `f_354_rows_can_be_clicked_after_the_clock_was_set_back`: 3 of 3 runs fail without the workaround and 10 of 10 pass with it, in WebKit and in Chromium, on Windows
+- **Evidence level / confidence:** EV-C / Strong for the fault, Weak for its part in the failure on Linux
+- **Affects:** B04-T05; every table of the app
+- **Papers:** none

@@ -976,3 +976,42 @@ test("b04_t05_enter_on_a_header_sorts_and_says_so", async ({ page }) => {
     "Sorted by time (s), descending",
   ]);
 });
+
+test("f_354_rows_can_be_clicked_after_the_clock_was_set_back", async ({
+  page,
+}) => {
+  // As a time server does it. React Aria ends a scroll by the wall clock, and until then no
+  // row takes the pointer.
+  await page.addInitScript(() => {
+    const real = Date.now.bind(Date);
+    Reflect.set(window, "__SET_BACK__", 0);
+    Date.now = () => real() - (Reflect.get(window, "__SET_BACK__") as number);
+    Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: 2500 });
+  });
+  await page.goto("/e2e.html");
+  const tab = page.getByRole("tab", { name: "Table", exact: true });
+  await tab.focus();
+  await page.keyboard.press("Enter");
+  const grid = page.getByRole("grid", { name: "Rows of Readings" });
+  const cell = grid.getByRole("gridcell").first();
+  await expect(cell).toBeVisible();
+  /** Scrolls the table, and returns how far it went. */
+  const scroll = (by: number) =>
+    grid.evaluate((el, px) => {
+      const before = el.scrollTop;
+      el.scrollTop += px;
+      return el.scrollTop - before;
+    }, by);
+  const pointer = () =>
+    cell.evaluate((el) => getComputedStyle(el).pointerEvents);
+  expect(await scroll(80)).not.toBe(0);
+  await page.waitForTimeout(700);
+  expect(await pointer()).toBe("auto");
+  await page.evaluate(() => {
+    Reflect.set(window, "__SET_BACK__", 5000);
+  });
+  expect(await scroll(40)).not.toBe(0);
+  // React Aria has taken the pointer events away, and would not give them back.
+  await expect.poll(pointer, { intervals: [20] }).toBe("none");
+  await expect.poll(pointer, { timeout: 3000 }).toBe("auto");
+});
