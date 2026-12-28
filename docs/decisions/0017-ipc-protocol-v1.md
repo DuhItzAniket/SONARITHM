@@ -49,9 +49,9 @@ A reply is tagged by `reply`, for example `{ "reply": "transport", "status": "pa
 
 Every transport command replies with the authoritative `TransportState`. The UI renders it and never assumes an intent succeeded.
 
-> Amended 2026-12-28, F-327: where a new Score starts. Decided by the coordinator under the owner's delegation. No protocol change.
+> Amended 2026-12-28, F-327 and F-328: where a new Score starts, and with which series. Decided by the coordinator under the owner's delegation. No protocol change.
 
-A `compile` that makes a Score of other data than the one before leaves the transport `stopped` at 0, without a loop; the speed stays. Other data means another source in the spec: another dataset, file or sheet, chart, or function or range of x; records written in the spec are other data as soon as one changes. A compile on the same data keeps the position, as far as the new Score goes. A loop over the whole Score then covers the whole new one; any other keeps its seconds, and ends if it no longer fits. Live listening has its own rules (above and "Listen live").
+A `compile` that makes a Score of other data than the one before leaves the transport `stopped` at 0, without a loop; the speed stays. Other data means another source in the spec: another dataset, file or sheet, chart, or function or range of x; records written in the spec are other data as soon as one changes. The series that filters took out of the old Score are all in the new one, also when a track has the same name. A compile on the same data keeps the filters and the position, as far as the new Score goes. A loop over the whole Score then covers the whole new one; any other keeps its seconds, and ends if it no longer fits. Live listening has its own rules (above and "Listen live").
 
 > Amended 2026-11-28, B06-T06: `TransportState.liveBand` added, approved by the coordinator under the owner's delegation, additive.
 

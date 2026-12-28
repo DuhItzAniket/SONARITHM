@@ -2623,6 +2623,17 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** ADR-0017 §2, A11Y-15, B05-T09, C01-T13, C03-T08c, NFR-12
 - **Papers:** none
 
+### F-328 · A series that was taken out stayed out in another file's sound
+
+- **Date:** 2026-12-28 · **Phase:** B03 (B03-T09) · **Type:** engineering (missing sound without a word, accessibility) · **Status:** fixed; not yet tried in the real app
+- **Statement:** The explorer's filters go over to a new Score by the name of the track, so that an edit keeps them. They did so for other data too. Names such as `audification` come back with every file, so a file could be heard with a series missing that nobody had taken out.
+- **How it was found:** by reading what else a load keeps, while F-327 was repaired.
+- **The fix:** filters go over only to a Score of the same data. "Listen live" had this rule already. A filter is not remembered for when its file is heard again.
+- **Evidence:** `f_328_a_series_that_was_taken_out_is_heard_again_in_another_files_sound` in `crates/sonarithm-app/src/app/place_tests.rs`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** B03-T09, ADR-0017 "Filters and playback", NFR-12
+- **Papers:** none
+
 ### F-351 · Number fields rounded what was typed to three decimals, and wrote the rounded number into the data
 
 - **Date:** 2026-12-28 · **Phase:** C02-T10, C02-T11, B03, B05, B06, C03 (screens) · **Type:** engineering (data integrity, accessibility) · **Status:** fixed in the UI; not yet tried in the real app

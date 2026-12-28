@@ -1085,8 +1085,13 @@ impl App {
                 };
                 self.sounding = source;
                 // The filters' excluded series carry over by label (B03-T09), so the
-                // transport plays the new Score without them.
-                let (excluded, series) = (self.excluded_tracks(), self.nav_series_track());
+                // transport plays the new Score without them. Not to other data, whose track
+                // of the same name is another series (F-328).
+                let excluded = match place {
+                    Place::Keep => self.excluded_tracks(),
+                    Place::Start => BTreeSet::new(),
+                };
+                let series = self.nav_series_track();
                 let (instruments, notices) = self.prepare_instruments(&compiled);
                 self.instruments = instruments;
                 // Glides on a SoundFont track also play the mallet live (`SNR-ENG-523`). The

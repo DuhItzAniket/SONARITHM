@@ -263,6 +263,49 @@ fn f_327_a_loop_over_the_whole_sound_goes_on_covering_it_and_a_part_keeps_its_se
 }
 
 #[test]
+fn f_328_a_series_that_was_taken_out_is_heard_again_in_another_files_sound() {
+    let mut player = Player::new("place-filter");
+    player.open("first.csv");
+    let two = |dataset: &str| {
+        let mut spec = notes(dataset, "temp");
+        let mut rain = spec["tracks"][0].clone();
+        rain["id"] = json!("rain");
+        rain["channels"]["pitch"]["field"] = json!("rain");
+        spec["tracks"].as_array_mut().unwrap().push(rain);
+        spec
+    };
+    player.sound(&two("d1"));
+    for verb in [
+        json!({ "verb": "landmark", "landmark": "filters" }),
+        json!({ "verb": "into" }),
+        json!({ "verb": "activate" }),
+    ] {
+        player.ok(&json!({ "command": "nav_move", "args": { "verb": verb } }));
+    }
+    assert_eq!(player.state()["excludedTracks"], json!(["notes"]));
+    // An edit on the same data leaves it out still.
+    let mut edited = two("d1");
+    edited["substrate"]["time"]["pace"]["pointsPerSecond"] = json!(4);
+    player.sound(&edited);
+    assert_eq!(player.state()["excludedTracks"], json!(["notes"]));
+
+    // Another file has a track of the same name: it was never taken out.
+    let second = player.open("second.csv");
+    player.sound(&two(&second));
+    assert_eq!(player.state()["excludedTracks"], json!([]));
+    let score = player.app.transport.loaded().unwrap();
+    assert!(
+        score
+            .tracks
+            .iter()
+            .any(|track| track.id.as_str() == "notes")
+    );
+    // Nor does it come back out with the first file.
+    player.sound(&two("d1"));
+    assert_eq!(player.state()["excludedTracks"], json!([]));
+}
+
+#[test]
 fn f_327_a_compile_that_fails_leaves_the_sound_and_its_place() {
     let mut player = Player::paused("place-failed");
     let second = player.open("second.csv");
