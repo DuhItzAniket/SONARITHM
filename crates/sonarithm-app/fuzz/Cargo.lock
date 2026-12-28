@@ -2610,6 +2610,7 @@ dependencies = [
  "arrow-array",
  "arrow-schema",
  "rosc",
+ "serde",
  "serde_json",
  "sonarithm-core",
  "sonarithm-data",
