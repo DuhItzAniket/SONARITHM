@@ -920,31 +920,27 @@ impl<'a> Told<'a> {
             measure: Measure::Amount,
             values: &values,
         };
-        let mut fact = match self.scale {
-            Scale::Discrete => {
-                let mode = query::answer(&scope, Statistic::Mode);
-                // With ties, no one value is the most frequent.
-                let value = mode.value.filter(|_| mode.ties.is_empty())?;
-                let times: u64 = mode.rows.iter().map(RowRange::len).sum();
-                let mut fact = self
-                    .fact(Level::L2, FactKind::Mode)
-                    .number("value", self.quantity(value))
-                    .number("times", Quantity::new(times as f64, QuantityKind::Count));
-                fact.rows = mode.rows;
-                fact
+        let mut fact = if self.scale == Scale::Discrete {
+            let mode = query::answer(&scope, Statistic::Mode);
+            // With ties, no one value is the most frequent.
+            let value = mode.value.filter(|_| mode.ties.is_empty())?;
+            let times: u64 = mode.rows.iter().map(RowRange::len).sum();
+            let mut fact = self
+                .fact(Level::L2, FactKind::Mode)
+                .number("value", self.quantity(value))
+                .number("times", Quantity::new(times as f64, QuantityKind::Count));
+            fact.rows = mode.rows;
+            fact
+        } else {
+            let of = |statistic| query::answer(&scope, statistic).value;
+            let mut fact = self
+                .fact(Level::L2, FactKind::Average)
+                .number("mean", self.quantity(of(Statistic::Mean)?))
+                .number("median", self.quantity(of(Statistic::Median)?));
+            if let (Some(column), Some(sd)) = (&self.column, of(Statistic::StandardDeviation)) {
+                fact = fact.number("standardDeviation", column.spread(sd, self.digits));
             }
-            // `Scale` can grow; an average is what every scale of numbers has.
-            _ => {
-                let of = |statistic| query::answer(&scope, statistic).value;
-                let mut fact = self
-                    .fact(Level::L2, FactKind::Average)
-                    .number("mean", self.quantity(of(Statistic::Mean)?))
-                    .number("median", self.quantity(of(Statistic::Median)?));
-                if let (Some(column), Some(sd)) = (&self.column, of(Statistic::StandardDeviation)) {
-                    fact = fact.number("standardDeviation", column.spread(sd, self.digits));
-                }
-                fact
-            }
+            fact
         };
         fact.qualifier = self.whole();
         Some(fact)
