@@ -215,7 +215,7 @@ The UI calls an `IpcTransport` interface (`invoke`, `subscribe`, `binary`). The 
 
 **As built: from data to a first sound.**
 
-- **Choose what to hear** (`data.quickSpec`, keyboard §5.15) is the UI of `spec_quick`: it sends the dataset's ID, the value and the x field, then `compile`, through the one spec store. It offers only what the `line-overview` template can bind: a field with numbers, along another with numbers or dates. A table with a single number field cannot be bound, so the dialog says so and sends nothing.
+- **Choose what to hear** (`data.quickSpec`, keyboard §5.15) is the UI of `spec_quick`: it sends the dataset's ID, the value and the x field, then `compile`, through the one spec store. It offers only what the `line-overview` template can bind: a field with numbers, along another with numbers or dates. A table with a single number field cannot be bound, so the dialog says so and sends nothing. The app core leaves the template's rate out of the spec (B05-T10): it is the default anyway, 3 points per second (SDR-19), and stated it would win over the rate of the listener's profile (ADR-0020 §3).
 - **Before a compile** the app core refuses to play (`SNR-APP-004`), to explore (`SNR-APP-090`) and to export. The UI says why and what to do; it no longer swallows those refusals.
 - **The mock host refuses the same** (F-291): `apps/desktop/src/e2e/mock-host.ts` plays, explores and exports only after a successful compile. An E2E test about something else declares `__SONARITHM_MOCK_COMPILED__`, a session whose user has already chosen.
 - **Not yet:** Undo, Redo and the Inspector's edits change the spec but do not compile it, so Play keeps the last compiled sound until the spec is applied in the Spec tab.

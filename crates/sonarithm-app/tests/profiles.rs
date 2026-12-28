@@ -259,6 +259,78 @@ fn sdr_38_the_rate_comes_from_the_profile() {
     assert!(slower > 2.0 * default, "{slower} s against {default} s");
 }
 
+/// The hashes of the spec and of the Score, each of the canonical bytes (ADR-0013).
+fn hashes(report: &Value) -> [String; 2] {
+    ["specHash", "scoreHash"].map(|key| report["score"][key].as_str().unwrap().to_owned())
+}
+
+/// Compiles the quick spec of `y` along `x` as it is and with the template's own rate, 3
+/// points per second (SDR-19), written into it: the hashes of both.
+fn open_and_stated(h: &mut Harness, dataset: &str, x: &str, y: &str) -> [[String; 2]; 2] {
+    let quick = h.ok(&json!({ "command": "spec_quick",
+        "args": { "dataset": dataset, "x": x, "y": y } }));
+    let mut spec: Value = serde_json::from_str(quick["text"].as_str().unwrap()).unwrap();
+    assert_eq!(spec["substrate"]["time"], json!({ "field": x }));
+    let open = hashes(&h.ok(&json!({ "command": "compile" })));
+    spec["substrate"]["time"]["pace"] = json!({ "pointsPerSecond": 3 });
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec.to_string() } }));
+    [open, hashes(&h.ok(&json!({ "command": "compile" })))]
+}
+
+/// A quick spec leaves the rate open for the listener's own. Without a profile its whole Score
+/// is byte for byte the one of the rate written out, for data and for a function's values.
+#[test]
+fn sdr_19_a_quick_spec_without_its_rate_has_the_same_score() {
+    let mut h = Harness::new("quickrate");
+    let csv = h.csv();
+    h.ok(&json!({ "command": "dataset_open", "args": { "path": csv } }));
+    let [open, stated] = open_and_stated(&mut h, "d1", "day", "temp");
+    assert_eq!(open, stated);
+    let function = h.ok(&json!({ "command": "function_open",
+        "args": { "expr": "x^3 - 3*x", "domain": [-3, 3] } }));
+    let id = function["dataset"]["id"].as_str().unwrap().to_owned();
+    // Along x a function has a pace of its own, for its length as a whole, which stays written
+    // and which no rate of a profile changes.
+    let along_x = json!({ "command": "spec_quick",
+        "args": { "dataset": id, "x": "x", "y": "y" } });
+    let quick = h.ok(&along_x);
+    let spec: Value = serde_json::from_str(quick["text"].as_str().unwrap()).unwrap();
+    let pace = spec["substrate"]["time"]["pace"].as_object().unwrap();
+    assert!(!pace.contains_key("pointsPerSecond"), "{spec}");
+    let glide = hashes(&h.ok(&json!({ "command": "compile" })));
+    // Along another field it goes the way of data.
+    let [open, stated] = open_and_stated(&mut h, &id, "y", "x");
+    assert_eq!(open, stated);
+    h.activate(&profile(
+        &json!({ "pace": { "pointsPerSecond": 1 } }),
+        &json!({}),
+    ));
+    h.ok(&along_x);
+    assert_eq!(hashes(&h.ok(&json!({ "command": "compile" }))), glide);
+}
+
+/// The listener's own range, rate and instrument hold in a quick spec too, and not only in a
+/// spec written by hand.
+#[test]
+fn sdr_38_range_rate_and_timbre_reach_a_quick_spec() {
+    let mut h = Harness::new("quickprofile");
+    let csv = h.csv();
+    h.ok(&json!({ "command": "dataset_open", "args": { "path": csv } }));
+    h.activate(&profile(
+        &json!({
+            "pitchRange": { "hz": [300, 1200] },
+            "timbre": "square",
+            "pace": { "pointsPerSecond": 2 },
+        }),
+        &json!({}),
+    ));
+    h.ok(&json!({ "command": "spec_quick",
+        "args": { "dataset": "d1", "x": "day", "y": "temp" } }));
+    for key in ["sound.pitchRange.temp", "sound.timbre.temp", "sound.pace"] {
+        assert_eq!(h.effective(key).1, "profile", "{key}");
+    }
+}
+
 #[test]
 fn sdr_38_marks_follow_the_profile_in_quick_specs() {
     let mut h = Harness::new("marks");
@@ -280,6 +352,11 @@ fn sdr_38_marks_follow_the_profile_in_quick_specs() {
 /// C03-T08c: Quick spec over data that is not a function is exactly what it was before
 /// functions gained their critical-point analysis, so only function datasets changed. (Its
 /// name is the dataset's since 2026-12-26; it was "quick".)
+///
+/// Changed once since C03-T08c, with the coordinator's approval of 2026-12-28 (B05-T10): the
+/// spec no longer states the template's rate of 3 points per second. A stated rate wins over
+/// the listener's own (ADR-0020 §3), and without one the compiler takes the same 3 (SDR-19;
+/// `sdr_19_a_quick_spec_without_its_rate_has_the_same_score`).
 #[test]
 fn c03_t08c_quick_spec_on_data_is_unchanged() {
     let mut h = Harness::new("quick-unchanged");

@@ -511,6 +511,15 @@ impl App {
         }
         let spec = quick.spec().map_err(|err| super::first_error(&err))?;
         let mut value = quick_value(&spec, dataset, &open.summary.name)?;
+        // The template states the overview rate, 3 points per second (SDR-19). That is what a
+        // spec without a rate gets too, so it is left open here: a rate in the spec would win
+        // over the listener's own (ADR-0020 §3, SDR-38).
+        if let Some(time) = value
+            .pointer_mut("/substrate/time")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            time.remove("pace");
+        }
         // A function's critical points are its insights and earcons (C03-T08c, A11Y-28): the
         // facade's own function-spec block, so the explorer's N and Shift+N reach them. Other
         // datasets' quick specs are unchanged.

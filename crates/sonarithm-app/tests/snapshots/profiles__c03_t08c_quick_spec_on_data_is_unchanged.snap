@@ -14,10 +14,7 @@ expression: "quick[\"text\"].as_str().unwrap()"
   "specVersion": "0.1",
   "substrate": {
     "time": {
-      "field": "day",
-      "pace": {
-        "pointsPerSecond": 3
-      }
+      "field": "day"
     }
   },
   "tracks": [

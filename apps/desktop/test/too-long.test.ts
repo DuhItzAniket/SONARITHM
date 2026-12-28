@@ -12,6 +12,7 @@ import type { CompileReport, DiagnosticInfo } from "@sonarithm/ipc";
 import { connect, createMockTransport } from "@sonarithm/ipc";
 
 import { tooLongText } from "../src/quick/speech.ts";
+import { locate, parseSpec } from "../src/spec/pointer.ts";
 import { applySpeech, messageOf } from "../src/spec/speech.ts";
 
 const dir = new URL(
@@ -75,4 +76,20 @@ test("f_324_the_dialog_names_an_audification_only_where_one_can_be_heard", async
   // The app core refuses: the rows are too far apart.
   const refused = await connect(createMockTransport({}));
   assert.equal(await tooLongText(t, refused, "d1"), fewer);
+});
+
+test("f_324_f8_finds_the_time_of_a_quick_spec_which_leaves_the_pace_open", () => {
+  // As `spec_quick` writes it since B05-T10.
+  const text = `{
+  "substrate": {
+    "time": {
+      "field": "when"
+    }
+  }
+}`;
+  const place = locate(parseSpec(text), LONG.pointer ?? "");
+  assert.equal(
+    text.slice(place?.from, place?.to).replaceAll(/\s+/g, " "),
+    '"time": { "field": "when" }',
+  );
 });
