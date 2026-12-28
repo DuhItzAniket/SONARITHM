@@ -1,0 +1,109 @@
+---
+source: crates/engines/sonarithm-numisona/tests/erie_gallery.rs
+expression: "review(name, text)"
+---
+composition: Single
+
+spec:
+{
+  "context": {
+    "ticks": {
+      "enabled": true,
+      "every": 1.0
+    }
+  },
+  "data": {
+    "fields": {
+      "beat": {
+        "type": "quantitative"
+      },
+      "drum": {
+        "type": "quantitative"
+      },
+      "length": {
+        "type": "quantitative"
+      }
+    },
+    "source": {
+      "kind": "inline",
+      "values": [
+        {
+          "beat": 0,
+          "drum": 0.4,
+          "length": 1
+        },
+        {
+          "beat": 1,
+          "drum": 0.8,
+          "length": 1
+        },
+        {
+          "beat": 2,
+          "drum": 0.6,
+          "length": 2
+        },
+        {
+          "beat": 4,
+          "drum": 1.0,
+          "length": 4
+        }
+      ]
+    }
+  },
+  "name": "Steps in beats",
+  "specVersion": "0.1",
+  "substrate": {
+    "time": {
+      "field": "beat",
+      "pace": {
+        "secondsPerUnit": 0.5
+      }
+    }
+  },
+  "tracks": [
+    {
+      "channels": {
+        "duration": {
+          "field": "length",
+          "range": {
+            "s": [
+              0.5,
+              2.0
+            ]
+          },
+          "scale": {
+            "domain": [
+              1.0,
+              4.0
+            ]
+          }
+        },
+        "loudness": {
+          "field": "drum",
+          "range": {
+            "db": [
+              -20.0,
+              0.0
+            ]
+          },
+          "scale": {
+            "domain": [
+              0.1,
+              1.0
+            ]
+          }
+        }
+      },
+      "id": "y",
+      "instrument": "mallet",
+      "mark": "tone"
+    }
+  ]
+}
+
+report:
+- unmapped sampling at /sampling: the samples are not imported; the tone that names them says what plays instead
+- unmapped tick at /tick: a tick's `interval` is imported where a `time` channel names it; its pitch, length and loudness are SONARITHM's (SDR-16)
+- approximated config.timeUnit.rounding at /config/timeUnit: beats are imported as seconds at 120 beats per minute, but tones are not moved to whole beats
+- unmapped tone.type at /tone/type: SONARITHM has no instrument `drum`; `mallet` replaces it. The samples the Erie spec defines for it were not imported
+- approximated encoding.time.tick at /encoding/time/tick: a tick every 0.5 s is imported as ticks at multiples of its length on the time axis; their sound is SONARITHM's (SDR-16)

@@ -1,0 +1,21 @@
+{
+  "title": "Mean mileage",
+  "data": {
+    "values": [
+      { "origin": "Japan", "cylinders": 4, "year": 1970, "mpg": 26 }, { "origin": "Japan", "cylinders": 4, "year": 1970, "mpg": 30 },
+      { "origin": "Japan", "cylinders": 6, "year": 1971, "mpg": 21 }, { "origin": "Japan", "cylinders": 4, "year": 1971, "mpg": 33 },
+      { "origin": "Europe", "cylinders": 4, "year": 1970, "mpg": 25 }, { "origin": "Europe", "cylinders": 4, "year": 1971, "mpg": 28 },
+      { "origin": "Europe", "cylinders": 4, "year": 1971, "mpg": 24 }
+    ]
+  },
+  "transform": [
+    { "aggregate": [ { "op": "mean", "field": "mpg", "as": "mean" }, { "op": "stdevp", "field": "mpg", "as": "spread" } ], "groupby": ["origin", "cylinders", "year"] }
+  ],
+  "tone": { "type": "default" },
+  "encoding": {
+    "time": { "field": "year", "type": "quantitative", "scale": { "length": 1 } },
+    "pitch": { "field": "mean", "type": "quantitative" },
+    "duration": { "field": "spread", "type": "quantitative", "scale": { "range": [0.1, 0.5] } },
+    "repeat": { "field": ["origin", "cylinders"], "type": "nominal", "by": ["sequence", "overlay"], "scale": { "sort": "ascending" } }
+  }
+}

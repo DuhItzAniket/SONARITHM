@@ -57,13 +57,18 @@ spec:
     "time": {
       "field": "year",
       "pace": {
-        "secondsPerUnit": 0.8
+        "secondsPerUnit": 0.6666666666666666
       }
     }
   },
   "tracks": [
     {
       "channels": {
+        "duration": {
+          "value": {
+            "s": 0.666667
+          }
+        },
         "loudness": {
           "value": {
             "db": -6.02
@@ -93,4 +98,4 @@ spec:
 }
 
 report:
-- unmapped encoding.time2 at /encoding/time2: intervals with an end field have no v0.1 equivalent; tones start at `time` and use the duration channel
+- approximated encoding.time2 at /encoding/time2: Erie's documentation does not say whether the time scale spans the ends of the intervals; here it does, so that the last one ends with the stream

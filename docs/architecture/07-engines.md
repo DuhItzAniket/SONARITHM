@@ -34,7 +34,7 @@ Each engine is one crate under `crates/engines/` and implements `Engine`. This p
 | `density` | Events-per-second estimate. `auto` mark switching above about 10 events/s (SDR-20, flagged experimental) |
 | `templates` | Reusable designs ("sonecules", SDR-03): `line-overview`, `bar-discrete`, `scatter-xy`, `histogram`, `box-five-number`, `heatmap-rowscan`, with named slots bound to a dataset's fields; `box-five-number` computes its quartiles itself (no aggregate has them) and marks them `derived`. Since C01-T09 each is registered with the compiler (`TemplateSet`) for spec v0.2's `template` key, and `Template::sections` gives the sections it designs; `Template::apply` still writes a whole v0.1 spec |
 | `suggest` | The rule-based mapping suggester (C05-T09, FR-132): what the design rules propose for a dataset and a spec, each with its rule IDs and a JSON Patch |
-| `import::erie` | Erie spec subset → SONARITHM spec (A06), broader in C05 |
+| `import::erie` | Erie spec → SONARITHM specs and a report of what was not imported exactly (A06, broader since C05-T10; [04 §9](04-sonification-spec.md#9-importers)). `shorthand` writes out bins, aggregates, beats and ticks; `transforms` and `repeat` import those; `probe` looks at data that stands in the spec |
 
 **Mapping suggestions as built (C05-T09).** `suggest::suggest(spec, data, profile)` gives a list; the facade's `Sonarithm::suggest` reads the data first, so the spec needs only its version and its source. It lives here and not in ECHOMETRIC, whose phase C05 is, because the rules, the concept table with its listener counts, the polarity profile and the timbres are NUMISONA's, and engines never depend on each other.
 

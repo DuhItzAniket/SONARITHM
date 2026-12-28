@@ -1,0 +1,9 @@
+{
+  "title": "Histogram without transforms",
+  "data": { "values": [ { "mass": 3125 }, { "mass": 3410 }, { "mass": 3480 }, { "mass": 3675 }, { "mass": 3820 }, { "mass": 3890 }, { "mass": 4310 }, { "mass": 4705 } ] },
+  "tone": { "type": "square" },
+  "encoding": {
+    "time": { "field": "mass", "type": "quantitative", "bin": { "maxbins": 5 }, "scale": { "length": 4 } },
+    "pitch": { "aggregate": "count", "type": "quantitative", "scale": { "zero": true } }
+  }
+}

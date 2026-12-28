@@ -1,0 +1,156 @@
+---
+source: crates/engines/sonarithm-numisona/tests/erie_gallery.rs
+expression: "review(name, text)"
+---
+composition: Sequence
+
+spec:
+{
+  "data": {
+    "fields": {
+      "density": {
+        "type": "quantitative"
+      },
+      "value": {
+        "type": "quantitative"
+      }
+    },
+    "source": {
+      "kind": "inline",
+      "values": [
+        {
+          "mass": 3700,
+          "species": "Adelie"
+        },
+        {
+          "mass": 3800,
+          "species": "Adelie"
+        },
+        {
+          "mass": 5000,
+          "species": "Gentoo"
+        },
+        {
+          "mass": 5200,
+          "species": "Gentoo"
+        }
+      ]
+    }
+  },
+  "name": "Density of body mass: Adelie",
+  "specVersion": "0.1",
+  "substrate": {
+    "time": {
+      "field": "value",
+      "pace": {
+        "duration": {
+          "s": 3.0
+        }
+      }
+    }
+  },
+  "tracks": [
+    {
+      "channels": {
+        "pitch": {
+          "field": "density",
+          "range": {
+            "hz": [
+              20.0,
+              700.0
+            ]
+          }
+        }
+      },
+      "id": "y",
+      "instrument": "sine",
+      "mark": "glide"
+    }
+  ],
+  "transform": [
+    {
+      "expr": "col(\"species\") == \"Adelie\"",
+      "op": "filter"
+    }
+  ]
+}
+
+spec:
+{
+  "data": {
+    "fields": {
+      "density": {
+        "type": "quantitative"
+      },
+      "value": {
+        "type": "quantitative"
+      }
+    },
+    "source": {
+      "kind": "inline",
+      "values": [
+        {
+          "mass": 3700,
+          "species": "Adelie"
+        },
+        {
+          "mass": 3800,
+          "species": "Adelie"
+        },
+        {
+          "mass": 5000,
+          "species": "Gentoo"
+        },
+        {
+          "mass": 5200,
+          "species": "Gentoo"
+        }
+      ]
+    }
+  },
+  "name": "Density of body mass: Gentoo",
+  "specVersion": "0.1",
+  "substrate": {
+    "time": {
+      "field": "value",
+      "pace": {
+        "duration": {
+          "s": 3.0
+        }
+      }
+    }
+  },
+  "tracks": [
+    {
+      "channels": {
+        "pitch": {
+          "field": "density",
+          "range": {
+            "hz": [
+              20.0,
+              700.0
+            ]
+          }
+        }
+      },
+      "id": "y",
+      "instrument": "sine",
+      "mark": "glide"
+    }
+  ],
+  "transform": [
+    {
+      "expr": "col(\"species\") == \"Gentoo\"",
+      "op": "filter"
+    }
+  ]
+}
+
+report:
+- approximated encoding.repeat at /encoding/repeat: each value of `species` is imported as its own spec, to be played in order; its name ends in the value, which Erie speaks
+- approximated encoding.pitch.scale.range at /encoding/pitch/scale/range: pitches lie within 20 and 20000 Hz in spec v0.1; the range is 20 to 700 Hz
+- approximated encoding.repeat.pitch at /encoding/repeat: the range of the data is not known, so `pitch` spans each part's own values; write a `domain` so that the parts can be compared
+- unmapped transform.density at /transform/0: no v0.1 transform (fold, density, quantile, boxplot and diffing are not in spec v0.1)
+- approximated encoding.time.scale.length at /encoding/time: tone positions proportional to the time field need numeric inline data; the 3 s are spread evenly over the data points instead
+- unmapped encoding.field at /encoding/pitch/field: the imported data has no field `density`; without it the spec does not compile. Add it to the data, or remove the channel
+- unmapped encoding.field at /encoding/time/field: the imported data has no field `value`; without it the spec does not compile. Add it to the data, or remove the channel

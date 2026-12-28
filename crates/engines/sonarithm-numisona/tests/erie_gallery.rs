@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! A06-T08 acceptance: the Erie gallery subset imports, every imported spec is valid spec
+//! A06-T08 and C05-T10 acceptance: the Erie gallery subset imports, every imported spec is valid spec
 //! v0.1, and every construct that is not imported exactly is in the report (04 §9).
 
 #![allow(
@@ -32,6 +32,19 @@ const GALLERY: &[(&str, &str)] = &[
         include_str!("erie/residuals-sequence.json"),
     ),
     ("frequency", include_str!("erie/frequency.json")),
+    (
+        "sparsity-density",
+        include_str!("erie/sparsity-density.json"),
+    ),
+    (
+        "confidence-envelope",
+        include_str!("erie/confidence-envelope.json"),
+    ),
+    ("kernel-density", include_str!("erie/kernel-density.json")),
+    ("audio-sampling", include_str!("erie/audio-sampling.json")),
+    ("light-spectrum", include_str!("erie/light-spectrum.json")),
+    ("two-repeats", include_str!("erie/two-repeats.json")),
+    ("binned-time", include_str!("erie/binned-time.json")),
 ];
 
 /// The import as review text: composition, specs and report.
@@ -85,6 +98,13 @@ fn compositions_follow_overlay_and_sequence() {
         composition("residuals-sequence"),
         (Composition::Sequence, 2)
     );
+    // A repeat composes the parts of one stream.
+    assert_eq!(composition("frequency"), (Composition::Sequence, 3));
+    assert_eq!(
+        composition("confidence-envelope"),
+        (Composition::Overlay, 1)
+    );
+    assert_eq!(composition("two-repeats"), (Composition::Sequence, 2));
 }
 
 /// 04 §9: nothing is dropped silently. The constructs of the `frequency` fixture with no
@@ -103,7 +123,6 @@ fn unmapped_constructs_are_reported_at_their_pointer() {
         ("/transform/2", "transform.fold"),
         ("/tone/filter", "tone.filter"),
         ("/encoding/pitch/roundToNote", "encoding.pitch.roundToNote"),
-        ("/encoding/repeat", "encoding.repeat"),
         ("/encoding/panAzimuth", "encoding.panAzimuth"),
     ] {
         assert!(
@@ -118,7 +137,7 @@ fn unmapped_constructs_are_reported_at_their_pointer() {
             && d.location
                 .as_ref()
                 .map(sonarithm_core::diagnostic::SpecPointer::as_str)
-                == Some("/encoding/repeat")
+                == Some("/encoding/panAzimuth")
     }));
     assert!(diagnostics.iter().any(|d| d.code.as_str() == "SNR-ENG-081"));
 }

@@ -386,7 +386,7 @@ Lane R, one PR per task in plan order. C03-T08 waits for Gate U; C03-T09 (teache
 | C05-T07 Perceptual lint | **Done** (#543) | |
 | C05-T08 Experimental lint rules | **Done** (in the next batch) | SDR-26, SDR-28 and SDR-39, off unless the spec asks, information only. With it issue #500: AUDAXIS's A11Y-14 and SDR-17 warnings are in the lint pass (ADR-0032 amendment) |
 | C05-T09 Mapping suggester | **Done** (in the next batch) | In NUMISONA; `sonarithm suggest`; each suggestion is a patch for `spec_apply`. The panel in the app is C05-T11 |
-| C05-T10 Broader Erie importer | Not started | |
+| C05-T10 Broader Erie importer | **Done, on a branch of its own** (2026-12-28; joins after v0.4.0) | Seven more fixtures (15 in all, 20 specs): `repeat`, `time2`, bins and aggregates inside channels, scale types, spreads, beats, ticks, time domains, and a `fold` that a repeat reads. 10 of Erie's 15 channels are imported; the report lists the rest (F-350). Fuzzed (`erie_import`). Two of the replication gallery's eight Erie examples changed with it (`frequency`, `interval`) |
 | C05-T11 Insights, queries, lint and suggestions in the desktop app | Not started | After T06 and T09 |
 | C05-T12 Paper P05 | **Waiting on owner** | OD-26 |
 | C05-T13 Insights of audifications that skip or reorder rows | Not started | |

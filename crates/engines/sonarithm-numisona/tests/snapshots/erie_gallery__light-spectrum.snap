@@ -1,0 +1,128 @@
+---
+source: crates/engines/sonarithm-numisona/tests/erie_gallery.rs
+expression: "review(name, text)"
+---
+composition: Single
+
+spec:
+{
+  "data": {
+    "fields": {
+      "depth": {
+        "type": "quantitative"
+      },
+      "error": {
+        "type": "quantitative"
+      },
+      "wavelength": {
+        "label": "Wavelength",
+        "type": "quantitative"
+      }
+    },
+    "source": {
+      "kind": "inline",
+      "values": [
+        {
+          "depth": 14500,
+          "error": 90,
+          "wavelength": 0.6,
+          "wavelength_end": 0.9
+        },
+        {
+          "depth": 14650,
+          "error": 60,
+          "wavelength": 0.9,
+          "wavelength_end": 1.1
+        },
+        {
+          "depth": 14900,
+          "error": 40,
+          "wavelength": 1.1,
+          "wavelength_end": 1.2
+        },
+        {
+          "depth": 14600,
+          "error": 50,
+          "wavelength": 1.2,
+          "wavelength_end": 1.6
+        },
+        {
+          "depth": 15100,
+          "error": 130,
+          "wavelength": 1.6,
+          "wavelength_end": 2.6
+        }
+      ]
+    }
+  },
+  "name": "Spectrum of a planet",
+  "specVersion": "0.1",
+  "substrate": {
+    "time": {
+      "field": "wavelength",
+      "pace": {
+        "secondsPerUnit": 5.0
+      }
+    }
+  },
+  "tracks": [
+    {
+      "channels": {
+        "duration": {
+          "field": "wavelength_end__length",
+          "polarity": "positive",
+          "range": {
+            "s": [
+              0.5,
+              5.0
+            ]
+          },
+          "scale": {
+            "domain": [
+              0.09999999999999987,
+              1.0
+            ]
+          }
+        },
+        "loudness": {
+          "field": "error",
+          "polarity": "negative",
+          "range": {
+            "db": [
+              -13.98,
+              0.0
+            ]
+          },
+          "scale": {
+            "type": "sqrt"
+          }
+        },
+        "pitch": {
+          "field": "depth",
+          "range": {
+            "hz": [
+              300.0,
+              900.0
+            ]
+          },
+          "scale": {
+            "type": "log"
+          }
+        }
+      },
+      "id": "y",
+      "instrument": "triangle",
+      "mark": "tone"
+    }
+  ],
+  "transform": [
+    {
+      "as": "wavelength_end__length",
+      "expr": "col(\"wavelength_end\") - col(\"wavelength\")",
+      "op": "derive"
+    }
+  ]
+}
+
+report:
+- approximated encoding.time2 at /encoding/time2: Erie's documentation does not say whether the time scale spans the ends of the intervals; here it does, so that the last one ends with the stream

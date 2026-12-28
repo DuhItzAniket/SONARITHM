@@ -1,0 +1,16 @@
+{
+  "title": "Sparsity of ratings",
+  "data": {
+    "values": [
+      { "genre": "Drama", "score": 6.1 }, { "genre": "Drama", "score": 6.8 }, { "genre": "Drama", "score": 7.4 },
+      { "genre": "Drama", "score": 5.2 }, { "genre": "Drama", "score": null }, { "genre": "Comedy", "score": 5.9 },
+      { "genre": "Comedy", "score": 6.4 }, { "genre": "Comedy", "score": 4.8 }, { "genre": "Horror", "score": 5.5 }
+    ]
+  },
+  "tone": { "type": "default" },
+  "encoding": {
+    "time": { "field": "genre", "type": "nominal", "scale": { "timing": "relative", "band": 2 } },
+    "tapSpeed": { "field": "score", "aggregate": "valid", "type": "quantitative", "scale": { "domain": [0, 4], "range": [0, 4], "band": 2 } },
+    "pitch": { "field": "score", "aggregate": "mean", "type": "quantitative", "scale": { "domain": [0, 10], "range": ["C3", "C5"] } }
+  }
+}

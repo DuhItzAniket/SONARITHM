@@ -169,7 +169,7 @@ cargo-fuzz (libFuzzer, nightly toolchain) on Linux CI runners. Harnesses live in
 | Spec migrations | `sonarithm-spec` | A03 |
 | CSV/TSV, JSON/NDJSON, Parquet, Arrow IPC importers | `sonarithm-data` | A04 |
 | XLSX/ODS importer | `sonarithm-data` | A04 |
-| Erie spec importer | `sonarithm-spec` | A06 |
+| Erie spec importer (`erie_import`) | `sonarithm-numisona` | C05 (planned for A06) |
 | Project bundle loader (`.sonarithm`) | `sonarithm-app` | B05 |
 | Office chart XML, SVG, vector PDF, Vega/Plotly/Highcharts JSON importers | `sonarithm-plotsona` | C01 |
 | Raster image input | `sonarithm-plotsona` | C02 |
@@ -369,6 +369,7 @@ A flaky test passes and fails on the same commit and environment.
 4. **Determinism tests are never retried.** A flaky snapshot, golden or cross-OS hash test is a determinism bug and is treated as high priority.
 5. **No sleeps.** Timing-dependent logic uses simulated clocks and scripted devices.
 6. **Visual tests.** Screenshot baselines come from the pinned image; a test that is flaky only because of rendering noise gets a reviewed threshold, not a retry.
+7. **A blank page in a local browser test.** A test that fails on a page which never loaded may have met a lost connection and not a bug: when Windows changes networks, Chromium stops its requests, also those to localhost, with `net::ERR_NETWORK_CHANGED`. Compare the time of the failure with the events 10000 (connected) and 10001 (disconnected) in the Windows log `Microsoft-Windows-NetworkProfile/Operational` (Event Viewer, or `Get-WinEvent`). A match only suggests the cause; a repeat of that test alone, on the same commit, decides.
 
 ## 18. Test data management
 

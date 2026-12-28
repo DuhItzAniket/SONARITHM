@@ -1,8 +1,8 @@
 {
-  "frequency": {
+  "frequency-1": {
     "cues": null,
     "data": {
-      "fingerprint": "sha256:3a7ad58765cf2e4dc7e664c41d63256b8f331185faa57105bfe76cba53eaea87",
+      "fingerprint": "sha256:9eb59ba60756fd16ef757dde532000dbb54506dfc4f423ba41bb8bf48e3e69f7",
       "fingerprintScheme": 2,
       "provenance": {},
       "source": {
@@ -14,18 +14,18 @@
     "output": {
       "bitsPerSample": 24,
       "channels": 2,
-      "file": "frequency.wav",
+      "file": "frequency-1.wav",
       "format": "wav",
-      "frames": 120000,
+      "frames": 48000,
       "gainDb": 0.0,
-      "integratedLufs": -33.42,
+      "integratedLufs": -33.67,
       "limitedFrames": 0,
-      "sha256": "sha256:97c4318407f12959ca0cd707b85df52a609682584aca54efeec337b8abee931c",
+      "sha256": "sha256:e65690f8dc2810dcc3c97cc376ec56d3883b579f7147f52ae396623a33403102",
       "truePeakDbtp": -23.59
     },
     "render": {
       "blockSize": 256,
-      "durationS": 2.5,
+      "durationS": 1.0,
       "loudnessCompensationPhon": 60.0,
       "mode": "analysis",
       "sampleRate": 48000,
@@ -33,27 +33,145 @@
     },
     "score": {
       "irVersion": 3,
-      "releaseIndependentHash": "sha256:3e242d1d31ef951c3668ccfaff2dc0f078d058058ec347a31b0c7a8443ea949e"
+      "releaseIndependentHash": "sha256:0e4a864f705ddfc682523136cc81273ef5c73198e2ad39cd8b1959b0c428fd90"
     },
     "spec": {
       "embedded": null,
-      "hash": "sha256:20fa7b199dcdb0b9ffe4baecb2cb2129629a3dcce0d199744122e24329af1fbe",
+      "hash": "sha256:97c866d5db8e7118d29ba9e5c65e835b35c958232b5784e5ace3ec4abff3ef75",
       "version": "0.1"
     },
     "tracks": [
       {
-        "events": 5,
+        "events": 2,
         "firstOnsetS": 0.0,
         "id": "y",
         "instrument": "mallet",
-        "lastOnsetS": 2.0,
+        "lastOnsetS": 0.5,
         "noteDurationsS": [
           "0.5"
         ],
-        "notes": 5,
+        "notes": 2,
         "pitchHz": [
           261.63,
           1046.5
+        ]
+      }
+    ]
+  },
+  "frequency-2": {
+    "cues": null,
+    "data": {
+      "fingerprint": "sha256:16009ed4f331a5064cff67fb4c8d82d8ae28fef45d47d2fa903dd531a6b8c0be",
+      "fingerprintScheme": 2,
+      "provenance": {},
+      "source": {
+        "kind": "inline",
+        "name": "inline"
+      }
+    },
+    "manifestVersion": 3,
+    "output": {
+      "bitsPerSample": 24,
+      "channels": 2,
+      "file": "frequency-2.wav",
+      "format": "wav",
+      "frames": 48000,
+      "gainDb": 0.0,
+      "integratedLufs": -33.88,
+      "limitedFrames": 0,
+      "sha256": "sha256:7c7ffeffee3007e354c5acbd484ee44679a14f027185d08a17c168dec76144e5",
+      "truePeakDbtp": -25.4
+    },
+    "render": {
+      "blockSize": 256,
+      "durationS": 1.0,
+      "loudnessCompensationPhon": 60.0,
+      "mode": "analysis",
+      "sampleRate": 48000,
+      "seed": 0
+    },
+    "score": {
+      "irVersion": 3,
+      "releaseIndependentHash": "sha256:b5eb90707b721dbb1dddf94ca0d372d6a4253d9d2832a0fbd7d673c70da310c6"
+    },
+    "spec": {
+      "embedded": null,
+      "hash": "sha256:339b869c4705564e3730743b66be903be8fc0b4a3c03b6cabba79190720d0035",
+      "version": "0.1"
+    },
+    "tracks": [
+      {
+        "events": 2,
+        "firstOnsetS": 0.0,
+        "id": "y",
+        "instrument": "mallet",
+        "lastOnsetS": 0.5,
+        "noteDurationsS": [
+          "0.5"
+        ],
+        "notes": 2,
+        "pitchHz": [
+          322.1,
+          396.55
+        ]
+      }
+    ]
+  },
+  "frequency-3": {
+    "cues": null,
+    "data": {
+      "fingerprint": "sha256:388082f5d0031d35dd8597658cadcd0afcf0c2c99243f74d210f8885c96bff54",
+      "fingerprintScheme": 2,
+      "provenance": {},
+      "source": {
+        "kind": "inline",
+        "name": "inline"
+      }
+    },
+    "manifestVersion": 3,
+    "output": {
+      "bitsPerSample": 24,
+      "channels": 2,
+      "file": "frequency-3.wav",
+      "format": "wav",
+      "frames": 24000,
+      "gainDb": 0.0,
+      "integratedLufs": -32.57,
+      "limitedFrames": 0,
+      "sha256": "sha256:491d577d5b89782d5acdd935b7ef6df9e9364079aea1c149686a1e8e7eeb6ea1",
+      "truePeakDbtp": -24.8
+    },
+    "render": {
+      "blockSize": 256,
+      "durationS": 0.5,
+      "loudnessCompensationPhon": 60.0,
+      "mode": "analysis",
+      "sampleRate": 48000,
+      "seed": 0
+    },
+    "score": {
+      "irVersion": 3,
+      "releaseIndependentHash": "sha256:df9ce46473e68d72b83463789a1a586b7f886bbe0d50b3bd40e75aaf58c7a0dc"
+    },
+    "spec": {
+      "embedded": null,
+      "hash": "sha256:d4748bd5d93befdf5398fb4e65eb076f2bf6d3998f7323ac8cec1f615e6ff581",
+      "version": "0.1"
+    },
+    "tracks": [
+      {
+        "events": 1,
+        "firstOnsetS": 0.0,
+        "id": "y",
+        "instrument": "mallet",
+        "lastOnsetS": 0.0,
+        "noteDurationsS": [
+          "0.5"
+        ],
+        "notes": 1,
+        "pitchHz": [
+          300.53,
+          300.53
         ]
       }
     ]
@@ -134,16 +252,16 @@
       "channels": 2,
       "file": "interval.wav",
       "format": "wav",
-      "frames": 204000,
+      "frames": 192000,
       "gainDb": 0.0,
-      "integratedLufs": -22.42,
+      "integratedLufs": -17.92,
       "limitedFrames": 0,
-      "sha256": "sha256:a4040f1c0458da4ce689036d325afe96b1d1d7fc5c73875f82aee41ce97c5798",
+      "sha256": "sha256:c500a08a8006f237003b6b791ce5ed43050a72b5266f3252a121ef18d93af8a6",
       "truePeakDbtp": -14.02
     },
     "render": {
       "blockSize": 256,
-      "durationS": 4.25,
+      "durationS": 4.0,
       "loudnessCompensationPhon": 60.0,
       "mode": "analysis",
       "sampleRate": 48000,
@@ -151,11 +269,11 @@
     },
     "score": {
       "irVersion": 3,
-      "releaseIndependentHash": "sha256:55d4f121f610447375741298a3ae9a8e7a2c667949d7928f88ba1ebd9250c65f"
+      "releaseIndependentHash": "sha256:658cd5b531789d03554f7e6f30cd6dcd4c1595704cb457939efe854e4f090ea1"
     },
     "spec": {
       "embedded": null,
-      "hash": "sha256:b221e3cb22d51fc953a3ed8db01a810c3dd2b19f69dd305f316994244944113a",
+      "hash": "sha256:5056239ff90cb8821e97f7999e7d2c2e4740f154fec011e57f613390acfcb8c6",
       "version": "0.1"
     },
     "tracks": [
@@ -164,9 +282,9 @@
         "firstOnsetS": 0.0,
         "id": "y",
         "instrument": "triangle",
-        "lastOnsetS": 4.0,
+        "lastOnsetS": 3.333333333333333,
         "noteDurationsS": [
-          "0.25"
+          "0.667"
         ],
         "notes": 6,
         "pitchHz": [

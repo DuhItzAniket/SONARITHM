@@ -104,6 +104,12 @@ fn sdr_05_the_erie_gallery_subset_imports_and_renders() {
         include_str!("erie/model-fit-overlay.json"),
         include_str!("erie/residuals-sequence.json"),
         include_str!("erie/frequency.json"),
+        include_str!("erie/sparsity-density.json"),
+        include_str!("erie/confidence-envelope.json"),
+        include_str!("erie/audio-sampling.json"),
+        include_str!("erie/light-spectrum.json"),
+        include_str!("erie/two-repeats.json"),
+        include_str!("erie/binned-time.json"),
     ];
     let mut rendered = 0;
     for text in gallery {
@@ -117,7 +123,8 @@ fn sdr_05_the_erie_gallery_subset_imports_and_renders() {
             rendered += 1;
         }
     }
-    assert_eq!(rendered, 9);
+    // `kernel-density` is left out: without `density` its spec has no data to play.
+    assert_eq!(rendered, 18);
 }
 
 /// A stand-in for the penguins file the histogram fixture names.

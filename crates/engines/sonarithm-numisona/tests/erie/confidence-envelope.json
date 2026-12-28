@@ -1,0 +1,17 @@
+{
+  "title": "Regression with its confidence envelope",
+  "data": {
+    "values": [
+      { "x": 0, "lower": 1.2, "fit": 2.0, "upper": 2.8 }, { "x": 1, "lower": 2.1, "fit": 2.6, "upper": 3.1 },
+      { "x": 2, "lower": 2.9, "fit": 3.2, "upper": 3.5 }, { "x": 3, "lower": 3.3, "fit": 3.8, "upper": 4.3 },
+      { "x": 4, "lower": 3.6, "fit": 4.4, "upper": 5.2 }
+    ]
+  },
+  "transform": [ { "fold": ["lower", "fit", "upper"], "by": "x", "as": ["bound", "value"] } ],
+  "tone": { "type": "default", "continued": true },
+  "encoding": {
+    "time": { "field": "x", "type": "quantitative", "scale": { "length": 4 } },
+    "pitch": { "field": "value", "type": "quantitative", "scale": { "range": [220, 880] } },
+    "repeat": { "field": "bound", "type": "nominal", "by": "overlay", "scale": { "order": ["fit", "lower", "upper"] } }
+  }
+}
