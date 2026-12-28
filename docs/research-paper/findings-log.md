@@ -2458,6 +2458,19 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** design-language §4.1 and §8, A11Y-05, B01-T07
 - **Papers:** none
 
+### F-306 · The question before a live stream is opened is not read by NVDA
+
+- **Date:** 2026-12-28 · **Phase:** B06 (B06-T06 code) · **Type:** accessibility (screen reader), consent · **Status:** open, for the next batch
+- **Statement:** "Connect to a live stream" first asks for the source, then shows in the same dialog what will be opened, with Cancel and Connect. NVDA said only "Cancel button" there. A listener isn't told what is about to be opened, nor that they are being asked.
+- **Why it matters:** this is the consent step of ADR-0012. The safe answer, Cancel, has the focus, so nothing opens by a mere Enter. But whoever goes on to Connect agrees to something that they haven't heard.
+- **Cause:** the question takes the form's place inside the open dialog. The dialog's title and the text change, but no dialog opens, and nothing ties the text to the button that gets the focus.
+- **Why no test saw it:** the browser tests look for the text and the focus, and both are right.
+- **Possible repairs, not tried:** the question as an alert dialog of its own, as for "Save the changes?", or as the description of Cancel.
+- **Evidence:** an agent's run with NVDA 2026.3.3 on a Windows debug build of 1df24a35 ([worklog](../sdlc/worklog/2026-12-28-nvda-run-six-screens.md)); `apps/desktop/src/streams/StreamConnectDialog.tsx`. Heard once
+- **Evidence level / confidence:** EV-C / Strong: heard, and the code accounts for it
+- **Affects:** ADR-0012, A11Y-25, B06-T06
+- **Papers:** none
+
 ### F-307 · A submenu opened by itself over a resting mouse and took the focus from the keyboard
 
 - **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** repaired in the next batch (2026-12-27), in the UI; seen in the real app (2026-12-28); not tried with a real mouse or with a screen reader
@@ -2470,6 +2483,37 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `a11y_05_a_submenu_stays_shut_*` in `apps/desktop/e2e/menu-mouse.spec.ts`, which fail in both browsers without the fix; react-aria 3.54.0, `menu/useSubmenuTrigger` (`onHoverChange`), `menu/useMenuItem`, `listbox/useOption`. Numbers of the runs: [worklog](../sdlc/worklog/2026-12-27-resting-mouse.md)
 - **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
 - **Affects:** A11Y-05; every item with a submenu
+- **Papers:** none
+
+### F-308 · When the focus goes to a whole region, NVDA reads all of it before the result of what was done
+
+- **Date:** 2026-12-28 · **Phase:** B05 (B01-T07 code) · **Type:** accessibility (screen reader) · **Status:** open, for the next batch
+- **Statement:** the app starts with the focus on the Project region itself. A dialog opened from there gives the focus back to it, and NVDA then reads the region from its heading to the width of its splitter, "264 pixels". Only then comes "days.csv opened: 60 rows. …" or "Ready to play: …".
+- **How much:** NVDA had 601 characters before the message when the first file was opened, where the region was read twice, 433 when the second was, 467 after "Make the sound" and 312 after Connect. It grows with each open file.
+- **What a listener meets:** the answer comes last, and a key pressed meanwhile stops NVDA, so the answer can be missed. It stays in the Announcements list.
+- **Not known:** how long this takes at a person's own speech rate, and whether NVDA's users mind it. Other screen readers were not tried.
+- **Possible repairs, not tried:** give the focus back to a small element of the region, such as the project's heading. After Connect the focus already goes on to "Listen live", but the region was still read on the way.
+- **Evidence:** as F-306 ([worklog](../sdlc/worklog/2026-12-28-nvda-run-six-screens.md)); `apps/desktop/src/app/frame/Frame.tsx`
+- **Evidence level / confidence:** EV-C / Strong for what NVDA was given to say, Weak for how much it disturbs
+- **Affects:** 09 "Focus on start", KB-05, A11Y-17
+- **Papers:** none
+
+### F-309 · Smaller faults in what NVDA says, from the first run through the Inspector, the export, Find and "Choose what to hear"
+
+- **Date:** 2026-12-28 · **Phase:** B05, B01, C03 · **Type:** accessibility (screen reader) · **Status:** open; the coordinator decides what goes into the next batch
+- **Medium:**
+  - **Export, the chosen file:** its name is shown beside "Choose file…" but not said, and the text isn't tied to the button. The driver answered in place of the system's dialog; after the real one, NVDA may read the button again, but still without the name.
+  - **Find in the table:** the first match was read as "12, row 28", and the same cell later as "row 13", which is right. Heard once, not explained.
+- **Low:**
+  - **Export, the start:** the focus goes to the progress bar before the export begins, so NVDA reads the old state: "Not started", or "100%" of the export before.
+  - **"Make the sound" for the first time:** "This replaces the project's spec" is read although there was none. The button's description changes once the new spec is there, while the dialog closes.
+  - **The warning sign** before an error comes from `content` in the style sheets of the fields, "New function…" and "Choose what to hear". NVDA was given it as text in the last of them.
+  - **"days.csv60 rows":** the name and the count of an open file have no space between them.
+  - **Mode in the Inspector:** the sentence about the chosen mode is read three times.
+- **Open:** nothing was said after Enter on Play, though the button's name changes to "Pause" while it plays, and NVDA reads such a change (08 §4). The run didn't record whether it played in that step.
+- **Evidence:** as F-306 ([worklog](../sdlc/worklog/2026-12-28-nvda-run-six-screens.md)); `ExportDialog.tsx`, `OpenData.tsx`, `quick.module.css`
+- **Evidence level / confidence:** EV-C / Moderate: each heard once, or a few times
+- **Affects:** A11Y-17, A11Y-25, F-237, F-238
 - **Papers:** none
 
 ### F-320 · In smooth data `outliers` calls ordinary values outliers, thousands an hour in a live stream, and misses a second spike
@@ -2644,7 +2688,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-329 · The focus went to the main region or to the page when the button that had it went away
 
-- **Date:** 2026-12-28 · **Phase:** B05, C03 (C03-T08c) · **Type:** accessibility (keyboard, screen reader) · **Status:** fixed; seen in the real app; not yet tried with a screen reader
+- **Date:** 2026-12-28 · **Phase:** B05, C03 (C03-T08c) · **Type:** accessibility (keyboard, screen reader) · **Status:** fixed; seen in the real app; heard once with NVDA
 - **Statement:** Two ways to lose the place in the audification calculator, one of them in "Choose what to hear" too:
   - **After "Make an audification" or "Make the sound"** the focus belongs on Play. When another button of the transport toolbar had been used before, it went to the main region. React Aria's toolbar gives a focus from outside to the control that had it last, so Play passed it on; the app then took Play for unavailable.
   - **"Apply k" goes away** when another file is opened or the audification is undone. The focus fell to the page.
@@ -2653,6 +2697,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **The fix:** the app focuses Play a second time, which the toolbar leaves alone. When the calculator's button goes away, the focus goes to the one in its place, or to the calculator's heading when there is none. A focus that is elsewhere is left alone.
 - **Beside it:** the repair of F-326 takes the button away for the moment until the new file's readout is there, so the focus would have been lost from "Make an audification" too. The same fix covers it.
 - **In the real app (B05, 2026-12-28, Windows debug build of 1df24a35, nobody at the laptop):** after "Make an audification" the focus was on Play, though Loop had been used last; it touches Loop on the way. "Apply k" went away by Undo and by another file, and the focus went to "Make an audification". "Make the sound" from the Inspector's button, which goes away, led to Play four of four times, two of them with Loop used last ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)).
+- **With NVDA (an agent's run, the same build):** after "Make an audification", with Loop used last, NVDA said the result and "Play button", and not Loop. Once ([worklog](../sdlc/worklog/2026-12-28-nvda-run-six-screens.md)).
 - **Evidence:** `apps/desktop/src/project/focus.ts` (`focusOn`), `AudifyCalculator.tsx`; the tests `f_329_…` in `e2e/audify.spec.ts` and `e2e/quick.spec.ts`, in Chromium and WebKit on the mock host. Without the second try the two tests about Play fail; without the watch in the calculator the two about its button do
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** KB-05, A11Y-05, F-291, F-324, F-326
