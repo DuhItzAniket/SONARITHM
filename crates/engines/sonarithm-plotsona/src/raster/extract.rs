@@ -8,9 +8,10 @@
 use sonarithm_core::{Confidence, Diagnostic, Provenance, ProvenanceClass};
 use sonarithm_spec::v02::Calibration as SpecCalibration;
 
+use super::areas::{self, Shape};
 use super::colour::{ColourFilter, ColourMode, Mask, separating_threshold, series_colours};
 use super::components::{Component, Labels, label};
-use super::lines::{Search, averaging_window, x_step};
+use super::lines::{PixelPoint, Search, averaging_window, x_step};
 use super::marks::{Bar, bars, markers};
 use super::{PixelRect, Raster, RasterCalibration, find_axes};
 use crate::budget::Work;
@@ -80,6 +81,8 @@ enum Kind {
     Line,
     /// Bars or histogram bins.
     Bars,
+    /// A filled area.
+    Area,
     /// Point markers.
     Points,
 }
@@ -125,12 +128,19 @@ struct Found {
     closeness: f64,
 }
 
-/// The marks one colour draws, as found for its kind: bars, markers, or the curve sampled
-/// at the categories (custom independents) or by the averaging window. On a category axis
-/// a mark between categories belongs to none and is left out.
-fn marks_of(
+/// What one colour draws: its kind, the bars found in it and, for an area, the edge.
+struct Drawn {
     kind: Kind,
-    found_bars: Vec<Bar>,
+    bars: Vec<Bar>,
+    edge: Vec<PixelPoint>,
+}
+
+/// The marks one colour draws, as found for its kind: bars, markers, or the curve sampled
+/// at the categories (custom independents) or by the averaging window, or an area's edge
+/// sampled in the same two ways. On a category axis a mark between categories belongs to
+/// none and is left out.
+fn marks_of(
+    drawn: &Drawn,
     labels: &Labels,
     search: &Search<'_>,
     axes: &RasterCalibration,
@@ -139,9 +149,10 @@ fn marks_of(
 ) -> Vec<Found> {
     let label_of = |x: f64| axes.label_at(x).map(str::to_owned);
     let category = axes.x_labels.is_some();
-    let found: Vec<Found> = match kind {
-        Kind::Bars => found_bars
-            .into_iter()
+    let found: Vec<Found> = match drawn.kind {
+        Kind::Bars => drawn
+            .bars
+            .iter()
             .map(|b| Found {
                 label: label_of(b.centre()),
                 at: [b.centre(), b.edge],
@@ -157,6 +168,32 @@ fn marks_of(
                 closeness: m.closeness / f64::from(m.merged),
             })
             .collect(),
+        Kind::Area if category => axes
+            .label_positions()
+            .into_iter()
+            .filter_map(|x| areas::at(&drawn.edge, x, thickness))
+            .map(|p| Found {
+                label: label_of(p.x),
+                at: [p.x, p.y],
+                closeness: p.closeness,
+            })
+            .collect(),
+        Kind::Area => {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "small and positive"
+            )]
+            let window = thickness.ceil() as usize;
+            areas::sampled(&drawn.edge, window)
+                .into_iter()
+                .map(|p| Found {
+                    label: None,
+                    at: [p.x, p.y],
+                    closeness: p.closeness,
+                })
+                .collect()
+        }
         Kind::Line if category => {
             // Custom independents: the curve at each category's position.
             x_step(search, &axes.label_positions(), thickness, true)
@@ -244,6 +281,7 @@ fn series_of(
     let mut one = Series::exact(format!("Series {}", index + 1), points);
     one.chart_type = Some(match kind {
         Kind::Line => ChartType::Line,
+        Kind::Area => ChartType::Area,
         Kind::Bars if category => ChartType::Bar,
         Kind::Bars => ChartType::Histogram,
         Kind::Points => ChartType::Scatter,
@@ -254,6 +292,38 @@ fn series_of(
     };
     one.confidences = confidences;
     Some(one)
+}
+
+/// What one colour gave: its marks, and the edge if it is an area.
+struct Read {
+    kind: Kind,
+    found: Vec<Found>,
+    edge: Vec<PixelPoint>,
+}
+
+/// An area that is drawn with an outline in a colour of its own is one series, not two: the
+/// line is kept, as an area, and the fill is dropped, as the vector tier does.
+fn without_doubled_areas(mut read: Vec<Read>, thickness: f64) -> Vec<Read> {
+    let mut doubled = Vec::new();
+    for area in 0..read.len() {
+        if read[area].kind != Kind::Area {
+            continue;
+        }
+        let outline = read.iter().position(|line| {
+            let curve: Vec<[f64; 2]> = line.found.iter().map(|f| f.at).collect();
+            line.kind == Kind::Line && areas::outlines(&curve, &read[area].edge, 2.0 * thickness)
+        });
+        if let Some(line) = outline {
+            read[line].kind = Kind::Area;
+            doubled.push(area);
+        }
+    }
+    let mut position = 0;
+    read.retain(|_| {
+        position += 1;
+        !doubled.contains(&(position - 1))
+    });
+    read
 }
 
 /// The 10 §3.1 checks on what was read (C02-T05): values more than 2 % of the tick span
@@ -285,15 +355,103 @@ fn sanity_checks(
     found
 }
 
-/// Reads a raster chart with `calibration`: each series colour as a line, bars or points
-/// (C02-T03, C02-T04), then the sanity checks of 10 §3.1 (C02-T05) as warnings in
-/// `diagnostics`: the calibration's own checks, values beyond the outermost ticks, and the
-/// series count against a `legend` the user gave. No check changes the data.
+/// The sizes the reading of a colour goes by, in pixels: a curve's width, the largest single
+/// marker, the row of value 0 and the narrowest area.
+struct Sizes {
+    thickness: f64,
+    max_marker: u32,
+    baseline: f64,
+    min_area: f64,
+}
+
+/// Reads each series colour, and says whether areas that lie on each other were left out.
+fn read_colours(
+    raster: &Raster,
+    colours: &[[u8; 3]],
+    area: PixelRect,
+    axes: &RasterCalibration,
+    sizes: &Sizes,
+    work: &mut Work,
+) -> Result<(Vec<Read>, bool), Box<Diagnostic>> {
+    let Sizes {
+        thickness,
+        max_marker,
+        baseline,
+        min_area,
+    } = *sizes;
+    let mask = Mask::default();
+    let mut read: Vec<Read> = Vec::new();
+    let mut areas_read: Vec<[u8; 3]> = Vec::new();
+    let mut stacked = false;
+    for &colour in colours {
+        // Each series scans the plot area once more.
+        work.spend(u64::from(raster.width()) * u64::from(raster.height()))?;
+        let others: Vec<[u8; 3]> = colours.iter().copied().filter(|c| *c != colour).collect();
+        let search = Search {
+            raster,
+            filter: ColourFilter {
+                mode: ColourMode::Foreground(colour),
+                threshold: separating_threshold(colour, &others),
+            },
+            area,
+            mask: &mask,
+        };
+        let labels = label(&search, work)?;
+        // An axis or grid line that shows through a half transparent area is no series.
+        if areas_read
+            .iter()
+            .any(|fill| areas::shows_through(colour, *fill))
+            && areas::straight_lines(&labels, thickness)
+        {
+            continue;
+        }
+        let found_bars = bars(&labels, baseline, 1.5);
+        let mut drawn = Drawn {
+            kind: classify(&labels, &found_bars, baseline, max_marker),
+            bars: found_bars,
+            edge: Vec::new(),
+        };
+        if drawn.kind == Kind::Line {
+            match areas::shape(&labels, baseline, min_area, 2.0 * thickness) {
+                Some(Shape::Area(found)) => {
+                    drawn.kind = Kind::Area;
+                    drawn.edge = found;
+                    areas_read.push(colour);
+                }
+                Some(Shape::Floating(columns)) => {
+                    let of_another = |x: u32, y: u32| {
+                        raster.pixel(x, y).is_some_and(|c| {
+                            others.iter().any(|o| super::colour::distance(c, *o) < 40.0)
+                        })
+                    };
+                    if areas::lies_on(&columns, 2.0 * thickness, of_another) {
+                        stacked = true;
+                        continue;
+                    }
+                }
+                None => {}
+            }
+        }
+        let found = marks_of(&drawn, &labels, &search, axes, thickness, max_marker);
+        read.push(Read {
+            kind: drawn.kind,
+            found,
+            edge: drawn.edge,
+        });
+    }
+    Ok((read, stacked))
+}
+
+/// Reads a raster chart with `calibration`: each series colour as a line, bars, points or a
+/// filled area (C02-T03, C02-T04, #519), then the sanity checks of 10 §3.1 (C02-T05) as
+/// warnings in `diagnostics`: the calibration's own checks, values beyond the outermost ticks,
+/// and the series count against a `legend` the user gave. No check changes the data.
 ///
 /// # Errors
 ///
 /// The calibration's error (`SNR-ENG-320`, `321`, `322`), `SNR-ENG-309` when no series
-/// colour is found, `SNR-ENG-305` over the work budget.
+/// colour is found, `SNR-ENG-332` when the chart holds stacked areas and nothing else,
+/// `SNR-ENG-305` over the work budget.
 pub(crate) fn read_raster(
     raster: &Raster,
     calibration: &SpecCalibration,
@@ -309,10 +467,9 @@ pub(crate) fn read_raster(
     if colours.is_empty() {
         return Err(Box::new(Diagnostic::new(
             &codes::NO_CHART,
-            "No coloured marks were found in the plot area; the raster tier reads coloured lines, bars and points.",
+            "No coloured marks were found in the plot area; the raster tier reads coloured lines, bars, points and areas.",
         )));
     }
-    let mask = Mask::default();
     let width = (area.max[0] - area.min[0]).abs();
     // The curve's width in pixels: about 0.4 % of the plot (2 to 3 pixels at screen size).
     let thickness = (width * 0.004).max(3.0);
@@ -329,32 +486,35 @@ pub(crate) fn read_raster(
         .position_of(0.0)
         .map_or(area.max[1], |p| p.clamp(area.min[1], area.max[1]));
     let y_span = (axes.y.value_at(area.min[1]) - axes.y.value_at(area.max[1])).abs();
-    let mut series = Vec::new();
-    let mut positions: Vec<[f64; 2]> = Vec::new();
-    for (index, &colour) in colours.iter().enumerate() {
-        // Each series scans the plot area once more.
-        work.spend(u64::from(raster.width()) * u64::from(raster.height()))?;
-        let others: Vec<[u8; 3]> = colours.iter().copied().filter(|c| *c != colour).collect();
-        let search = Search {
-            raster,
-            filter: ColourFilter {
-                mode: ColourMode::Foreground(colour),
-                threshold: separating_threshold(colour, &others),
-            },
-            area,
-            mask: &mask,
-        };
-        let labels = label(&search, work)?;
-        let found_bars = bars(&labels, baseline, 1.5);
-        let kind = classify(&labels, &found_bars, baseline, max_marker);
-        let found = marks_of(
-            kind, found_bars, &labels, &search, &axes, thickness, max_marker,
+    let sizes = Sizes {
+        thickness,
+        max_marker,
+        baseline,
+        min_area: width * areas::MIN_WIDTH,
+    };
+    let (mut read, stacked) = read_colours(raster, &colours, area, &axes, &sizes, work)?;
+    if stacked {
+        // The band on the zero line would be read rightly, but as the only one of its stack.
+        read.retain(|r| r.kind != Kind::Area);
+        let warning = Diagnostic::new(
+            &codes::STACKED_AREAS,
+            "The chart holds areas that lie on each other. They were not read: the raster tier reads areas that stand on the zero line.",
         );
-        positions.extend(found.iter().map(|f| f.at));
-        if let Some(one) = series_of(found, &axes, y_span, kind, index) {
-            series.push(one);
+        if read.is_empty() {
+            return Err(Box::new(warning));
         }
+        diagnostics.push(warning);
     }
+    let read = without_doubled_areas(read, thickness);
+    let positions: Vec<[f64; 2]> = read
+        .iter()
+        .flat_map(|r| r.found.iter().map(|f| f.at))
+        .collect();
+    let mut series: Vec<Series> = read
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, r)| series_of(r.found, &axes, y_span, r.kind, index))
+        .collect();
     diagnostics.extend(sanity_checks(&axes, &positions, series.len(), legend));
     // One chart type when every series agrees; otherwise each series keeps its own.
     let first = series.first().and_then(|s| s.chart_type);

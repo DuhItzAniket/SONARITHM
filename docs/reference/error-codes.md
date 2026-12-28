@@ -244,6 +244,7 @@ Owner: `sonarithm-plotsona`. Numbers SNR-ENG-300 to SNR-ENG-399.
 | `SNR-ENG-329` | warning | The series found differ from the legend | Series are told apart by colour. Two series in similar colours may have merged, or a marked line split; check the extracted series against the chart (10 §3.1). | — |
 | `SNR-ENG-330` | warning | Anchors lie outside the detected plot area | The plot area found from the axis lines may be wrong, as on an area chart's fill. Read the area the anchors span, or the whole image, instead of the detected one. | — |
 | `SNR-ENG-331` | warning | A series reaches past the area read | Anything beyond the outermost anchors is not read. Place anchors on the outermost ticks, or read the plot area or the whole image instead. | — |
+| `SNR-ENG-332` | warning | Stacked areas were not read | The height of each band is its value, and an image does not give that reliably yet. Use the chart's data, or its SVG, PDF or Office file, if there is one. | — |
 | `SNR-ENG-340` | warning | Only the first of several charts was read | A chart source reads one chart. Save the chart you want in a file of its own. | — |
 | `SNR-ENG-341` | error | A chart series has no stored values | Office charts keep a cache of the values they show. Open the file in the program that made it and save it again to rebuild the cache. | — |
 | `SNR-ENG-342` | warning | An external data link was not followed | PLOTSONA never opens files or addresses a document points to (12 §6). The values cached in the chart are used. | — |

@@ -17,6 +17,7 @@
 //! A mark drawn into a pixel can lie anywhere in it, so a value read at a pixel centre is
 //! only known to within the values half a pixel either side ([`Estimate`]).
 
+pub(crate) mod areas;
 pub mod colour;
 pub mod components;
 pub(crate) mod extract;

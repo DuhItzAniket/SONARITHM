@@ -103,6 +103,26 @@ def vega_lite():
     }), truth("pie", "Fruit sold", "category", [("Share (%)", [f for f, _ in fruit], shares(fruit))]))
 
 
+def vega_areas():
+    """Area charts for the raster tier (#519), drawn from DS-002's weekly prices: values that
+    jump, values of both signs, and a half transparent fill, through which the grid shows.
+    They go to `svg-raster`, since only the raster part of the corpus uses them."""
+    global OUT
+    svg, OUT = OUT, OUT.parent / "svg-raster"
+    size = {"width": 800, "height": 480}
+    charts = [
+        ("vl-area-steep", "Price, every fourth week a tenth", "area", [(w, round(p / 10, 2) if w % 4 == 2 else p) for w, p in PRICES]),
+        ("vl-area-signs", "Price against 60", "area", [(w, round(p - 60, 2)) for w, p in PRICES]),
+        ("vl-area-pale", "Weekly price, half transparent", {"type": "area", "opacity": 0.5}, PRICES),
+    ]
+    for name, title, mark, points in charts:
+        write(name, render_vl({
+            "$schema": VL, **size, "title": title, "data": {"values": [{"week": w, "price": p} for w, p in points]},
+            "mark": mark, "encoding": {"x": {"field": "week", "type": "quantitative"}, "y": {"field": "price", "type": "quantitative"}},
+        }), truth("area", title, "number", [("Series 1", [w for w, _ in points], [p for _, p in points])]))
+    OUT = svg
+
+
 def plotly_svgs():
     layout = {"width": 1000, "height": 640}
 
@@ -151,6 +171,8 @@ def main():
         FORMAT = "pdf"
         OUT = OUT.parent / "pdf"
     vega_lite()
+    if FORMAT == "svg":
+        vega_areas()
     plotly_svgs()
     if FORMAT == "svg" and len(sys.argv) > 1:
         d3_svgs(sys.argv[1])

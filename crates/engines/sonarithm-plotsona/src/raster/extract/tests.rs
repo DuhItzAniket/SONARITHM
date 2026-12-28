@@ -16,7 +16,7 @@ use super::super::colour::{ColourFilter, Mask, Pen, series_colours};
 use super::super::lines::{Search, averaging_window, spline, x_step};
 use super::super::{PixelRect, Raster};
 use crate::budget::Work;
-use crate::corpus::folder;
+use crate::corpus::{drawing, folder};
 use crate::model::XValue;
 use crate::{ExtractOptions, extract};
 
@@ -332,12 +332,11 @@ fn raster_line_charts_read_within_two_percent() {
 /// A raster corpus chart read with its hand calibration, its truth series and the largest
 /// absolute truth value.
 fn read_corpus(name: &str, scale: u32) -> (crate::Extraction, Vec<Value>, f64) {
-    let svg = folder("svg");
-    let drawing = std::fs::read(svg.join(format!("{name}.svg"))).unwrap();
-    let truth: Value = serde_json::from_str(
-        &std::fs::read_to_string(svg.join(format!("{name}.truth.json"))).unwrap(),
-    )
-    .unwrap();
+    let svg = drawing(name);
+    let drawing = std::fs::read(&svg).unwrap();
+    let truth: Value =
+        serde_json::from_str(&std::fs::read_to_string(svg.with_extension("truth.json")).unwrap())
+            .unwrap();
     let series = truth["series"].as_array().unwrap().clone();
     let top = series
         .iter()
@@ -452,6 +451,27 @@ fn raster_scatter_charts_report_their_markers() {
             );
             assert!(found.len() == xs.len(), "{label}: {} markers", found.len());
             assert!(mx <= 0.02 && my <= 0.02, "{label}: {mx} {my}");
+        }
+    }
+}
+
+/// #519 (FR-007): the raster area charts of DS-007 (plain, steep, with values of both signs and
+/// half transparent) are read as one area along its edge, not as one bar. The accuracy harness
+/// (`accuracy::raster`) holds their values to the 2 % bar.
+#[test]
+fn raster_area_charts_are_read_as_areas() {
+    for name in ["vl-area", "vl-area-steep", "vl-area-signs", "vl-area-pale"] {
+        for scale in [1_u32, 2] {
+            let (read, _, _) = read_corpus(name, scale);
+            let label = format!("{name}@{scale}x");
+            assert_eq!(
+                read.chart.chart_type,
+                Some(crate::ChartType::Area),
+                "{label}"
+            );
+            assert_eq!(read.chart.series.len(), 1, "{label}");
+            let points = read.chart.series[0].points.len();
+            assert!(points >= 100, "{label}: {points} points");
         }
     }
 }

@@ -10,6 +10,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Added
 
+- Filled area charts are read from an image (#519): the values along the edge of the area, also below zero, in a half transparent fill, and with an outline. Before, an area came out as one bar or with half its height. Areas that lie on each other, as in a stacked chart, are not read yet, and the app says so (`SNR-ENG-332`).
 - **A built-in tutorial (B07-T01):** seven steps, by keyboard alone, from the first sound to asking the chart questions, with practice that lets you answer first and then says what was right. It is offered once, on the first start, and is always in the Tutorial tab of the Status region and in the command palette. A new installation starts quieter.
 - The Erie importer reads more of Erie (C05-T10), and lists what it still leaves out.
 - Profiles (B05-T10): your own preferences, in a dialog of their own ("Profiles" in the command palette, or the button in Preferences). Choose one of five presets, or make a copy and set the instrument, the marks, the pitch range, the rate and the order of what is said. Import and export profiles as files. The presets are proposals until blind and low-vision people have tested them.

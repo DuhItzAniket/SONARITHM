@@ -519,6 +519,17 @@ pub const SERIES_PAST_AREA: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// A raster chart holds areas that lie on each other: their values were not read (#519).
+pub const STACKED_AREAS: CodeInfo = CodeInfo {
+    code: "SNR-ENG-332",
+    severity: Severity::Warning,
+    summary: "Stacked areas were not read",
+    help: "The height of each band is its value, and an image does not give that reliably yet. \
+           Use the chart's data, or its SVG, PDF or Office file, if there is one.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every PLOTSONA code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::Eng,
@@ -549,6 +560,7 @@ pub const CODES: CodeTable = CodeTable {
         RASTER_SERIES_COUNT,
         ANCHORS_OUTSIDE_PLOT,
         SERIES_PAST_AREA,
+        STACKED_AREAS,
         OTHER_CHARTS,
         NO_CACHE,
         EXTERNAL_LINK,

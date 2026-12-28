@@ -25,6 +25,18 @@ pub(crate) fn folder(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// The drawing `name`.svg that a raster render was made from: in `svg`, or in `svg-raster` if
+/// only the raster part of the corpus uses it (#519).
+pub(crate) fn drawing(name: &str) -> PathBuf {
+    let file = format!("{name}.svg");
+    let shared = folder("svg").join(&file);
+    if shared.exists() {
+        shared
+    } else {
+        folder("svg-raster").join(file)
+    }
+}
+
 /// The largest relative error found per chart, after checking structure; panics with the
 /// chart's name on any mismatch. Returns the number of charts checked.
 #[expect(

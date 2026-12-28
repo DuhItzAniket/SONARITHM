@@ -3026,3 +3026,36 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C04-T11, SDR-10, FR-071, ADR-0014, F-284, F-287
 - **Papers:** none
+
+### F-355 · Area charts in an image are read along their edge within 1.5 % median error; before, half their values were missing or half as high
+
+- **Date:** 2026-12-28 · **Phase:** C02 (maintenance, #519) · **Type:** benchmark (accuracy) · **Status:** recorded
+- **Statement:** an area's fill is one solid shape on the zero line, and the raster reader took it for a wide bar, or for a curve through the middle of the fill. It now reads the edge. Median error per clean render, relative to the largest value, over 1x, 1.5x, 2x and 1x without anti-aliasing:
+
+| Chart (20 weekly values) | Before | Now | Worst single value now |
+|---|---|---|---|
+| Plain | nothing to compare: one point | 0.09 to 0.15 % | 0.27 % |
+| Half transparent | 48 % | 0.10 to 0.15 % | 0.26 % |
+| Values of both signs | 3.6 to 4.2 %, 4 of 20 values missing | 0.25 to 0.38 % | 1.4 % |
+| Steep: every fourth value a tenth | 47 to 48 % | 1.2 to 1.5 % | 3.6 % |
+
+- **Lines and bars did not move:** all 60 rows of the report, JPEG included, are the same with the old and the new reader.
+- **Steep edges** lose the most. The steep chart climbs about 10 pixels a column, so half a column beside a tip is 1 %. A mean over 4 columns, as a curve is read, gave 1.5 to 3.0 % there and failed the bar at 1x and 1.5x; a steep window now gives its turning point.
+- **JPEG** (reported, not held to the bar): median 0.06 to 1.6 % at quality 90 and 60. In the half transparent chart at quality 60 single values fail: one of 20 is missing at 1x, and one is off by 40 % at 1.5x.
+- **What it does not show:** all four charts are drawn by Vega-Lite from the same 20 values. No area from another tool, no photo or screenshot, no area on a category axis and no two areas in one corpus chart were measured; the last two and stacked areas have drawn unit tests only. An area that is level over most of its width reads as a bar, and a fill so pale that it is nearly grey is not found.
+- **Method:** `accuracy::raster` compares a curve on a number axis at the known x values, interpolated between the points read. Before, it wanted equal x values, which no curve read from pixels has. The figures "before" are the old reader under this harness and on this corpus.
+- **Evidence:** `crates/engines/sonarithm-plotsona/src/raster/areas.rs`, `accuracy::raster::the_raster_corpus_meets_the_c02_accuracy_bar`; Windows, debug build
+- **Evidence level / confidence:** EV-C / Moderate (one drawing tool)
+- **Affects:** C02-T04, C02-T08, C02-T12, DS-007, F-242, FR-007
+- **Papers:** none
+
+### F-356 · On steep curves the vector reader misses its 0.5 % curve bar, because Vega draws its axes half a pixel beside the marks
+
+- **Date:** 2026-12-28 · **Phase:** C01 (affects C01-T07) · **Type:** engineering (accuracy) · **Status:** open; no change made
+- **Statement:** two of the area charts drawn for F-355 were also scored as SVG. Every value was within 0.25 %, but the error along the curve was 0.76 % (values of both signs) and 1.22 % (steep), against a bar of 0.5 %. The plain and the pale chart had 0.21 %.
+- **Reading:** Vega moves its axis groups by half a pixel (`translate(0.5,480.5)`) and not its marks, so ticks and data differ by half a pixel in x and y. On a curve that climbs 10 pixels per pixel, that is 5 pixels, or 1 % of a plot 480 pixels high. That this is the whole cause is inferred from the drawing and the size of the error, not tested.
+- **What was done:** the three new drawings are in `tests/corpus/svg-raster`, which only the raster part reads, so the C01 report and its snapshots are unchanged. The raster figures of F-355 contain the same half pixel.
+- **Evidence:** a run with the drawings in `tests/corpus/svg`, not committed
+- **Evidence level / confidence:** EV-C / Strong for the error, Moderate for the cause
+- **Affects:** C01-T07, C01-T08, DS-007, F-167
+- **Papers:** none
