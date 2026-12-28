@@ -2913,6 +2913,11 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Date:** 2026-12-28 · **Phase:** C05 · **Type:** engineering · **Status:** new
 - **Statement:** Inline or file JSON whose `__snr_conf` is null in every row fails to compile with `SNR-DATA-041` ("must be Float32 or Float64, not Utf8"), although null means "not applicable" (03 §4): the JSON reader gives a column of nulls the type text.
 - **Evidence:** the property test of C05-T05 (`crates/engines/sonarithm-echometric/tests/describe.rs`) with two `exact` rows; its data now leaves the key out. Not repaired: it belongs to the data layer
+### F-372 · Reserved provenance columns without a value load in every format
+
+- **Date:** 2026-12-28 · **Phase:** maintenance · **Type:** engineering · **Status:** new
+- **Statement:** The repair of F-371: a `__snr_conf` or `__snr_prov` column of nothing but nulls is now read as "no confidence" or `exact` in every row, whatever type the reader gave it. Before, a confidence column of nulls was refused in JSON, NDJSON and CSV, and a class column was refused in Arrow when its type was null or a number.
+- **Evidence:** `f_371_a_reserved_column_of_nulls_is_read_whatever_its_type` (five Arrow types, one canonical form) and `f_371_files_with_reserved_columns_of_nulls_load` in `sonarithm-data`. Only tables that stopped with `SNR-DATA-041` before are read differently, so no fingerprint of a file that loaded before changes. A confidence written as text still stops loading, a data column of nulls keeps its type, and in a table without rows the type of the column is checked as before (the fuzz input `ipc-empty-union.arrow` is still refused)
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** 03 §4
 - **Papers:** none
