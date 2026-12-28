@@ -150,14 +150,12 @@ function sampleArgs(style: string): MessageArgs {
     by: "you",
     speech: "off",
     position: { number: 2 },
-    sounds: "lower",
     says: "higher",
     copied: "yes",
     file: "43",
     on: "yes",
     // Mode changes (B05-T06).
     quantized: "yes",
-    what: "scale",
     verbosity: "verbose",
     // The query answers (B03-T09).
     span: "19",
@@ -172,8 +170,6 @@ function sampleArgs(style: string): MessageArgs {
     round: { number: 2 },
     rounds: { number: 5 },
     explorer: "43",
-    of: { number: 5 },
-    project: "yes",
     rule: "reserved",
     // Mapping suggestions (suggest.ftl, C05-T09): rule IDs and a concept are data.
     rules: "41",
@@ -221,7 +217,6 @@ function sampleArgs(style: string): MessageArgs {
     replaces: "yes",
     audify: "yes",
     at: "4",
-    values: "31",
     restored: "yes",
     // Notices about the settings: the command names come from the catalogue.
     kept: "yes",

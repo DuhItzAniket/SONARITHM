@@ -933,7 +933,8 @@ impl<'a> Told<'a> {
                 fact.rows = mode.rows;
                 fact
             }
-            Scale::Continuous => {
+            // `Scale` can grow; an average is what every scale of numbers has.
+            _ => {
                 let of = |statistic| query::answer(&scope, statistic).value;
                 let mut fact = self
                     .fact(Level::L2, FactKind::Average)

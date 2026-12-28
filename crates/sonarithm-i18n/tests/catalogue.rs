@@ -136,7 +136,6 @@ fn sample_args(style: UnitStyle) -> Args {
         .number("high", 1400.0)
         .text("polarity", "positive")
         .text("mode", "analysis")
-        .text("what", "scale")
         .text("ticks", "yes")
         .text("reference", "yes")
         .text("name", "11")
@@ -186,7 +185,6 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("actual", "42")
         .text("by", "you")
         .text("speech", "off")
-        .text("sounds", "lower")
         .text("says", "higher")
         .text("copied", "yes")
         .text("file", "43")
@@ -201,14 +199,12 @@ fn sample_args(style: UnitStyle) -> Args {
         // The tutorial (tutorial.ftl): the keys are data.
         .text("play", "41")
         .text("stop", "42")
-        .text("project", "yes")
         .number("month", 7.0)
         .number("was", 21.0)
         .number("said", 18.0)
         .number("round", 2.0)
         .number("rounds", 5.0)
         .text("explorer", "43")
-        .number("of", 5.0)
         .text("rule", "reserved")
         // Mapping suggestions (suggest.ftl, C05-T09): rule IDs and a concept are data.
         .text("rules", "41")
@@ -248,7 +244,6 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("replaces", "yes")
         .text("audify", "yes")
         .text("at", "4")
-        .text("values", "31")
         .text("restored", "yes")
         // Notices about the settings: the command names come from the catalogue.
         .text("kept", "yes")
