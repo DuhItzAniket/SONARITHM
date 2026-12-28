@@ -241,6 +241,38 @@ fn inspect_prints_the_summary_description_and_outline() {
     );
 }
 
+/// C05-T05: `--json --describe` adds the facts; a spec whose levels leave nothing to say gets
+/// a sentence, not silence.
+#[test]
+fn descriptions_have_facts_in_json_and_say_when_there_is_nothing_to_say() {
+    let plain = run(&["--json", "inspect", "temps.spec.json"]);
+    assert!(plain.json().get("facts").is_none());
+    let described = run(&["--json", "inspect", "--describe", "temps.spec.json"]);
+    let value = described.json();
+    assert_eq!(value["facts"]["format"], "sonarithm-facts/0");
+    assert_eq!(value["facts"]["facts"][0]["kind"], "title");
+
+    let text = std::fs::read_to_string(fixtures().join("temps.spec.json")).unwrap();
+    for levels in [serde_json::json!([]), serde_json::json!(["L3"])] {
+        let mut spec: serde_json::Value = serde_json::from_str(&text).unwrap();
+        spec["analysis"] = serde_json::json!({ "describe": { "levels": levels } });
+        let silent = run_in(
+            &fixtures(),
+            &["--plain", "inspect", "--describe", "-"],
+            Some(&spec.to_string()),
+        );
+        assert_eq!(silent.code, 0, "{}", silent.transcript());
+        assert!(
+            silent
+                .stdout
+                .contains("No description: `analysis.describe.levels`"),
+            "{}",
+            silent.transcript()
+        );
+        assert!(!silent.stdout.contains("Description:"));
+    }
+}
+
 #[test]
 fn the_cli_compiles_the_same_score_as_the_facade() {
     let json = run(&["--json", "inspect", "temps.spec.json"]);

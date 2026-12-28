@@ -262,6 +262,11 @@ impl Compiled {
         serialized(py, &self.inner.describe())
     }
 
+    /// The facts the description is worded from, as a dict (experimental format).
+    fn facts<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        serialized(py, &self.inner.facts())
+    }
+
     /// The canonical Score hash (hex).
     #[getter]
     fn score_hash(&self, py: Python<'_>) -> PyResult<String> {

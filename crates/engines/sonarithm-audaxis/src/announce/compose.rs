@@ -27,6 +27,7 @@ use sonarithm_core::nav::{
 use sonarithm_core::provenance::Provenance;
 use sonarithm_i18n::{
     Args, DateLength, DatePattern, I18nError, Localizer, Number, NumberOptions, UnitRef, UnitStyle,
+    civil_from_days,
 };
 use sonarithm_spec::sections::LegendPart;
 
@@ -2041,25 +2042,6 @@ fn days_floor(days: f64) -> i64 {
     days.floor() as i64
 }
 
-/// The proleptic Gregorian date of a day number (days since 1970-01-01), after Howard
-/// Hinnant's `civil_from_days`.
-fn civil_from_days(days: i64) -> (i32, u8, u8) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    (
-        i32::try_from(year).unwrap_or(i32::MAX),
-        u8::try_from(month).unwrap_or(1),
-        u8::try_from(day).unwrap_or(1),
-    )
-}
-
 fn edge_key(edge: Edge) -> &'static str {
     match edge {
         Edge::First => "first",
@@ -2090,18 +2072,5 @@ fn class_key(provenance: Provenance) -> &'static str {
         C::MlEstimate => "ml_estimate",
         C::CloudEstimate => "cloud_estimate",
         _ => "other",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::civil_from_days;
-
-    #[test]
-    fn day_numbers_become_civil_dates() {
-        assert_eq!(civil_from_days(0), (1970, 1, 1));
-        assert_eq!(civil_from_days(20_648), (2026, 7, 14));
-        assert_eq!(civil_from_days(-1), (1969, 12, 31));
-        assert_eq!(civil_from_days(11_016), (2000, 2, 29));
     }
 }

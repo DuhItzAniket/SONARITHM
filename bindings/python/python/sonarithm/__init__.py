@@ -143,13 +143,23 @@ class Compiled:
         return self._inner.summary()
 
     def describe(self) -> str:
-        """The L1/L2 description, one sentence per line. The same Score always gives the
-        same text."""
+        """The L1/L2 description, one sentence per line: what is encoded, then the
+        statistics and trends of the data after the spec's transforms. The same spec and
+        data always give the same text; its wording may change between versions. Empty when
+        ``analysis.describe.levels`` asks for neither L1 nor L2."""
         return self._inner.describe()
 
     def description(self) -> dict[str, list[str]]:
         """The description as ``{"l1": [...], "l2": [...]}``."""
         return self._inner.description()
+
+    def facts(self) -> dict[str, Any]:
+        """Everything the description may say, as data: each fact with its numbers, the rows
+        it cites (counted from 0), whether it rests on estimates, and the thresholds behind
+        it.
+
+        Experimental: the format ``sonarithm-facts/0`` may change without notice."""
+        return self._inner.facts()
 
     def score(self) -> dict[str, Any]:
         """The Score IR as a dict (05 §4)."""

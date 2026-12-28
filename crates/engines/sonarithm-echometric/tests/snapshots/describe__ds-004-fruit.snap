@@ -1,0 +1,15 @@
+---
+source: crates/engines/sonarithm-echometric/tests/describe.rs
+expression: words(&list(&output)).to_string()
+---
+Fruit sold: 1 series, 2.13 seconds, analysis mode.
+Units sold of five fruits, as a bar chart: one tone per bar in data order, each fruit with its own timbre. Pitch starts from zero, so a bar twice as tall sounds clearly higher, and taller bars last longer.
+The x axis is Fruit, with 5 categories.
+bars: 5 tones, heard from 0 seconds to 2.13 seconds.
+bars: pitch follows Units sold, from 400 hertz to 1,400 hertz; higher values sound higher.
+bars: timbre follows Fruit.
+bars: the length of each tone follows Units sold.
+bars: 5 values.
+Minimum of bars: 9 at fig, heard at 2 seconds.
+Maximum of bars: 57 at banana, heard at 0.5 seconds.
+Mean of bars: 31.8; median 33; standard deviation 19.045.

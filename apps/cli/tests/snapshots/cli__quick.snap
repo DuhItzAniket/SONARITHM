@@ -11,10 +11,16 @@ Track anomaly: data track, 10 events (10 notes), 0.000 to 3.250 seconds, pitch 4
 Score hash: [score hash].
 Diagnostics: 0 errors, 1 warning, 37 applied defaults and choices.
 Description:
-temps: 1 data track, 3.25 seconds, analysis mode.
+temps: 1 series, 3.25 seconds, analysis mode.
 A line chart overview: time along x, pitch for y.
-Track anomaly: 10 tones from 0.00 to 3.25 seconds. Pitch follows anomaly, 400 to 1400 Hz; time follows year.
-In anomaly, the highest pitch, 1400 Hz, is at 3.00 seconds (row 9); the lowest, 400 Hz, at 1.00 seconds (row 3).
+The x axis is year, from 2015 to 2024.
+anomaly: 10 tones, heard from 0 seconds to 3.25 seconds.
+anomaly: pitch follows anomaly, from 400 hertz to 1,400 hertz; higher values sound higher.
+anomaly: 10 values.
+Minimum of anomaly: 0.85 at year 2018, heard at 1 second.
+Maximum of anomaly: 1.29 at year 2024, heard at 3 seconds.
+Mean of anomaly: 0.987; median 0.95; standard deviation 0.144.
+anomaly changes direction 4 times and rises overall, from 0.9 at year 2015 to 1.29 at year 2024.
 Playing temps.spec.json, 3.25 seconds, on null.
 Finished at 3.25 seconds.
 --- stderr

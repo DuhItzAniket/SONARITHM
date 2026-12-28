@@ -20,9 +20,15 @@ Inflection point at x = 0, y = 0.
 Local minimum at x = 1, y = -2.
 Zero at x = 1.7321.
 Description:
-function: 1 data track, 8.01 seconds, analysis mode.
-Track f: 1 glide from 0.00 to 8.01 seconds. Pitch follows y, 400 to 1400 Hz; time follows x.
-In f, the highest pitch, 1400 Hz, is at 8.00 seconds; the lowest, 400 Hz, at 0.00 seconds.
+function: 1 series, 8.01 seconds, analysis mode.
+The x axis is x, from -3 to 3, all values synthetic.
+f: 1 glide, heard from 0 seconds to 8.01 seconds.
+f: pitch follows y, from 400 hertz to 1,400 hertz; higher values sound higher.
+f: 1,003 values; all values synthetic.
+Minimum of f: -18 at x -3, heard at 0 seconds, synthetic.
+Maximum of f: 18 at x 3, heard at 8 seconds, synthetic.
+Mean of f: 0; median 0; standard deviation 5.845; all values synthetic.
+f changes direction 2 times and rises overall, from -18 at x -3 to 18 at x 3; all values synthetic.
 Playing function.spec.json, 8.01 seconds, on null.
 Finished at 8.01 seconds.
 --- stderr

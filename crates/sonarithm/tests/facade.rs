@@ -164,7 +164,7 @@ fn descriptions_name_estimates() {
         description
             .l2
             .iter()
-            .any(|line| line.contains("3 of 10 tones are estimates")),
+            .any(|line| line.contains("3 of 10 values estimated from a chart image")),
         "{description}"
     );
     assert_eq!(compiled.summary().tracks[0].estimated, 3);
@@ -192,9 +192,7 @@ fn descriptions_name_the_lowest_confidence_stretch() {
         description
             .l2
             .iter()
-            .any(|line| line.contains("Confidence is lowest around")
-                && line.contains("(row 9)")
-                && line.contains("median 0.30")),
+            .any(|line| line == "The confidence in y is lowest around x 9, median 0.30."),
         "{description}"
     );
 }
@@ -736,11 +734,145 @@ fn quick_plays_a_column_of_any_name() {
         // What is read out has the column's name, never the ID made from it.
         assert_eq!(compiled.track_name(id), y);
         let text = compiled.describe().to_string();
-        assert!(text.contains(&format!("Track {y}: 3 tones")), "{text}");
-        assert!(
-            text.contains(&format!("In {y}, the highest pitch")),
-            "{text}"
-        );
+        assert!(text.contains(&format!("{y}: 3 tones")), "{text}");
+        assert!(text.contains(&format!("Maximum of {y}:")), "{text}");
         assert!(!text.contains(id) || y.contains(id), "{text}");
     }
+}
+
+/// C05-T05, PB-10: a build for a host that only plays keeps no data after a compile, and
+/// says so; its Score is the same, and what it can still describe is L1.
+#[test]
+fn pb_10_a_build_without_data_keeps_none_of_it() {
+    let keeping = Sonarithm::new().compile(&temps()).unwrap();
+    let dropping = Sonarithm::builder()
+        .with_default_engines()
+        .without_data()
+        .build()
+        .unwrap()
+        .compile(&temps())
+        .unwrap();
+    assert!(keeping.keeps_data() && !dropping.keeps_data());
+    assert_eq!(
+        keeping.score_hash().unwrap(),
+        dropping.score_hash().unwrap()
+    );
+    let description = dropping.describe();
+    assert_eq!(description.l1[0], keeping.describe().l1[0]);
+    assert_eq!(description.l2, [] as [String; 0]);
+}
+
+/// A mean of the rows a filter keeps is not taken for the mean of the file: L1 says what was
+/// done to the data, in the spec's `transform` and in a track's own `filter`.
+#[test]
+fn descriptions_say_what_was_done_to_the_data() {
+    let spec = |transform: serde_json::Value, filter: serde_json::Value| {
+        let mut spec: serde_json::Value = serde_json::from_str(TEMPS).unwrap();
+        spec["transform"] = transform;
+        if !filter.is_null() {
+            spec["tracks"][0]["filter"] = filter;
+        }
+        let spec = Spec::from_json_str(spec.to_string()).unwrap();
+        Sonarithm::new().compile(&spec).unwrap().describe()
+    };
+    let plain = spec(serde_json::json!([]), serde_json::Value::Null);
+    assert!(
+        !plain.to_string().contains("those of the source"),
+        "{plain}"
+    );
+
+    let filtered = spec(
+        serde_json::json!([{ "op": "filter", "expr": "temp > 8" }]),
+        serde_json::Value::Null,
+    );
+    let has = |description: &sonarithm::Description, line: &str| {
+        assert!(
+            description.l1.iter().any(|l| l == line),
+            "{line}\n{description}"
+        );
+    };
+    has(
+        &filtered,
+        "The values described are those after 1 data step, not those of the source.",
+    );
+    has(
+        &filtered,
+        "Step 1: only the rows where temp > 8 are kept, 2 of 3.",
+    );
+    assert!(
+        filtered.to_string().contains("temps: 2 values."),
+        "{filtered}"
+    );
+
+    let own = spec(
+        serde_json::json!([]),
+        serde_json::json!({ "expr": "temp > 8" }),
+    );
+    has(
+        &own,
+        "temps: only the rows where temp > 8 are played and described.",
+    );
+    assert!(own.to_string().contains("temps: 2 values."), "{own}");
+}
+
+/// Without an x axis a value is placed by its row as the app's table numbers it, from 1; the
+/// fact's own rows count from 0.
+#[test]
+fn rows_in_the_text_count_from_one_and_in_the_facts_from_zero() {
+    let spec = r#"{ "specVersion": "0.4",
+      "data": { "source": { "kind": "inline", "values": [ { "y": 2 }, { "y": 9 }, { "y": 4 } ] } },
+      "tracks": [{ "id": "y", "mark": "tone", "channels": { "pitch": { "field": "y" } } }] }"#;
+    let compiled = Sonarithm::new()
+        .compile(&Spec::from_json_str(spec).unwrap())
+        .unwrap();
+    let text = compiled.describe().to_string();
+    assert!(text.contains("Maximum of y: 9 at row 2"), "{text}");
+    let facts = compiled.facts();
+    let maximum = facts
+        .facts
+        .iter()
+        .find(|fact| fact.kind == sonarithm::FactKind::Maximum)
+        .unwrap();
+    assert_eq!((maximum.rows[0].start, maximum.rows[0].end), (1, 2));
+}
+
+/// AGENTS rule 9: neither the text nor the facts hold a path.
+#[test]
+fn descriptions_and_facts_never_hold_a_path() {
+    let dir = tmp("describe-paths");
+    std::fs::write(dir.join("t.csv"), "x,y\n1,2\n2,4\n").unwrap();
+    let path = dir.join("unnamed.spec.json");
+    let spec = r#"{ "specVersion": "0.4",
+      "data": { "source": { "kind": "file", "path": "t.csv" } },
+      "substrate": { "time": { "field": "x" } },
+      "tracks": [{ "id": "y", "mark": "tone", "channels": { "pitch": { "field": "y" } } }] }"#;
+    std::fs::write(&path, spec).unwrap();
+    let compiled = Sonarithm::new()
+        .compile(&Spec::from_file(&path).unwrap())
+        .unwrap();
+    let text = compiled.describe().to_string();
+    assert!(text.starts_with("unnamed.spec.json: 1 series"), "{text}");
+    let facts = serde_json::to_string(&compiled.facts()).unwrap();
+    for told in [&text, &facts] {
+        assert!(!told.contains("describe-paths"), "{told}");
+        assert!(!told.contains('\\'), "{told}");
+    }
+}
+
+/// RFC-0001 §7: the spec chooses the levels; without L1 and L2 there is no text, and the
+/// facts are still there.
+#[test]
+fn a11y_02_the_description_has_the_levels_the_spec_asks_for() {
+    let with = |levels: serde_json::Value| {
+        let mut spec: serde_json::Value = serde_json::from_str(TEMPS).unwrap();
+        spec["analysis"] = serde_json::json!({ "describe": { "levels": levels } });
+        Sonarithm::new()
+            .compile(&Spec::from_json_str(spec.to_string()).unwrap())
+            .unwrap()
+    };
+    let l2 = with(serde_json::json!(["L2"])).describe();
+    assert!(l2.l1.is_empty() && !l2.l2.is_empty(), "{l2}");
+    let none = with(serde_json::json!(["L3"]));
+    assert_eq!(none.describe(), sonarithm::Description::default());
+    assert_ne!(none.facts().facts, []);
 }

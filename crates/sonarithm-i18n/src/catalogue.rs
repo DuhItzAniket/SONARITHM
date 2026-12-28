@@ -20,6 +20,10 @@ const EN_US: &[(&str, &str)] = &[
     ),
     ("chart.ftl", include_str!("../locales/en-US/chart.ftl")),
     ("common.ftl", include_str!("../locales/en-US/common.ftl")),
+    (
+        "describe.ftl",
+        include_str!("../locales/en-US/describe.ftl"),
+    ),
     ("earcons.ftl", include_str!("../locales/en-US/earcons.ftl")),
     (
         "function.ftl",

@@ -5663,7 +5663,9 @@ dependencies = [
  "sonarithm-compiler",
  "sonarithm-core",
  "sonarithm-data",
+ "sonarithm-i18n",
  "sonarithm-numisona",
+ "sonarithm-spec",
  "thiserror 2.0.21",
  "toml 1.2.3+spec-1.1.0",
 ]

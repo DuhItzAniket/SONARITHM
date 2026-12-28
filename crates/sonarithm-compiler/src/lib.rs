@@ -20,5 +20,5 @@ pub mod registry;
 mod template;
 
 pub use data::Platform;
-pub use pipeline::{Compiled, Compiler, CompilerData, Failure};
+pub use pipeline::{Compiled, Compiler, CompilerData, Failure, Inputs};
 pub use registry::build_registry;

@@ -47,6 +47,8 @@ use crate::spec::Spec;
 pub struct Sonarithm {
     numisona: Option<Numisona>,
     audaxis: Option<Audaxis>,
+    /// Whether compiles drop their data ([`Builder::without_data`]).
+    without_data: bool,
 }
 
 impl Default for Sonarithm {
@@ -64,6 +66,7 @@ impl Sonarithm {
         Self {
             numisona: Some(Numisona::new()),
             audaxis: None,
+            without_data: false,
         }
     }
 
@@ -199,8 +202,19 @@ impl Sonarithm {
             one.push(*diagnostic);
             Error::Spec(one)
         })?;
-        match compiler.compile(spec.text(), cancel) {
-            Ok(output) => Ok(Compiled::new(output, spec.name(), spec.base_dir())),
+        // A live window is compiled again and again and never described, and a host can say
+        // that it does not describe either: neither keeps its data (C05-T05, PB-10).
+        let result = if self.without_data || stream.is_some() {
+            compiler
+                .compile(spec.text(), cancel)
+                .map(|output| (output, None))
+        } else {
+            compiler
+                .compile_with_inputs(spec.text(), cancel)
+                .map(|(output, inputs)| (output, Some(inputs)))
+        };
+        match result {
+            Ok((output, inputs)) => Ok(Compiled::new(output, spec.name(), spec.base_dir(), inputs)),
             Err(Failure::Invalid(diagnostics)) => Err(Error::Spec(diagnostics)),
             Err(Failure::Cancelled) => Err(Error::Cancelled),
             Err(_) => Err(Error::Spec(sonarithm_core::Diagnostics::new())),
@@ -220,6 +234,7 @@ impl Sonarithm {
 pub struct Builder {
     default_engines: bool,
     navigation: bool,
+    without_data: bool,
     profile: Option<PolarityProfile>,
 }
 
@@ -249,6 +264,14 @@ impl Builder {
         self
     }
 
+    /// Drops the data at the end of each compile, for a host that plays Scores and never
+    /// calls [`Compiled::describe`] for L2: the desktop app, whose memory is budgeted
+    /// (PB-10). Otherwise a [`Compiled`] keeps the tables its transforms made.
+    pub fn without_data(mut self) -> Self {
+        self.without_data = true;
+        self
+    }
+
     /// Uses a listener's polarity profile in NUMISONA (SDR-15).
     pub fn with_polarity_profile(mut self, profile: PolarityProfile) -> Self {
         self.profile = Some(profile);
@@ -267,7 +290,11 @@ impl Builder {
             None => Numisona::new(),
         });
         let audaxis = self.navigation.then(Audaxis::new);
-        let snr = Sonarithm { numisona, audaxis };
+        let snr = Sonarithm {
+            numisona,
+            audaxis,
+            without_data: self.without_data,
+        };
         // Registering once here surfaces conflicts at build time, not at the first compile.
         let platform = Platform::new();
         let plotsona = Plotsona::new();

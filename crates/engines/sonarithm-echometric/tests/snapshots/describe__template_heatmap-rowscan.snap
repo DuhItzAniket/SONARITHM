@@ -1,0 +1,29 @@
+---
+source: crates/engines/sonarithm-echometric/tests/describe.rs
+expression: text
+---
+# scatter
+heatmap-rowscan: 1 series, 10 seconds, analysis mode.
+A heat map scanned row by row: pitch for the value of each cell.
+Step 1: the rows are sorted by height.
+Step 2: the rows are sorted by group.
+The x axis is height, from 154.3 to 192.5.
+cells: 40 tones, heard from 0 seconds to 10 seconds.
+cells: pitch follows weight, from 400 hertz to 1,400 hertz; higher values sound higher.
+cells: 40 values.
+Minimum of cells: 54.6 at height 156.8, value 2, heard at 0.25 seconds.
+Maximum of cells: 91.6 at height 192.5, value 40, heard at 9.75 seconds.
+Mean of cells: 69.635; median 68.65; standard deviation 9.15.
+
+# grid
+heatmap-rowscan: 1 series, 12 seconds, analysis mode.
+A heat map scanned row by row: pitch for the value of each cell.
+Step 1: the rows are sorted by column.
+Step 2: the rows are sorted by row.
+The x axis is column, from 0 to 7.
+cells: 48 tones, heard from 0 seconds to 12 seconds.
+cells: pitch follows level, from 400 hertz to 1,400 hertz; higher values sound higher.
+cells: 48 values.
+Minimum of cells: 0.03 at column 0, value 6, heard at 1.25 seconds.
+Maximum of cells: 10 at column 5, value 33, heard at 8 seconds.
+Mean of cells: 3.31; median 2.64; standard deviation 2.85.

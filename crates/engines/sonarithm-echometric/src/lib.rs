@@ -20,6 +20,7 @@
 )]
 
 pub mod codes;
+pub mod describe;
 pub mod detect;
 pub mod engine;
 pub mod harness;
