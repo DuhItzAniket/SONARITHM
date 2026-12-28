@@ -9,6 +9,7 @@ import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
 import { startListening, stopListening } from "./live.ts";
+import { runCommand } from "./command-palette.ts";
 
 interface Mock {
   loadScore(durationS: number): void;
@@ -82,9 +83,7 @@ async function openFile(page: Page, path: string) {
 
 /** Makes the sound of the file shown, as "Choose what to hear" proposes it. */
 async function makeSound(page: Page) {
-  await press(page, "Shift+P");
-  await page.keyboard.type("Choose what to hear");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Choose what to hear");
   const make = page.getByRole("button", { name: "Make the sound" });
   await expect(make).toBeFocused();
   await page.keyboard.press("Enter");

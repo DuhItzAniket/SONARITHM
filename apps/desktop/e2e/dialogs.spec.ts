@@ -7,6 +7,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { runCommand as run } from "./command-palette.ts";
+
 /** Window sizes in CSS px: the one the fault was seen at, then down to 400 % of 1280. */
 const SIZES = [
   { width: 1457, height: 860 },
@@ -26,16 +28,6 @@ const LARGE_TEXT = [
 async function press(page: Page, key: string): Promise<void> {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
   await page.keyboard.press(`${mac ? "Meta" : "Control"}+${key}`);
-}
-
-/** Runs a palette command by its name. */
-async function run(page: Page, command: string): Promise<void> {
-  await press(page, "Shift+P");
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(command);
-  await page.keyboard.press("Enter");
 }
 
 const dialog = (page: Page, name: string | RegExp) =>

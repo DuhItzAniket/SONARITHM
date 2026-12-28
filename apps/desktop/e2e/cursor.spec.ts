@@ -8,6 +8,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { openPalette } from "./command-palette.ts";
 
 interface Mock {
   moveCursor(row: number, origin: "table" | "plot" | "nav"): unknown;
@@ -162,10 +163,7 @@ test("b04_t06_f246_a_row_returned_to_after_the_cursor_moved_elsewhere_is_the_cur
   await page.keyboard.press("ArrowDown");
   await expect(readout(page)).toContainText("Data row 2");
   const next = async () => {
-    const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-    await page.keyboard.press(`${mac ? "Meta" : "Control"}+Shift+P`);
-    const palette = page.getByRole("dialog", { name: "Command palette" });
-    await expect(palette).toBeVisible();
+    const palette = await openPalette(page);
     await page.keyboard.type("Next at this level");
     await page.keyboard.press("Enter");
     await expect(palette).toHaveCount(0);

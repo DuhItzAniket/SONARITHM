@@ -9,6 +9,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { faults, sideways } from "./faults.ts";
+import { openPalette } from "./command-palette.ts";
 
 const SIZES = [
   // The smallest window the app allows, with the text at 200 %.
@@ -74,9 +75,7 @@ async function primary(page: Page): Promise<"Meta" | "Control"> {
 
 /** Opens the command palette, and runs the command with this name if one is given. */
 async function palette(page: Page, command?: string) {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  const shown = page.getByRole("dialog", { name: "Command palette" });
-  await expect(shown).toBeVisible();
+  const shown = await openPalette(page);
   if (command !== undefined) {
     await page.keyboard.type(command);
     await page.keyboard.press("Enter");

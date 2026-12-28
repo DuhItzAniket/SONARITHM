@@ -8,6 +8,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { runCommand } from "./command-palette.ts";
 
 const SPEC = JSON.stringify(
   {
@@ -116,15 +117,7 @@ test("sdr_36_the_mode_switch_by_keyboard_is_said_logged_and_undoable", async ({
 test("sdr_36_the_palette_sets_the_mode_and_says_nothing_when_it_is_already_set", async ({
   page,
 }) => {
-  const openPalette = async () => {
-    await page.keyboard.press(`${await primary(page)}+Shift+P`);
-    await expect(
-      page.getByRole("dialog", { name: "Command palette" }),
-    ).toBeVisible();
-  };
-  await openPalette();
-  await page.keyboard.type("Monitoring mode");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Monitoring mode");
   await expect.poll(() => specMode(page)).toBe("monitoring");
   await expect(status(page)).toHaveText("Monitoring mode");
   const monitoring = log(page).filter({ hasText: /^Monitoring mode\./ });
@@ -132,9 +125,7 @@ test("sdr_36_the_palette_sets_the_mode_and_says_nothing_when_it_is_already_set",
 
   // The same mode again is no edit: no mode change is recorded or said. (The palette's own
   // announcements are logged too, so count the mode's lines, not all of them.)
-  await openPalette();
-  await page.keyboard.type("Monitoring mode");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Monitoring mode");
   await expect(
     page.getByRole("dialog", { name: "Command palette" }),
   ).toBeHidden();
@@ -204,9 +195,7 @@ test("sdr_10_leaving_presentation_takes_the_scale_with_it_and_undo_brings_it_bac
   await undone(2);
 
   // The palette.
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await page.keyboard.type("Monitoring mode");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Monitoring mode");
   await expect.poll(() => specMode(page)).toBe("monitoring");
   expect((await spec(page)).music).toBeUndefined();
   await expect(log(page).filter({ hasText: removed })).toHaveCount(3);

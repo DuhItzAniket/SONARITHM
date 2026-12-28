@@ -9,6 +9,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { runCommand as run } from "./command-palette.ts";
 
 async function primary(page: Page): Promise<"Meta" | "Control"> {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
@@ -24,16 +25,6 @@ const commands = (page: Page) =>
       Reflect.get(window, "__SONARITHM_MOCK__") as { commands(): string[] }
     ).commands(),
   );
-
-/** Runs a palette command by its name, waiting for the palette as WebKit needs. */
-async function run(page: Page, name: string): Promise<void> {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(name);
-  await page.keyboard.press("Enter");
-}
 
 const dialog = (page: Page) =>
   page.getByRole("dialog", { name: "Open a project, data or chart file" });

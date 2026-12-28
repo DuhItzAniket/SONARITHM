@@ -7,6 +7,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { runCommand } from "./command-palette.ts";
 
 interface Mock {
   commands(): string[];
@@ -83,9 +84,7 @@ async function openFile(page: Page, path: string): Promise<void> {
 
 /** Makes a sound of the shown data with "Choose what to hear". */
 async function choose(page: Page): Promise<void> {
-  await press(page, "Shift+P");
-  await page.keyboard.type("Choose what to hear");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Choose what to hear");
   await expect(
     page.getByRole("button", { name: "Make the sound" }),
   ).toBeFocused();
@@ -359,9 +358,7 @@ test("f_300_with_speech_off_a_close_is_only_logged_but_a_failure_is_said", async
   await openFile(page, "C:/data/a.csv");
   await openFile(page, "C:/data/b.csv");
   await expect(items(page)).toHaveCount(2);
-  await press(page, "Shift+P");
-  await page.keyboard.type("Speech");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Speech");
   await expect(polite(page)).toContainText("Speech off");
   await enter(page, close(page, "a.csv"));
   await expect(items(page)).toHaveCount(1);

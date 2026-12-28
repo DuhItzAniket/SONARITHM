@@ -4,18 +4,9 @@
 import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 
-const URL = "ws://localhost:8080";
+import { runCommand as run } from "./command-palette.ts";
 
-/** Runs a palette command by its name. */
-async function run(page: Page, command: string): Promise<void> {
-  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-  await page.keyboard.press(`${mac ? "Meta" : "Control"}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(command);
-  await page.keyboard.press("Enter");
-}
+const URL = "ws://localhost:8080";
 
 const button = (page: Page) =>
   page

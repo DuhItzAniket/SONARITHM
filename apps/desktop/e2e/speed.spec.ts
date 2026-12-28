@@ -9,6 +9,7 @@ import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
 import { startListening, stopListening } from "./live.ts";
+import { runCommand as run } from "./command-palette.ts";
 
 interface SpeedMock {
   loadScore(durationS: number): void;
@@ -37,16 +38,6 @@ const button = (page: Page) =>
   page
     .getByRole("toolbar", { name: "Transport" })
     .getByRole("button", { name: /^Speed:/ });
-
-async function run(page: Page, name: string): Promise<void> {
-  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-  await page.keyboard.press(`${mac ? "Meta" : "Control"}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(name);
-  await page.keyboard.press("Enter");
-}
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/e2e.html");

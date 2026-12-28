@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
 import { startOutsideRegions } from "./keyboard.ts";
+import { runCommand as run } from "./command-palette.ts";
 
 const fileButton = (page: Page) =>
   page.getByRole("button", { name: "File", exact: true });
@@ -182,16 +183,6 @@ async function makeWork(page: Page): Promise<void> {
   await expect(
     page.locator('[data-announcer] [aria-live="polite"]'),
   ).toContainText("Spec applied.");
-}
-
-/** Runs a palette command by its name. */
-async function run(page: Page, command: string): Promise<void> {
-  await press(page, "Shift+P");
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(command);
-  await page.keyboard.press("Enter");
 }
 
 const question = (page: Page, title: string | RegExp) =>

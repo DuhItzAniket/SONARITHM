@@ -8,6 +8,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { openPalette } from "./command-palette.ts";
 
 interface Mock {
   commands(): string[];
@@ -177,10 +178,7 @@ test("b03_t10_turning_braille_off_from_the_field_keeps_the_focus", async ({
   const line = page.getByRole("textbox", { name: "Braille line" });
   await expect(line).toHaveValue("15.1 °C day 2");
   await line.focus();
-  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-  await page.keyboard.press(`${mac ? "Meta" : "Control"}+Shift+P`);
-  const palette = page.getByRole("dialog", { name: "Command palette" });
-  await expect(palette).toBeVisible();
+  const palette = await openPalette(page);
   await page.keyboard.type("Braille on or off");
   await page.keyboard.press("Enter");
   await expect(palette).toBeHidden();

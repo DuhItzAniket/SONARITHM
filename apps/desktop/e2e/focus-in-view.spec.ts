@@ -7,6 +7,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { runCommand } from "./command-palette.ts";
+
 /** Wide, also with the text at 150 %, so that no side region becomes a rail. */
 const START = { width: 1920, height: 900 };
 
@@ -59,13 +61,7 @@ async function openSection(page: Page, name: RegExp) {
 }
 
 async function openPreferences(page: Page) {
-  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-  await page.keyboard.press(`${mac ? "Meta" : "Control"}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type("Preferences");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Preferences");
   const shown = page.getByRole("dialog", { name: "Preferences" });
   await expect(shown).toBeVisible();
   return shown;

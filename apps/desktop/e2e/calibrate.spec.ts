@@ -9,11 +9,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
-
-async function primary(page: Page): Promise<"Meta" | "Control"> {
-  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-  return mac ? "Meta" : "Control";
-}
+import { runCommand } from "./command-palette.ts";
 
 const polite = (page: Page) =>
   page.locator('[data-announcer] [aria-live="polite"]');
@@ -27,13 +23,7 @@ const commands = (page: Page) =>
 
 /** Opens "Open chart image…" from the palette and names the file. */
 async function openImage(page: Page): Promise<void> {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  // WebKit drops keys typed before the palette is open (as palette.spec.ts waits).
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type("Open chart image");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Open chart image");
   const field = page.getByRole("textbox", { name: "Chart image file" });
   await expect(field).toBeFocused();
   await page.keyboard.type("C:/charts/rain.png");

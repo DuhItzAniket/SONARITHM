@@ -7,6 +7,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { runCommand as run } from "./command-palette.ts";
 
 interface Mock {
   commands(): string[];
@@ -43,16 +44,6 @@ const press = async (page: Page, key: string) => {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
   await page.keyboard.press(`${mac ? "Meta" : "Control"}+${key}`);
 };
-
-/** Runs a palette command by its name. */
-async function run(page: Page, command: string): Promise<void> {
-  await press(page, "Shift+P");
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(command);
-  await page.keyboard.press("Enter");
-}
 
 /** Connects to `address` from the palette, as a listener would. */
 async function connect(page: Page, address: string): Promise<void> {

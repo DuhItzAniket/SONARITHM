@@ -9,6 +9,7 @@ import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
 import { startListening } from "./live.ts";
+import { runCommand as run } from "./command-palette.ts";
 
 const TITLE = "Choose what to hear";
 const NEXT_STEP = 'To hear it, use "Choose what to hear" in the File menu.';
@@ -43,16 +44,6 @@ const specText = (page: Page) =>
       Reflect.get(window, "__SONARITHM_MOCK__") as { specText(): string | null }
     ).specText(),
   );
-
-/** Runs a palette command by its name. */
-async function run(page: Page, name: string): Promise<void> {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(name);
-  await page.keyboard.press("Enter");
-}
 
 /**
  * Opens the file at `path` with the keyboard, and waits until the closed dialog has given

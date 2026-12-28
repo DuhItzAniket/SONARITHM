@@ -8,6 +8,7 @@ import { expect, test } from "@playwright/test";
 
 import { inView } from "./in-view.ts";
 import { seeSystem } from "./platform.ts";
+import { runCommand as run } from "./command-palette.ts";
 
 const POINTS = 60;
 
@@ -48,15 +49,6 @@ test.beforeEach(async ({ page }) => {
 async function primary(page: Page): Promise<"Meta" | "Control"> {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
   return mac ? "Meta" : "Control";
-}
-
-async function run(page: Page, command: string): Promise<void> {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(command);
-  await page.keyboard.press("Enter");
 }
 
 /**
