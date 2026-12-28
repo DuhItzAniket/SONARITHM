@@ -37,8 +37,9 @@ On Windows, on this branch:
 - **Tests of the eight Rust crates that changed or use the change:** pass, with the allocation check while glides move, change speed and end. Clippy and rustdoc have no warnings.
 - **Golden cases:** the 19 older ones are identical. `soundfont-glide` is new. All replication files match.
 - **Fuzz target `sf2_prepare`:** the 307 files of the corpus and 180 seconds of new input, about 279,000 runs, without a crash.
+- **WebAssembly:** `cargo xtask wasm-check` passes.
 - **Python:** the wheel built and installed, 29 tests pass.
-- **Desktop:** types, lint and the Node tests of `apps/desktop`, `packages/i18n` and `packages/ipc` pass. The export dialog's 10 browser tests pass in Chromium; WebKit was not run.
+- **Desktop:** types, lint and the Node tests of `apps/desktop`, `packages/i18n` and `packages/ipc` pass. The export dialog's 10 browser tests pass in Chromium and in WebKit. The desktop host crate compiles; its own tests were not run.
 
 - **Not tested:** real instruments, by ear or by measurement (HP-21); the desktop app with a real SoundFont; macOS and Linux.
 
