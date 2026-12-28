@@ -2729,6 +2729,20 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** A11Y-05, WCAG 2.4.7, 2.4.11; F-248, F-249, F-352
 - **Papers:** none
 
+### F-340 · The Inspector showed the default rate and the default reference tone as if the spec had set them, and could not reset either
+
+- **Date:** 2026-12-28 · **Phase:** B05 (affects B05-T02) · **Type:** engineering (accessibility, a mock host that differs) · **Status:** fixed; not yet tried in the real app
+- **Statement:** the compiler fills in the rate and the reference tone as whole objects and reports the default at `/substrate/time/pace` and `/context/reference`. The Inspector looked for it one step deeper, at `…/pace/pointsPerSecond` and `…/reference/kind`, and found none. So for a spec that leaves them open:
+  - "Default (SDR-19)" and "Default (SDR-17)" were missing, and a button "Reset … to default" was there that did nothing.
+  - After a change, the reset took only the inner value away. An empty `pace` or `reference` does not compile, so somebody who changed the rate and reset it lost the sound.
+- **How it was found:** by reading, for the coordinator's question what the Inspector says of a rate that the spec leaves open.
+- **Why no test saw it:** the mock host and the model's own test had a list of the defaults written by hand, with the Inspector's pointers and not the app core's. The Rust test of `spec_effective` looked at the pitch only.
+- **The fix:** a setting knows the part of the spec that the default fills in and a reset takes away. Both lists now have the app core's pointers, the Rust test holds these three, and the mock host refuses an empty pace or reference as the app core does.
+- **Evidence:** `crates/sonarithm-app/tests/effective.rs`, `apps/desktop/test/inspector-model.test.ts`, `apps/desktop/e2e/inspector.spec.ts`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** SDR-17, SDR-19, B05-T02
+- **Papers:** none
+
 ### F-341 · Leaving Presentation mode with a scale in the spec left a spec that does not compile
 
 - **Date:** 2026-12-28 · **Phase:** B05 (affects B05-T06, C04-T09) · **Type:** engineering (integration gap) · **Status:** fixed; not yet tried in the real app

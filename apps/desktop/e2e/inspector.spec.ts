@@ -218,6 +218,56 @@ test("an_inspector_edit_shows_in_the_editor_and_an_applied_spec_in_the_inspector
   ).toBeChecked();
 });
 
+test("sdr_17_sdr_19_the_rate_and_the_reference_tone_say_default_and_reset_whole", async ({
+  page,
+}) => {
+  await inspector(page)
+    .getByRole("button", { name: "Context cues, AUDAXIS" })
+    .press("Enter");
+  const pace = inspector(page).getByRole("spinbutton", { name: "Pace" });
+  const reference = inspector(page).getByRole("button", {
+    name: /Reference tone$/,
+  });
+  await expect(pace).toHaveAttribute("aria-valuenow", "3");
+  await expect(pace).toHaveAccessibleDescription(/Default \(SDR-19\)\.$/);
+  await expect(reference).toHaveAccessibleDescription("Default (SDR-17).");
+  // A default has nothing to reset.
+  const reset = inspector(page).getByRole("button", {
+    name: "Reset Pace to default",
+  });
+  await expect(reset).toHaveCount(0);
+  await pace.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect
+    .poll(async () => (await spec(page)).substrate)
+    .toEqual({ time: { pace: { pointsPerSecond: 3.5 } } });
+  await expect(pace).not.toHaveAccessibleDescription(/Default/);
+  // The app core refuses an empty pace, so a reset takes the whole one away.
+  await reset.focus();
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toHaveText("Reset to default: Pace.");
+  await expect
+    .poll(async () => (await spec(page)).substrate)
+    .toEqual({ time: {} });
+  await expect(pace).toHaveAttribute("aria-valuenow", "3");
+  await expect(pace).toHaveAccessibleDescription(/Default \(SDR-19\)\.$/);
+
+  // The same for the reference tone.
+  await reference.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(async () => (await spec(page)).context)
+    .toEqual({ reference: { kind: "zero-line" } });
+  await inspector(page)
+    .getByRole("button", { name: "Reset Reference tone to default" })
+    .press("Enter");
+  await expect(polite(page)).toHaveText("Reset to default: Reference tone.");
+  await expect.poll(async () => (await spec(page)).context).toEqual({});
+  await expect(reference).toHaveAccessibleDescription("Default (SDR-17).");
+});
+
 test("a_spec_migrated_in_memory_is_shown_without_editing", async ({ page }) => {
   await page.addInitScript(() => {
     Reflect.set(window, "__SONARITHM_MOCK_MIGRATED__", true);

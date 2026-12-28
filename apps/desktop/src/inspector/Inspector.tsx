@@ -258,7 +258,7 @@ export function Inspector({
   const reset = (setting: Setting<unknown>, name: string) => {
     const store = context?.store;
     if (store === undefined || session === null) return;
-    const patch = resetPatch(session, setting.pointer);
+    const patch = resetPatch(session, setting.whole);
     if (patch.length === 0) return;
     store.patch(ipcPatch(patch), t.format("ui-edit-reset", { name })).then(
       () => {
@@ -482,7 +482,7 @@ export function Inspector({
                 )}
                 {...optional(
                   "errorMessage",
-                  problem(model.pointsPerSecond.pointer),
+                  problem(model.pointsPerSecond.whole),
                 )}
                 invalidMessage={t.format("ui-inspector-not-a-number", {
                   unit: "points/s",
