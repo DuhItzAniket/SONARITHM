@@ -36,6 +36,7 @@ export function PickDialog({
   return (
     <ModalDialog
       title={title}
+      text={items.length === 0 && <p>{empty}</p>}
       isOpen={isOpen}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -43,9 +44,7 @@ export function PickDialog({
     >
       {() => (
         <div className={styles.form}>
-          {items.length === 0 ? (
-            <p className={styles.text}>{empty}</p>
-          ) : (
+          {items.length > 0 && (
             <ActionList
               label={title}
               items={items}

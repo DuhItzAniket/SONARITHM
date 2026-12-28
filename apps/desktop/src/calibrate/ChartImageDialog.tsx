@@ -129,6 +129,7 @@ export function ChartImageDialog({
           ? t.format("ui-chart-image-open-title")
           : t.format("ui-calibrate-title", { name: image.name })
       }
+      step={image === null ? "file" : "calibrate"}
       isOpen={isOpen}
       onOpenChange={(open) => {
         if (!open) end();

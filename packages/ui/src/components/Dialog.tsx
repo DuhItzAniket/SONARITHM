@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { ReactNode } from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import {
   Dialog as AriaDialog,
   DialogTrigger,
@@ -24,11 +24,24 @@ export interface ModalDialogProps {
   readonly children: ReactNode | ((close: () => void) => ReactNode);
   /** `alertdialog` for confirmations that interrupt (APG Alert Dialog). */
   readonly role?: "dialog" | "alertdialog";
+  /**
+   * What the dialog says before its controls: what a question is about, or why there is
+   * nothing to choose. It shows under the title and describes the dialog, so a screen reader
+   * reads it before the button that has the focus. Text left out of here, and tied to no
+   * control, is not read (F-306).
+   */
+  readonly text?: ReactNode;
   /** Whether Escape and a click outside close it; on by default. */
   readonly isDismissable?: boolean;
   /** Open state when a command, not a trigger, opens it (the command palette). */
   readonly isOpen?: boolean;
   readonly onOpenChange?: (isOpen: boolean) => void;
+  /**
+   * Which step a dialog of several steps shows. Each step is another dialog to a screen
+   * reader: it reads a title and a text only when the focus goes into an element where it
+   * was not before (F-306).
+   */
+  readonly step?: string;
   /** What context help (F1) explains in it: `data-help`. Without it, dialogs in general. */
   readonly helpTopic?: string;
 }
@@ -45,11 +58,15 @@ export function ModalDialog({
   title,
   children,
   role = "dialog",
+  text,
   isDismissable = true,
   isOpen,
   onOpenChange,
+  step,
   helpTopic,
 }: ModalDialogProps) {
+  const textId = useId();
+  const hasText = text !== undefined && text !== null && text !== false;
   return (
     <ModalOverlay
       className={cx(overlays.scrim)}
@@ -59,7 +76,9 @@ export function ModalDialog({
     >
       <Modal className={cx(overlays.modal)}>
         <AriaDialog
+          key={step}
           role={role}
+          {...(hasText ? { "aria-describedby": textId } : {})}
           className={cx(overlays.dialog)}
           data-modal-dialog=""
           data-help={helpTopic}
@@ -70,6 +89,11 @@ export function ModalDialog({
               <Heading slot="title" className={cx(overlays.title)}>
                 {title}
               </Heading>
+              {hasText && (
+                <div id={textId} className={cx(overlays.text)}>
+                  {text}
+                </div>
+              )}
               {typeof children === "function" ? children(close) : children}
             </>
           )}

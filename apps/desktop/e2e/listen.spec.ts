@@ -62,7 +62,9 @@ async function connect(page: Page, address: string): Promise<void> {
     .getByRole("textbox", { name: "Address" })
     .fill(address);
   await page.keyboard.press("Enter");
-  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  const consent = page.getByRole("alertdialog", {
+    name: "Connect to this source?",
+  });
   await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");

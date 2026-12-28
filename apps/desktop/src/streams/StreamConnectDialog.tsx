@@ -53,13 +53,15 @@ export function StreamConnectDialog({
   const [address, setAddress] = useState("");
   const [topic, setTopic] = useState("");
   const [offer, setOffer] = useState<StreamOfferInfo | null>(null);
-  // The consent step replaces the form inside the open dialog, so the field that had the
-  // focus is gone; Cancel takes it in the frame after, once the dialog's focus scope has
-  // settled (in WebKit an `autoFocus` here lost to it).
+  // The consent step takes the form's place, so the field that had the focus is gone. Cancel
+  // takes it at once, and again in the frame after if it was lost, once the focus scope around
+  // both steps has settled (in WebKit an `autoFocus` here lost to it).
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (offer === null) return;
-    const frame = requestAnimationFrame(() => cancel.current?.focus());
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement !== cancel.current) cancel.current?.focus();
+    });
     return () => {
       cancelAnimationFrame(frame);
     };
@@ -111,6 +113,32 @@ export function StreamConnectDialog({
       title={t.format(
         offer === null ? "ui-stream-connect" : "ui-stream-consent-title",
       )}
+      // The question is an alert dialog of its own: with the text only put in the form's
+      // place, NVDA said "Cancel" and nothing of what would be opened (F-306).
+      step={offer === null ? "source" : "question"}
+      role={offer === null ? "dialog" : "alertdialog"}
+      text={
+        offer !== null && (
+          <>
+            <p>
+              {offer.host === null
+                ? t.format("ui-stream-consent", {
+                    transport: offer.transport,
+                    target: offer.target,
+                  })
+                : t.format("ui-stream-consent-network", {
+                    target: offer.target,
+                    host: offer.host,
+                  })}
+            </p>
+            {offer.topic !== null && (
+              <p>
+                {t.format("ui-stream-consent-topic", { topic: offer.topic })}
+              </p>
+            )}
+          </>
+        )
+      }
       isOpen={isOpen}
       onOpenChange={onOpenChange}
     >
@@ -124,9 +152,10 @@ export function StreamConnectDialog({
           >
             <Select
               label={t.format("ui-stream-transport")}
-              // Focus starts on the first control (APG Dialog).
+              // Focus starts on the first control (APG Dialog), or on the address when
+              // connecting to it failed, so that the reason is read with it.
               // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
-              autoFocus
+              autoFocus={error === null}
               value={transport}
               onChange={(key) => {
                 if (key !== null) {
@@ -150,6 +179,8 @@ export function StreamConnectDialog({
               value={address}
               onChange={setAddress}
               isRequired
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+              autoFocus={error !== null}
               validationBehavior="aria"
               {...(error === null
                 ? {}
@@ -170,61 +201,48 @@ export function StreamConnectDialog({
             </DialogActions>
           </form>
         ) : (
-          <>
-            <p>
-              {offer.host === null
-                ? t.format("ui-stream-consent", {
-                    transport: offer.transport,
-                    target: offer.target,
+          <DialogActions>
+            {/* Cancel is the default (ADR-0012): Enter or Space on the prompt opens nothing. */}
+            <Button
+              ref={cancel}
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+              autoFocus
+              onPress={close}
+            >
+              {t.format("ui-cancel")}
+            </Button>
+            <Button
+              onPress={() => {
+                if (client === null || connecting.current) return;
+                connecting.current = true;
+                client
+                  .call({
+                    command: "stream_connect",
+                    args: { token: offer.token },
                   })
-                : t.format("ui-stream-consent-network", {
-                    target: offer.target,
-                    host: offer.host,
-                  })}
-            </p>
-            {offer.topic !== null && (
-              <p>
-                {t.format("ui-stream-consent-topic", { topic: offer.topic })}
-              </p>
-            )}
-            <DialogActions>
-              {/* Cancel is the default (ADR-0012): Enter or Space on the prompt opens nothing. */}
-              <Button ref={cancel} onPress={close}>
-                {t.format("ui-cancel")}
-              </Button>
-              <Button
-                onPress={() => {
-                  if (client === null || connecting.current) return;
-                  connecting.current = true;
-                  client
-                    .call({
-                      command: "stream_connect",
-                      args: { token: offer.token },
-                    })
-                    .then(
-                      (reply) => {
-                        setError(null);
-                        onConnected(reply.streams);
-                        close();
-                      },
-                      (failure: unknown) => {
-                        setOffer(null);
-                        setError(
-                          failure instanceof Error
-                            ? failure.message
-                            : String(failure),
-                        );
-                      },
-                    )
-                    .finally(() => {
-                      connecting.current = false;
-                    });
-                }}
-              >
-                {t.format("ui-stream-connect-action")}
-              </Button>
-            </DialogActions>
-          </>
+                  .then(
+                    (reply) => {
+                      setError(null);
+                      onConnected(reply.streams);
+                      close();
+                    },
+                    (failure: unknown) => {
+                      setOffer(null);
+                      setError(
+                        failure instanceof Error
+                          ? failure.message
+                          : String(failure),
+                      );
+                    },
+                  )
+                  .finally(() => {
+                    connecting.current = false;
+                  });
+              }}
+            >
+              {t.format("ui-stream-connect-action")}
+            </Button>
+          </DialogActions>
         )
       }
     </ModalDialog>
