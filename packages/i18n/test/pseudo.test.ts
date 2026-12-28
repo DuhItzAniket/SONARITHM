@@ -175,6 +175,12 @@ function sampleArgs(style: string): MessageArgs {
     of: { number: 5 },
     project: "yes",
     rule: "reserved",
+    // Mapping suggestions (suggest.ftl, C05-T09): rule IDs and a concept are data.
+    rules: "41",
+    concept: "42",
+    votesUp: { number: 9 },
+    votesDown: { number: 8 },
+    votesNone: { number: 2 },
     other: "21",
     // Applying k to a track (C03-T08c): the track id is data.
     track: "31",

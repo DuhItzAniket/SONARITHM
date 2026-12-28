@@ -41,6 +41,7 @@ let compiled = snr.quick()
 | `sonarithm validate <spec>` | Schema and semantic validation | `--json` | A07 |
 | `sonarithm lint <spec>` | Compile plus perceptual lint (rule IDs) | `--json`, `--deny-warnings` | A07 (stub), C05 |
 | `sonarithm query <spec>` | Answer the query menu's questions about each series: minimum, maximum, range, mean, median, mode, standard deviation, sum, count, and the value at an x, each with the rows it cites (C05-T06) | `--series`, `--stat`, `--at`, `--json`, `--deny-warnings` | C05 |
+| `sonarithm suggest <spec>` | List what the design rules suggest for the spec's data, each with its rule IDs; with `--json`, each option as a JSON Patch. Changes nothing (C05-T09) | `--json` | C05 |
 | `sonarithm inspect <spec>` | Print the Score summary, NavTree and diagnostics; `--describe` prints the L1/L2 text, and with `--json` adds `facts` (experimental format). Given a chart file, print its extraction report, the summary sentence of 10 §5 and the Score of its chart-type template (C01-T12). For a function source, also print its summary and critical points; for an audification, the calculator's readout (`SNR-ENG-460`) as a result line (C03-T07) | `--json`, `--tree` | A07, C01, C03 |
 | `sonarithm schema` | Emit the JSON Schema (spec, manifest, profile) | `--kind` | A03 |
 | `sonarithm spec migrate <spec>` | Explicit spec version migration | `--to`, `--in-place` | A07 |

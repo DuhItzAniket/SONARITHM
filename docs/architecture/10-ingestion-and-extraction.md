@@ -76,7 +76,7 @@ AI features **phrase facts; they do not produce them** ([research report §LLM f
 | Description L3 (trends) | An optional LLM phrases a **precomputed fact list** | Every number in the output is checked against the fact list. Unverifiable numbers are removed, and the output is labelled "AI-phrased" | D04 |
 | Description L4 (interpretation) | Only on explicit request | Labelled as interpretation. Never in default summaries (A11Y-02) | D04 |
 | Natural-language Q&A | The model writes a small query (restricted DSL) over the table; ECHOMETRIC executes it | Answers cite the query and the rows used. The model never reads pixels for numbers | D04 |
-| Mapping suggestions | A transparent rule engine (design rules + concept table) proposes; an LLM may only rank or explain | Suggestions show the rules they rest on | D04 (rules engine from A06) |
+| Mapping suggestions | A transparent rule engine (design rules + concept table) proposes; an LLM may only rank or explain | Suggestions show the rules they rest on | C05 (the rule engine, NUMISONA's `suggest`), D04 (an LLM that ranks or explains) |
 | Chart extraction | Tiers 4–5 above | Provenance and confidence on every value | D04 |
 
 **Runtime and licensing.** Local inference runs through tract (default, wasm-capable) or ort (opt-in, `load-dynamic`). Local VLMs run in a **llama.cpp sidecar** process, isolated from the app. Only models with Apache-2.0 or MIT weights are offered (for example Qwen2.5-VL-7B, Qwen3-VL-8B, Florence-2, DePlot). **No bundling of GPL code (ChartGemma) or BSL weights (Moondream 3).** Models are never bundled in the installer. They are downloaded on explicit request with checksums ([supply-chain policy](../engineering/supply-chain-and-licensing.md)).

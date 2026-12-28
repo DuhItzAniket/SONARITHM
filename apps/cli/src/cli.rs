@@ -50,6 +50,13 @@ pub(crate) enum Command {
     /// Each answer names the table rows it comes from, counted from 0, and says when it
     /// rests on estimated values.
     Query(Query),
+    /// List what the design rules suggest for a spec's data, with rule IDs. Nothing is
+    /// changed.
+    ///
+    /// The spec needs only `specVersion` and `data`. Each suggestion says why, and --json
+    /// gives each option as a JSON Patch for the spec. The order says nothing about
+    /// importance.
+    Suggest(Suggest),
     /// Sonify one data file with the default design (x along time, y as pitch) and play it,
     /// or render it with -o.
     Quick(Quick),
@@ -94,6 +101,12 @@ pub(crate) struct Query {
     /// 2026-03-01, 2026-03-01T12:00 or a category. Without --stat, only this is answered.
     #[arg(long, value_name = "X", allow_hyphen_values = true)]
     pub(crate) at: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct Suggest {
+    /// The spec file, or `-` for standard input.
+    pub(crate) spec: PathBuf,
 }
 
 /// The statistics `query` answers.
