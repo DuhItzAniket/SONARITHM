@@ -194,7 +194,7 @@ type Reply<T> = Sender<Result<T, IpcError>>;
 pub(crate) type Instruments = BTreeMap<String, Arc<dyn PreparedInstrument>>;
 
 enum Message {
-    Load(Option<Arc<Score>>, Vec<String>, Instruments),
+    Load(Option<Arc<Score>>, Place, Vec<String>, Instruments),
     /// The Score that plays now.
     #[cfg(test)]
     Loaded(Reply<Option<Arc<Score>>>),
@@ -241,6 +241,16 @@ pub(crate) struct Heard {
     pub(crate) at: f64,
     /// The pitch of a note in cents; 0 for anything else.
     pub(crate) cents: f64,
+}
+
+/// Where the playhead stands in a Score that is loaded (F-327).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// At the beginning, and without a loop: the Score is of other data, where neither means
+    /// what it did.
+    Start,
+    /// Where it was, as far as the Score goes: one listens, changes something and goes on.
+    Keep,
 }
 
 /// The handle the app keeps; the thread stops when it is dropped.
@@ -376,7 +386,7 @@ impl Transport {
     }
 
     /// Loads a new Score (or none). Playback pauses; it never continues into the new
-    /// Score on its own (A11Y-15). `excluded` names the compiled Score's tracks this one
+    /// Score on its own (A11Y-15). `place` is where it then stands. `excluded` names the compiled Score's tracks this one
     /// leaves out (the explorer's filters, B03-T09), so the transport state says the Score
     /// playing is not the canonical one.
     ///
@@ -385,12 +395,13 @@ impl Transport {
     pub(crate) fn load(
         &self,
         score: Option<Arc<Score>>,
+        place: Place,
         excluded: Vec<String>,
         instruments: Instruments,
     ) {
         let _ = self
             .sender
-            .send(Message::Load(score, excluded, instruments));
+            .send(Message::Load(score, place, excluded, instruments));
     }
 
     /// The Score that plays now, the newest window's in live mode.
@@ -771,13 +782,13 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
 
     fn handle(&mut self, message: Message) {
         match message {
-            Message::Load(score, excluded, instruments) => {
+            Message::Load(score, place, excluded, instruments) => {
                 // Another Score, or project, ends listening.
                 self.stop_listening();
                 // Set first: `load` sends a clock anchor, which carries the exclusions.
                 self.model.excluded_tracks = excluded;
                 self.instruments = instruments;
-                self.load(score);
+                self.load(score, place);
             }
             #[cfg(test)]
             Message::Loaded(reply) => {
@@ -882,13 +893,27 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         }
     }
 
-    fn load(&mut self, score: Option<Arc<Score>>) {
+    fn load(&mut self, score: Option<Arc<Score>>, place: Place) {
         self.close();
+        // A loop over the whole sound goes on covering all of it when an edit changes how long
+        // it is; one that was set around a part keeps its seconds.
+        let before = self.duration();
+        let whole = |range: LoopSpan| range.start_s <= 0.0 && range.end_s >= before;
+        let loops_whole = self.model.loop_range.is_some_and(whole);
         self.score = score;
         let duration = self.duration();
-        if self.score.is_none() {
+        if loops_whole && self.score.is_some() {
+            self.model.loop_range = Some(LoopSpan {
+                start_s: 0.0,
+                end_s: duration,
+            });
+        }
+        if self.score.is_none() || place == Place::Start {
             self.model.status = PlaybackStatus::Stopped;
             self.model.position_s = 0.0;
+        }
+        if place == Place::Start {
+            self.model.loop_range = None;
         }
         self.model.position_s = self.model.position_s.min(duration);
         if self
@@ -1307,6 +1332,10 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         self.player = Some(player);
         // Its engine counts from 0: what was waited for on another one is over.
         self.stale_until = 0;
+        #[cfg(test)]
+        {
+            self.heard.0 = self.model.position_s;
+        }
         if self.model.position_s > 0.0 {
             self.seek_engine(self.model.position_s);
         }
@@ -1961,9 +1990,8 @@ mod tests {
             Arc::new(crate::events::NullSink),
             None,
         );
-        control.load(Some(Arc::new(sonarithm_render::fixtures::benchmark_score(
-            2.0, 1,
-        ))));
+        let score = sonarithm_render::fixtures::benchmark_score(2.0, 1);
+        control.load(Some(Arc::new(score)), Place::Start);
         control
     }
 
@@ -2201,7 +2229,7 @@ mod tests {
             let config = OutputConfig::default();
             let mut control = Control::new(make, unplug_null, config, Arc::new(sink.clone()), None);
             let score = sonarithm_render::fixtures::benchmark_score(60.0, 1);
-            control.load(Some(Arc::new(score)));
+            control.load(Some(Arc::new(score)), Place::Start);
             control.open().unwrap();
             control.model.live = Some(listening());
             control.model.status = PlaybackStatus::Playing;
@@ -2260,7 +2288,7 @@ mod tests {
         };
         let mut control = null_control();
         let long = sonarithm_render::fixtures::benchmark_score(60.0, 1);
-        control.load(Some(Arc::new(long)));
+        control.load(Some(Arc::new(long)), Place::Start);
         control.play().unwrap();
         // A seek to 10 s after an hour and a half of blocks, which the engine has taken.
         let long_played = |control: &mut Control<NullBackend, _>| {
@@ -2270,7 +2298,7 @@ mod tests {
             assert!(wait(control, taken));
         };
         long_played(&mut control);
-        control.load(control.score.clone());
+        control.load(control.score.clone(), Place::Keep);
         control.model.position_s = 0.0;
         control.play().unwrap();
         assert!(wait(&mut control, |_, at| at > 0.0), "another sound");
@@ -2467,6 +2495,7 @@ mod tests {
         )]);
         control.handle(Message::Load(
             Some(Arc::new(score.clone())),
+            Place::Start,
             Vec::new(),
             table,
         ));

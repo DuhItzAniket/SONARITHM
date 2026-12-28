@@ -2611,6 +2611,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** C03-T08c, SDR-31, F-324
 - **Papers:** none
 
+### F-327 · The sound of another file started where the one before had been paused
+
+- **Date:** 2026-12-28 · **Phase:** B01, B05 · **Type:** engineering (missing sound without a word, accessibility) · **Status:** fixed; not yet tried in the real app. Two related points are open, below
+- **Statement:** A load kept the playhead's position and only limited it to the length of the new Score. Paused at 9.61 s of one file, the sound of the next one stood at 9.61 s too, and Play left out all before it. Nothing said so. This held for every way to a new sound. Only a project that is opened started at 0, because opening it unloads the sound first.
+- **How it was found:** B05's walk in the real app: a sound of 10.959 s played for 8.7 s. A test then confirmed it from what the engine had played: paused at 1.0 s of a file of ten values, five a second, the first five of the next file's ten were never played. "Make the sound", a function, an undo to the first file and a sound that was playing gave the same.
+- **The fix:** the app core remembers which data its Score is of, by the source in the spec. The sound of other data starts at 0, stopped and without a loop; the speed stays, since it is the listener's. An edit on the same data keeps the place, because one listens, changes something and goes on listening. A loop over the whole sound then covers the whole new one; it kept its old seconds before, so only the first part of a longer sound was repeated. A loop around a part keeps its seconds.
+- **Open, for a decision:** an edit on the same data keeps the seconds, not the place in the data. After another speed-up k or pace, or after "Make an audification" from notes of the same file, the same second is another row. What "the same place" is there has not been decided.
+- **Evidence:** `crates/sonarithm-app/src/app/place_tests.rs`, on the silent device: with the old rule for the place, the loop and the filters, seven of its eleven tests fail; `f_327_another_files_audification_stands_at_its_beginning` in `apps/desktop/e2e/audify.spec.ts`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** ADR-0017 §2, A11Y-15, B05-T09, C01-T13, C03-T08c, NFR-12
+- **Papers:** none
+
 ### F-351 · Number fields rounded what was typed to three decimals, and wrote the rounded number into the data
 
 - **Date:** 2026-12-28 · **Phase:** C02-T10, C02-T11, B03, B05, B06, C03 (screens) · **Type:** engineering (data integrity, accessibility) · **Status:** fixed in the UI; not yet tried in the real app

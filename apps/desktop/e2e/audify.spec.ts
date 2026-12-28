@@ -380,3 +380,64 @@ test("f_326_a_typed_speed_up_belongs_to_the_data_that_it_was_typed_for", async (
   await section(page).focus();
   await expect(k).toHaveAccessibleDescription(HINT);
 });
+
+test("f_327_another_files_audification_stands_at_its_beginning", async ({
+  page,
+}) => {
+  const transport = () =>
+    page.evaluate(() =>
+      (Reflect.get(window, "__SONARITHM_MOCK__") as Mock).transport(),
+    );
+  const forward = page
+    .getByRole("toolbar", { name: "Transport" })
+    .getByRole("button", { name: "Forward 5 seconds" });
+  await open(page, "C:/data/hours.csv");
+  await section(page).focus();
+  await page.keyboard.press("Enter");
+  await makeButton(page).press("Enter");
+  await expect(play(page)).toBeFocused();
+  await forward.press("Enter");
+  await expect(polite(page)).toContainText("At 5 seconds");
+
+  // An edit on the same data keeps the place.
+  const k = inspector(page).getByRole("textbox", { name: "Speed-up k" });
+  await k.fill("7200000");
+  await k.press("Enter");
+  await expect(polite(page)).toContainText("k 7,200,000: 43.836 s");
+  await applyButton(page).press("Enter");
+  await expect(polite(page)).toContainText("now plays at speed-up k 7,200,000");
+  expect(await transport()).toMatchObject({ positionS: 5, status: "paused" });
+  const loop = page
+    .getByRole("toolbar", { name: "Transport" })
+    .getByRole("button", { name: "Loop" });
+  await loop.press("Enter");
+  await expect(loop).toHaveAttribute("aria-pressed", "true");
+  // The loop of the whole sound is still one of the whole sound when that lasts longer.
+  await k.fill("3600000");
+  await k.press("Enter");
+  await expect(polite(page)).toContainText("k 3,600,000: 87.672 s");
+  await applyButton(page).press("Enter");
+  await expect(polite(page)).toContainText("now plays at speed-up k 3,600,000");
+  const { durationS } = await transport();
+  expect(durationS).toBeCloseTo(87.672, 6);
+  expect(await transport()).toMatchObject({
+    positionS: 5,
+    loopRange: { startS: 0, endS: durationS },
+  });
+
+  // Another file's sound starts at 0, without the loop of the first.
+  await section(page).focus();
+  await openAnother(page, "C:/data/other/hours.csv");
+  await makeButton(page).press("Enter");
+  await expect(polite(page)).toContainText(
+    "Ready to play: level as an audification, 11 seconds. The old spec was replaced",
+  );
+  expect(await transport()).toMatchObject({
+    positionS: 0,
+    status: "stopped",
+    loopRange: null,
+  });
+  await expect(loop).toHaveAttribute("aria-pressed", "false");
+  await forward.press("Enter");
+  await expect(polite(page)).toContainText("At 5 seconds");
+});
