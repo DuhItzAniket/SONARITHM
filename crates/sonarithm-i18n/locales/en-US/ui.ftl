@@ -483,6 +483,8 @@ ui-function-no-row = { $name } has no row to go to.
 ui-audify-section = Audification calculator
 ui-audify-k = Speed-up k
 ui-audify-k-hint = How many times faster than the data's own rate the series plays.
+# The same when the listener set the k; the app chooses one while the field is empty.
+ui-audify-k-hint-typed = { ui-audify-k-hint } You set this one, for this data only. Empty the field to use the app's own.
 ui-audify-seismic = Use the seismic speed-up (k = 2200)
 ui-audify-readout = Audification readout
 ui-audify-duration = Duration

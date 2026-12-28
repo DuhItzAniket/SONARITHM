@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import type {
   DisclosureGroupProps as AriaDisclosureGroupProps,
   DisclosureProps as AriaDisclosureProps,
@@ -27,6 +27,8 @@ export interface DisclosureProps extends Omit<
   readonly title: string;
   /** The heading level of the title; 3 by default (inspector sections). */
   readonly level?: 2 | 3 | 4;
+  /** The button in the heading, for moving the focus to it. */
+  readonly triggerRef?: Ref<HTMLButtonElement>;
   readonly children: ReactNode;
 }
 
@@ -37,13 +39,18 @@ export interface DisclosureProps extends Omit<
 export function Disclosure({
   title,
   level = 3,
+  triggerRef,
   children,
   ...props
 }: DisclosureProps) {
   return (
     <AriaDisclosure {...props} className={cx(styles.disclosure)}>
       <Heading level={level} className={cx(styles.heading)}>
-        <AriaButton slot="trigger" className={cx(styles.trigger)}>
+        <AriaButton
+          {...(triggerRef === undefined ? {} : { ref: triggerRef })}
+          slot="trigger"
+          className={cx(styles.trigger)}
+        >
           <Chevron className={cx(styles.chevron)} />
           {title}
         </AriaButton>

@@ -468,6 +468,35 @@ for (const [place, open] of [
   });
 }
 
+test("f_329_make_the_sound_goes_on_to_play_also_when_loop_was_used", async ({
+  page,
+}) => {
+  await start(page);
+  await openFile(page, "C:/data/temps.csv");
+  const button = page
+    .getByRole("complementary", { name: "Inspector" })
+    .getByRole("button", { name: "Choose what to hear…" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(make(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(play(page)).toBeFocused();
+  const loop = page
+    .getByRole("toolbar", { name: "Transport" })
+    .getByRole("button", { name: "Loop" });
+  await loop.focus();
+  await page.keyboard.press("Enter");
+  // Without the spec, the button in the Inspector is there again.
+  await run(page, "Undo");
+  await expect(loop).toBeFocused();
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(make(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(button).toHaveCount(0);
+  await expect(play(page)).toBeFocused();
+});
+
 const ENDS = "You will stop hearing the live stream.";
 const live = (page: Page) =>
   page.evaluate(

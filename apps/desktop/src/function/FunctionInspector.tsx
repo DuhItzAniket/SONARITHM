@@ -8,7 +8,7 @@ import type {
   FunctionInfo,
 } from "@sonarithm/ipc";
 import { Disclosure } from "@sonarithm/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { Announcer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
@@ -60,6 +60,7 @@ export function FunctionInspector({
       live = false;
     };
   }, [client, dataset.id]);
+  const heading = useRef<HTMLButtonElement>(null);
   const info = details?.dataset === dataset.id ? details.info : null;
   return (
     <div className={styles.inspector} data-help="function">
@@ -75,12 +76,13 @@ export function FunctionInspector({
           />
         </Disclosure>
       )}
-      <Disclosure title={t.format("ui-audify-section")}>
+      <Disclosure title={t.format("ui-audify-section")} triggerRef={heading}>
         <AudifyCalculator
           client={client}
           dataset={dataset}
           announcer={announcer}
           listening={listening}
+          heading={heading}
           onMade={onMade}
         />
       </Disclosure>

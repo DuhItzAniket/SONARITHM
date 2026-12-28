@@ -2603,6 +2603,56 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C03-T08, NFR-12
 
+### F-326 · A typed speed-up k was used for the next file too
+
+- **Date:** 2026-12-28 · **Phase:** C03 (C03-T08c) · **Type:** engineering (wrong setting, usability) · **Status:** fixed; not yet tried in the real app
+- **Statement:** The audification calculator kept one k for everything it showed. With k typed for ten years of hours, the file of ten years of days got it instead of its own 691,200,000: its audification lasted 11 s instead of 0.457 s and reached only 167 Hz.
+- **How it was found:** B05's walk in the real app.
+- **Why no test saw it:** each test opened one file.
+- **The fix:** each dataset has its own k, and a readout is shown only for the dataset it is of. A typed k is there again when its data is shown again, until the project is closed. The field then says that the listener set it. There is no field for a highest frequency or a time field.
+- **Evidence:** `apps/desktop/src/function/AudifyCalculator.tsx`; `f_326_a_typed_speed_up_belongs_to_the_data_that_it_was_typed_for` in `apps/desktop/e2e/audify.spec.ts`, in Chromium and WebKit on the mock host. With the old calculator it fails: the second file shows 7,200,000 in place of its own 400
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** C03-T08c, SDR-31, F-324
+- **Papers:** none
+
+### F-327 · The sound of another file started where the one before had been paused
+
+- **Date:** 2026-12-28 · **Phase:** B01, B05 · **Type:** engineering (missing sound without a word, accessibility) · **Status:** fixed; not yet tried in the real app. Two related points are open, below
+- **Statement:** A load kept the playhead's position and only limited it to the length of the new Score. Paused at 9.61 s of one file, the sound of the next one stood at 9.61 s too, and Play left out all before it. Nothing said so. This held for every way to a new sound. Only a project that is opened started at 0, because opening it unloads the sound first.
+- **How it was found:** B05's walk in the real app: a sound of 10.959 s played for 8.7 s. A test then confirmed it from what the engine had played: paused at 1.0 s of a file of ten values, five a second, the first five of the next file's ten were never played. "Make the sound", a function, an undo to the first file and a sound that was playing gave the same.
+- **The fix:** the app core remembers which data its Score is of, by the source in the spec. The sound of other data starts at 0, stopped and without a loop; the speed stays, since it is the listener's. An edit on the same data keeps the place, because one listens, changes something and goes on listening. A loop over the whole sound then covers the whole new one; it kept its old seconds before, so only the first part of a longer sound was repeated. A loop around a part keeps its seconds.
+- **Open, for a decision:** an edit on the same data keeps the seconds, not the place in the data. After another speed-up k or pace, or after "Make an audification" from notes of the same file, the same second is another row. What "the same place" is there has not been decided.
+- **Evidence:** `crates/sonarithm-app/src/app/place_tests.rs`, on the silent device: with the old rule for the place, the loop and the filters, seven of its eleven tests fail; `f_327_another_files_audification_stands_at_its_beginning` in `apps/desktop/e2e/audify.spec.ts`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** ADR-0017 §2, A11Y-15, B05-T09, C01-T13, C03-T08c, NFR-12
+- **Papers:** none
+
+### F-328 · A series that was taken out stayed out in another file's sound
+
+- **Date:** 2026-12-28 · **Phase:** B03 (B03-T09) · **Type:** engineering (missing sound without a word, accessibility) · **Status:** fixed; not yet tried in the real app
+- **Statement:** The explorer's filters go over to a new Score by the name of the track, so that an edit keeps them. They did so for other data too. Names such as `audification` come back with every file, so a file could be heard with a series missing that nobody had taken out.
+- **How it was found:** by reading what else a load keeps, while F-327 was repaired.
+- **The fix:** filters go over only to a Score of the same data. "Listen live" had this rule already. A filter is not remembered for when its file is heard again.
+- **Evidence:** `f_328_a_series_that_was_taken_out_is_heard_again_in_another_files_sound` in `crates/sonarithm-app/src/app/place_tests.rs`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** B03-T09, ADR-0017 "Filters and playback", NFR-12
+- **Papers:** none
+
+### F-329 · The focus went to the main region or to the page when the button that had it went away
+
+- **Date:** 2026-12-28 · **Phase:** B05, C03 (C03-T08c) · **Type:** accessibility (keyboard, screen reader) · **Status:** fixed; not yet tried with a screen reader
+- **Statement:** Two ways to lose the place in the audification calculator, one of them in "Choose what to hear" too:
+  - **After "Make an audification" or "Make the sound"** the focus belongs on Play. When another button of the transport toolbar had been used before, it went to the main region. React Aria's toolbar gives a focus from outside to the control that had it last, so Play passed it on; the app then took Play for unavailable.
+  - **"Apply k" goes away** when another file is opened or the audification is undone. The focus fell to the page.
+- **How it was found:** the browser test of F-327 opened a second file from "Apply k", and used the toolbar before.
+- **Why no test saw it:** the tests of F-324 and of "Choose what to hear" made one sound in a fresh window.
+- **The fix:** the app focuses Play a second time, which the toolbar leaves alone. When the calculator's button goes away, the focus goes to the one in its place, or to the calculator's heading when there is none. A focus that is elsewhere is left alone.
+- **Beside it:** the repair of F-326 takes the button away for the moment until the new file's readout is there, so the focus would have been lost from "Make an audification" too. The same fix covers it.
+- **Evidence:** `apps/desktop/src/project/focus.ts` (`focusOn`), `AudifyCalculator.tsx`; the tests `f_329_…` in `e2e/audify.spec.ts` and `e2e/quick.spec.ts`, in Chromium and WebKit on the mock host. Without the second try the two tests about Play fail; without the watch in the calculator the two about its button do
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** KB-05, A11Y-05, F-291, F-324, F-326
+- **Papers:** none
+
 ### F-351 · Number fields rounded what was typed to three decimals, and wrote the rounded number into the data
 
 - **Date:** 2026-12-28 · **Phase:** C02-T10, C02-T11, B03, B05, B06, C03 (screens) · **Type:** engineering (data integrity, accessibility) · **Status:** fixed in the UI; partly seen in the real app (2026-12-28)
