@@ -5,7 +5,7 @@ Checked-in expectations that more than one test suite reads.
 | Directory | What | Checked by | Regenerate |
 |---|---|---|---|
 | `parity/` | A spec, its CSV, the Score the facade compiles for it (engine versions written as `*`, since they change with every release) and the SHA-256 of its default WAV render | `crates/sonarithm/tests/parity.rs` (Rust facade) and `bindings/python/tests/test_parity.py` (Python package): both front ends must produce this Score, value for value | `UPDATE_PARITY=1 cargo test -p sonarithm --test parity`, with the reason in the PR |
-| `benchmark-10s/`, `compensation-sweep/`, `context-cues/`, `earcons/`, `glide-sweeps/`, `insight-cues/`, `limiter-stress/`, `low-confidence-timbre/`, `monitoring-soundscape/`, `stereo-placement/`, `taps-and-short-notes/`, `instrument-*/` (six) | Golden-audio cases of the render engine: a `case.json` manifest (hashes and metrics, no audio) and, for handcrafted Scores, a `score.json` | `cargo xtask golden` and the `golden` and `golden-compare` CI jobs (A05-T11, below) | `cargo xtask golden --update --reason "<why>"`, in its own PR |
+| `audify-slow/`, `benchmark-10s/`, `compensation-sweep/`, `context-cues/`, `earcons/`, `function-cues/`, `glide-sweeps/`, `insight-cues/`, `limiter-stress/`, `low-confidence-timbre/`, `monitoring-soundscape/`, `stereo-placement/`, `taps-and-short-notes/`, `instrument-*/` (six) | Golden-audio cases of the render engine: a `case.json` manifest (hashes and metrics, no audio) and, for handcrafted Scores, a `score.json` | `cargo xtask golden` and the `golden` and `golden-compare` CI jobs (A05-T11, below) | `cargo xtask golden --update --reason "<why>"`, in its own PR |
 
 ## Golden-audio cases (A05-T11)
 
@@ -15,9 +15,11 @@ Each directory is one case: `case.json` (the manifest) and, for handcrafted Scor
 
 | Case | What it covers |
 |---|---|
+| `audify-slow` | Audification of slow data (C03-T05, RFC-0007 amendment 4, F-258): 20 weeks of hourly values from a formula, audified with no k. The speed-up of 28,800,000 was refused before the amendment. The only case with an audification, so it also covers the resampler (ADR-0030) and the audifier voice. The 3-hour cycle sounds at 2,667 Hz; a wrong interpolation adds an image at 5,333 Hz and moves the centroid. `crates/sonarithm/tests/audify_slow.rs` holds the formula and checks that `score.json` matches a fresh compile; the file has a day of samples to a line |
 | `benchmark-10s` | The DS-006 benchmark Score, 10 s: mallet and square data tracks, sine ticks, triangle monitoring |
 | `compensation-sweep` | ISO 226:2023 compensation (SDR-24) over the expanded SDR-08 range |
 | `earcons` | Every compiled earcon kind, with seeded noise (the B03-T06 set) |
+| `function-cues` | Function cues (C03-T04, RFC-0007 §2, A11Y-28): a function from a formula, played as a mallet glide with every earcon a function can have, three of them standing for several features within 150 ms. The sounds, the 150 ms and the priorities are proposals until the listening check (HP-21). `crates/sonarithm/tests/function_cues.rs` checks the kind and time of each cue, that `score.json` matches a fresh compile, and that each cue is heard at its time without the glide: a missing `E-ZERO` or a cue 0.1 s off can stay within the tolerances of this harness |
 | `glide-sweeps` | Glides with moving pitch, level, pan and brightness |
 | `insight-cues` | ECHOMETRIC's insight cues (C05-T04, RFC-0009 §3): two mallet series with an `E-LANDMARK` on each turn, up to four a second, and one where a turn and the outlier share a row. One earcon for every insight type and the 150 ms merge window are proposals until the listening check (HP-21): listen for whether the cues hide the notes. `crates/engines/sonarithm-echometric/tests/insights.rs` checks that `score.json` matches a fresh compile |
 | `limiter-stress` | The master true-peak limiter on a +12 dB chord |

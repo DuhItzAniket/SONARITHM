@@ -3,7 +3,7 @@
 
 //! Audification of slow data (F-258, RFC-0007 amendment 4): ten years of hourly values need
 //! a speed-up of 28,800,000. Rendering depends on k·fs and not on k, so they must sound
-//! like the same values one second apart.
+//! like the same values one second apart. The golden case `audify-slow` is made here too.
 
 #![allow(
     clippy::unwrap_used,
@@ -14,7 +14,7 @@
 use std::fmt::Write as _;
 
 use serde_json::json;
-use sonarithm::score::{Audify, ScoreEvent};
+use sonarithm::score::{Audify, EngineVersion, ScoreEvent};
 use sonarithm::{Compiled, RenderOptions, Sonarithm, Spec};
 use sonarithm_core::SampleRate;
 use sonarithm_render::{OfflineRender, PlanConfig, RenderPlan};
@@ -114,4 +114,118 @@ fn f_258_ten_years_of_hours_render_like_the_same_values_a_second_apart() {
     assert_eq!(rate, 48_000);
     let header = wav.len() - 6 * frames;
     assert!((44..200).contains(&header), "24-bit stereo: {header}");
+}
+
+/// Hours in the golden case: 20 weeks. That is 0.42 s of sound, just enough for the harness
+/// to measure a loudness (a gating block is 0.4 s).
+const GOLDEN_HOURS: i32 = 20 * 7 * 24;
+
+/// A triangle wave of integers with `period` hours: 0 at hour 0, `period / 4` at its top.
+fn triangle(hour: i32, period: i32) -> i32 {
+    let quarter = period / 4;
+    let x = (hour + quarter) % period;
+    x.min(period - x) - quarter
+}
+
+/// The made series of the golden case, from this formula alone: a weekly, a daily and a
+/// 3-hour cycle of whole numbers. Its largest value is 8, so every sample is a number of
+/// eighths and the Score holds no rounding. The 3-hour cycle sounds at 2,667 Hz; a wrong
+/// interpolation puts a clear image of it at 5,333 Hz.
+fn golden_level(hour: i32) -> i32 {
+    let fast = [3, 0, -3];
+    let fast = fast[usize::try_from(hour % 3).unwrap()];
+    triangle(hour, 168) / 14 + triangle(hour, 24) / 2 + fast
+}
+
+/// Its spec: hours from 2025-01-01, audified with no k.
+fn golden_spec() -> Spec {
+    let months = [31, 28, 31, 30, 31];
+    let stamp = |hour: i32| {
+        let (mut month, mut day) = (1, hour / 24);
+        for days in months {
+            if day < days {
+                break;
+            }
+            day -= days;
+            month += 1;
+        }
+        format!("2025-{month:02}-{:02}T{:02}:00:00Z", day + 1, hour % 24)
+    };
+    let rows: Vec<_> = (0..GOLDEN_HOURS)
+        .map(|hour| json!({ "when": stamp(hour), "level": golden_level(hour) }))
+        .collect();
+    Spec::from_value(&json!({
+        "specVersion": "0.4",
+        "data": { "source": { "kind": "inline", "values": rows } },
+        "substrate": { "time": { "field": "when" } },
+        "tracks": [{ "id": "a", "mark": "audify" }]
+    }))
+}
+
+/// The Score as the golden file holds it: engine versions as `*`, and the samples a day to a
+/// line instead of one to a line.
+fn golden_text(score: &sonarithm::Score) -> String {
+    let mut score = score.clone();
+    for version in score.header.engines.values_mut() {
+        *version = EngineVersion("*".to_owned());
+    }
+    let mut samples = Vec::new();
+    for event in score.tracks.iter_mut().flat_map(|t| &mut t.events) {
+        if let ScoreEvent::Audify(audify) = event {
+            samples.append(&mut audify.samples);
+        }
+    }
+    let days: Vec<String> = samples
+        .chunks(24)
+        .map(|day| {
+            let day = serde_json::to_string(day).unwrap();
+            day.trim_matches(['[', ']']).to_owned()
+        })
+        .collect();
+    let text = serde_json::to_string_pretty(&score).unwrap() + "\n";
+    assert_eq!(text.matches("\"samples\": []").count(), 1);
+    text.replace(
+        "\"samples\": []",
+        &format!("\"samples\": [\n{}\n]", days.join(",\n")),
+    )
+}
+
+/// The `audify-slow` golden case (`cargo xtask golden`) renders this Score. It is there for
+/// RFC-0007 amendment 4: the k of hourly data is 28,800,000, which was refused before (F-258),
+/// and no other case holds an audification. Set `UPDATE_GOLDEN_SCORE=1` to rewrite it, then
+/// update the reference.
+#[test]
+fn rfc_0007_amendment_4_the_golden_score_of_hourly_data_is_current() {
+    let largest = (0..GOLDEN_HOURS).map(|hour| golden_level(hour).abs()).max();
+    assert_eq!(largest, Some(8), "every sample is a number of eighths");
+    let compiled = Sonarithm::new()
+        .compile(&golden_spec())
+        .unwrap_or_else(|e| panic!("{e}\n{:#?}", e.diagnostics()));
+    let mut all = compiled.diagnostics().iter();
+    assert!(
+        all.any(|d| d
+            .message
+            .starts_with("Audification: k = 28800000, 0.420 s long")),
+        "{:#?}",
+        compiled.diagnostics()
+    );
+    let text = golden_text(compiled.score());
+    // What is written is the Score itself, apart from the engine versions.
+    let read: sonarithm::Score = serde_json::from_str(&text).unwrap();
+    assert_eq!(read.tracks, compiled.score().tracks);
+
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/golden/audify-slow");
+    let path = dir.join("score.json");
+    if std::env::var_os("UPDATE_GOLDEN_SCORE").is_some() {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, &text).unwrap();
+    }
+    let stored = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    assert!(
+        stored == text,
+        "tests/golden/audify-slow/score.json is stale; run with UPDATE_GOLDEN_SCORE=1, then `cargo xtask golden --update`"
+    );
 }

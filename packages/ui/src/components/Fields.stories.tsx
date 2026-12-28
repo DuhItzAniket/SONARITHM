@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { I18nProvider } from "react-aria-components";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import { storyLocalizer } from "../../.storybook/localizer.ts";
 import {
@@ -67,6 +68,79 @@ export const NumberError: Story = {
     await expect(input).toHaveAccessibleDescription(
       t.format("ui-error-out-of-range", { low: "0.5 s", high: "60 s" }),
     );
+  },
+};
+
+/** The values the fields below keep. */
+const kept = fn();
+
+/**
+ * What is typed is kept: small, large and with an exponent (F-351). React Aria kept three
+ * decimals, so 0.0001234 became 0, and dropped the letter of "1.5e-7", which left 1.57.
+ */
+export const NumberKeptAsTyped: StoryObj<typeof NumberField> = {
+  render: () => (
+    <NumberField label={t.format("ui-explorer-find-value")} onChange={kept} />
+  ),
+  play: async ({ canvasElement }) => {
+    const input = within(canvasElement).getByRole("textbox");
+    for (const [typed, value, shown] of [
+      ["0.0001234", 0.0001234, "0.0001234"],
+      ["-0.00000025", -2.5e-7, "-0.00000025"],
+      ["1.5e-7", 1.5e-7, "0.00000015"],
+      ["2E+6", 2_000_000, "2,000,000"],
+      ["123456789.12345678", 123456789.12345678, "123,456,789.12345678"],
+    ] as const) {
+      await userEvent.clear(input);
+      await userEvent.type(input, typed);
+      await userEvent.tab();
+      await expect(kept).toHaveBeenLastCalledWith(value);
+      await expect(input).toHaveValue(shown);
+    }
+    // A letter goes nowhere else, and an exponent without its digits is no number.
+    await userEvent.clear(input);
+    await userEvent.type(input, "e5x");
+    await expect(input).toHaveValue("5");
+  },
+};
+
+/** Going through a field changes nothing, however long its number is. */
+export const NumberLeftAlone: StoryObj<typeof NumberField> = {
+  render: () => (
+    <NumberField
+      label={t.format("ui-explorer-find-value")}
+      value={1 / 3}
+      onChange={kept}
+    />
+  ),
+  play: async () => {
+    kept.mockClear();
+    await userEvent.tab();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.tab();
+    await expect(kept).not.toHaveBeenCalled();
+  },
+};
+
+/** The same with a decimal comma. */
+export const NumberInGerman: StoryObj<typeof NumberField> = {
+  render: () => (
+    <I18nProvider locale="de-DE">
+      <NumberField label={t.format("ui-explorer-find-value")} onChange={kept} />
+    </I18nProvider>
+  ),
+  play: async ({ canvasElement }) => {
+    const input = within(canvasElement).getByRole("textbox");
+    for (const [typed, value, shown] of [
+      ["1234,00005", 1234.00005, "1.234,00005"],
+      ["2,5e-6", 2.5e-6, "0,0000025"],
+    ] as const) {
+      await userEvent.clear(input);
+      await userEvent.type(input, typed);
+      await userEvent.tab();
+      await expect(kept).toHaveBeenLastCalledWith(value);
+      await expect(input).toHaveValue(shown);
+    }
   },
 };
 

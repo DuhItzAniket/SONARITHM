@@ -156,6 +156,7 @@ The desktop UI runs in a system webview, so assistive technology treats it as **
 | Orca on WebKitGTK and Wayland is the least mature | It is part of the release matrix (A11Y-32). Known issues are tracked in the ACR. Electron is the fallback if it blocks (ADR-0002) | A02, B07 |
 | Canvas and WebGL plots are invisible to assistive technology | The chart's accessible tree comes from the NavTree (DOM nodes generated on demand for the current neighbourhood), never from canvas pixels | B03, B04 |
 | Focus visibility | Focus rings of 2 px or more with ≥ 3:1 contrast; nothing ever obscures focus (WCAG 2.4.11) | B02 |
+| Focus in view after a change of size | When the text or the window changes size, the control with the focus is back in view as soon as the browser draws again: no frame is drawn without it. How soon that is depends on the browser; in a long dialog on a slow machine WebKit took more than half a second. A control that the person has scrolled away from stays where it is (F-248, F-249, F-353) | B02 |
 | Shortcut conflicts | Single-key shortcuts are only active while the chart has focus, and can be remapped or disabled (A11Y-06). Default bindings avoid Insert, CapsLock and Ctrl+Option combinations | B03 |
 
 ## 6. Modalities, profiles and settings

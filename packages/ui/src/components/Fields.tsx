@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { ReactNode, RefObject } from "react";
-import { useContext, useRef } from "react";
+import { useContext, useLayoutEffect, useRef } from "react";
 import type {
   ComboBoxProps as AriaComboBoxProps,
   ListBoxItemProps as AriaListBoxItemProps,
@@ -21,6 +21,7 @@ import {
   ListBox as AriaListBox,
   ListBoxItem as AriaListBoxItem,
   NumberField as AriaNumberField,
+  NumberFieldStateContext,
   Popover,
   Select as AriaSelect,
   SelectStateContext,
@@ -31,6 +32,7 @@ import {
 
 import { Chevron } from "../icons/Chevron.tsx";
 import { cx } from "./cx.ts";
+import { everyDigit, mayBecomeExponent } from "./exact-number.ts";
 import styles from "./fields.module.css";
 import overlays from "./overlays.module.css";
 import { ownScrollKeys } from "./scroll-keys.ts";
@@ -73,20 +75,56 @@ export interface NumberFieldProps
  * A number input (APG Spinbutton) that formats and parses its unit through `formatOptions`
  * (`{ style: "unit", unit: "second" }`): the value reads "2.5 s" and typing "2.5" or "2.5 s"
  * both work. Arrow keys step; PageUp and PageDown take larger steps.
+ *
+ * What is typed is kept as it is, and what is shown is all of the value (F-351). React Aria
+ * writes back the value it can show, and shows three decimals unless it is told otherwise, so
+ * 0.0001 became 0 on leaving the field, and a value nobody touched was rounded too. A field
+ * with a `step` keeps multiples of it, and one with limits keeps to them; it then shows and
+ * announces what it kept.
+ *
+ * A field of plain numbers without a step also takes an exponent ("1.5e-7").
  */
 export function NumberField({
   label,
   description,
   errorMessage,
+  formatOptions,
   ...props
 }: NumberFieldProps) {
+  const exponents =
+    props.step === undefined &&
+    (formatOptions?.style ?? "decimal") === "decimal";
   return (
-    <AriaNumberField {...props} className={cx(styles.field)}>
+    <AriaNumberField
+      {...props}
+      formatOptions={everyDigit(formatOptions)}
+      className={cx(styles.field)}
+    >
       <Label className={cx(styles.label)}>{label}</Label>
       <Input className={cx(styles.input)} />
+      {exponents && <TakesExponents />}
       <Messages description={description} errorMessage={errorMessage} />
     </AriaNumberField>
   );
+}
+
+/**
+ * Lets the {@link NumberField} around it take an exponent. React Aria reads "1e-5" when it is
+ * pasted, but drops the letter when it is typed, so that the field held 15 (F-351). Its state
+ * decides which text may stand in the field; this widens that one answer, before any key can
+ * ask. The story's keyboard test fails if an upgrade changes it.
+ */
+function TakesExponents() {
+  const state = useContext(NumberFieldStateContext);
+  useLayoutEffect(() => {
+    if (state === null) return;
+    const number = state.validate.bind(state);
+    Object.assign(state, {
+      validate: (text: string) =>
+        number(text) || mayBecomeExponent(text, number),
+    });
+  }, [state]);
+  return null;
 }
 
 /** Props for {@link TextField}. */

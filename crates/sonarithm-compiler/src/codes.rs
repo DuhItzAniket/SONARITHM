@@ -84,7 +84,7 @@ code!(
     BUDGET_EXCEEDED,
     "SNR-COMP-021",
     "Compile budget exceeded",
-    "Use less data, a slower pace or a shorter duration, or raise the budget."
+    "Use less data, a faster pace or a shorter duration, or raise the budget."
 );
 
 /// `transform` is not applied because the compiler's data type cannot apply it.

@@ -27,6 +27,7 @@ import { useMemo, useState } from "react";
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
+import { shownNumber } from "../number-text.ts";
 import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
 import { MODES } from "../spec/mode.tsx";
 import styles from "./inspector.module.css";
@@ -46,6 +47,7 @@ import {
   SCALE_TYPES,
   TOGGLES,
   inspectorModel,
+  markPatch,
   rangeJson,
   resetPatch,
   setPatch,
@@ -77,7 +79,7 @@ function formatter(
   style: "symbol" | "verbose" = "symbol",
 ): (value: number) => string {
   return (value) => {
-    const number = { number: value, maximumFractionDigits: 3 };
+    const number = shownNumber(value);
     if (unit === null)
       return t.format("unit-other", { value: number, unit: "" }).trim();
     const message = UNIT_MESSAGES[unit];
@@ -219,6 +221,38 @@ export function Inspector({
         );
       });
   };
+  /** Sets a track's mark, and says which settings went because the mark cannot take them. */
+  const writeMark = (index: number, mark: string) => {
+    const store = context?.store;
+    if (store === undefined || session === null) return;
+    const { patch, removed } = markPatch(session, index, mark);
+    const names = [
+      ...removed.channels.map((channel) => t.format(`ui-channel-${channel}`)),
+      ...(removed.audify ? [t.format("ui-inspector-audify-settings")] : []),
+    ];
+    store
+      .patch(
+        ipcPatch(patch),
+        t.format("ui-edit-set", { name: t.format("ui-inspector-mark") }),
+      )
+      .then(
+        () => {
+          if (names.length === 0) return;
+          say(
+            t.format("ui-inspector-mark-removed", { names: names.join(", ") }),
+          );
+        },
+        (error: unknown) => {
+          say(
+            t.format("ui-inspector-refused", {
+              cause:
+                error instanceof IpcFailure ? error.message : String(error),
+            }),
+            true,
+          );
+        },
+      );
+  };
   const reset = (setting: Setting<unknown>, name: string) => {
     const store = context?.store;
     if (store === undefined || session === null) return;
@@ -289,11 +323,7 @@ export function Inspector({
                 {...optional("description", defaultNote(t, track.mark))}
                 onChange={(key: Key | null) => {
                   if (key !== null && key !== track.mark.value) {
-                    write(
-                      track.mark,
-                      t.format("ui-inspector-mark"),
-                      String(key),
-                    );
+                    writeMark(track.index, String(key));
                   }
                 }}
               >
@@ -425,12 +455,12 @@ export function Inspector({
                 unit={null}
                 formatValue={(value) =>
                   t.format("ui-inspector-pace-value", {
-                    value: { number: value, maximumFractionDigits: 2 },
+                    value: shownNumber(value, 2),
                   })
                 }
                 speakValue={(value) =>
                   t.format("ui-inspector-pace-value", {
-                    value: { number: value, maximumFractionDigits: 2 },
+                    value: shownNumber(value, 2),
                   })
                 }
                 minValue={0.01}

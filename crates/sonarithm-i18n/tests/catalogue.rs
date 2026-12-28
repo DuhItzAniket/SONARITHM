@@ -194,6 +194,9 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("action", "pause")
         // Choose what to hear: whether it replaces a spec.
         .text("replaces", "yes")
+        .text("audify", "yes")
+        .text("at", "4")
+        .text("values", "31")
         .text("restored", "yes")
         // Notices about the settings: the command names come from the catalogue.
         .text("kept", "yes")

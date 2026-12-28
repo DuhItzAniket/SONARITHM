@@ -27,11 +27,17 @@ export function FunctionInspector({
   dataset,
   cursor,
   announcer,
+  listening,
+  onMade,
 }: {
   readonly client: Client;
   readonly dataset: DatasetSummary;
   readonly cursor: CursorState | null;
   readonly announcer: Announcer;
+  /** Whether a live stream is heard now. */
+  readonly listening: boolean;
+  /** An audification was made, and the button that made it goes away. */
+  readonly onMade: () => void;
 }) {
   const t = useLocalizer();
   // The reply for one dataset; a reply for another (or none yet) shows nothing.
@@ -72,8 +78,10 @@ export function FunctionInspector({
       <Disclosure title={t.format("ui-audify-section")}>
         <AudifyCalculator
           client={client}
-          dataset={dataset.id}
+          dataset={dataset}
           announcer={announcer}
+          listening={listening}
+          onMade={onMade}
         />
       </Disclosure>
     </div>

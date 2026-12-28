@@ -1,0 +1,510 @@
+{
+  "header": {
+    "ir_version": 3,
+    "spec_version": "0.4",
+    "spec_hash": "feb8eff6c3f07da9ae3e89618c04f6aaa9cc2152c9264889768f48f0a93dc48e",
+    "data_fingerprint": "2bff0734a7523b754ea5590caaea6531bcf3650e014deacaa84b923636e67931",
+    "data_fingerprint_scheme": 2,
+    "seed": 0,
+    "mode": "analysis",
+    "duration": 7.16,
+    "engines": {
+      "curvasona": "*",
+      "numisona": "*"
+    },
+    "shapers": []
+  },
+  "tracks": [
+    {
+      "id": "f",
+      "role": "data",
+      "engine": "numisona",
+      "instrument": "mallet",
+      "gain": 0.0,
+      "pan": 0.0,
+      "pitch_range": {
+        "low": -165.00422849992196,
+        "high": 2003.821677969203
+      },
+      "events": [
+        {
+          "type": "glide",
+          "t0": 0.0,
+          "t1": 5.5600000000000005,
+          "curve": [
+            {
+              "t": 0.0,
+              "pitch": 1066.3957562170026,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 0.2,
+              "pitch": 1328.1147678551242,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 0.4,
+              "pitch": 1579.250567200638,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 0.6,
+              "pitch": 1809.6821721310323,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 0.8,
+              "pitch": 2003.821677969203,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 1.0,
+              "pitch": 2003.821677969203,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 1.2,
+              "pitch": 2003.821677969203,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 1.4,
+              "pitch": 2003.821677969203,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 1.5594339832663535,
+              "pitch": 2003.821677969203,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 1.6,
+              "pitch": 2003.821677969203,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 1.8,
+              "pitch": 2003.821677969203,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 2.0,
+              "pitch": 2003.821677969203,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 2.2,
+              "pitch": 2003.821677969203,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 2.4,
+              "pitch": 1929.9424557202926,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 2.6,
+              "pitch": 1713.6700020104818,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 2.8,
+              "pitch": 1469.9365128215752,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 3.0,
+              "pitch": 1208.3016684726929,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 3.144774845242501,
+              "pitch": 1013.5405212894152,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 3.2,
+              "pitch": 939.0292463807807,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 3.2343384009601897,
+              "pitch": 892.7973639190684,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 3.4,
+              "pitch": 672.6752698880459,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 3.6,
+              "pitch": 419.6631270455631,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 3.8,
+              "pitch": 189.86156141916342,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 4.0,
+              "pitch": -7.819730646555172,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 4.2,
+              "pitch": -165.00422849992196,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 4.4,
+              "pitch": -165.00422849992196,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 4.6,
+              "pitch": -165.00422849992196,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 4.746671050786972,
+              "pitch": -165.00422849992196,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 4.8,
+              "pitch": -165.00422849992196,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 5.0,
+              "pitch": -165.00422849992196,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 5.2,
+              "pitch": -165.00422849992196,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 5.215739781409503,
+              "pitch": -165.00422849992196,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 5.369991624355318,
+              "pitch": -165.00422849992196,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 5.4,
+              "pitch": -165.00422849992196,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 5.5600000000000005,
+              "pitch": -165.00422849992196,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            }
+          ],
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "start": 0,
+            "end": 34
+          }
+        },
+        {
+          "type": "glide",
+          "t0": 5.6,
+          "t1": 7.16,
+          "curve": [
+            {
+              "t": 5.6,
+              "pitch": 264.62842129514536,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 5.614454366080461,
+              "pitch": 262.4206577913691,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 5.8,
+              "pitch": 391.84303336397886,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 6.0,
+              "pitch": 614.1557947718483,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 6.2,
+              "pitch": 860.7541866283873,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 6.225360011922858,
+              "pitch": 892.797363919068,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 6.300759513676168,
+              "pitch": 988.427612288888,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 6.4,
+              "pitch": 1114.190779042592,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 6.6,
+              "pitch": 1361.4966745954275,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 6.8,
+              "pitch": 1590.2363421200337,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 7.0,
+              "pitch": 1775.8331889993174,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 7.16,
+              "pitch": 1775.8331889993174,
+              "gain": -18.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            }
+          ],
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "start": 35,
+            "end": 46
+          }
+        }
+      ]
+    },
+    {
+      "id": "curvasona.cues",
+      "role": "earcon",
+      "engine": "curvasona",
+      "instrument": "sine",
+      "gain": 0.0,
+      "pan": 0.0,
+      "pitch_range": null,
+      "events": [
+        {
+          "type": "earcon",
+          "t": 0.8,
+          "kind": "offscreen",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 4
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 1.5594339832663535,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 8
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 3.144774845242501,
+          "kind": "zero",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 19
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 4.2,
+          "kind": "offscreen",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 24
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 4.746671050786972,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 27
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 5.215739781409503,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 31
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 5.369991624355318,
+          "kind": "asymptote",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 34
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 5.614454366080461,
+          "kind": "landmark",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 36
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 6.225360011922858,
+          "kind": "zero",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 40
+          }
+        },
+        {
+          "type": "earcon",
+          "t": 7.0,
+          "kind": "undefined",
+          "gain": 0.0,
+          "src": {
+            "table": 0,
+            "generation": 0,
+            "row": 45
+          }
+        }
+      ]
+    }
+  ],
+  "markers": []
+}

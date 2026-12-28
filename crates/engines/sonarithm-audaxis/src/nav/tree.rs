@@ -99,6 +99,8 @@ pub(crate) struct Series {
     pub(crate) instrument: String,
     /// Whether the track plays glides (continuous marks).
     pub(crate) glides: bool,
+    /// Whether the track is an audification: one waveform, with no single notes.
+    pub(crate) audified: bool,
 }
 
 impl Series {
@@ -200,6 +202,7 @@ fn series(spec: &Spec, track: &ScoreTrack, data: &DataBundle) -> Result<Series, 
             .events
             .iter()
             .any(|e| matches!(e, ScoreEvent::Glide(_))),
+        audified: track_spec.is_some_and(|t| t.mark == Mark::Audify),
     };
     let Some(table) = table_of(track, data) else {
         return Ok(series);

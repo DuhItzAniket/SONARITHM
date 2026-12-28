@@ -1998,11 +1998,27 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **The second repair:** the breakpoints and the widths of the side regions grow with the root font size. The breakpoints alone would not do: at 150 % text and 1920 px, the layout is still Wide, and there the Inspector was cut off too. Each column of a table is now at least as wide as its heading, up to 16rem, and the table scrolls sideways where the columns do not fit.
 - **Open:** a heading of more than about 30 characters still loses its end, at every text size.
 - **Not known:** whether the text size of Windows reaches the page in WebView2. The text was enlarged by the page's root font size.
+- **In the real app (B05, 2026-12-27, Windows debug build of 1a1e681a, text enlarged by the page's root font size):** the layout, the F6 round and the whole Inspector were right at 100, 150 and 200 % text, in seven combinations up to 1450 px. Wider ones did not fit the screen ([worklog](../sdlc/worklog/2026-12-27-real-app-batch-552.md)).
 - **What changed at 100 % text:** every element and a picture of nine states at nine window sizes, before and after, in Chromium and WebKit. From 800 px wide nothing looks different. The polarity buttons of the Inspector needed care: they were 12 px wider than their section, 27 px where a scrollbar takes its place, and would have wrapped. At 640 × 480 px the transport takes two lines where it squeezed its labels, so the top bar is 22 px higher.
 - **In the real app (B05, 2026-12-27, Windows debug build of 462ce430):** at 640 × 480 and 1280 × 800 px with text at 200 %, in five tabs, every control that was shown is seen whole, can be reached and shows its focus, and no bar scrolls sideways. The text was enlarged in the page, not with the text size of Windows. The sections of the Inspector were closed, so this says nothing about its fields.
 - **Evidence:** before, a temporary Playwright test in Chromium on commit `611fdaa6`, which measured every control and looked at nine points of each with the focus on it. After, `apps/desktop/e2e/small-window.spec.ts`, which does the same in Chromium and WebKit at 640 × 480 px with 200 % text and at 320 × 256 px, and `apps/desktop/e2e/frame.spec.ts`; both fail on the old styles
 - **Evidence level / confidence:** EV-C / Strong for the layout; none for how often it is met
 - **Affects:** A11Y-05, A11Y-25; design-language §4.3 and §13; the notes of v0.4.0
+- **Papers:** none
+
+### F-249 · When the text or the window changed size, the focused control could be left out of view
+
+- **Date:** 2026-12-27 · **Phase:** B05 (B02-T06 code) · **Type:** accessibility · **Status:** fixed
+- **Statement:** with the focus on a control of a side region, larger text left the control focused but scrolled out of view (found by B05 on the mock page). It is not only the side regions and not only the text. In Chromium and WebKit alike, a button of Project, a field and a radio button of the Inspector, a field of the Points tab, a cell of the data table, the caret of the spec editor and the last button of Preferences were lost from view at 150 or 200 % text, or in a lower or smaller window.
+- **Cause:** what is above the control grows, or its region gets lower, and every scroll position stays as it is. Neither the browser nor the app follows the focus. It is older than the breakpoints that follow the text.
+- **Fix:** `apps/desktop/src/app/frame/focus-in-view.ts` knows whether the focused control was in view before a change and, if it was, scrolls to it afterwards, by as little as shows it. It follows the change for 20 frames, since the tables measure their rows after the frame has chosen its layout.
+- **What it leaves alone:** a control that is still in view, one that the person had scrolled away from, and everything once the person scrolls, presses or types while the change is followed. A scroll by a tool, such as voice control, sends no wheel and no key; it is known by a scroll position that changes while no size does. `focusInView` of F-295 did not fit: it takes the focus again and switches the focus ring on, also for a person with a mouse.
+- **The spec editor, looked at after B05 saw only part of it in the real app at 1280 × 800 px and 200 % text:** the caret and its line are in view there, for every way in (Chromium). The editor is 315 px high and its region has 256, so a part is always out of view. In WebKit there was a fault of its own, at every text size: when a long spec got the focus back, by Tab or F6, WebKit scrolled the text to its start, and the caret was out of view until a key was typed. The editor (`CodeEditor.tsx`) now shows its caret when it gets the focus other than by a press.
+- **In the real app (B05, 2026-12-28, Windows debug build of 6435a720, nobody at the laptop):** the six checks that had failed on 1a1e681a pass: the focus stays in view in Project and in the Inspector as the text grows to 150 and 200 %, and the line of the caret in the spec editor at 1280 × 800 px and 200 % text ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)). The text was enlarged in the page.
+- **Evidence:** `apps/desktop/e2e/focus-in-view.spec.ts`. Without the repair of the sizes, eight of its tests fail in both browsers; without that of the editor, two fail in WebKit. The guards against moving too much fail when their rule is taken out
+- **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit
+- **Not checked:** the text size of Windows, a screen magnifier, which follows the focus itself, and Firefox
+- **Affects:** A11Y-05; WCAG 1.4.4, 1.4.10, 2.4.7, 2.4.11; design-language §4.3
 - **Papers:** none
 
 ### F-270 · The spec editor lost typed letters when React was slower than the typing
@@ -2098,7 +2114,8 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **The limit:** no reason for 10^6 is recorded, neither in RFC-0007, its commit nor ADR-0029. Amendment 4 (2026-12-27, INFER) raises it to 10^10. Hourly data of ten years now play in 10.96 s and daily data of a year in 0.046 s, with a note that so short a sound may be heard as a click (below 0.2 s, INFER). Rows more than about 14 days apart, such as monthly ones or B05's file, are still told in words.
 - **Precision at a large k:** none is lost. At the same k·fs, the resampler's output is bit-identical from k = 8,000 to 10^10. The even grid places the rows with an error of at most 6 × 10^-13 of full scale at any k; at most 6 of 87,672 samples then differ, in their last bit. Rendered at 48 kHz, ten years of hours have 526,032 frames, a peak of −21.01 dB (−18 dB, centred) and no NaN, and differ from the same values one second apart by at most 2 × 10^-14.
 - **A limit that depends on k·fs and not on k:** the resampler's kernel ends at 4,096 taps on each side, so above 12.3 million rows a second (at 48 kHz) its low-pass is too weak. With white noise the error is 0.5% at 13 million rows a second and 19% at 50 million; below the limit it is 3 × 10^-8. Such a sound lasts at most 0.34 s (2^22 rows). The old bound allowed it too, for data with more than 12 rows a second. At the default k the rate is always 8,000.
-- **Evidence:** `b05-real-app-runs.log`, scenario `libkeys`; tests `f_258_…` and `rfc_0007_amendment_4_…` in `sonarithm-curvasona`, `sonarithm-app`, `crates/sonarithm/tests/audify_slow.rs`, `apps/desktop/test/function.test.ts` and `apps/desktop/e2e/function.spec.ts`. Not yet seen in the real app
+- **In the real app (B05, 2026-12-27, Windows debug build of 1a1e681a):** ten years of hours last 10.959 s at k = 28,800,000, ten years of days 0.457 s and a year of days 0.046 s with the note on a click, both at k = 691,200,000. All three go out of the app, as Windows measures it. The first play of the 0.046 s was 19 dB quieter than the next three, because the start-up ramp (06 §10: 20 dB down, 500 ms) is longer than the sound. Monthly rows are refused with the reason, without a k. "Choose what to hear" refuses the ten years of hours: 87,672 notes at 3 a second last longer than the 6 hours that a Score may have, so at most 64,800 rows. The message advises to change the pace or "raise the budget", which the dialog cannot do. To audify such data, a person had to write the spec; F-324 repairs both ([worklog](../sdlc/worklog/2026-12-27-real-app-batch-552.md)).
+- **Evidence:** `b05-real-app-runs.log`, scenario `libkeys`; tests `f_258_…` and `rfc_0007_amendment_4_…` in `sonarithm-curvasona`, `sonarithm-app`, `crates/sonarithm/tests/audify_slow.rs`, `apps/desktop/test/function.test.ts` and `apps/desktop/e2e/function.spec.ts`; the golden case `audify-slow` (20 weeks of hourly values from a formula, k = 28,800,000; rendered on Windows only so far). Seen in the real app
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** SDR-31, SDR-44, RFC-0007 amendments 3 and 4, ADR-0029, ADR-0030, C03-T08
 - **Papers:** none
@@ -2117,6 +2134,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Date:** 2026-12-27 · **Phase:** B02-T06 · **Type:** accessibility · **Status:** fixed (with the second repair of F-248)
 - **Statement:** In the narrow layout the frame shows one of Project, Workspace and Inspector, and starts with Workspace. If a button of the Project region has the focus while the window goes from 1280 to 640 px wide, its region is hidden and nothing has the focus any more. The app also starts with the focus in that region. A larger zoom makes the layout narrow in the same way, so a person who zooms in may lose their place; that was not tried.
 - **Fix:** Narrow shows the region that has the focus. A focus that only the start had placed does not count: Narrow shows the workspace then, and the focus goes there. Where a new layout takes the focused control away, as when a side region becomes a rail in Medium, the focus stays in the region, on "Expand".
+- **In the real app (B05, 2026-12-27, Windows debug build of 1a1e681a):** with the focus on a button of Project and in a field of the Inspector, a window that went from 1280 to 640, 1280, 1000, 640 and 1280 px kept the focus in its region and in view each time ([worklog](../sdlc/worklog/2026-12-27-real-app-batch-552.md)).
 - **Evidence:** one throwaway test in Chromium and one in WebKit: `document.activeElement` was the button before and `body` after. Now `f_299_a_project_button_keeps_the_focus_when_the_window_gets_narrow` and its neighbours in `apps/desktop/e2e/text-size.spec.ts`, also for the Inspector and for larger text
 - **Evidence level / confidence:** EV-C / Strong for the two browsers
 - **Affects:** `Frame.tsx`; A11Y-05; WCAG 1.4.10, 2.4.3; seen while F-297 was looked into
@@ -2124,10 +2142,11 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-298 · A timer in React Aria's dialogs could take the focus while a second dialog closed
 
-- **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI; not tried in the real app or with a screen reader
+- **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI; not tried with a screen reader
 - **Statement:** After "Change keys" was saved in Preferences, the focus sometimes went to the Preferences dialog itself and not back to the button (a test in CI, WebKit). Three things have to meet. (1) If the last focus came from no key and no mouse, as one that a screen reader sets, React Aria counts the input as "virtual" and gives a new dialog its focus a frame later. (2) Its dialog effect runs twice; the second time the dialog still has no focus, so the effect starts a timer of 500 ms that is not cancelled. The timer is a workaround for VoiceOver on iOS: it focuses the dialog again if the dialog or nothing has the focus. (3) When the second dialog closes, nothing has the focus until a later frame, and with "virtual" input also until no CSS transition runs. If the timer ends in that gap, the first dialog takes the focus, and React Aria then leaves it there.
 - **How wide the gap is:** 74 ms in one trace on one core. In three failed runs the timer ended 98 to 164 ms after the second dialog had gone. The second dialog has to close about 500 ms after the first opened, so a person will hardly meet it; a script, a macro or a slow machine can.
 - **The fix:** `ModalDialog` gives the dialog its focus at once. React Aria then finds it there and starts no timer.
+- **In the real app (B05, 2026-12-27, Windows debug build of 1a1e681a):** new keys saved, and Help closed, 0 to 900 ms after Preferences or its control was reached: the focus came back to the control in all 14 tries ([worklog](../sdlc/worklog/2026-12-27-real-app-batch-552.md)).
 - **Evidence:** `apps/desktop/e2e/help.spec.ts::f_298_a_dialog_over_another_gives_the_focus_back_on_a_slow_machine`, which holds back the frames and lets the timers end, and fails in Chromium and WebKit without the fix; react-aria 3.54.0, `dialog/useDialog`, `focus/FocusScope` (`useRestoreFocus`), `interactions/focusSafely`. Numbers of the runs: [worklog](../sdlc/worklog/2026-12-27-webkit-repairs.md)
 - **Evidence level / confidence:** EV-C / Strong (the call stack of the wrong focus was recorded)
 - **Affects:** A11Y-05; WCAG 2.4.3; every dialog opened from a dialog
@@ -2135,11 +2154,12 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-297 · A menu whose button was out of view opened out of view too
 
-- **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI; not tried in the real app
+- **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** resolved in the next batch (2026-12-27), in the UI
 - **Statement:** React Aria places a menu or a list of choices beside its button wherever the button is, and stops the page from scrolling. In a small window (320 × 256 px, 1280 × 1024 at 400 %) the page itself scrolls. If it had scrolled past the focused button, Enter opened the menu partly above the window: the first item of "File" was at -12 px and stayed there, although it had the focus. A select in a scrolled dialog did the same, with its first option as far up as -55 px. Both in Chromium and WebKit.
 - **How it was found:** a test in CI failed in WebKit only, and stayed failed for 5 s. No scroll was undone, as was suspected. While the window shrank, WebKit scrolled the page by 53 px to the region that has the focus at the start, past the "File" button, which the test then focused and pressed within 4 ms, before WebKit had scrolled to it. A person meets the same by scrolling with the wheel and then pressing Enter.
 - **Two faults in one test:** its check took the box of the page for a region that scrolls. In that state it called the last item out of view, which was visible, and so stopped before the first item, which was not.
 - **The fix:** a menu and a select bring their button into view as they open, before React Aria measures its place (`TriggerInView`). The combo box is not changed: the browser brings its text field into view while one types, and React Aria closes its list when something around it scrolls. The app does not use it yet.
+- **In the real app (B05, 2026-12-27, Windows debug build of 1a1e681a, 640 x 480 px, 200 % text):** with the page and the dialog scrolled away by the wheel, the File menu and the list of Theme opened in view, and the four keys kept the focused item in view ([worklog](../sdlc/worklog/2026-12-27-real-app-batch-552.md)).
 - **Evidence:** `f_297_*` in `apps/desktop/e2e/list-keys.spec.ts`, which fail in both browsers without the fix; react-aria 3.54.0, `overlays/calculatePosition`, `overlays/usePreventScroll`
 - **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
 - **Affects:** A11Y-05; WCAG 1.4.10, 2.4.7
@@ -2169,6 +2189,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **A mouse that moved during the jump (found in CI's kind of run by the PLOTSONA lane):** when other rows come, React Aria asks for a scroll to the cell that had the focus before, in the next frame, and takes that back only while the keyboard counts as in use. A mouse move ends that. The old cell was then gone, its measures were 0, and the table scrolled about 125 px away from the focused cell, which had no focus ring. WebKit makes such a move itself when the rows change under a resting mouse, so Ctrl+End after a click failed in about one of ten runs there. With the move made by the test it fails every time, in Chromium too. `focusInView` now says that the keyboard is in use and scrolls once more in the next frame. The points table had it too, and more: with the focus on the last row, a point put back above it by an undo pushed the row out of view, also without a mouse. When the focused point itself went, or after a delete, a mouse move cost the row its focus ring, and in one case its place. The points table now uses `focusInView` as well, also after its rows change under a focused row (`f_295_*` in `points.spec.ts`).
 - **With react-aria 3.54.0 and react-stately 3.52.0 (Chromium, each part switched off in turn):** the text row keys and the keyboard modality are still needed, six tests fail without either. The library now stops the browser's scroll for these keys when it has a use for them, and has Cmd+Home and Cmd+End.
 - **In the real app (B05, 2026-12-27, Windows debug build of 462ce430, nobody at the laptop):** Page Up, Page Down, Home, End, Ctrl+Home and Ctrl+End keep the focused cell of a table of 3,000 rows in view, also after a mouse click and from a heading. In the File menu, the options of "Look in", 190 critical points and 261 problems of a spec, the focused item stays in view too.
+- **In the real app again (B05, 2026-12-27, Windows debug build of 1a1e681a):** Ctrl+End after a click, with mouse moves in the page all the time, 12 times: row 3,000, in view, with its ring. In the points table a delete, an undo with the focus on the last row, and both for the last point left the focused row in view with its ring, with the mouse still and moving ([worklog](../sdlc/worklog/2026-12-27-real-app-batch-552.md)).
 - **Not checked:** a real Mac. In a list that does not scroll by itself, React Aria takes Page Down to the last item, so among many critical points it is the same as End.
 - **Evidence:** `f_295_*` in `apps/desktop/e2e/table.spec.ts`, `list-keys.spec.ts` and `points.spec.ts`; react-aria 3.53.1, `selection/useSelectableCollection` (the page keys return `false`, the arrows do not); react-stately 3.51.0, `layout/TableLayout` (`while (layoutInfo && layoutInfo.parentKey)`)
 - **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
@@ -2215,7 +2236,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Statement:** The app core makes a first spec with `spec_quick`, but no UI code ever sent it. After opening a CSV or a function, a person could not play or explore it unless they wrote a JSON spec by hand. Play was disabled with no reason that a screen reader could reach, the explorer's keys did nothing silently, and three texts named a "Quick spec" command that did not exist. Chart files were not affected: they bring their own spec.
 - **Why the tests passed:** the mock host was more generous than the app core. It played and explored any dataset, and reached a function's critical points, without a compiled spec. T-18's test passed in this way, and F-290's "resolved" and its changelog entry relied on it. The author of that entry (this lane) made the mistake.
 - **The fix:** "Choose what to hear" (keyboard §5.15). The mock host now refuses what the app core refuses, with its codes: play, seek and loop (`SNR-APP-004`), explore (`SNR-APP-090`), export and compile without a spec. 20 of the 248 Chromium tests that were run then failed: T-18 now goes through the dialog, and the others (braille, explorer, export, cursor, points) declare a session that starts with a chosen sound.
-- **Found on the way, open:** (1) `spec_quick` needs two number or date fields, so a table of text months and one number column has no first sound. (2) Undo, Redo, the Inspector's edits and the calculator's Apply do not compile, so Play keeps the old sound; nothing says so. The audification calculator even says "Track a now plays at speed-up k …" after such an edit.
+- **Found on the way, open:** (1) `spec_quick` needs two number or date fields, so a table of text months and one number column has no first sound. (2) Undo, Redo, the Inspector's edits and the calculator's Apply do not compile, so Play keeps the old sound; nothing says so. The audification calculator even says "Track a now plays at speed-up k …" after such an edit. (Since F-324 the calculator's Apply compiles, so this is true; the rest is open.)
 - **Lesson:** a mock that succeeds where the real host refuses hides exactly the missing step. A mock host needs the refusals before the successes.
 - **Checked in the built app (2026-12-26, a Windows debug build of 18d88003):** by keyboard, over WebView2's debugging port. A CSV with dates, one with text and gaps, one without numbers, a function, replace and Undo, save, close, reopen and play all work: the app core's playhead moves on a real device, and the explorer's values are the file's. The mock host had hidden three more faults: (3) a column name that is no valid track ID, such as "Temp (°C)", made no sound (`SNR-SPEC-012`), and the dialog closed on it with an error code; it now stays open, undoes the edit and says why, and the mock has such names; (4) a function's sound is 335 seconds long, its 1,000 samples at 3 a second; (5) the explorer says "-0" at a zero. (3)'s cause, (4) and (5) are the app core's.
 - **Evidence:** `apps/desktop/e2e/quick.spec.ts`; `apps/desktop/test/quick.test.ts`; the refusals in `crates/sonarithm-app/src/transport.rs::require_score` and `src/app/nav.rs`
@@ -2408,11 +2429,12 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-304 · Choosing another output in Preferences paused the sound without a word
 
-- **Date:** 2026-12-27 · **Phase:** B01-T08, B05 · **Type:** engineering (accessibility, silence without a reason) · **Status:** fix written, not built or tested yet
+- **Date:** 2026-12-27 · **Phase:** B01-T08, B05 · **Type:** engineering (accessibility, silence without a reason) · **Status:** fixed in #552, checked in the real app
 - **Statement:** when the output device disappears, the app core says "Audio device changed to …. Playback is paused." When a person chooses another output in Preferences, playback pauses too (HS-05), but nothing said so. HS-05 asks for an announcement. A blind user hears the sound end and the option's name, and has to guess whether the new output is broken.
 - **Cause:** the two paths are separate. `Control::service` announces a change that the device reports; `Control::configure` closed the output and paused, and announced nothing. The page did not say it either.
 - **The fix:** `configure` says "Audio output changed. Playback is paused.", once and politely, and only when it paused something. It names no device, because the new one opens only with the next sound and could still fail.
 - **A second silence:** an output that was unplugged after the dialog opened could still be chosen in the list. The app core refuses it, and Preferences dropped the refusal, so the old output stayed and nothing said why. Preferences now shows the refusal under the select and has it said, politely and with speech off too: "Headphones is no longer available. The output device is still System default." The output leaves the list. For any other refusal it says only that it could not switch, because it does not know why. The app core's own message is not shown, because it holds the device's ID.
+- **In the real app after the fix (B05, 2026-12-27, Windows debug build of 1a1e681a, by keyboard, reading the live region):** an output chosen by name and then the system's default each paused a playing sound and said "Audio output changed. Playback is paused." once. Play went on from the same place. With nothing playing, nothing was said ([worklog](../sdlc/worklog/2026-12-27-real-app-batch-552.md)).
 - **Not checked:** the second silence was read in the code and reproduced in the mock host only, without a real device being unplugged.
 - **Evidence:** `hs_05_choosing_an_output_while_it_plays_says_that_it_paused` in `crates/sonarithm-app/tests/scenarios.rs`; the four `f_304_…` browser tests in `apps/desktop/e2e/audio.spec.ts`, three of which fail with the old dialog and the fourth without the rule that only the last choice counts; in the real app (462ce430, 2026-12-27, by keyboard, reading the live region), an output chosen by name and then the system's default each paused a playing sound, and nothing was said in the 6 seconds after it or when the dialog closed; Play went on from the same place
 - **Evidence level / confidence:** EV-C / Strong for the fault (seen twice in one run, one laptop); no screen reader was running
@@ -2428,10 +2450,25 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Cause:** each of these parts has a `z-index` of 1. The frame was no stacking context, so that number counted against the whole page, where a dialog has none. The table's number comes from React Aria and is not in our CSS.
 - **The fix:** the frame and the table are stacking contexts of their own (`isolation: isolate`). A `z-index` inside them orders only what is inside them. No number was changed: the opened side still lies over the workspace, and the output level and the headers over what scrolls under them.
 - **Checked and right before too:** the File menu and the list of a select in a dialog. Help opened over a dialog was covered by the output level in some runs. React Aria gives menus and lists a `z-index` of 100,000. The app uses no tooltips of its own. CodeMirror's numbers (up to 200 in the page) stay inside its scrolling part.
+- **In the real app (B05, 2026-12-27, Windows debug build of 1a1e681a):** nothing lay over seven dialogs, Help over Preferences, the list of Theme, the File menu or an opened side, at 1280 x 720 px, 1000 px with both sides open, and 640 x 480 px with 200 % text; 49 of 49 checks ([worklog](../sdlc/worklog/2026-12-27-real-app-batch-552.md)).
 - **Testing it:** `elementFromPoint` passes through what is `inert`, so by itself it names the dialog although the person sees something else. The tests lift `inert` while they look.
 - **Evidence:** `apps/desktop/e2e/layers.spec.ts`, 12 tests in Chromium and WebKit; without the fix 10 of them fail in each, always the same ones. The other two hold what was right and must stay so
-- **Evidence level / confidence:** EV-C / Strong; not looked at in the real app
+- **Evidence level / confidence:** EV-C / Strong
 - **Affects:** design-language §4.1 and §8, A11Y-05, B01-T07
+- **Papers:** none
+
+### F-307 · A submenu opened by itself over a resting mouse and took the focus from the keyboard
+
+- **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** repaired in the next batch (2026-12-27), in the UI; seen in the real app (2026-12-28); not tried with a real mouse or with a screen reader
+- **Statement:** With the File menu opened by a key, and the mouse at rest where "Open recent" appears, the submenu opened within a second and took the focus (found by B05 on the mock page, then reproduced in Chromium and WebKit). The browser says that the mouse enters an item also when the menu opens, or scrolls, under a mouse that rests. For an ordinary menu item and an option of a list, React Aria 3.54.0 moves the focus on such an "enter" only if the mouse is in use. For an item with a submenu it starts a timer of 200 ms without that check.
+- **How long it took:** the submenu had the focus about 220 ms after the browser's "enter" in Chromium and about 260 ms in WebKit, where the "enter" itself comes about 200 ms after the menu opens (one trace each).
+- **Also:** the same when a key scrolls the menu in a small window (320 × 256 px) and brings "Open recent" under the mouse. It is the only submenu in the app.
+- **Not affected:** ordinary items of the File, Speed and query menus, and the options of a select (Theme in Preferences), in both browsers.
+- **The fix:** the submenu's item hears of the mouse only once that has moved since the last key (`RealHoverItem`, through React Aria's own `render` option). A move opens the submenu as before, also within the item, and so does a click without a move. A click made by a screen reader counts as a key; that follows how React Aria recognizes such clicks and was not tried with one.
+- **In the real app (B05, 2026-12-28, Windows debug build of 6435a720, nobody at the laptop):** the submenu stayed shut six of six times, at 1280 × 800 px and at 640 × 480 px with 200 % text, and the keys went on in the menu; a move opened it. Before the fix, on 1a1e681a, it had opened by itself three of three times at 1280 × 800 px. The mouse moves were sent to the page ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)).
+- **Evidence:** `a11y_05_a_submenu_stays_shut_*` in `apps/desktop/e2e/menu-mouse.spec.ts`, which fail in both browsers without the fix; react-aria 3.54.0, `menu/useSubmenuTrigger` (`onHoverChange`), `menu/useMenuItem`, `listbox/useOption`. Numbers of the runs: [worklog](../sdlc/worklog/2026-12-27-resting-mouse.md)
+- **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
+- **Affects:** A11Y-05; every item with a submenu
 - **Papers:** none
 
 ### F-320 · In smooth data `outliers` calls ordinary values outliers, thousands an hour in a live stream, and misses a second spike
@@ -2503,4 +2540,136 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** branch `changepoints-spikes-unfinished` (e130e034; not merged, its texts are wrong about decimal ramps) with tests and prototypes; two independent reviews; release builds on HW-01, mostly 300 to 600 seeds a row
 - **Evidence level / confidence:** EV-C / Strong for the failures (reproduced); all data are made, none are real level shifts
 - **Affects:** `detect/changepoints.rs` (unchanged), F-261, F-264, F-318
+- **Papers:** none
+
+### F-323 · With few samples, the cue for an off-screen or undefined span sounds up to one row late, even after the span is over
+
+- **Date:** 2026-12-27 · **Phase:** C03 (affects C03-T04) · **Type:** engineering (function cues, timing) · **Status:** open, not repaired
+- **Statement:** a function's table has a row of its own at each pole, hole, zero, extremum and inflection, so their cues sound at their x. The start of a span above or below the pitch window, or of an undefined span, gets no row. Its cue sounds at the first row at or after the start, which is up to one row late. If the span is shorter than the distance of two rows, the cue can come after its end.
+- **Measured** (x from 0 to 8, 8 s, so x is also the time in seconds):
+
+| Function and window | Span | Samples | Cue at | Late by |
+|---|---|---|---|---|
+| `2*sin(x) + sqrt(7 - x)/10 + 0.02/(x - 5.5)`, −1.5 to 1.5 | above the window from 5.500 to 5.507 | 33 | 5.750, when it was back inside | 0.250 s |
+| `x^2/10`, −1 to 2 | above the window from 4.472 | 10 | 5.333 | 0.861 s |
+| the same | the same | 100 | 4.525 | 0.053 s |
+| the same | the same | 1,000 | 4.477 | 0.004 s |
+| `sin(x) + sqrt(5.05 - x)`, no window | undefined from 5.05 | 33 | 5.250 | 0.200 s |
+| the same | the same | 1,000 | 5.053 | 0.003 s |
+
+- **How a listener can meet it:** "New function…" in the app takes 2 to 100,000 samples, in steps of 1, and starts with 1,000; the command line has the same default. A sound of 8 s is late by at most 8 / (samples - 1) seconds: 8 ms at 1,000, 81 ms at 100, 0.25 s at 33, 0.89 s at 10.
+  - **Undefined spans:** any function with one, opened with few samples. Nothing else is needed.
+  - **Off-screen spans:** only with a pitch `scale.domain`, which neither Quick spec nor the Inspector writes. It takes a spec edited by hand.
+  - A slower or longer sound makes the delay longer in proportion.
+- **What it means:** the text list of critical points gives the right x; only the sound is late. In the first case the listener hears "off screen" while the function is back in the window, and the list names another row (27) than the cue (28).
+- **A repair would be:** take the time of such a cue from the start of the span and not from its row. `time_at` in `cues.rs` already interpolates between rows; the annotation holds only rows, so the x has to be passed along. The cue's `src` stays a row, best the one that the list names. No row is added, so tables and data fingerprints stay as they are. Scores with such cues change: the snapshots of function cues and the golden case `function-cues` (0.796 and 4.199 s in place of 0.8 and 4.2 s) would need an update with this reason.
+- **Evidence:** a throwaway test through the facade at abc28545 (four functions, 10 to 1,000 samples), not kept; `row_from` in `sonarithm-curvasona/src/lib.rs` and `cues` in `cues.rs`. The golden case `function-cues` has its window edges just before a row for this reason. Not tried in the real app
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** A11Y-28, RFC-0007 §2, ADR-0029, C03-T04
+- **Papers:** none
+
+### F-324 · Nobody could reach an audification of hourly data in the app without writing the spec by hand
+
+- **Date:** 2026-12-27 · **Phase:** C03, B05 (affects C03-T08c) · **Type:** engineering (integration gap, usability, accessibility) · **Status:** fixed in the UI, the compiler and AUDAXIS; seen in the real app (2026-12-28)
+- **Statement:** F-258 made the audification of hourly data work and called it fixed. In the app nobody could get to it:
+  - **"Make the sound"** plays one note for each row, 3 a second. Ten years of hours (87,672 rows) would last 8.1 hours, over the compiler's 6, so it was refused; 64,800 rows are the most that work. The reason read "Compilation stopped: the Score would last longer than 21600 s. Shorten the data or the pace, or raise the budget." The dialog has no pace, and nobody can raise a budget in the app.
+  - **The audification calculator** gave the right k and length, but its one button, Apply, was disabled: the spec had to have an audification track, and nothing in the app made one.
+  - **The Inspector** offered "Audification" as a mark. After "Make the sound" of a smaller file it always failed, because the track kept its pitch channel (`SNR-SPEC-022`).
+  - **What was left** was a spec typed by hand with the dataset's internal ID, which only an error message shows.
+- **False words besides:** every audification had the warning that the reference tone was left out because the track "has fewer than two different values" (`SNR-ENG-105`), and one about ticks (`SNR-ENG-106`).
+- **How it was found:** B05's run in the real app (1a1e681a) stopped at "Make the sound" with this file, twice. The app core was then asked with the page's own requests.
+- **Why no test saw it:** the tests of F-258 began at a spec with an audification track, in Rust and in the browser. The mock host took a pitch channel on such a track, which the app core refuses. This is F-291 again: each part was tested, the way to it was not.
+- **The fix:**
+  - **"Make an audification"** in the calculator, while the spec has none of the shown data: one undoable edit, compiled, with the k that is shown. Before it is pressed it says that it replaces a spec, changes the mode or ends the listening.
+  - **The message** says how long the sound would be. The dialog adds what can be done from there, with the length of the audification; the spec editor adds "Use less data or a faster pace."
+  - **Another mark** removes what it cannot take in the same edit, and says so.
+  - **Apply** compiles, so that "now plays at speed-up k …" is true (F-291, point 2).
+  - **The two warnings** are not given for an audification with the default context. A spec that asks for ticks or a reference tone gets the true reason.
+- **In the real app (B05, 2026-12-28, Windows debug build of 6435a720, nobody at the laptop):** ten years of hours by keyboard alone, from the refused "Make the sound" to Play. The 10.959 s played to the end, and Undo took the spec back. A spec that is replaced, another k and the mark work too ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)).
+- **Evidence:** `crates/sonarithm-app/tests/audify_reach.rs`; `apps/desktop/e2e/audify.spec.ts`, by keyboard alone from the opened file to Play, in Chromium and WebKit, and `inspector.spec.ts`; each new test fails without its repair. The browser tests run on the mock host, which reads no file and now refuses what the app core refuses here
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** C03-T08c, SDR-31, FR-061, F-258, F-291, NFR-12
+- **Papers:** none
+
+### F-325 · "New function…" rounded typed numbers to three decimals without a word
+
+- **Date:** 2026-12-28 · **Phase:** C03 (C03-T08) · **Type:** engineering (input, wrong data) · **Status:** fixed in "New function…"; the app's other number fields are F-351
+- **Statement:** From x and To x kept three decimals of what was typed. 3.14159 became 3.142, and 0.0001 became 0, so a function was sampled over another range than the one that was meant. The field showed the rounded number once it was left, and nothing said that it had changed.
+- **Cause:** React Aria's number field formats what was typed, reads that text back and keeps the result. Its format has at most three decimals unless it is told otherwise.
+- **How it was found:** by reading React Aria's code before a field for the step was added, where 0.0005 would have become 0.001.
+- **The fix:** every field for a real number in the dialog (the range, the step and the values of names) has a format with 15 significant digits.
+- **In the real app (B05, 2026-12-28, Windows debug build of 6435a720, nobody at the laptop):** a range to 3.14159, a step of 0.0005137 and the values 0.00025 and -3 reach the app core as typed, also after the project was saved and opened ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)).
+- **Evidence:** `commit` in React Aria's `useNumberFieldState`; `c03_t08_the_range_is_divided_by_a_step_instead_of_a_number_of_samples` and `c03_t08_names_in_an_expression_get_values_by_keyboard_alone` in `apps/desktop/e2e/function.spec.ts`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** C03-T08, NFR-12
+
+### F-351 · Number fields rounded what was typed to three decimals, and wrote the rounded number into the data
+
+- **Date:** 2026-12-28 · **Phase:** C02-T10, C02-T11, B03, B05, B06, C03 (screens) · **Type:** engineering (data integrity, accessibility) · **Status:** fixed in the UI; partly seen in the real app (2026-12-28)
+- **Statement:** React Aria's number field writes back the number it can show, and shows three decimals unless it is told otherwise. In our fields 0.0001234 became 0 on Enter or on leaving the field, and the app then used the 0. No message said that a value had been changed.
+- **Where it changed data:** the value of an anchor when a chart image is calibrated, which every value read from that chart depends on; a corrected and an added point of a chart; "Find a value" and "Go to an x value", which then looked for another number; the speed-up k of an audification. "Listen live" kept 12 decimals and lost only smaller numbers. "New function…" was found first, by the CURVASONA session, and is repaired on its own branch.
+- **Two more ways to the same fault,** found while it was repaired:
+  - **A field that nobody typed in:** going through it with Tab was enough. A value with more decimals than the field shows was replaced by what it showed.
+  - **Exponents:** the field dropped the letter of a typed `1.5e-7` and kept 1.57; `1e-5` became 15. The same text pasted was read rightly.
+- **Beside the fields:** the correction view, the calibration, the Inspector and the audification calculator also wrote small numbers as 0 in what they show and say. The Inspector's own field (`UnitNumberField`) kept what was typed. It showed 0 for a value under 0.0005, and a prefix left noise (0.3 ms was kept as 0.00029999999999999997 s).
+- **The fix,** once in our `NumberField` for all its uses: it shows every digit of the number, so what it writes back is the same number, in every locale and at every size; a field of plain numbers without steps takes an exponent. Fields with steps (a pixel, a row, a latency, braille cells) still keep multiples of the step, and show it. What the app says of a typed number is the whole number up to ten digits; a longer one is rounded, but never to 0.
+- **Not changed:** the data table still shows six decimals, so a value under 0.0000005 stands there as 0. It is a display only; the data keeps its value.
+- **In the real app (B05, 2026-12-28, Windows debug build of 6435a720, nobody at the laptop):** 0.0001, 1e-5 and 0.0001234 as corrected points of a chart and 2.5e-6 as an added one are kept, shown and said as typed; fields that nobody typed in change nothing ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)). The calibration, "Find a value" and "Go to an x value" were not tried there.
+- **Why no test saw it:** every test typed whole numbers.
+- **Evidence:** `packages/ui/src/components/exact-number.ts`, `Fields.tsx` (`everyDigit`, `TakesExponents`), `apps/desktop/src/number-text.ts`; `e2e/number-fields.spec.ts` and the stories `NumberKeptAsTyped`, `NumberLeftAlone` and `NumberInGerman`. With the old field the three browser tests and the three stories fail (0 in place of 0.0001234, of 0.00012 and of 0.00042). With the new one the stories pass in the four themes, and the affected browser tests in Chromium (212) and WebKit (210), on Windows with the mock host
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** FR-007, C02-T10, C02-T11, C03-T08, AGENTS rule 7
+- **Papers:** none
+
+### F-352 · A control that had only just got the focus went out of view when the text or the window changed size
+
+- **Date:** 2026-12-28 · **Phase:** B02-T06 (repair of F-249) · **Type:** accessibility · **Status:** fixed
+- **Statement:** The watch that keeps the focused control in view (F-249) learns what is in view from an `IntersectionObserver`. Until its first answer it took a new control for one that was out of view, and ignored a change of size. The answer needs a drawn frame.
+- **How it was found:** in CI, WebKit on Linux lost the last button of Preferences after two of four changes, and once more on the way back (PR 558). The test waits 100 ms after the focus.
+- **What was tried on Windows, in WebKit, with the last button of Preferences:**
+
+| Slowed by itself | First answer after the focus | Before the repair | After it |
+|---|---|---|---|
+| nothing | 0.05 to 0.07 s | in view, 4 of 4 | 4 of 4 |
+| the observer's answers, by 0.4 s | after the change | out of view, 4 of 4 | in view, 4 of 4 |
+| each frame, by 0.15 s of work | 0.2 to 0.7 s | in view, 4 of 4 | 4 of 4 |
+| the settings that the dialog loads, by 0.2 s | 0.03 to 0.07 s | in view, 4 of 4 | 4 of 4 |
+
+- **What it does not show:** that CI met this. Work in the page delays the test's own commands too, so the change then always came after the answer. It takes a machine that draws late while the page still answers. The other two suspects, late settings and a scroll of WebKit's own, moved nothing in these runs.
+- **The fix:** a control that has just got the focus counts as in view until the observer answers, since the browser brings it there; a wheel or a touch before that ends it.
+- **Evidence:** `apps/desktop/src/app/frame/focus-in-view.ts` (b77c3f15); `e2e/focus-in-view.spec.ts`, two tests that hold the observer back by 2 s; the dialog's test and these two passed 20 times each in WebKit. The table comes from a throwaway test, not kept
+- **In the real app (B05, 2026-12-28, Windows debug build of 6435a720, nobody at the laptop):** the last button of Preferences stays in view with text to 150 % 0, 50 and 300 ms after the focus, also with the processor slowed six times, and when the window shrinks right after it ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)). This is WebView2, not WebKit. On the mock page in Chromium the same checks failed 4 of 17 without the repair (f150c1f8).
+- **Correction (2026-12-28, after traces on Linux):** this fault does not explain why the button was out of view on the way back too. At 100 % text it is in view by itself, unless something else moved it or the look came too early. It was taken for a consequence of the first loss, wrongly. What the traces confirm is the fault itself: in 112 traced changes of the dialog's test, the observer had never answered when the size changed, though the test waits 100 ms. The loss on the way back is explained in F-353.
+- **Evidence level / confidence:** EV-C / Strong for the fault, Weak for its part in the CI failure
+- **Affects:** A11Y-05, WCAG 2.4.7, 2.4.11; F-248, F-249
+- **Papers:** none
+
+### F-353 · The focused control came back a frame late after a change of size, and once in a while in WebKit it did not come back at all
+
+- **Date:** 2026-12-28 · **Phase:** B02-T06 (repair of F-249) · **Type:** accessibility · **Status:** fixed
+- **Statement:** The watch of F-249 noticed a change of size in the frame in which it was laid out, and put the focused control back in the next one. So one frame was drawn without it. WebKit on GitHub's Linux machines needed 0.22 to 0.49 s for that frame in Preferences, the longest dialog.
+- **How it was found:** the new test of F-352 failed in PR 558 at 150 % text. A traced run on Linux repeated its four changes 15 times: 21 of 60 were out of view when the test looked, about 0.65 s after the change, and all 21 were in view 1.5 s later. No content had arrived after the focus, and nothing else had scrolled.
+- **The fix:** the control is put back at once, in the frame of the change, before it is drawn (`focus-in-view.ts`, 989eddec). A test looks at the frame that was drawn: with the old code the button was 2,125 px below the dialog there in WebKit.
+- **A second, rare loss:** the last button of Preferences was out of view after the change to 150 % text and again on the way back, both 0.6 s after the change.
+
+| WebKit on Linux, the dialog's test | Code | Failed |
+|---|---|---|
+| PR 558, first round | before F-352 | this pattern, once |
+| 15 repeats, traced | with F-352, before this fix | 7, of them 2 on the way back from 200 % |
+| 15 repeats, not traced | with this fix | 1: this pattern, in the first test of a fresh machine |
+| 28 and 20 cold starts, 30 in a row, 12 on a busy machine, traced | with this fix | 0 of 90 |
+| 100 repeats of the change to 150 % and back only, traced | with this fix | 0 |
+| 100 repeats on ten new machines, not traced | with this fix | 1: this pattern, with its picture |
+
+- **Ruled out, as far as these runs go:** cold starts of the server and the browser; a machine under load; content that arrives after the focus; another scroll position put back by WebKit; fonts that arrive after the focus (tried on Windows, WebKit and Chromium: the dialog keeps its height). None of the traces caught the pattern.
+- **What hid it:** the traces. Even cheap notes changed the timing.
+- **The rare loss, found and fixed (the same day).** The test's failure now says where everything is, and an untraced run on ten new machines gave the picture, once in 100: at 150 % text the dialog still stood at 3519 of 6543 with the button 2,125 px below it, 1.5 s later too. On the way back it stood at 2369 of 4393, the same place in the content, which WebKit had kept; so the loss on the way back follows from the first.
+  - **The cause:** WebKit scrolls to a focused control a moment after the focus (seen before, in F-247). When a frame falls between, the observer rightly says "out of view", and nothing corrects that before the next frame, which is slow on a new machine. The watch then took the control for one that the person had scrolled away from.
+  - **How that was tested:** a test forces the order (focus, frames, then the scroll and the change together). The code before fails it in WebKit and Chromium with the same picture, 3511 and 2361. No trace has shown that frame on Linux itself.
+  - **The fix:** of a control that has just got the focus, the observer's "out of view" counts only once the control has been in view (727634bd).
+  - **What changes for people:** after a scroll by a wheel or by touch nothing changes. Somebody who scrolls with a tool that sends neither, such as voice control, before the observer has seen the control in view, gets it back at the next change of size; that is a frame or two, up to half a second on a slow machine. After it, their scroll is respected as before. The command palette gives the focus back without a scroll, so as not to move the page; a control that was scrolled away from before that comes back at the next change of size too.
+  - **Proof:** two untraced rounds on 35 new machines each, with the dialog's test first on most of them. In the first, 144 of 145 runs of that test passed. The other one was out of view 0.6 s after the change and back 1.5 s later: one frame had taken longer than the test waits. The test now waits up to 1 s more for that frame, while the test that no frame is drawn without the control waits for nothing. In the second round every job passed: 145 runs of the dialog's test, 105 of the test that had failed in PR 558, and the whole file five times.
+- **Evidence:** runs 52174444083, 52175477838, 52176271153, 52177268856, 52178640102, 52179367323 and 52180915730, and the proof in 52186188097 and 52187120918, on a branch that was never merged; `e2e/focus-in-view.spec.ts`, `a11y_05_no_frame_is_drawn_without_the_focused_control`. On Windows the six affected test files pass in Chromium and WebKit, 159 each
+- **Evidence level / confidence:** EV-C / Strong for the late frame, Moderate for the cause of the rare loss on Linux
+- **Affects:** A11Y-05, WCAG 2.4.7, 2.4.11; F-248, F-249, F-352
 - **Papers:** none

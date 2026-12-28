@@ -54,8 +54,10 @@ export interface MockCorrection {
 export interface MockSession {
   /** Hears what the app core announces: a mode change from any edit (ADR-0017). */
   readonly say: (text: string) => void;
-  /** Called with the spec when a compile has made a Score, which replaces the last one. */
-  readonly compiled: (text: string) => void;
+  /** Called with the spec, and its length, when a compile has made a Score, which replaces the last one. */
+  readonly compiled: (text: string, durationS: number) => void;
+  /** How long dataset `id` lasts as an audification at `k`, as the calculator says. */
+  readonly audified: (id: string, k: number | null) => number;
   /** An open dataset, and whether it is a function, for `spec_quick` and field checks. */
   readonly dataset: (id: string) => {
     readonly summary: DatasetSummary;
@@ -191,6 +193,28 @@ export function validate(
     }
     const channels =
       isObject(track) && isObject(track.channels) ? track.channels : {};
+    // What a mark does not take, as the app core refuses it (F-324).
+    const audified = isObject(track) && track.mark === "audify";
+    for (const channel of Object.keys(channels)) {
+      if (audified && channel !== "loudness") {
+        out.push(
+          diagnostic(
+            "SNR-SPEC-022",
+            `The \`audify\` mark does not take a \`${channel}\` channel (04 §5.3).`,
+            `/tracks/${String(index)}/channels/${channel}`,
+          ),
+        );
+      }
+    }
+    if (isObject(track) && track.audify !== undefined && !audified) {
+      out.push(
+        diagnostic(
+          "SNR-SPEC-022",
+          "`audify` settings apply only to tracks with the `audify` mark.",
+          `/tracks/${String(index)}/audify`,
+        ),
+      );
+    }
     for (const [channel, value] of Object.entries(channels)) {
       if (isObject(value) && typeof value.field === "string") {
         if (!known.has(value.field)) {
@@ -357,8 +381,38 @@ interface Edit {
   readonly correction?: MockCorrection;
 }
 
-/** How long every Score the mock compiles is, in seconds. */
+/** How long every Score the mock compiles is, in seconds, but an audification's. */
 export const COMPILED_S = 12.5;
+
+/** The longest Score the app core makes, in seconds: 6 hours (`SNR-COMP-021`). */
+const LONGEST_S = 6 * 3600;
+
+/** The `audify.k` of the spec's audification, `null` for its default; undefined without one. */
+function audifiedAt(text: string): number | null | undefined {
+  const tracks = at(JSON.parse(text) as Json, "/tracks");
+  const track = (Array.isArray(tracks) ? (tracks as readonly Json[]) : []).find(
+    (one) => isObject(one) && one.mark === "audify",
+  );
+  if (track === undefined) return undefined;
+  const k = at(track, "/audify/k");
+  return typeof k === "number" ? k : null;
+}
+
+/** Why notes at the spec's pace, one for each of `rows`, are too long, as the app core says it. */
+function tooLong(text: string, rows: number): DiagnosticInfo | null {
+  const pace = at(
+    JSON.parse(text) as Json,
+    "/substrate/time/pace/pointsPerSecond",
+  );
+  const seconds = typeof pace === "number" ? rows / pace : 0;
+  return seconds <= LONGEST_S
+    ? null
+    : diagnostic(
+        "SNR-COMP-021",
+        `The sound would last ${(seconds / 3600).toFixed(1)} hours; the longest is 6 hours.`,
+        "/substrate/time",
+      );
+}
 
 /** What the app core says (terse) when an edit changes the spec's mode (B05-T06). */
 const MODE_SPEECH: Readonly<Record<string, string>> = {
@@ -383,6 +437,7 @@ function modeName(text: string | null): string | null {
 export function mockSpec({
   say,
   compiled,
+  audified,
   dataset,
   failed,
   streamFields,
@@ -554,6 +609,16 @@ export function mockSpec({
           ),
         );
       }
+      const read = datasetOf(text);
+      const open = read === null ? null : dataset(read);
+      const k = audifiedAt(text);
+      const long =
+        open === null || k !== undefined
+          ? null
+          : tooLong(text, open.summary.rows);
+      if (long !== null) diagnostics.push(long);
+      const durationS =
+        read === null || k === undefined ? COMPILED_S : audified(read, k);
       // What only a compile finds, among as many notes as a real spec gets.
       const notes = knob("__SONARITHM_MOCK_COMPILE_NOTES__");
       for (let i = 1; i <= notes; i++) {
@@ -580,7 +645,7 @@ export function mockSpec({
       // listening, and has no Score before the first row ("Listen live").
       const stream = streamSource(text) !== null;
       const checkedOnly = stream && streamFields(text) === null;
-      if (ok && !stream) compiled(text);
+      if (ok && !stream) compiled(text, durationS);
       if (!ok && !stream) failed();
       return {
         reply: "compile" as const,
@@ -590,7 +655,7 @@ export function mockSpec({
         score:
           ok && !checkedOnly
             ? {
-                durationS: COMPILED_S,
+                durationS,
                 mode: "analysis",
                 specHash: "mock",
                 scoreHash: "mock",

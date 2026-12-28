@@ -1,16 +1,25 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { Client, PatchOp as IpcPatchOp, ReplyFor } from "@sonarithm/ipc";
+import type {
+  Client,
+  DatasetSummary,
+  PatchOp as IpcPatchOp,
+  ReplyFor,
+} from "@sonarithm/ipc";
 import { IpcFailure } from "@sonarithm/ipc";
+import type { NumberArg } from "@sonarithm/i18n";
 import { Button, NumberField, Option, Select } from "@sonarithm/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { Announcer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
 import type { Json } from "../inspector/model.ts";
+import { shownNumber } from "../number-text.ts";
+import { lengthText } from "../quick/speech.ts";
 import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
-import { audifyTracks, kPatch } from "./apply.ts";
+import { modeOf } from "../spec/mode.tsx";
+import { audifySpec, audifyTracks, kPatch } from "./apply.ts";
 import styles from "./function.module.css";
 import {
   audifySummary,
@@ -40,20 +49,33 @@ const K_RANGE = { min: 0.001, max: 10_000_000_000 } as const;
  * may be heard as a click has a note beside its duration, which the summary of a committed k
  * says too (RFC-0007 amendment 4).
  *
- * Apply (C03-T08c) writes the readout's k to an audification track of the session spec
- * that reads this dataset, as one undoable `spec_apply` edit through the spec store, so the
- * spec editor, undo and the readout agree. With several such tracks a Track select picks
- * one. When it cannot apply (no such track, or a k that will not compile) it says why in
- * visible text, never by colour or a tooltip alone.
+ * "Make an audification" (F-324) is there while the session spec has no audification track
+ * that reads this dataset: it sets the spec of one at the readout's k, as one undoable edit,
+ * and compiles it, like "Make the sound". It is described by what it will do: that it replaces
+ * the project's spec, changes the mode, or ends the listening. When no sound can be made, the
+ * edit is taken back and the reason is shown and said.
+ *
+ * Apply (C03-T08c) takes its place once there is such a track. It writes the readout's k to
+ * the track as one undoable `spec_apply` edit through the spec store, so the spec editor, undo
+ * and the readout agree, and compiles the spec, so that the track plays at the k that is said.
+ * While a live stream is heard it does not compile, which would end that. With several such
+ * tracks a Track select picks one. A k that will not compile has neither button, and visible
+ * text says why, never colour or a tooltip alone.
  */
 export function AudifyCalculator({
   client,
-  dataset,
+  dataset: { id: dataset, name },
   announcer,
+  listening,
+  onMade,
 }: {
   readonly client: Client;
-  readonly dataset: string;
+  readonly dataset: Pick<DatasetSummary, "id" | "name">;
   readonly announcer: Announcer;
+  /** Whether a live stream is heard now. */
+  readonly listening: boolean;
+  /** An audification was made: its button goes away. */
+  readonly onMade: () => void;
 }) {
   const t = useLocalizer();
   const [k, setK] = useState(Number.NaN);
@@ -151,29 +173,112 @@ export function AudifyCalculator({
   const [chosen, setChosen] = useState<string | null>(null);
   const track =
     tracks.find((candidate) => candidate.id === chosen) ?? tracks[0] ?? null;
-  const applyNote =
-    track === null
-      ? t.format("ui-audify-apply-no-track")
-      : state === "blocked"
-        ? t.format("ui-audify-apply-blocked")
-        : null;
+  // One press at a time; no button is disabled under the focus.
+  const busy = useRef(false);
+
+  // Why no audification could be made: about the data and k it was tried with.
+  const [refusal, setRefusal] = useState<{
+    readonly of: Readout;
+    readonly text: string;
+  } | null>(null);
+  const makeSummary = useId();
+  // While the audification is tried, its spec is the session's already. The button stays with
+  // what it said until that is settled, so it keeps the focus when the edit is taken back.
+  const [trying, setTrying] = useState<{ readonly over: string | null } | null>(
+    null,
+  );
+  const replaced = trying === null ? snapshot.text : trying.over;
+  const mode = modeOf(replaced);
+  const make = async () => {
+    if (spec === null || readout === null || busy.current) return;
+    busy.current = true;
+    setRefusal(null);
+    setTrying({ over: replaced });
+    const outcome = await spec.store.make(
+      audifySpec({ id: dataset, name }, readout.k),
+    );
+    let ended = false;
+    if (outcome.kind === "failed" && listening) {
+      // The app core stops listening for the compile of any other spec, whether that makes a
+      // sound or not.
+      ended = await client.call({ command: "transport_state" }).then(
+        ({ live }) => !live,
+        () => false,
+      );
+    }
+    busy.current = false;
+    setTrying(null);
+    if (outcome.kind === "failed") {
+      const text = t.format(
+        ended ? "ui-quick-failed-ended" : "ui-quick-failed",
+        { cause: outcome.cause, restored: outcome.restored ? "yes" : "no" },
+      );
+      setRefusal({ of: readout, text });
+      announcer.announce({ text, assertive: false, error: true });
+      return;
+    }
+    onMade();
+    const ready = t.format("ui-audify-made", {
+      field: readout.series,
+      duration: lengthText(t, outcome.report.score?.durationS ?? 0),
+      replaces: replaced === null ? "no" : "yes",
+    });
+    announcer.announce({
+      text: readout.codes.includes(VERY_SHORT)
+        ? `${ready} ${t.format("ui-audify-short")}`
+        : ready,
+      assertive: false,
+    });
+  };
+
+  /** Compiles the spec with its new k and says what came of it. */
+  const hear = async (track: string, k: NumberArg) => {
+    const before = await client
+      .call({ command: "transport_state" })
+      .catch(() => null);
+    if (before?.live === true) {
+      announcer.announce({
+        text: t.format("ui-audify-set", { track, k }),
+        assertive: false,
+      });
+      return;
+    }
+    const again = await spec?.store.compileAgain();
+    if (again === null || again === undefined) return;
+    if (again.kind === "compiled" && again.report.ok) {
+      const applied = t.format("ui-audify-applied", { track, k });
+      announcer.announce({
+        text:
+          before?.status === "playing"
+            ? `${applied} ${t.format("ui-recompile-paused-change")}`
+            : applied,
+        assertive: false,
+      });
+      return;
+    }
+    const cause =
+      again.kind === "failed"
+        ? again.error.message
+        : (again.report.diagnostics.find((d) => d.severity === "error")
+            ?.message ?? "");
+    announcer.announce({
+      text: t.format("ui-audify-set-not-compiled", { track, k, cause }),
+      assertive: false,
+      error: true,
+    });
+  };
   const apply = () => {
-    if (spec === null || track === null || readout === null) return;
+    if (spec === null || track === null || readout === null || busy.current) {
+      return;
+    }
+    busy.current = true;
     const patch = kPatch(session, track.index, readout.k).map(
       (op) => ({ ...op }) as IpcPatchOp,
     );
     spec.store
       .patch(patch, t.format("ui-audify-apply-edit", { track: track.id }))
       .then(
-        () => {
-          announcer.announce({
-            text: t.format("ui-audify-applied", {
-              track: track.id,
-              k: { number: readout.k, maximumFractionDigits: 3 },
-            }),
-            assertive: false,
-          });
-        },
+        () => hear(track.id, shownNumber(readout.k)),
         (error: unknown) => {
           announcer.announce({
             text: t.format("ui-audify-apply-refused", {
@@ -183,7 +288,10 @@ export function AudifyCalculator({
             assertive: true,
           });
         },
-      );
+      )
+      .finally(() => {
+        busy.current = false;
+      });
   };
 
   const hertz = ([low, high]: readonly [number, number]) =>
@@ -201,7 +309,6 @@ export function AudifyCalculator({
           value={Number.isFinite(k) ? k : (readout?.k ?? Number.NaN)}
           minValue={K_RANGE.min}
           maxValue={K_RANGE.max}
-          formatOptions={{ maximumFractionDigits: 3 }}
           onChange={commit}
         />
         <Button
@@ -260,29 +367,61 @@ export function AudifyCalculator({
               {t.format("ui-audify-will-not-compile")}
             </p>
           )}
-          <div className={styles.row}>
-            {tracks.length > 1 && (
-              <Select
-                label={t.format("ui-audify-apply-track")}
-                value={track?.id ?? null}
-                onChange={(key) => {
-                  if (key !== null) setChosen(String(key));
-                }}
-              >
-                {tracks.map((candidate) => (
-                  <Option key={candidate.id} id={candidate.id}>
-                    {candidate.id}
-                  </Option>
-                ))}
-              </Select>
-            )}
-            <Button isDisabled={applyNote !== null} onPress={apply}>
-              {track === null || tracks.length > 1
-                ? t.format("ui-audify-apply")
-                : t.format("ui-audify-apply-to", { track: track.id })}
-            </Button>
-          </div>
-          {applyNote !== null && <p className={styles.note}>{applyNote}</p>}
+          {state === "blocked" ? (
+            <p className={styles.note}>{t.format("ui-audify-apply-blocked")}</p>
+          ) : track === null || trying !== null ? (
+            <>
+              <p id={makeSummary} className={styles.note}>
+                {t.format("ui-audify-make-summary", {
+                  field: readout.series,
+                  k: shownNumber(readout.k),
+                  replaces: replaced === null ? "no" : "yes",
+                })}
+                {listening && ` ${t.format("ui-quick-ends-listening")}`}
+                {mode !== null &&
+                  mode !== "analysis" &&
+                  ` ${t.format("ui-quick-mode", { mode })}`}
+              </p>
+              {refusal?.of === readout && (
+                <p className={styles.failure} data-audify-refused="">
+                  {refusal.text}
+                </p>
+              )}
+              <div className={styles.row}>
+                <Button
+                  aria-describedby={makeSummary}
+                  onPress={() => {
+                    void make();
+                  }}
+                >
+                  {t.format("ui-audify-make")}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <div className={styles.row}>
+              {tracks.length > 1 && (
+                <Select
+                  label={t.format("ui-audify-apply-track")}
+                  value={track.id}
+                  onChange={(key) => {
+                    if (key !== null) setChosen(String(key));
+                  }}
+                >
+                  {tracks.map((candidate) => (
+                    <Option key={candidate.id} id={candidate.id}>
+                      {candidate.id}
+                    </Option>
+                  ))}
+                </Select>
+              )}
+              <Button onPress={apply}>
+                {tracks.length > 1
+                  ? t.format("ui-audify-apply")
+                  : t.format("ui-audify-apply-to", { track: track.id })}
+              </Button>
+            </div>
+          )}
         </>
       )}
     </div>

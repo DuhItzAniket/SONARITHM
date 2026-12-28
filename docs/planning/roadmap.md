@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status:** Baseline v1 (2026-10-18); Stage B re-estimated 2026-10-21; Stage C re-estimated 2026-10-26. **Owner:** Project lead.
+> **Status:** Baseline v1 (2026-10-18); Stage B re-estimated 2026-10-21; Stage C re-estimated 2026-10-26; progress updated 2026-12-27. **Owner:** Project lead.
 > **Live progress:** [docs/sdlc/status.md](../sdlc/status.md). **Task-level plan:** [implementation-plan.md](implementation-plan.md). **Risks:** [risk-register.md](risk-register.md).
 
 ## 1. Shape of the plan
@@ -57,6 +57,38 @@ gantt
 ```
 
 The chart is the baseline v1 and is re-baselined at Gate A. Stage A's code was complete on 2026-10-21, months ahead of it; the [Stage B re-estimate](#stage-b-re-estimate) explains what that means for Stage B, whose dates now depend on owner and human-paced items. The [Stage C re-estimate](#stage-c-re-estimate) does the same for Stage C.
+
+### Where we are (2026-12-28)
+
+162 of the 223 planned tasks of stages A to C are done, about 73 %. This is a count of tasks, which differ in size. A task that is built and tested counts as done; checks by a person are listed apart ([how it is counted](../sdlc/status.md#2-phase-board)).
+
+| Stage | Baseline window | What happened | Tasks done | Gate |
+|---|---|---|---|---|
+| **A** | Nov 2026 – Feb 2027 | Code complete on 2026-10-21; `v0.1.0-alpha` on 2026-10-31 | 72 of 78 | Open: owner steps only |
+| **B** | Mar – Jun 2027 | Started on 2026-10-21, months ahead | 47 of 73 | Open: v0.4.0 is next, then B07 with co-design |
+| **C** | Jul – Oct 2027 | Started on 2026-10-25, in parallel with B | 43 of 72 | Open: C06 is not started |
+| **D** | Nov 2027 – 2028 | Not started | — | — |
+
+| Phase | Done | State |
+|---|---|---|
+| A01, A03, A04, A06, A07 | 51 of 51 | **Done** |
+| A05 | 12 of 13 | Done but for the owner's cable test |
+| A02 | 5 of 8 | Waiting on the owner: the Narrator walkthrough and a Linux session |
+| A08 | 4 of 6 | Waiting on the owner: paper P01 and the go for v0.2.0-alpha |
+| B01 | 9 of 10 | Built; Tauri 2.13 follows after v0.4.0 |
+| B02 | 9 of 12 | Built; component checks by a person open |
+| B03 | 10 of 14 | Built but for the last checks of the explorer (T09); task suite and v0.3.0 open |
+| B04 | 7 of 9 | Built; plot performance (PB-08) open |
+| B05 | 6 of 10 | v0.4.0 in preparation; projects are built; profiles open |
+| B06 | 6 of 7 | Live listening is built; checks open |
+| B07 | 0 of 11 | Only the help on F1 is built |
+| C01, C02 | 24 of 24 | Built; checks by a person open (HP-22) |
+| C03 | 8 of 9 | Functions and audification work in the app, with variables and the step; the screen-reader checks (HP-22) and the teacher pilot are open |
+| C04 | 5 of 11 | Scales, instruments, SoundFonts, stems and live MIDI/OSC built; MIDI files wait for a licence decision |
+| C05 | 6 of 15 | Detectors, insights and lint built; descriptions, suggestions and their screens open |
+| C06 | 0 of 13 | Not started |
+
+The building runs months ahead of the baseline. That does not move the gates by itself: what is left at each gate depends mostly on people (screen-reader checks, co-design participants, signing) and on fixed dates for the papers. So no gate date is given here.
 
 ---
 

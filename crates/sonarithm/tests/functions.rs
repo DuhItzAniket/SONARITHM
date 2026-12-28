@@ -618,3 +618,57 @@ fn f_316_the_end_of_the_list_is_said_with_a_filter_or_a_sort() {
         assert!(said.contains("999 insights up to 0.45"), "{said}: {spec}");
     }
 }
+
+/// C03-T08: a function with names that stand for numbers is told by them. Before, `a*x` with
+/// a = 1 and with a = 2 had the same summary, announcement and dataset name.
+#[test]
+fn c03_t08_the_values_of_a_function_are_in_its_texts() {
+    let line = |a: f64| {
+        read_function(
+            &FunctionSpec::new("a*x + b - 1", [-2.0, 2.0])
+                .with_variable("a", a)
+                .with_variable("b", 0.5)
+                .with_variable("unused", 9.0),
+        )
+        .unwrap()
+    };
+    assert_eq!(line(2.0).title(), "f(x) = a*x + b - 1 with a = 2, b = 0.5");
+    assert_ne!(line(1.0).title(), line(2.0).title());
+    assert_eq!(
+        line(2.0).summary(),
+        "f(x) = a*x + b - 1 with a = 2, b = 0.5 from x = -2 to 2, 1000 samples: 1 zero"
+    );
+    assert_eq!(
+        line(2.0).spoken(),
+        "1 zero. f(x) = a*x + b - 1 with a = 2, b = 0.5 from x = -2 to 2, 1000 samples"
+    );
+    // A small value never reads as 0.
+    assert_eq!(
+        line(0.000_025).title(),
+        "f(x) = a*x + b - 1 with a = 0.000025, b = 0.5"
+    );
+    // Many are counted where they are spoken, and written where they are read.
+    let mut many = FunctionSpec::new("a*x + b + c + d", [0.0, 1.0]);
+    for (name, value) in [("a", 1.0), ("b", 2.0), ("c", 3.0), ("d", 4.0)] {
+        many = many.with_variable(name, value);
+    }
+    let many = read_function(&many).unwrap();
+    assert_eq!(many.title(), "f(x) = a*x + b + c + d with 4 values");
+    assert!(many.spoken().contains("c + d with 4 values from"));
+    assert!(
+        many.summary()
+            .contains("with a = 1, b = 2, c = 3, d = 4 from")
+    );
+    // Without values nothing changes.
+    let plain = read_function(&FunctionSpec::new("x", [0.0, 1.0])).unwrap();
+    assert_eq!(plain.title(), "f(x) = x");
+}
+
+/// C03-T08: a step below the four digits of a coordinate is not "a step of 0".
+#[test]
+fn c03_t08_a_small_step_is_said_with_its_digits() {
+    let mut fine = FunctionSpec::new("x", [0.0, 0.01]);
+    fine.step = Some(0.000_02);
+    let summary = read_function(&fine).unwrap().summary();
+    assert!(summary.contains("a step of 0.00002"), "{summary}");
+}

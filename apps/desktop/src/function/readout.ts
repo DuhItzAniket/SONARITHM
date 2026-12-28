@@ -5,6 +5,8 @@ import type { MessageArgs, NumberArg } from "@sonarithm/i18n";
 import type { CriticalPointInfo, CursorState } from "@sonarithm/ipc";
 import { IpcFailure } from "@sonarithm/ipc";
 
+import { shownNumber } from "../number-text.ts";
+
 /** Part of the band is inaudible (`SNR-ENG-461`): the track compiles, with a warning. */
 export const PART_INAUDIBLE = "SNR-ENG-461";
 
@@ -117,7 +119,7 @@ export interface AudifyFigures {
  */
 export function audifySummary(readout: AudifyFigures): Message {
   const common = {
-    k: { number: readout.k, maximumFractionDigits: 3 },
+    k: shownNumber(readout.k),
     seconds: { number: readout.durationS, maximumFractionDigits: 3 },
     low: significant(readout.bandHz[0]),
     high: significant(readout.bandHz[1]),

@@ -43,6 +43,10 @@ pub const FUNCTION_DURATION_S: f64 = 8.0;
 /// listener can follow, so hearing it (HP-22) can change it.
 const SPOKEN_EXPR_CHARS: usize = 60;
 
+/// The most values of `variables` that an announcement and a dataset's name give one by one.
+/// INFER, ours, as [`SPOKEN_EXPR_CHARS`] is: no rule says how many a listener can follow.
+const SPOKEN_VALUES: usize = 3;
+
 /// A sampled function: its table, its critical points and how to play it.
 #[derive(Clone, Debug)]
 pub struct Function {
@@ -179,6 +183,67 @@ impl Function {
         self.sampled.expr.canonical()
     }
 
+    /// The function as the name of its dataset: "f(x) = a*x^2 with a = 2". Without the values,
+    /// two functions that differ only in them would have one name.
+    #[must_use]
+    pub fn title(&self) -> String {
+        let expr = Localizer::new(sonarithm_i18n::SOURCE_LOCALE)
+            .and_then(|l| self.with_values(&l, self.expr(), Some(SPOKEN_VALUES)))
+            .unwrap_or_else(|_| self.expr().to_owned());
+        format!("f(x) = {expr}")
+    }
+
+    /// The `variables` that the expression uses, sorted by name.
+    fn used_variables(&self) -> Vec<(&str, f64)> {
+        let names: std::collections::BTreeSet<&str> = self
+            .expr()
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .collect();
+        self.source
+            .variables
+            .iter()
+            .filter(|(name, _)| names.contains(name.as_str()))
+            .map(|(name, &value)| (name.as_str(), value))
+            .collect()
+    }
+
+    /// `expr` followed by the values of the names in it, or by how many there are when they
+    /// are more than `most`; `expr` alone when it has none.
+    fn with_values(
+        &self,
+        l: &Localizer,
+        expr: &str,
+        most: Option<usize>,
+    ) -> Result<String, I18nError> {
+        let used = self.used_variables();
+        if used.is_empty() {
+            return Ok(expr.to_owned());
+        }
+        let args = Args::new().text("expr", expr);
+        if most.is_some_and(|most| used.len() > most) {
+            return l.format(
+                "function-with-many-values",
+                &args.number_with("count", count_number(used.len())),
+            );
+        }
+        let values = used
+            .iter()
+            .map(|&(name, value)| {
+                l.format(
+                    "function-value",
+                    &Args::new()
+                        .text("name", name)
+                        .number_with("value", value_number(value)),
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let separator = l.format("function-list-separator", &Args::new())?;
+        l.format(
+            "function-with-values",
+            &args.text("values", values.join(&separator)),
+        )
+    }
+
     /// The function source as given.
     #[must_use]
     pub fn source(&self) -> &FunctionSpec {
@@ -305,7 +370,9 @@ impl Function {
 
     fn summary_with(&self, l: &Localizer) -> Result<String, I18nError> {
         let (counts, rest) = self.counts();
-        let args = self.sampled_over(l)?.text("expr", self.expr());
+        let args = self
+            .sampled_over(l)?
+            .text("expr", self.with_values(l, self.expr(), None)?);
         let counted = if counts.is_empty() {
             l.format("function-summary-none", &args)?
         } else {
@@ -350,10 +417,11 @@ impl Function {
         let args = self
             .sampled_over(l)?
             .text("found", self.cut_at(l, found, rest)?);
-        match spoken_start(self.expr()) {
-            Some(start) => l.format("function-spoken-shortened", &args.text("expr", start)),
-            None => l.format("function-spoken", &args.text("expr", self.expr())),
+        if let Some(start) = spoken_start(self.expr()) {
+            return l.format("function-spoken-shortened", &args.text("expr", start));
         }
+        let expr = self.with_values(l, self.expr(), Some(SPOKEN_VALUES))?;
+        l.format("function-spoken", &args.text("expr", expr))
     }
 
     /// How many there are of each kind, in the order they are first met, and the note where
@@ -381,7 +449,7 @@ impl Function {
         let grid = match (self.source.step, self.source.samples) {
             (Some(step), _) => l.format(
                 "function-grid-step",
-                &Args::new().number_with("step", text_number(step)),
+                &Args::new().number_with("step", value_number(step)),
             )?,
             (None, samples) => l.format(
                 "function-grid-samples",
@@ -615,6 +683,17 @@ fn text_number(value: f64) -> Number {
     let value = if value.abs() < 5e-5 { 0.0 } else { value };
     let mut options = NumberOptions::default().without_grouping();
     options.max_fraction = Some(4);
+    Number::with_options(value, options)
+}
+
+/// A value that somebody gave, for text: as [`text_number`], but a small one keeps four digits
+/// that count, so that 0.00002 never reads as 0.
+fn value_number(value: f64) -> Number {
+    let mut options = NumberOptions::default().without_grouping();
+    let digits = (0..=20_u8)
+        .find(|&digits| value.abs() * 10_f64.powi(i32::from(digits)) >= 1.0)
+        .map_or(20, |zeros| zeros.saturating_add(3).max(4));
+    options.max_fraction = Some(if value == 0.0 { 0 } else { digits });
     Number::with_options(value, options)
 }
 

@@ -231,3 +231,34 @@ test("a_spec_migrated_in_memory_is_shown_without_editing", async ({ page }) => {
     inspector(page).getByRole("spinbutton", { name: "Pitch range high" }),
   ).toBeDisabled();
 });
+
+test("f_324_choosing_audification_removes_the_channels_it_cannot_take_in_one_edit", async ({
+  page,
+}) => {
+  await openMapping(page);
+  const before = await spec(page);
+  const mark = inspector(page).getByRole("button", { name: /Mark$/ });
+  await mark.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.type("Audif");
+  await expect(
+    page.getByRole("option", { name: "Audification" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  // Which setting went, and why. Before, the spec was refused for it (SNR-SPEC-022).
+  await expect(polite(page)).toContainText(
+    "Removed, because the new mark does not take it: Pitch.",
+  );
+  expect((await spec(page)).tracks).toEqual([
+    { id: "temperature", mark: "audify" },
+  ]);
+  await expect(mark).toBeFocused();
+  await expect(
+    inspector(page).getByRole("button", { name: /Pitch polarity/ }),
+  ).toHaveCount(0);
+  expect(await seriousViolations(page)).toEqual([]);
+  // One Undo brings the mark and the channel back.
+  await page.keyboard.press(`${await primary(page)}+Z`);
+  await expect.poll(() => spec(page)).toEqual(before);
+});

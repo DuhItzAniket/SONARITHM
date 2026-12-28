@@ -8,8 +8,8 @@ SONARITHM turns graphs, charts and numerical data into **structured, navigable s
 
 ## Current state
 
-- **Documentation baseline only (2026-10-18).** No Cargo workspace or frontend exists yet. Phase **A01** creates them. Check [docs/sdlc/status.md](docs/sdlc/status.md) before starting any work.
-- Commands below marked *(after A01)* do not work until the workspace exists.
+- **Alpha (2026-12-27).** The workspace, the CLI, the Python package and the desktop app exist. Stage A is code complete; Stages B and C are in progress. Check [docs/sdlc/status.md](docs/sdlc/status.md) before starting any work.
+- *(after A01)* below is history: those commands and folders exist now. Only `bindings/wasm/` (Stage D) does not.
 
 ## Read before you change anything
 

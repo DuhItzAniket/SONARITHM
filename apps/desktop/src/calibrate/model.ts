@@ -10,6 +10,8 @@ import type {
 } from "@sonarithm/ipc";
 import type { Localizer } from "@sonarithm/i18n";
 
+import { shownNumber } from "../number-text.ts";
+
 /** An axis of the calibration dialog (C02-T10). */
 export type Axis = "x" | "y";
 
@@ -99,7 +101,7 @@ export function valueText(
   if (value === null) return null;
   return typeof value === "number"
     ? t.format("common-number", {
-        value: { number: value, maximumFractionDigits: 4 },
+        value: shownNumber(value, 4),
       })
     : value;
 }

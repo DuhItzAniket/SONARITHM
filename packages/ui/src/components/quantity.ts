@@ -62,7 +62,12 @@ export function parseQuantity(
   if (factor === undefined) {
     return null;
   }
-  const value = Number(normal) * factor;
+  // Without a factor the number is kept as typed; with one, as if it had been typed in the
+  // field's unit (0.3 ms is 0.0003 s, not 0.00029999999999999997).
+  const value =
+    factor === 1
+      ? Number(normal)
+      : Number((Number(normal) * factor).toPrecision(15));
   return Number.isFinite(value) ? value : null;
 }
 

@@ -87,6 +87,8 @@ export type QuickOutcome =
       readonly kind: "failed";
       /** Why, in the app core's words. */
       readonly cause: string;
+      /** The code of that reason, when it has one. */
+      readonly code: string | null;
       /** Whether the session has the spec it had before. */
       readonly restored: boolean;
     };
@@ -267,29 +269,48 @@ export class SpecStore {
     readonly x: string;
     readonly y: string;
   }): Promise<QuickOutcome> {
+    return this.tryOut(
+      this.client.call({ command: "spec_quick", args: { ...choice } }),
+    );
+  }
+
+  /**
+   * Sets the spec to `text` (`spec_set`, one undoable edit) and compiles it, as {@link quick}
+   * does: when no sound can be made of it, the edit is undone.
+   */
+  make(text: string): Promise<QuickOutcome> {
+    return this.tryOut(
+      this.client.call({ command: "spec_set", args: { text } }),
+    );
+  }
+
+  /** Compiles the spec that `edit` sets, and takes the edit back when there is no sound. */
+  private async tryOut(edit: Promise<SpecState>): Promise<QuickOutcome> {
     let reply: SpecState;
     try {
-      reply = await this.client.call({
-        command: "spec_quick",
-        args: { ...choice },
-      });
+      reply = await edit;
     } catch (error) {
-      return { kind: "failed", cause: ipcError(error).message, restored: true };
+      const { message, code } = ipcError(error);
+      return { kind: "failed", cause: message, code, restored: true };
     }
     this.setText(reply.text);
     const outcome = await this.compileSet(reply.text ?? "");
     if (outcome.kind === "applied" && outcome.report.ok) {
       return { kind: "made", report: outcome.report };
     }
-    const cause =
+    const reason =
       outcome.kind === "applied"
-        ? (outcome.report.diagnostics.find((d) => d.severity === "error")
-            ?.message ?? "")
-        : outcome.error.message;
+        ? outcome.report.diagnostics.find((d) => d.severity === "error")
+        : outcome.error;
     // The same spec as before was no edit, so there is none to undo.
     const restored =
       reply.undoToken === null || (await this.undo()).kind === "stepped";
-    return { kind: "failed", cause, restored };
+    return {
+      kind: "failed",
+      cause: reason?.message ?? "",
+      code: reason?.code ?? null,
+      restored,
+    };
   }
 
   /**
