@@ -51,8 +51,8 @@ body:
     id: version
     attributes:
       label: SONARITHM version or commit
-      description: The release version (from the CLI's version flag, the desktop app's About dialog, or the Python package), or a commit SHA if you built from source.
-      placeholder: "0.1.0-alpha, or a commit SHA"
+      description: The release version, or a commit SHA if you built from source. The command line tool shows it with `--version`, Python with `sonarithm.__version__`. For the desktop app it is in the name of the file you installed, and in the list of installed apps on Windows.
+      placeholder: "0.4.0 (desktop app), 0.1.0-alpha, or a commit SHA"
     validations:
       required: true
 

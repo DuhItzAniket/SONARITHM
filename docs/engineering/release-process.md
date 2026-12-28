@@ -109,6 +109,14 @@ Nightly bundles have no updater and expire after 30 days. Report problems with t
 
 **Privacy.** The update check is a network request. It runs only after the user's explicit consent, is visible in settings and can be turned off, sends no identifiers beyond what an HTTPS request requires, and is disclosed in the privacy notice ([ADR-0012](../decisions/0012-privacy-and-telemetry.md)).
 
+### Desktop preview
+
+Until signing exists (C06), a preview is made by hand from `main` with `release-desktop.yml` ([plan for v0.4.0](../sdlc/releases/v0.4.0-plan.md)):
+
+1. The workflow calls `desktop-nightly.yml` without a cache, takes the Windows and the macOS bundle and the notices, verifies their attestations, and writes the checksums and the release text (`docs/sdlc/releases/vX.Y.Z-notes.md`, after its `---` line). Without `draft` it stops there: a rehearsal.
+2. With `draft` it makes a **draft** pre-release. The release manager publishes it.
+3. The tag is `desktop-vX.Y.Z`. A tag `v*` would publish the Python package and add the CLI archives. The crates keep their version on crates.io, and their next release takes a higher number.
+
 ## Zenodo DOI
 
 - Enable the Zenodo–GitHub integration before the first tagged release (A07 exit criterion: a DOI is minted).

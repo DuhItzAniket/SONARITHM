@@ -5,13 +5,13 @@
 
 ## Supported versions
 
-SONARITHM has no release yet. The first release, `v0.1.0-alpha`, is planned for roadmap phase A07.
+The latest releases are 0.4.0 (the desktop app, a preview) and 0.1.0-alpha (the command line tool, the Python package and the Rust crates). Fixes come with the next release of each; the desktop app does not update itself yet.
 
 Before 1.0, only the latest minor release line receives security fixes.
 
 | Version | Security fixes |
 |---|---|
-| Latest `0.x` minor (for example `0.1.x` once released) | Yes |
+| Latest `0.x` minor of each part | Yes |
 | Older `0.x` minors | No. Upgrade to the latest minor. |
 | Pre-releases (`-alpha`, `-beta`, `-rc`) | Only the most recent pre-release of the current line |
 | Nightly builds and unreleased `main` | Fixes land on `main` first; nightlies are not supported |
