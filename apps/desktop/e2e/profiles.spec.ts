@@ -10,6 +10,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { runCommand } from "./command-palette.ts";
 
 interface Mock {
   profile(id: string): Profile | null;
@@ -84,16 +85,6 @@ const commands = (page: Page) =>
 const compiles = async (page: Page) =>
   (await commands(page)).filter((c) => c === "compile").length;
 
-async function run(page: Page, command: string): Promise<void> {
-  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-  await page.keyboard.press(`${mac ? "Meta" : "Control"}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(command);
-  await page.keyboard.press("Enter");
-}
-
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Profiles" });
 const chooser = (page: Page) =>
   dialog(page).getByRole("button", { name: /Profile$/ });
@@ -116,7 +107,7 @@ async function choose(page: Page, trigger: Locator, name: string | RegExp) {
 }
 
 async function openProfiles(page: Page): Promise<void> {
-  await run(page, "Profiles");
+  await runCommand(page, "Profiles");
   await expect(dialog(page)).toBeVisible();
   await expect(chooser(page)).toBeFocused();
 }
@@ -490,7 +481,7 @@ test("profiles_open_from_preferences_and_give_the_focus_back", async ({
   page,
 }) => {
   await start(page);
-  await run(page, "Preferences");
+  await runCommand(page, "Preferences");
   const preferences = page.getByRole("dialog", { name: "Preferences" });
   const button = preferences.getByRole("button", { name: "Profiles…" });
   await expect(button).toHaveAccessibleDescription("No profile is in use.");
