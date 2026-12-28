@@ -139,6 +139,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-28 | "The tutorial": `tutorial_open`, with `TutorialData`, `ProjectSummary.tutorial`, `settings.tutorial` and `audio.firstLevel` added; the quiet first start (HS-03) is stored (B07-T01 part 2). Approved by the coordinator under the owner's delegation, 2026-12-28; additive |
 | 2026-12-28 | "The tutorial": data for practice from a seed, `TutorialData::Practice` (B07-T01 part 4). Approved by the coordinator under the owner's delegation. Additive |
 | 2026-12-28 | "Checks" (C05-T11): `lint_list`, `suggest_mappings` and `insight_list` added, with the replies `lint`, `suggestions` and `insights`; `nav_query` gains the optional `series`, with `SNR-APP-108`. The `test` operation of `spec_apply` compares numbers by value, as RFC 6902 §4.6 says. Approved by the coordinator under the owner's delegation, 2026-12-28; additive, so `PROTOCOL_VERSION` stays 1 |
+| 2026-12-28 | "Musical settings" (C04-T09): `music_scales` and `instrument_preview` added, with their replies, `ScaleInfo` and `PreviewRefusal`; `SpecEffective` gains `instruments`. One call answers for all 14 scales, because every option in the list says how many pitches it leaves. The costs count the ends of the pitch range, where a pitch can move further than half a step, because it never leaves its range. Approved by the coordinator under the owner's delegation, 2026-12-28; additive |
 
 #### Cursor
 
@@ -256,6 +257,20 @@ No event is added. A `cursor` event follows only under the rules above (Cursor).
 * `migrated` is `true` when the spec was read from an older version in memory. Its pointers then differ from the session text's, so an inspector shows it but does not patch it.
 * `channels` gives each channel's limits from the validator's own table (`sonarithm_spec::validate::channel_limits`): `{ channel, units, plain, min, max, minExclusive, integer }`, in the base unit (Hz, s, dB or plain), so the inspector states a range ("20 to 20000 Hz") without copying it.
 * `concepts` is NUMISONA's concept table, by name: `{ id, polarity, autoPolarity, flagged, rules }`, where `polarity` is the table's direction (`positive`, `negative`, `avoid`, `unknown`) and `autoPolarity` what `polarity: "auto"` gives (`positive` or `negative`).
+
+#### Musical settings
+
+> Amended 2026-12-28, C04-T09: `music_scales`, `instrument_preview` and `SpecEffective.instruments` added, additive. `PROTOCOL_VERSION` stays 1 (§5).
+
+* `spec_effective` also gives `instruments`: `{ name, kind, rules, proposal, default }` for each preset of AXONOTE's library, then for each instrument the spec defines. `kind` is `library`, or the kind of the definition, such as `soundfont`. `proposal` is `true` for a sound that no rule backs yet. A preset that a definition of the same name hides is listed once, as the definition.
+* `music_scales { track, tonic }` replies `music_scales { lowHz, highHz, scales, current }`. It says what each of the 14 modes on `tonic` costs in the pitch range of the track, before one is chosen, and what the spec's own scale costs (SDR-10). It changes nothing. Each `ScaleInfo` has `{ name, pitches, largestShiftCents, sameWithin }`:
+  * `pitches` is how many different pitches are left; 0 means that none lies in the range, and the pitches stay as they are.
+  * `largestShiftCents` counts the ends of the range, where a pitch can move further than half a step.
+  * `sameWithin` is the part of the range (0 to 1) within which two values can get the same pitch. It is `null` unless the scale of the channel is linear and its space logarithmic frequency, since no one number holds otherwise.
+* The range is the compiler's, with the profile's value where the spec has none. A tuning in the spec counts.
+* `instrument_preview { track }` plays three notes as the track will play them: its instrument, its pitch range and its scale. It replies `instrument_preview { played, reason, diagnostics }`, where `reason` is `playing`, `live`, `sonification_off` or `no_output`. `diagnostics` has what differs from the spec, such as a SoundFont that could not be read. The phrase is compiled from a spec of three values, so its sound comes from a Score like any other. A UI sends the command only when somebody asks for the sound (A11Y-15).
+* The transport stays as it is, in its place. A second preview takes the place of the first, Pause, Stop and `stop_all` fade it out, and any other sound ends it. Speech waits for its end, as after a point cue (A11Y-20).
+* The three notes, low, middle and high at two a second, are a proposal (INFER) until HP-21.
 
 #### Mode changes
 

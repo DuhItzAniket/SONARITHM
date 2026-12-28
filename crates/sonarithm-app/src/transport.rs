@@ -44,7 +44,7 @@ use crate::codes;
 use crate::events::EventSink;
 use crate::ipc::meters::MeterFrame;
 use crate::ipc::{
-    ClockAnchor, Event, IpcError, LiveBand, LoopSpan, OutputMode, PlaybackStatus,
+    ClockAnchor, Event, IpcError, LiveBand, LoopSpan, OutputMode, PlaybackStatus, PreviewRefusal,
     Reply as IpcReply, Request, TextKind, TransportState,
 };
 use crate::listen::Arrivals;
@@ -58,6 +58,10 @@ const TICK: Duration = Duration::from_millis(10);
 /// The longest the sound of a live stream waits for "Listening live" to be said, in
 /// milliseconds. A proposal (INFER): the text takes about this long at the default rate.
 const START_LIMIT_MS: u64 = 4_000;
+
+/// How long the output of a preview stays open after it was stopped, so that its fade is
+/// heard: well over the graph's.
+const PREVIEW_FADE_MS: u64 = 200;
 
 /// The period of clock anchors while playing (06 §9).
 const ANCHOR_PERIOD: Duration = Duration::from_secs(2);
@@ -246,6 +250,9 @@ enum Message {
     UiText(String, TextKind, u32),
     /// A point cue; the reply says whether it played (it is dropped during playback).
     Cue(Cue, Reply<bool>),
+    /// A short Score of its own beside the one that is loaded; the reply says why it does not
+    /// play, if it does not.
+    Preview(Arc<Score>, Instruments, Reply<Option<PreviewRefusal>>),
     Repeat(Reply<bool>),
     StreamOpen(
         Box<(
@@ -371,6 +378,18 @@ impl Transport {
     /// when no output can open.
     pub(crate) fn cue(&self, cue: Cue) -> bool {
         self.ask(|reply| Message::Cue(cue, reply)).unwrap_or(false)
+    }
+
+    /// Plays `score`, a short one, beside the Score that is loaded, which stays where it is
+    /// (C04-T09). Returns why it does not play, if it does not. A second one takes the place
+    /// of the first; Pause, Stop and Stop all audio fade it out, and whatever else sounds next
+    /// ends it. Speech waits for its end, as after a point cue (A11Y-20).
+    pub(crate) fn preview(
+        &self,
+        score: Arc<Score>,
+        instruments: Instruments,
+    ) -> Result<Option<PreviewRefusal>, IpcError> {
+        self.ask(|reply| Message::Preview(score, instruments, reply))
     }
 
     /// Queues the last announcement again; `false` when there is none.
@@ -722,6 +741,9 @@ struct Control<B: AudioBackend, F: Fn() -> B> {
     /// The loaded Score's prepared instruments (C04-T04).
     instruments: Instruments,
     player: Option<Player<B>>,
+    /// The player plays a preview and not the loaded Score, until this time
+    /// ([`Self::preview`]).
+    preview: Option<u64>,
     /// The open stream's sample rate.
     rate: SampleRate,
     /// Engine blocks counted when the last seek was sent: the engine's position is stale
@@ -773,6 +795,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             heard: (0.0, Vec::new()),
             instruments: Instruments::new(),
             player: None,
+            preview: None,
             rate: SampleRate::HZ_48000,
             stale_until: 0,
             model: Model {
@@ -873,6 +896,10 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                 let played = self.cue(cue);
                 let _ = reply.send(Ok(played));
             }
+            Message::Preview(score, instruments, reply) => {
+                let refusal = self.preview(&score, instruments);
+                let _ = reply.send(Ok(refusal));
+            }
             Message::Announce(announcement) => {
                 let now = self.now_ms();
                 // Muted when it is queued, not when it would be spoken, so "Speech off",
@@ -887,23 +914,11 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                 let now = self.now_ms();
                 let _ = reply.send(Ok(self.sequencer.repeat(now)));
             }
-            Message::StreamOpen(open) => {
-                let (id, endpoint, connection) = *open;
-                self.streams.open(id, &endpoint, connection);
-            }
-            Message::StreamAct(id, action, reply) => {
-                let result = self.streams.act(&id, action).map(|()| self.streams.list());
-                let _ = reply.send(result);
-            }
-            Message::StreamList(reply) => {
-                let _ = reply.send(Ok(self.streams.list()));
-            }
-            Message::StreamReader(id, reply) => {
-                let _ = reply.send(self.streams.reader(&id));
-            }
-            Message::StreamRows(id, reply) => {
-                let _ = reply.send(self.streams.rows(&id));
-            }
+            message @ (Message::StreamOpen(..)
+            | Message::StreamAct(..)
+            | Message::StreamList(..)
+            | Message::StreamReader(..)
+            | Message::StreamRows(..)) => self.handle_stream(message),
             Message::Live(start, reply) => {
                 match start {
                     Some(start) => self.start_listening(start),
@@ -934,6 +949,30 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                 }
             }
             Message::Shutdown => {}
+        }
+    }
+
+    /// The messages about the live streams themselves, whether one is listened to or not.
+    fn handle_stream(&mut self, message: Message) {
+        match message {
+            Message::StreamOpen(open) => {
+                let (id, endpoint, connection) = *open;
+                self.streams.open(id, &endpoint, connection);
+            }
+            Message::StreamAct(id, action, reply) => {
+                let result = self.streams.act(&id, action).map(|()| self.streams.list());
+                let _ = reply.send(result);
+            }
+            Message::StreamList(reply) => {
+                let _ = reply.send(Ok(self.streams.list()));
+            }
+            Message::StreamReader(id, reply) => {
+                let _ = reply.send(self.streams.reader(&id));
+            }
+            Message::StreamRows(id, reply) => {
+                let _ = reply.send(self.streams.rows(&id));
+            }
+            _ => {}
         }
     }
 
@@ -1247,6 +1286,11 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
 
     fn act(&mut self, action: Action) -> Result<TransportState, IpcError> {
         match action {
+            Action::State => {}
+            Action::Pause | Action::Stop | Action::StopAll => self.fade_preview(),
+            _ => self.end_preview(),
+        }
+        match action {
             Action::State => self.refresh(),
             // The sound of a stream starts with its first window ([`Control::start_sound`]).
             Action::Play if self.waiting() => self.model.status = PlaybackStatus::Playing,
@@ -1344,6 +1388,26 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         let Some(score) = self.score.clone() else {
             return self.require_score();
         };
+        self.open_player(&score, self.plan_config())?;
+        #[cfg(test)]
+        {
+            self.heard.0 = self.model.position_s;
+        }
+        if self.model.position_s > 0.0 {
+            self.seek_engine(self.model.position_s);
+        }
+        if (self.model.speed - 1.0).abs() > f64::EPSILON {
+            self.send(Command::SetSpeed(self.model.speed));
+        }
+        if let Some(range) = self.model.loop_range {
+            let range = self.loop_frames(range);
+            self.send(Command::SetLoop(range));
+        }
+        Ok(())
+    }
+
+    /// Opens the device at the current levels with `score`, stopped at its start.
+    fn open_player(&mut self, score: &Score, plan: PlanConfig) -> Result<(), IpcError> {
         let mut stream = StreamConfig::default();
         if let Some(device) = &self.config.device {
             stream = stream.on_device(device.clone());
@@ -1362,20 +1426,14 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             (GainTarget::Master, Db(self.config.master_db())),
             (GainTarget::Duck, duck),
         ];
-        let player = Player::open_with_levels(
-            (self.make)(),
-            Score::clone(&score),
-            self.plan_config(),
-            stream,
-            BLOCK,
-            &levels,
-        )
-        .map_err(|err| {
-            IpcError::new(
-                &codes::AUDIO_UNAVAILABLE,
-                format!("The audio device could not be opened: {err}."),
-            )
-        })?;
+        let player =
+            Player::open_with_levels((self.make)(), score.clone(), plan, stream, BLOCK, &levels)
+                .map_err(|err| {
+                    IpcError::new(
+                        &codes::AUDIO_UNAVAILABLE,
+                        format!("The audio device could not be opened: {err}."),
+                    )
+                })?;
         let (device, rate) = player
             .stream()
             .map(|stream| (stream.device().to_owned(), stream.sample_rate()))
@@ -1385,21 +1443,48 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         self.player = Some(player);
         // Its engine counts from 0: what was waited for on another one is over.
         self.stale_until = 0;
-        #[cfg(test)]
-        {
-            self.heard.0 = self.model.position_s;
-        }
-        if self.model.position_s > 0.0 {
-            self.seek_engine(self.model.position_s);
-        }
-        if (self.model.speed - 1.0).abs() > f64::EPSILON {
-            self.send(Command::SetSpeed(self.model.speed));
-        }
-        if let Some(range) = self.model.loop_range {
-            let range = self.loop_frames(range);
-            self.send(Command::SetLoop(range));
-        }
         Ok(())
+    }
+
+    /// Plays `score` beside the loaded one ([`Transport::preview`]). The output plays one
+    /// Score, so it is opened anew for this one, and again for the next sound of the loaded
+    /// Score, whose place the model keeps.
+    fn preview(&mut self, score: &Score, instruments: Instruments) -> Option<PreviewRefusal> {
+        if self.model.live.is_some() {
+            return Some(PreviewRefusal::Live);
+        }
+        if self.model.status == PlaybackStatus::Playing {
+            return Some(PreviewRefusal::Playing);
+        }
+        self.drop_player();
+        let plan = PlanConfig::new(SampleRate::HZ_48000).with_instruments(instruments);
+        if self.open_player(score, plan).is_err() {
+            return Some(PreviewRefusal::NoOutput);
+        }
+        self.send(Command::Play);
+        let now = self.now_ms();
+        let length = Seconds(self.cue_latency_s() + score.header.duration.0);
+        self.sequencer.cue(now, length);
+        self.preview = Some(now + crate::speech::millis(length));
+        None
+    }
+
+    /// Ends a preview at once, so that the output is the loaded Score's again.
+    fn end_preview(&mut self) {
+        if self.preview.is_some() {
+            self.drop_player();
+            self.sequencer.cue_stopped(self.now_ms());
+        }
+    }
+
+    /// Fades a preview out; [`Self::service`] closes its output after that.
+    fn fade_preview(&mut self) {
+        if self.preview.is_some() {
+            self.send(Command::StopAll);
+            let now = self.now_ms();
+            self.sequencer.cue_stopped(now);
+            self.preview = Some(now + PREVIEW_FADE_MS);
+        }
     }
 
     fn seek(&mut self, seconds: f64) -> Result<(), IpcError> {
@@ -1508,6 +1593,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         if self.model.status == PlaybackStatus::Playing {
             return false;
         }
+        self.end_preview();
         // An output that cannot open plays no cue; the announcement still follows.
         if self.player.is_none() && self.open().is_err() {
             return false;
@@ -1619,6 +1705,10 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         {
             self.live_score(score);
         }
+        // The next sound of the loaded Score opens its own output.
+        if self.preview.is_some_and(|until| self.now_ms() >= until) {
+            self.drop_player();
+        }
         let Some(player) = &mut self.player else {
             return;
         };
@@ -1642,6 +1732,8 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                     .text("paused", if was_playing { "yes" } else { "no" });
                 self.sink.emit(Event::DeviceChanged { device });
                 self.announce_audio("announce-audio-device-changed", &args);
+                // The rebuilt output is paused, and a preview is not worth going on with.
+                self.end_preview();
                 self.anchor();
                 return;
             }
@@ -1736,6 +1828,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         }
         self.model.xruns_closed = self.model.xruns;
         self.player = None;
+        self.preview = None;
     }
 
     /// In live mode, the band behind the newest data the playhead is kept in, from
@@ -2566,6 +2659,90 @@ mod tests {
         control.model.status = PlaybackStatus::Playing;
         control.cue(point_cue());
         assert!(control.player.is_none(), "dropped, so nothing opened");
+    }
+
+    /// A short Score to preview, beside the loaded one of 2 s. Its longest notes have 0.4 s, so
+    /// it cannot be shorter than that.
+    fn phrase(seconds: f64) -> Arc<Score> {
+        Arc::new(sonarithm_render::fixtures::benchmark_score(seconds, 1))
+    }
+
+    /// C04-T09: an instrument is heard beside the loaded Score, which stays where it is, and
+    /// speech waits for its end (A11Y-20). Its output closes after it.
+    #[test]
+    fn a11y_20_a_preview_leaves_the_loaded_score_alone_and_speech_waits() {
+        let mut control = null_control();
+        control.act(Action::Seek(1.0)).unwrap();
+        let before = control.state();
+        assert_eq!(control.preview(&phrase(0.5), Instruments::new()), None);
+        let now = control.now_ms();
+        assert!(control.player.is_some());
+        let state = control.state();
+        assert_eq!(state.status, before.status);
+        assert!((state.position_s - 1.0).abs() < 1e-9);
+        assert!((state.duration_s - before.duration_s).abs() < 1e-9);
+        control
+            .sequencer
+            .push(Announcement::status("Later", "Later"), now);
+        assert!(!delivered(&control.sequencer.poll(now + 450, false, None)));
+        assert!(delivered(&control.sequencer.poll(now + 800, false, None)));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while control.player.is_some() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+            control.service();
+        }
+        assert!(control.player.is_none(), "its output is closed");
+        // Play goes on with the loaded Score, from its place.
+        control.act(Action::Play).unwrap();
+        assert!(control.preview.is_none());
+        assert!((control.model.position_s - 1.0).abs() < 1e-9);
+    }
+
+    /// C04-T09, A11Y-15: Stop all audio ends a preview and what waits for it, a second one
+    /// takes the place of the first, and Play and a point cue get the loaded Score's output.
+    #[test]
+    fn a11y_15_a_preview_ends_when_it_is_stopped_or_something_else_sounds() {
+        for end in [Action::StopAll, Action::Stop, Action::Pause] {
+            let mut control = null_control();
+            assert_eq!(control.preview(&phrase(2.0), Instruments::new()), None);
+            control.act(end).unwrap();
+            let now = control.now_ms();
+            assert!(control.preview.unwrap() <= now + PREVIEW_FADE_MS);
+            control
+                .sequencer
+                .push(Announcement::status("Next", "Next"), now);
+            assert!(delivered(&control.sequencer.poll(now + 1, false, None)));
+        }
+        let mut control = null_control();
+        assert_eq!(control.preview(&phrase(2.0), Instruments::new()), None);
+        let first = control.preview.unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(control.preview(&phrase(2.0), Instruments::new()), None);
+        assert!(control.preview.unwrap() > first, "it starts again");
+        assert!(control.cue(point_cue()));
+        assert!(control.preview.is_none() && control.player.is_some());
+        assert_eq!(control.preview(&phrase(2.0), Instruments::new()), None);
+        control.act(Action::Play).unwrap();
+        assert!(control.preview.is_none());
+        assert_eq!(control.state().status, PlaybackStatus::Playing);
+        // Now the loaded Score plays, so nothing else is started over it.
+        assert_eq!(
+            control.preview(&phrase(2.0), Instruments::new()),
+            Some(PreviewRefusal::Playing)
+        );
+        assert_eq!(control.state().status, PlaybackStatus::Playing);
+    }
+
+    /// C04-T09: a live stream keeps its output, also while it is paused.
+    #[test]
+    fn a_preview_does_not_interrupt_a_live_stream() {
+        let mut control = null_control();
+        control.model.live = Some(listening());
+        assert_eq!(
+            control.preview(&phrase(0.5), Instruments::new()),
+            Some(PreviewRefusal::Live)
+        );
+        assert!(control.player.is_none());
     }
 
     #[test]

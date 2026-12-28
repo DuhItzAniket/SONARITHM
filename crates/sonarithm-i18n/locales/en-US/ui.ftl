@@ -1045,6 +1045,83 @@ ui-mode-music-removed =
     }
 ui-mode-no-spec = There is no spec to set the mode of. Open a file, then choose what to hear.
 
+## The section "Music, AXONOTE" of the inspector (C04-T09; SDR-10, SDR-29): the instrument of a
+## track, and in Presentation mode the scale, with what it costs in words.
+
+ui-section-music = Music, AXONOTE
+ui-instrument = Instrument
+# With more than one track; $track is the ID of the one that is chosen in Mapping.
+ui-instrument-of = Instrument of { $track }
+ui-instrument-hear = Hear this instrument
+ui-instrument-about-mallet = A struck sound that fades within the note.
+ui-instrument-about-clarinet-like = A dark, sustained sound.
+ui-instrument-about-sine = A pure, soft tone.
+ui-instrument-about-square = A bright, buzzing tone, for reading charts by ear.
+ui-instrument-about-soft-pad = A dark sound that starts and ends slowly.
+# After the text about an instrument whose sound rests on no study.
+ui-instrument-proposal = A proposal that listeners have not tested yet.
+ui-instrument-from-spec = A SoundFont that the spec names.
+ui-instrument-unknown = SONARITHM does not know this instrument, so the mallet plays.
+# Said when "Hear this instrument" plays nothing.
+ui-instrument-silent =
+    { $reason ->
+        [playing] Pause first. An instrument is not played over other sound.
+        [live] Stop listening live first. An instrument is not played over a stream.
+        [sonification_off] Sonification is off, so nothing is played.
+       *[no_output] The instrument cannot be played, because no sound output opened.
+    }
+ui-instrument-failed = The instrument cannot be played: { $cause }
+# Where no scale can be chosen; $mode is the mode of the spec.
+ui-music-only-presentation =
+    { $mode ->
+        [monitoring] Monitoring mode keeps pitch continuous. A scale is for Presentation mode.
+       *[analysis] Analysis mode keeps pitch continuous, so that you can read exact values. A scale is for Presentation mode.
+    }
+ui-music-to-presentation = Change to Presentation mode
+ui-music-scale = Scale
+ui-music-scale-none = None: continuous pitch
+ui-music-scale-none-note = Every value keeps its own pitch.
+ui-music-scale-custom = Custom, from the spec
+# A scale in the list; $pitches is how many different pitches it leaves in the track's range.
+ui-music-scale-option =
+    { $pitches ->
+        [one] { $name }, { $pitches } pitch
+       *[other] { $name }, { $pitches } pitches
+    }
+ui-music-scale-major = Major
+ui-music-scale-minor = Minor
+ui-music-scale-harmonic-minor = Harmonic minor
+ui-music-scale-melodic-minor = Melodic minor
+ui-music-scale-dorian = Dorian
+ui-music-scale-phrygian = Phrygian
+ui-music-scale-lydian = Lydian
+ui-music-scale-mixolydian = Mixolydian
+ui-music-scale-locrian = Locrian
+ui-music-scale-major-pentatonic = Major pentatonic
+ui-music-scale-minor-pentatonic = Minor pentatonic
+ui-music-scale-blues = Blues
+ui-music-scale-whole-tone = Whole tone
+ui-music-scale-chromatic = Chromatic
+# What the chosen scale costs: three sentences, one after another. $low and $high are the ends
+# of the track's pitch range in hertz.
+ui-music-cost =
+    { $pitches ->
+        [one] { $pitches } pitch between { $low } and { $high } hertz.
+       *[other] { $pitches } different pitches between { $low } and { $high } hertz.
+    }
+ui-music-cost-same = Values can sound the same if they lie closer together than { $percent } percent of the range.
+ui-music-cost-shift = Each pitch moves by up to { $cents } cents.
+ui-music-cost-none = No pitch of this scale lies between { $low } and { $high } hertz, so nothing changes.
+# The note a scale starts on, C to B.
+ui-music-tonic = Starts on
+# A black key; $sharp and $flat are the letters of the notes below and above it.
+ui-music-tonic-black = { $sharp } sharp, { $flat } flat
+ui-music-tuning =
+    { $kind ->
+        [custom] Tuning: custom, from the spec.
+       *[equal] Tuning: twelve equal steps in an octave.
+    }
+
 ## The output level in the Status region (F-239), and the answer of "Say whether sound goes
 ## out, and its level". It is what SONARITHM sends to the output device, not what is heard.
 

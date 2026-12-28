@@ -319,6 +319,7 @@ test("a missing effective spec is fetched again without counting a change", asyn
           diagnostics: [],
           concepts: [],
           channels: [],
+          instruments: [],
         };
       },
     }),

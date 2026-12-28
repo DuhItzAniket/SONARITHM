@@ -189,6 +189,12 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("copied", "yes")
         .text("file", "43")
         .text("on", "yes")
+        // The musical settings of the inspector (C04-T09).
+        .number("pitches", 9.0)
+        .number("percent", 15.0)
+        .number("cents", 165.0)
+        .text("sharp", "44")
+        .text("flat", "45")
         // Mode changes (B05-T06).
         .text("quantized", "yes")
         .text("verbosity", "verbose")

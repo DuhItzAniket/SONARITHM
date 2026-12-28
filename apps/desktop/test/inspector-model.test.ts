@@ -61,7 +61,15 @@ function effectiveOf(session: Json): EffectiveInput {
       defaults.push({ pointer: path, rules });
     }
   }
-  return { text: JSON.stringify(spec), defaults, migrated: false };
+  return {
+    text: JSON.stringify(spec),
+    defaults,
+    migrated: false,
+    instruments: [
+      { name: "mallet", rules: ["SDR-29"], default: true },
+      { name: "sine", rules: ["SDR-29"], default: false },
+    ],
+  };
 }
 
 const model = (session: Json) => {
@@ -97,6 +105,29 @@ test("overriding a default adds the key, and resetting removes it again", () => 
   const reset = applyPatch(set, resetPatch(set, range));
   assert.deepEqual(reset, SESSION);
   assert.deepEqual(resetPatch(SESSION, range), []);
+});
+
+test("sdr_29_a_track_without_an_instrument_has_the_default_one", () => {
+  const path = "/tracks/0/instrument";
+  const usual = model(SESSION).tracks[0]?.instrument;
+  assert.equal(usual?.value, "mallet");
+  assert.deepEqual(usual.defaultRules, ["SDR-29"]);
+  const set = applyPatch(SESSION, setPatch(SESSION, path, "sine"));
+  const own = model(set).tracks[0]?.instrument;
+  assert.equal(own?.value, "sine");
+  assert.equal(own.defaultRules, null);
+  assert.deepEqual(applyPatch(set, resetPatch(set, own.whole)), SESSION);
+  // A profile's instrument plays where the spec names none, and only there.
+  const effective: EffectiveSetting[] = [
+    { key: "sound.timbre.t", value: "soft-pad", layer: "profile" },
+  ];
+  const profiled = withProfile(model(SESSION), effective).tracks[0]?.instrument;
+  assert.equal(profiled?.value, "soft-pad");
+  assert.equal(profiled.profile, "you");
+  assert.equal(
+    withProfile(model(set), effective).tracks[0]?.instrument.value,
+    "sine",
+  );
 });
 
 test("a value under parents the spec does not write is added in one operation", () => {
@@ -265,7 +296,10 @@ test("a spec migrated in memory is shown but not edited", () => {
   const m = inspectorModel({ ...effectiveOf(SESSION), migrated: true }, []);
   assert.equal(m?.editable, false);
   assert.equal(
-    inspectorModel({ text: null, defaults: [], migrated: false }, []),
+    inspectorModel(
+      { text: null, defaults: [], migrated: false, instruments: [] },
+      [],
+    ),
     null,
   );
 });

@@ -44,6 +44,7 @@ import type {
   RangeValue,
   Setting,
 } from "./model.ts";
+import { MusicControls } from "./MusicControls.tsx";
 import {
   MARKS,
   PITCH_SPACES,
@@ -53,12 +54,14 @@ import {
   TOGGLES,
   inspectorModel,
   markPatch,
+  noScalePatch,
   rangeJson,
   resetPatch,
   setPatch,
   toggleJson,
 } from "./model.ts";
 import { withProfile } from "./profiled.ts";
+import { QUANTIZE } from "./scales.ts";
 
 /**
  * The unit messages for the spec's unit keys, in symbol form for the eye and verbose form for
@@ -271,6 +274,28 @@ export function Inspector({
           );
         },
       );
+  };
+  /** Sets the scale by its name, or takes it away with `null` (SDR-10; C04-T09). */
+  const writeScale = (scale: string | null) => {
+    const store = context?.store;
+    if (store === undefined || session === null) return;
+    store
+      .patch(
+        ipcPatch(
+          scale === null
+            ? noScalePatch(session)
+            : setPatch(session, `${QUANTIZE}/scale`, scale),
+        ),
+        t.format("ui-edit-set", { name: t.format("ui-music-scale") }),
+      )
+      .catch((error: unknown) => {
+        say(
+          t.format("ui-inspector-refused", {
+            cause: error instanceof IpcFailure ? error.message : String(error),
+          }),
+          true,
+        );
+      });
   };
   const reset = (setting: Setting<unknown>, name: string) => {
     const store = context?.store;
@@ -519,6 +544,30 @@ export function Inspector({
               )}
             </div>
           )}
+        </Disclosure>
+        <Disclosure id="music" title={t.format("ui-section-music")}>
+          <MusicControls
+            store={context?.store ?? null}
+            track={track}
+            model={model}
+            instruments={effective.instruments}
+            editable={editable}
+            note={(setting) => defaultNote(t, setting)}
+            writeInstrument={(name) => {
+              if (track !== undefined) {
+                write(track.instrument, t.format("ui-instrument"), name);
+              }
+            }}
+            resetInstrument={resetButton(
+              track?.instrument ?? null,
+              t.format("ui-instrument"),
+            )}
+            writeScale={writeScale}
+            toPresentation={() => {
+              writeMode("presentation");
+            }}
+            say={say}
+          />
         </Disclosure>
         <Disclosure id="mode" title={t.format("ui-section-mode")}>
           {/* The mode switch (B05-T06; SDR-36): one undoable edit, which the app core says

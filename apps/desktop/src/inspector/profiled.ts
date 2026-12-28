@@ -8,7 +8,7 @@ import { rangeOf } from "./model.ts";
 
 /**
  * The model with what a profile fills in where the spec is open (ADR-0020 §3, SDR-38): the
- * pitch range, the rate, the ticks and the reference tone. The compiler gets those values and
+ * instrument, the pitch range, the rate, the ticks and the reference tone. The compiler gets those values and
  * not its defaults, so the Inspector shows them, and that they are not the spec's.
  */
 export function withProfile(
@@ -39,6 +39,10 @@ export function withProfile(
     ...model,
     tracks: model.tracks.map((track) => ({
       ...track,
+      instrument:
+        held(track.instrument, `sound.timbre.${track.id}`, (v) =>
+          typeof v === "string" ? v : null,
+        ) ?? track.instrument,
       channels: track.channels.map((channel) =>
         channel.name === "pitch"
           ? {

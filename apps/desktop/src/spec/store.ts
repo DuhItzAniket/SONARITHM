@@ -10,6 +10,7 @@ import type {
   IpcError,
   LiveSound,
   PatchOp,
+  ReplyFor,
   SpecEffective,
   SpecPatchResult,
   SpecState,
@@ -512,6 +513,22 @@ export class SpecStore {
     ) {
       void this.loadEffective();
     }
+  }
+
+  /** What each scale on `tonic` costs in the pitch range of `track` (SDR-10; C04-T09). */
+  scales(track: string, tonic: string): Promise<ReplyFor<"music_scales">> {
+    return this.client.call({
+      command: "music_scales",
+      args: { track, tonic },
+    });
+  }
+
+  /** Plays the instrument of `track`, when somebody asks for it (C04-T09, A11Y-15). */
+  hear(track: string): Promise<ReplyFor<"instrument_preview">> {
+    return this.client.call({
+      command: "instrument_preview",
+      args: { track },
+    });
   }
 
   /** Asks for the effective spec of the current text; an older answer never wins. */

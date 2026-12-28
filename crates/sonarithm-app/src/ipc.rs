@@ -134,6 +134,8 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("insight_list", "insights"),
     ("table_find", "table_match"),
     ("announce", "announce"),
+    ("music_scales", "music_scales"),
+    ("instrument_preview", "instrument_preview"),
 ];
 
 /// The commands whose reply is a binary view (ADR-0017 §6), sent with
@@ -793,6 +795,21 @@ pub enum Request {
         /// Whether to find the previous match.
         backward: bool,
     },
+    /// What each scale costs in the pitch range of a track, before one is chosen (C04-T09,
+    /// SDR-10; ADR-0017 "Musical settings"). Changes nothing. Replies [`Reply::MusicScales`].
+    MusicScales {
+        /// The track's ID.
+        track: String,
+        /// The note the scales start on, such as `C` or `F#`.
+        tonic: String,
+    },
+    /// Plays three notes as a track will play them: its instrument, its pitch range and its
+    /// scale, if it has one (C04-T09; ADR-0017 "Musical settings"). Only ever on a person's
+    /// request (A11Y-15). Changes nothing. Replies [`Reply::InstrumentPreview`].
+    InstrumentPreview {
+        /// The track's ID.
+        track: String,
+    },
     /// A downsampled view of two fields of a dataset for drawing (03 §7). Binary: a view of
     /// kind `m4Tile` or `lttbTile` with the columns `row`, `x` and `y` (ADR-0017 §6).
     ViewGet {
@@ -1014,6 +1031,8 @@ impl Request {
             Self::InsightList => "insight_list",
             Self::TableFind { .. } => "table_find",
             Self::Announce { .. } => "announce",
+            Self::MusicScales { .. } => "music_scales",
+            Self::InstrumentPreview { .. } => "instrument_preview",
             Self::ViewGet { .. } => "view_get",
             Self::TablePage { .. } => "table_page",
             Self::PlayheadMap { .. } => "playhead_map",
@@ -1262,6 +1281,60 @@ pub enum Reply {
         /// How many cells match.
         matches: u64,
     },
+    /// What each scale costs in a track's pitch range (C04-T09).
+    MusicScales {
+        /// The lowest pitch of the range, in Hz.
+        low_hz: f64,
+        /// The highest pitch of the range, in Hz.
+        high_hz: f64,
+        /// The modes of RFC-0004 §7 on the tonic that was asked for, in the table's order; a
+        /// name is the mode's, such as `major pentatonic`.
+        scales: Vec<ScaleInfo>,
+        /// The scale that the spec has, by its whole name; `null` without one.
+        current: Option<ScaleInfo>,
+    },
+    /// Whether an instrument was played (C04-T09).
+    InstrumentPreview {
+        /// Whether it sounds.
+        played: bool,
+        /// Why it does not.
+        reason: Option<PreviewRefusal>,
+        /// What is different from what the spec says, such as a `SoundFont` that could not be
+        /// read, for which the mallet plays.
+        diagnostics: Vec<DiagnosticInfo>,
+    },
+}
+
+/// What a scale costs in one pitch range (SDR-10).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ScaleInfo {
+    /// The scale's name.
+    pub name: String,
+    /// How many different pitches are left. With 0 no pitch of the scale lies in the range,
+    /// and the pitches stay as they are.
+    pub pitches: u32,
+    /// The largest shift of a pitch, in cents.
+    pub largest_shift_cents: f64,
+    /// Values closer together than this part of the range (0 to 1) can get the same pitch.
+    /// `null` when the mapping is not even, so that no one number holds for all of it.
+    pub same_within: Option<f64>,
+}
+
+/// Why an instrument was not played.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum PreviewRefusal {
+    /// Something plays already.
+    Playing,
+    /// A live stream is listened to.
+    Live,
+    /// Sonification is off.
+    SonificationOff,
+    /// No output could be opened.
+    NoOutput,
 }
 
 /// A chart dataset's corrections (C02-T06, RFC-0005).
@@ -2646,6 +2719,26 @@ pub struct SpecEffective {
     /// The values each channel accepts, from the validator's own table, so an inspector
     /// states a range without copying it.
     pub channels: Vec<ChannelLimitsInfo>,
+    /// The instruments a track can name (C04-T09): the library's, then those the spec
+    /// defines.
+    pub instruments: Vec<InstrumentInfo>,
+}
+
+/// An instrument that a track can name (C04-T09).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct InstrumentInfo {
+    /// The name the spec writes, such as `mallet`.
+    pub name: String,
+    /// `library`, or the kind of the spec's own definition, such as `soundfont`.
+    pub kind: String,
+    /// The design rules behind a library instrument.
+    pub rules: Vec<String>,
+    /// Whether it is a sound-design proposal that nobody has tested yet.
+    pub proposal: bool,
+    /// Whether it plays for a track that names none.
+    pub default: bool,
 }
 
 /// The values one channel accepts (`sonarithm_spec::validate::channel_limits`).

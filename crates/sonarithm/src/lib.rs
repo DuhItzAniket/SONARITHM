@@ -98,6 +98,13 @@ pub use quick::{QUICK_DATASET, Quick};
 pub use render::{
     AudioFormat, Normalization, RenderManifest, RenderOptions, Rendered, WavEncoding,
 };
+/// AXONOTE's musical choices, for a host that offers them (C04-T09): the instrument library
+/// and the scales of `music.quantize` with what each costs.
+pub mod music {
+    pub use sonarithm_axonote::instruments::{DEFAULT, Evidence, Preset, library};
+    pub use sonarithm_axonote::scales::{Scale, ScaleCost, ScaleError};
+    pub use sonarithm_spec::v02::MODES;
+}
 pub use sonarithm_curvasona::FunctionSpec;
 /// The audification speed-up calculator (SDR-31): k, the duration T/k and the audible band
 /// of a series, and the seismic preset.

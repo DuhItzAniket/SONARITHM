@@ -1818,6 +1818,17 @@ const handlers: MockHandlers = {
     if (!saysNotWhileLive()) explored();
     return { reply: "announce" as const, queued: true };
   },
+  instrument_preview: () => ({
+    reply: "instrument_preview" as const,
+    ...(!modalityOn("sonification")
+      ? { played: false, reason: "sonification_off" as const }
+      : transport.live
+        ? { played: false, reason: "live" as const }
+        : transport.status === "playing"
+          ? { played: false, reason: "playing" as const }
+          : { played: true, reason: null }),
+    diagnostics: [],
+  }),
   modality_toggle: (request) => toggle(request.args.modality),
   choices_reset: () => {
     profiles.refuseSilence({ ...settings, choices: {} }, "reset");

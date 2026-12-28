@@ -177,3 +177,53 @@ proptest! {
         }
     }
 }
+
+/// SDR-10 (C04-T09): the cost that is told before a scale is chosen is what snapping does. For
+/// each of the 14 modes on each tonic, against every cent of the range.
+#[test]
+fn sdr_10_the_cost_of_a_scale_is_what_snapping_does() {
+    // The default range, 400 to 1,400 Hz (SDR-08), in whole cents, and one without an octave.
+    for (low, high) in [(-165_i32, 2_004_i32), (-1_000, -710)] {
+        let range = range(f64::from(low), f64::from(high));
+        for tonic in [
+            "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+        ] {
+            for (mode, _) in sonarithm_spec::v02::MODES {
+                let name = format!("{tonic} {mode}");
+                let scale = named(&name);
+                let mut largest = 0.0_f64;
+                let mut stretches: Vec<(f64, f64, f64)> = Vec::new();
+                for cent in low..=high {
+                    let pitch = f64::from(cent);
+                    let snapped = scale.snap_within(Cents(pitch), Some(range)).unwrap().0;
+                    largest = largest.max((snapped - pitch).abs());
+                    match stretches.last_mut() {
+                        Some((at, _, to)) if *at == snapped => *to = pitch,
+                        _ => stretches.push((snapped, pitch, pitch)),
+                    }
+                }
+                let cost = scale.cost_within(range).unwrap();
+                assert_eq!(cost.pitches, stretches.len(), "{name}");
+                assert_eq!(cost.largest_shift.0, largest, "{name}");
+                let widest = stretches.iter().map(|(_, a, b)| b - a).fold(0.0, f64::max);
+                // The search goes from cent to cent, so it can miss up to one at a border.
+                let more = cost.widest.0 - widest;
+                assert!((0.0..=1.0).contains(&more), "{name}: {more}");
+            }
+        }
+    }
+}
+
+/// A range between two degrees holds none, and one on a single degree holds it.
+#[test]
+fn sdr_10_a_range_without_a_degree_has_no_cost() {
+    let scale = named("C major pentatonic");
+    // C5 is 300 cents above A4, D5 500.
+    assert_eq!(scale.cost_within(range(310.0, 490.0)), None);
+    assert_eq!(scale.cost_within(range(f64::NAN, 490.0)), None);
+    let one = scale.cost_within(range(300.0, 490.0)).unwrap();
+    assert_eq!(
+        (one.pitches, one.largest_shift.0, one.widest.0),
+        (1, 190.0, 190.0)
+    );
+}

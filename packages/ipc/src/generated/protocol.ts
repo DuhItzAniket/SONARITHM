@@ -102,6 +102,8 @@ export const REPLY_KINDS = {
   insight_list: "insights",
   table_find: "table_match",
   announce: "announce",
+  music_scales: "music_scales",
+  instrument_preview: "instrument_preview",
 } as const;
 
 /** The channel that carries each event. */
@@ -672,7 +674,19 @@ from: TableCell | null,
 /**
  * Whether to find the previous match.
  */
-backward: boolean, } } | { "command": "view_get", "args": { 
+backward: boolean, } } | { "command": "music_scales", "args": { 
+/**
+ * The track's ID.
+ */
+track: string, 
+/**
+ * The note the scales start on, such as `C` or `F#`.
+ */
+tonic: string, } } | { "command": "instrument_preview", "args": { 
+/**
+ * The track's ID.
+ */
+track: string, } } | { "command": "view_get", "args": { 
 /**
  * The dataset's ID.
  */
@@ -974,7 +988,37 @@ found: FoundCell | null,
 /**
  * How many cells match.
  */
-matches: number, };
+matches: number, } | { "reply": "music_scales", 
+/**
+ * The lowest pitch of the range, in Hz.
+ */
+lowHz: number, 
+/**
+ * The highest pitch of the range, in Hz.
+ */
+highHz: number, 
+/**
+ * The modes of RFC-0004 §7 on the tonic that was asked for, in the table's order; a
+ * name is the mode's, such as `major pentatonic`.
+ */
+scales: Array<ScaleInfo>, 
+/**
+ * The scale that the spec has, by its whole name; `null` without one.
+ */
+current: ScaleInfo | null, } | { "reply": "instrument_preview", 
+/**
+ * Whether it sounds.
+ */
+played: boolean, 
+/**
+ * Why it does not.
+ */
+reason: PreviewRefusal | null, 
+/**
+ * What is different from what the spec says, such as a `SoundFont` that could not be
+ * read, for which the mallet plays.
+ */
+diagnostics: Array<DiagnosticInfo>, };
 
 /**
  * A command that could not run (ADR-0017 §3, 12 §1). Spec and data problems are not
@@ -1347,7 +1391,12 @@ concepts: Array<ConceptInfo>,
  * The values each channel accepts, from the validator's own table, so an inspector
  * states a range without copying it.
  */
-channels: Array<ChannelLimitsInfo>, };
+channels: Array<ChannelLimitsInfo>, 
+/**
+ * The instruments a track can name (C04-T09): the library's, then those the spec
+ * defines.
+ */
+instruments: Array<InstrumentInfo>, };
 
 /**
  * A value that came from a default (`SNR-SPEC-080`).
@@ -1419,6 +1468,59 @@ minExclusive: boolean,
  * Whether only whole numbers are accepted.
  */
 integer: boolean, };
+
+/**
+ * An instrument that a track can name (C04-T09).
+ */
+export type InstrumentInfo = { 
+/**
+ * The name the spec writes, such as `mallet`.
+ */
+name: string, 
+/**
+ * `library`, or the kind of the spec's own definition, such as `soundfont`.
+ */
+kind: string, 
+/**
+ * The design rules behind a library instrument.
+ */
+rules: Array<string>, 
+/**
+ * Whether it is a sound-design proposal that nobody has tested yet.
+ */
+proposal: boolean, 
+/**
+ * Whether it plays for a track that names none.
+ */
+default: boolean, };
+
+/**
+ * What a scale costs in one pitch range (SDR-10).
+ */
+export type ScaleInfo = { 
+/**
+ * The scale's name.
+ */
+name: string, 
+/**
+ * How many different pitches are left. With 0 no pitch of the scale lies in the range,
+ * and the pitches stay as they are.
+ */
+pitches: number, 
+/**
+ * The largest shift of a pitch, in cents.
+ */
+largestShiftCents: number, 
+/**
+ * Values closer together than this part of the range (0 to 1) can get the same pitch.
+ * `null` when the mapping is not even, so that no one number holds for all of it.
+ */
+sameWithin: number | null, };
+
+/**
+ * Why an instrument was not played.
+ */
+export type PreviewRefusal = "playing" | "live" | "sonification_off" | "no_output";
 
 /**
  * One JSON Patch operation (RFC 6902 §4). Paths are JSON pointers (RFC 6901), the same

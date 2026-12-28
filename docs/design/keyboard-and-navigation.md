@@ -282,6 +282,14 @@ Slider announcements always include value, unit and range ("Pitch range maximum,
 
 **Leaving Presentation mode (F-341).** A scale and the other musical settings are allowed only there (SDR-10). Another mode, chosen in the Inspector, by its reset or from the palette, removes them with the same edit. After "Analysis mode." this is said: "The scale was removed, because only Presentation mode has one. Undo brings it back."
 
+**Music, AXONOTE (C04-T09).** The section after "Context cues". Every change in it is one undoable edit of the spec.
+
+- **Instrument** is a select for the track that is chosen in Mapping, in every mode, since an instrument changes no value. Its description says what the instrument sounds like, that it is a proposal if no rule backs it, and where the value comes from.
+- **Hear this instrument** plays three notes. Nothing is played on focus or while the arrows go through the list (A11Y-15). While something plays, while a stream is listened to and with sonification off nothing sounds, and the reason is said.
+- **Scale** is there in Presentation mode only (SDR-10). In the other modes a sentence says why, with the button "Change to Presentation mode"; after it the focus is on the scale (KB-05). There is no disabled control that nobody would find.
+- **What a scale costs** is said before it is chosen: "Major pentatonic, 9 pitches". The description of the chosen one goes on: "9 different pitches between 400 and 1,400 hertz. Values can sound the same if they lie closer together than 15 percent of the range. Each pitch moves by up to 165 cents."
+- **Starts on** has the twelve notes in words, "C" and "C sharp, D flat". A scale or tuning that only the spec can state is shown as "Custom, from the spec" and stays until another scale is chosen; a tuning stays also then.
+
 **Where a value comes from (B05-T10, F-340).** The description ends with "Default (SDR-19)." for a value that the spec leaves open, "From your profile." or "From this project's profile." for one that a profile fills in there (pitch range, pace, ticks, reference tone), and nothing for one that the spec has. Only the last can be reset. A change in the Inspector goes into the spec, which wins over every profile.
 
 **The mark "Audification" (F-324)** takes no channel but loudness. Choosing it removes the others with the same edit and says which: "Removed, because the new mark does not take it: Pitch." Choosing another mark for an audification removes its speed-up in the same way.
@@ -786,3 +794,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-27 | §5.19 added: the profiles, and the polarity flip that a profile keeps. §5.4: P flips back too and is not undoable, since a profile is not part of the project's history. Approved by the coordinator. | Lane U session |
 | 2026-12-28 | §5.8: leaving Presentation mode removes the musical settings, and says so (F-341). Approved by the coordinator. | Lane U session |
 | 2026-12-28 | §2: a dialog's field has the focus as the dialog opens (F-342). Asked for by the coordinator. | Lane U session |
+| 2026-12-28 | §5.8: the section "Music, AXONOTE" (C04-T09): instrument, hearing it, and the scale with its cost. Design approved by the coordinator. | Lane U session |

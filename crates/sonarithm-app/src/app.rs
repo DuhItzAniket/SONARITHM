@@ -48,6 +48,7 @@ mod listen;
 mod live_tests;
 mod modalities;
 mod mode;
+mod music;
 mod nav;
 #[cfg(test)]
 mod place_tests;
@@ -484,6 +485,9 @@ impl App {
             Request::InsightList => self.insight_list(),
             request @ Request::TableFind { .. } => self.table_search(request)?.run(),
             request @ Request::Announce { .. } => self.ui_texts().announce(request),
+            request @ (Request::MusicScales { .. } | Request::InstrumentPreview { .. }) => {
+                self.music_request(request)
+            }
         }
     }
 
@@ -1570,6 +1574,13 @@ fn spec_effective(text: Option<&str>) -> Reply {
     let concepts = concept_rows();
     let channels = channel_limits();
     let effective = text.map(sonarithm_spec::prepare::effective);
+    let instruments = music::instruments(
+        match &effective {
+            Some(Ok(effective)) => serde_json::from_str(&effective.canonical).ok(),
+            _ => None,
+        }
+        .as_ref(),
+    );
     let reply = match effective {
         None => SpecEffective {
             text: None,
@@ -1578,6 +1589,7 @@ fn spec_effective(text: Option<&str>) -> Reply {
             diagnostics: Vec::new(),
             concepts,
             channels,
+            instruments,
         },
         Some(Ok(effective)) => SpecEffective {
             text: Some(effective.canonical),
@@ -1595,6 +1607,7 @@ fn spec_effective(text: Option<&str>) -> Reply {
             diagnostics: Vec::new(),
             concepts,
             channels,
+            instruments,
         },
         Some(Err(diagnostics)) => SpecEffective {
             text: None,
@@ -1603,6 +1616,7 @@ fn spec_effective(text: Option<&str>) -> Reply {
             diagnostics: diagnostics.iter().map(DiagnosticInfo::from).collect(),
             concepts,
             channels,
+            instruments,
         },
     };
     Reply::SpecEffective(reply)

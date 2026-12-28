@@ -154,6 +154,12 @@ function sampleArgs(style: string): MessageArgs {
     copied: "yes",
     file: "43",
     on: "yes",
+    // The musical settings of the inspector (C04-T09).
+    pitches: { number: 9 },
+    percent: { number: 15 },
+    cents: { number: 165 },
+    sharp: "44",
+    flat: "45",
     // Mode changes (B05-T06).
     quantized: "yes",
     verbosity: "verbose",

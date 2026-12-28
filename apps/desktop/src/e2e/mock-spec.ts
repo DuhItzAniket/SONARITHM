@@ -14,6 +14,7 @@ import { IpcFailure } from "@sonarithm/ipc";
 import type { Json, PatchOp } from "../inspector/model.ts";
 import { applyPatch, at, setPatch } from "../inspector/model.ts";
 import { streamSource } from "./mock-live.ts";
+import { mockInstruments, mockScales } from "./mock-music.ts";
 
 /**
  * The spec commands of the mock host (B05-T03): the session's spec, its undo history, and a
@@ -361,6 +362,7 @@ function effective(text: string | null) {
     diagnostics: [],
     concepts: CONCEPTS,
     channels: CHANNELS,
+    instruments: mockInstruments({}),
   };
   if (text === null) return { ...base, text: null, defaults: [] };
   let spec: Json;
@@ -394,7 +396,13 @@ function effective(text: string | null) {
   // The app core reports a spec it migrated in memory (ADR-0017); a test sets
   // `window.__SONARITHM_MOCK_MIGRATED__` to see the inspector's read-only state.
   const migrated = Reflect.get(window, "__SONARITHM_MOCK_MIGRATED__") === true;
-  return { ...base, text: JSON.stringify(spec), defaults, migrated };
+  return {
+    ...base,
+    text: JSON.stringify(spec),
+    defaults,
+    migrated,
+    instruments: mockInstruments(spec),
+  };
 }
 
 /** A number a test set on `window`, or 0. */
@@ -623,6 +631,12 @@ export function mockSpec({
       reply: "spec_effective" as const,
       ...effective(text),
     }),
+    music_scales: (request) =>
+      mockScales(
+        JSON.parse(effective(text).text ?? "{}") as Json,
+        request.args.track,
+        request.args.tonic,
+      ),
     compile: async (): Promise<CompileReport & { reply: "compile" }> => {
       const delay = knob("__SONARITHM_MOCK_COMPILE_MS__");
       if (delay > 0) {

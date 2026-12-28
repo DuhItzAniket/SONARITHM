@@ -119,6 +119,9 @@ pub fn typescript() -> String {
     declare::<crate::ipc::DefaultInfo>(&mut out, &cfg);
     declare::<crate::ipc::ConceptInfo>(&mut out, &cfg);
     declare::<crate::ipc::ChannelLimitsInfo>(&mut out, &cfg);
+    declare::<crate::ipc::InstrumentInfo>(&mut out, &cfg);
+    declare::<crate::ipc::ScaleInfo>(&mut out, &cfg);
+    declare::<crate::ipc::PreviewRefusal>(&mut out, &cfg);
     declare::<crate::patch::PatchOp>(&mut out, &cfg);
     declare::<serde_json::Value>(&mut out, &cfg);
     declare::<CompileReport>(&mut out, &cfg);

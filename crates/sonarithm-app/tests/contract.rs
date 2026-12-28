@@ -131,6 +131,8 @@ fn requests(dir: &TempDir) -> Vec<Value> {
             "field": null, "sort": { "field": "temp", "descending": true },
             "from": { "row": 0, "column": 0 }, "backward": false } }),
         json!({ "command": "announce", "args": { "text": "Exported t.wav", "kind": "message", "ticket": 1 } }),
+        json!({ "command": "music_scales", "args": { "track": "t", "tonic": "C" } }),
+        json!({ "command": "instrument_preview", "args": { "track": "t" } }),
         json!({ "command": "stream_offer", "args": { "transport": "tail", "path": csv } }),
         // The first offer's token.
         json!({ "command": "stream_connect", "args": { "token": 1 } }),

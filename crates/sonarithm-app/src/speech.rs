@@ -240,6 +240,13 @@ impl Sequencer {
         self.cue_end_ms = self.cue_end_ms.max(now_ms + millis(length));
     }
 
+    /// The cue was cut short: speech waits for it no longer.
+    pub const fn cue_stopped(&mut self, now_ms: u64) {
+        if self.cue_end_ms > now_ms {
+            self.cue_end_ms = now_ms;
+        }
+    }
+
     /// An arrow key starts (`true`) or stops auto-repeating (§9.2 item 2).
     pub const fn key_repeat(&mut self, active: bool) {
         self.repeating = active;
@@ -478,7 +485,7 @@ fn urgent(announcement: &Announcement) -> bool {
     announcement.error || announcement.politeness == Politeness::Assertive
 }
 
-fn millis(duration: Seconds) -> u64 {
+pub(crate) fn millis(duration: Seconds) -> u64 {
     let ms = (duration.0 * 1_000.0).ceil();
     if ms.is_finite() && ms > 0.0 {
         #[expect(
