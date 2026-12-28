@@ -86,12 +86,12 @@ sonarithm inspect [OPTIONS] <SPEC>
 - `<SPEC>`: The spec file, or `-` for standard input.
 - `--deny-warnings`: Exit with code 3 when there are warnings.
 - `-v, --verbose`: Also list the applied defaults and automatic choices (Info diagnostics).
-- `--describe`: Also print the L1/L2 text description.
+- `--describe`: Also print the L1/L2 text description; with --json, also the facts it is worded from (experimental format).
 - `--tree`: Also print every Score event, as an outline.
 
 ## sonarithm lint
 
-Compile a spec and report its warnings with rule IDs (a stub until the perceptual lint arrives in C05)
+Compile a spec and report the perceptual lint's findings with their rule IDs
 
 ```text
 sonarithm lint [OPTIONS] <SPEC>
@@ -100,6 +100,35 @@ sonarithm lint [OPTIONS] <SPEC>
 - `<SPEC>`: The spec file, or `-` for standard input.
 - `--deny-warnings`: Exit with code 3 when there are warnings.
 - `-v, --verbose`: Also list the applied defaults and automatic choices (Info diagnostics).
+
+## sonarithm query
+
+Answer questions about a spec's data: minimum, maximum, range, mean, median, mode, standard deviation, sum, count, and the value at an x.
+
+Each answer names the table rows it comes from, counted from 0, and says when it rests on estimated values.
+
+```text
+sonarithm query [OPTIONS] <SPEC>
+```
+
+- `<SPEC>`: The spec file, or `-` for standard input.
+- `--deny-warnings`: Exit with code 3 when there are warnings.
+- `-v, --verbose`: Also list the applied defaults and automatic choices (Info diagnostics).
+- `--series <NAME>`: Only this series: a track's ID, or its field's name or label. By default every series.
+- `--stat <NAMES>`: Only these statistics, separated by commas. By default all of them. One of: `minimum`, `maximum`, `range`, `mean`, `median`, `mode`, `standard-deviation`, `sum`, `count`.
+- `--at <X>`: The value at the point nearest this x, written as the x field's values are: 1980, 2026-03-01, 2026-03-01T12:00 or a category. Without --stat, only this is answered.
+
+## sonarithm suggest
+
+List what the design rules suggest for a spec's data, with rule IDs. Nothing is changed.
+
+The spec needs only `specVersion` and `data`. Each suggestion says why, and --json gives each option as a JSON Patch for the spec. The order says nothing about importance.
+
+```text
+sonarithm suggest [OPTIONS] <SPEC>
+```
+
+- `<SPEC>`: The spec file, or `-` for standard input.
 
 ## sonarithm quick
 
