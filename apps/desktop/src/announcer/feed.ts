@@ -7,17 +7,22 @@ import { useEffect, useMemo, useState } from "react";
 import type { Announcement, RoutedAnnouncer } from "./announcer.ts";
 import type { HistoryEntry } from "./history.ts";
 import { append } from "./history.ts";
+import type { TextQueue } from "./text-queue.ts";
+import { createTextQueue } from "./text-queue.ts";
 
 /**
  * Speaks one app-core announcement and returns what the log should show. A self-voiced
  * announcement was already spoken by SONARITHM, and a muted one came while speech was
- * turned off (B03-T09), so both are only logged (A11Y-19).
+ * turned off (B03-T09), so both are only logged (A11Y-19). So is a text of the UI that it
+ * has said itself, because the app core seemed not to take it (`texts`).
  */
 export function deliver(
   info: AnnouncementInfo,
   announcer: RoutedAnnouncer,
+  texts?: TextQueue,
 ): AnnouncementInfo {
-  if (!info.selfVoiced && !info.muted) {
+  const said = info.ticket !== null && texts?.saidHere(info.ticket) === true;
+  if (!info.selfVoiced && !info.muted && !said) {
     announcer.announce({
       text: info.speech,
       assertive: info.assertive,
@@ -45,14 +50,23 @@ export interface UiAnnouncer extends RoutedAnnouncer {
  * toggles"): a text is recorded and not spoken, except errors and alarms (INFER, OD-30).
  * Until the first `setSpeech` nobody knows, so other texts wait for it. "Speech off" and
  * "Speech on" are the app core's own texts, which do not come through here.
+ *
+ * A text for {@link Announcement.afterSound} goes through `texts`: the app core says when,
+ * and applies speech off itself. It is recorded now, as every text is.
  */
 export function logged(
   announcer: RoutedAnnouncer,
   record: (entry: HistoryEntry) => void,
+  texts: TextQueue = createTextQueue(),
 ): UiAnnouncer {
   let count = 0;
   let speech: boolean | null = null;
   let held: Announcement[] = [];
+  const say = (announcement: Announcement) => {
+    const urgent = announcement.assertive || announcement.error === true;
+    if (urgent || speech === true) announcer.announce(announcement);
+    else if (speech === null) held.push(announcement);
+  };
   return {
     setSpeech(on) {
       speech = on ?? speech ?? true;
@@ -67,9 +81,13 @@ export function logged(
       announcer.setRoute(route);
     },
     announce(announcement) {
-      const urgent = announcement.assertive || announcement.error === true;
-      if (urgent || speech === true) announcer.announce(announcement);
-      else if (speech === null) held.push(announcement);
+      if (announcement.afterSound === true) {
+        texts.say(announcement.text, () => {
+          say(announcement);
+        });
+      } else {
+        say(announcement);
+      }
       count += 1;
       record({
         id: `ui-${String(count)}`,
@@ -95,12 +113,17 @@ export function useAnnouncementFeed(
   readonly announcer: UiAnnouncer;
 } {
   const [log, setLog] = useState<readonly HistoryEntry[]>([]);
+  const [texts] = useState(createTextQueue);
   const ui = useMemo(
     () =>
-      logged(announcer, (entry) => {
-        setLog((entries) => append(entries, entry));
-      }),
-    [announcer],
+      logged(
+        announcer,
+        (entry) => {
+          setLog((entries) => append(entries, entry));
+        },
+        texts,
+      ),
+    [announcer, texts],
   );
   useEffect(() => {
     if (client === null) {
@@ -113,17 +136,34 @@ export function useAnnouncementFeed(
       },
       () => undefined,
     );
-    return client.subscribe("announcements", (event: Event) => {
-      if (event.event === "announcement") {
-        const info = deliver(event, announcer);
+    const stop = client.subscribe(
+      "announcements",
+      (event: Event) => {
+        if (event.event !== "announcement") return;
+        const info = deliver(event, announcer, texts);
+        // A text of the UI is in the history since the UI handed it over.
+        if (info.ticket !== null) return;
         setLog((entries) =>
           append(entries, {
             id: `core-${String(info.seq)}`,
             display: info.display,
           }),
         );
-      }
-    });
-  }, [client, announcer]);
+      },
+      () => {
+        texts.connect(async (text, ticket) => {
+          const { queued } = await client.call({
+            command: "announce",
+            args: { text, kind: "afterSound", ticket },
+          });
+          return queued;
+        });
+      },
+    );
+    return () => {
+      texts.connect(null);
+      stop();
+    };
+  }, [client, announcer, texts]);
   return { log, announcer: ui };
 }

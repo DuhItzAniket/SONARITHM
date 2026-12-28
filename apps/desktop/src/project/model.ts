@@ -25,8 +25,9 @@ const UNTITLED = "Untitled";
  */
 export function projectName(
   t: Localizer,
-  project: Pick<ProjectSummary, "name" | "fileName"> | null,
+  project: Pick<ProjectSummary, "name" | "fileName" | "tutorial"> | null,
 ): string {
+  if (project?.tutorial === true) return t.format("tutorial-project");
   if (
     project === null ||
     (project.fileName === null && project.name === UNTITLED)

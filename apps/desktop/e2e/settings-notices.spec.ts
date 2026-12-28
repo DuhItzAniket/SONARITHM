@@ -11,7 +11,7 @@ import { seriousViolations } from "./axe.ts";
 import { runCommand } from "./command-palette.ts";
 
 const RESET =
-  "Your settings file could not be used, so SONARITHM is using its default settings. Your old file was kept as settings.damaged.json.";
+  "Your settings file could not be used, so SONARITHM is using its default settings. The volume starts low. Your old file was kept as settings.damaged.json.";
 const KEYS =
   "This command lost its own keys, because the keys are reserved: Loop on or off. Set new keys in Preferences, Keyboard.";
 const NOT_SAVED =

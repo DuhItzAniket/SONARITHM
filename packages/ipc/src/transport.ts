@@ -18,8 +18,15 @@ import type { MeterFrame } from "./meters.ts";
 export interface IpcTransport {
   /** Sends a command and resolves with its reply, or rejects with an {@link IpcFailure}. */
   invoke(request: Request): Promise<Reply>;
-  /** Calls `handler` for every event on `channel`; returns a function that unsubscribes. */
-  subscribe(channel: Channel, handler: (event: Event) => void): () => void;
+  /**
+   * Calls `handler` for every event on `channel`; returns a function that unsubscribes.
+   * `onReady` runs once the host has the subscription: from then on no event is missed.
+   */
+  subscribe(
+    channel: Channel,
+    handler: (event: Event) => void,
+    onReady?: () => void,
+  ): () => void;
   /** Sends a command whose reply is a binary view (ADR-0017 §6). */
   binary(request: Request): Promise<ArrayBuffer>;
   /**

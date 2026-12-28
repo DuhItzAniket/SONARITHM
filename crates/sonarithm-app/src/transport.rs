@@ -44,7 +44,8 @@ use crate::codes;
 use crate::events::EventSink;
 use crate::ipc::meters::MeterFrame;
 use crate::ipc::{
-    ClockAnchor, Event, IpcError, LiveBand, LoopSpan, OutputMode, PlaybackStatus, TransportState,
+    ClockAnchor, Event, IpcError, LiveBand, LoopSpan, OutputMode, PlaybackStatus,
+    Reply as IpcReply, Request, TextKind, TransportState,
 };
 use crate::listen::Arrivals;
 use crate::live::{LAG, OutOfRange};
@@ -193,6 +194,45 @@ type Reply<T> = Sender<Result<T, IpcError>>;
 /// prepared off the audio thread when the spec is compiled, planned with on open.
 pub(crate) type Instruments = BTreeMap<String, Arc<dyn PreparedInstrument>>;
 
+/// The longest text the UI may announce, in characters.
+const UI_TEXT_LIMIT: usize = 2_000;
+
+/// Hands the UI's texts to the queue of announcements (ADR-0017 "Announcements from the UI").
+/// It needs no lock on the app core: it only passes them to the control thread.
+#[derive(Clone, Debug)]
+pub struct UiTexts {
+    sender: Sender<Message>,
+}
+
+impl UiTexts {
+    /// Queues the text of a [`Request::Announce`]. It replies `queued: false` when the app
+    /// core is closing and will not say it.
+    ///
+    /// # Errors
+    ///
+    /// `SNR-APP-107` for a text of more than 2,000 characters, and `SNR-APP-009` for another
+    /// request.
+    pub fn announce(&self, request: Request) -> Result<IpcReply, IpcError> {
+        let Request::Announce { text, kind, ticket } = request else {
+            return Err(IpcError::new(
+                &codes::BAD_REQUEST,
+                "Only an `announce` request can be announced.",
+            ));
+        };
+        if text.chars().count() > UI_TEXT_LIMIT {
+            return Err(IpcError::new(
+                &codes::ANNOUNCE_TEXT,
+                format!("The text is longer than {UI_TEXT_LIMIT} characters."),
+            ));
+        }
+        let queued = self
+            .sender
+            .send(Message::UiText(text, kind, ticket))
+            .is_ok();
+        Ok(IpcReply::Announce { queued })
+    }
+}
+
 enum Message {
     Load(Option<Arc<Score>>, Place, Vec<String>, Instruments),
     /// The Score that plays now.
@@ -202,6 +242,8 @@ enum Message {
     Configure(OutputConfig, Reply<TransportState>),
     Devices(Reply<Vec<DeviceInfo>>),
     Announce(Box<Announcement>),
+    /// A text of the UI, with its ticket.
+    UiText(String, TextKind, u32),
     /// A point cue; the reply says whether it played (it is dropped during playback).
     Cue(Cue, Reply<bool>),
     Repeat(Reply<bool>),
@@ -312,6 +354,13 @@ impl Transport {
     /// Queues an announcement for the sequencer.
     pub(crate) fn announce(&self, announcement: Announcement) {
         let _ = self.sender.send(Message::Announce(Box::new(announcement)));
+    }
+
+    /// The way in for the UI's texts.
+    pub(crate) fn ui_texts(&self) -> UiTexts {
+        UiTexts {
+            sender: self.sender.clone(),
+        }
     }
 
     /// Plays a point cue now (B03-T09). Dropped while playback plays (keyboard §9.2 item
@@ -829,6 +878,10 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                 // Muted when it is queued, not when it would be spoken, so "Speech off",
                 // queued just before speech goes off, is still heard (B03-T09).
                 self.sequencer.push(*announcement, now);
+            }
+            Message::UiText(text, kind, ticket) => {
+                let now = self.now_ms();
+                self.sequencer.push_ui(&text, kind, ticket, now);
             }
             Message::Repeat(reply) => {
                 let now = self.now_ms();
@@ -1915,6 +1968,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             Output::Log(delivery) => {
                 let mut info = crate::speech::info(&delivery, false);
                 info.muted = true;
+                info.ticket = self.sequencer.ticket(delivery.seq);
                 self.sink.emit(Event::Announcement(info));
             }
         }
@@ -1941,10 +1995,9 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
                     .is_ok();
             }
         }
-        self.sink.emit(Event::Announcement(crate::speech::info(
-            delivery,
-            self_voiced,
-        )));
+        let mut info = crate::speech::info(delivery, self_voiced);
+        info.ticket = self.sequencer.ticket(delivery.seq);
+        self.sink.emit(Event::Announcement(info));
         self_voiced || self.sequencer.config().route != SpeechRoute::SelfVoicing
     }
 

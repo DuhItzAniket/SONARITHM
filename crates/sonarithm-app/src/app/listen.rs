@@ -89,6 +89,7 @@ impl App {
             })?;
             listen::with_source(old, &named)?
         };
+        self.leave_tutorial();
         let reply = self.spec_set(text)?;
         if matches!(&reply, Reply::Spec(state) if state.undo_token.is_some()) {
             self.changed();

@@ -642,6 +642,16 @@ pub const FIND_REPLACED: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// A text of the UI is longer than an announcement may be (`announce`).
+pub const ANNOUNCE_TEXT: CodeInfo = CodeInfo {
+    code: "SNR-APP-107",
+    severity: Severity::Error,
+    summary: "The text to announce is too long",
+    help: "Announce at most 2,000 characters. The user interface says a longer text itself.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every `SNR-APP` code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::App,
@@ -705,6 +715,7 @@ pub const CODES: CodeTable = CodeTable {
         LIVE_NOT_PLAYED,
         FIND_TEXT,
         FIND_REPLACED,
+        ANNOUNCE_TEXT,
     ],
 };
 

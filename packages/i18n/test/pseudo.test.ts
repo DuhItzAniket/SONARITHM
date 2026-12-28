@@ -130,6 +130,17 @@ function sampleArgs(style: string): MessageArgs {
     span: "19",
     // Preferences › Keyboard (B03-T09).
     keys: "20",
+    // The tutorial (tutorial.ftl): the keys are data.
+    play: "41",
+    stop: "42",
+    month: { number: 7 },
+    was: { number: 21 },
+    said: { number: 18 },
+    round: { number: 2 },
+    rounds: { number: 5 },
+    explorer: "43",
+    of: { number: 5 },
+    project: "yes",
     rule: "reserved",
     other: "21",
     // Applying k to a track (C03-T08c): the track id is data.

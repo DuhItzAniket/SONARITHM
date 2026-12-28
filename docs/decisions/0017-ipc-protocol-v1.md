@@ -34,7 +34,7 @@ Chosen option: **A**, because the whole protocol, including command names, then 
 
 ### 1. Where it lives
 
-`sonarithm-app` has a module `ipc` with `Request`, `Reply`, `Event`, `IpcError`, `PROTOCOL_VERSION` and the binary view header. `App::dispatch(Request) -> Result<Reply, IpcError>` is the only entry point for commands (with one exception, "Finding a cell"); `App` is `Send`, and a host keeps it behind one lock. The app core drives itself: its own control thread owns the audio player (whose device stream is not `Send` on every OS) and ticks it every 10 ms, and long work runs in the job queue on worker threads. Those threads hand events to the host's `EventSink` directly, so the host never polls. `sonarithm-app` has no Tauri, Electron or webview types.
+`sonarithm-app` has a module `ipc` with `Request`, `Reply`, `Event`, `IpcError`, `PROTOCOL_VERSION` and the binary view header. `App::dispatch(Request) -> Result<Reply, IpcError>` is the only entry point for commands (with two exceptions, "Finding a cell" and "Announcements from the UI"); `App` is `Send`, and a host keeps it behind one lock. The app core drives itself: its own control thread owns the audio player (whose device stream is not `Send` on every OS) and ticks it every 10 ms, and long work runs in the job queue on worker threads. Those threads hand events to the host's `EventSink` directly, so the host never polls. `sonarithm-app` has no Tauri, Electron or webview types.
 
 ### 2. Commands and replies (JSON)
 
@@ -132,6 +132,9 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-27 | "Finding a cell": `table_find` added, with the `table_match` reply, `TableQuery`, `TableCell`, `FoundCell`, `SNR-APP-105` and `SNR-APP-106`. A host runs it outside its lock on the app core (`App::table_search`), the one exception to §1's single entry point. Approved by the coordinator under the owner's delegation, 2026-12-27; additive |
 | 2026-12-27 | `TransportState.output` and `OutputMode` added (A05-T13, ADR-0016): which output the open device plays through, for a diagnosis (F-032). Approved by the coordinator under the owner's delegation, 2026-12-27; additive |
 | 2026-12-27 | `FunctionInfo` gains `spoken` ("Functions"): the summary as the UI announces it, what was found first and a long expression shortened; `summary` stays the sentence to read. Approved by the coordinator under the owner's delegation, 2026-12-27; additive |
+| 2026-12-28 | "Announcements from the UI": `announce` added, with `TextKind`, `AnnouncementInfo.ticket` and `SNR-APP-107` (B07-T01 part 1; it takes over part 2 of B07-T11). A host runs it without its lock on the app core (`App::ui_texts`), the second exception to §1's single entry point. Approved by the coordinator under the owner's delegation, 2026-12-28; additive |
+| 2026-12-28 | "The tutorial": `tutorial_open`, with `TutorialData`, `ProjectSummary.tutorial`, `settings.tutorial` and `audio.firstLevel` added; the quiet first start (HS-03) is stored (B07-T01 part 2). Approved by the coordinator under the owner's delegation, 2026-12-28; additive |
+| 2026-12-28 | "The tutorial": data for practice from a seed, `TutorialData::Practice` (B07-T01 part 4). Approved by the coordinator under the owner's delegation. Additive |
 
 #### Cursor
 
@@ -531,6 +534,108 @@ What a person needs to hear a stream: the app core reads its rows, suggests a fi
 **Outside the lock.** A search reads the whole table, since it also counts the matches. The host takes the table under its lock on the app core with `App::table_search`, which shares the data and copies none of it, and searches after releasing the lock, on a thread for blocking work, so no command waits for a search, `stop_all` least of all (A11Y-15). `App::dispatch` answers the same command with the same code, for hosts and tests that do not need this.
 
 **One at a time.** The app core runs one search at a time, whoever asks. A newer one takes the place of an older one, which ends within the next 10,000 rows or matches with `SNR-APP-106`; so a search that was dropped in the UI does not make the next one wait for its end. The UI sends no second search while it waits for one, except from the dialog, which drops a search by F3.
+
+#### Announcements from the UI
+
+> Added 2026-12-28, B07-T01 part 1: approved by the coordinator under the owner's delegation; additive, so `PROTOCOL_VERSION` stays 1 (§5).
+
+`announce { text, kind, ticket }` gives the app core a text that the UI composed. The app core puts it in the one queue with its own (keyboard §9), so that it is said in order and after the cue. It replies `announce { queued }` and later sends the text as an `announcement` event with the same `ticket`. `ticket` is a number that the UI counts up; the app core's own announcements have `null`.
+
+| `kind` | For | In the queue | While data plays |
+|---|---|---|---|
+| `message` | A result: "Exported temps.flac" | Status | Said over the ducked sound |
+| `afterSound` | A text that would disturb listening: the tutorial | Status | Waits until nothing sounds |
+| `passing` | What the next key makes stale: a result count, the new speed | Navigation; only the newest is said; "repeat" does not repeat it | Said over the ducked sound; it never pauses |
+| `refusal` | The answer to a key that cannot do anything | Response, as an error; the UI's announcer says only the newest | Said at once, politely; it never pauses |
+| `failure` | Something failed or is missing | Status, as an error, polite | Said at once |
+| `alert` | An error that interrupts | Status, as an error, assertive | Said at once |
+
+**What the UI sends today: only `afterSound`, the tutorial's texts.** Every other text of the UI is said by the UI itself at once, as before, and the sound is not ducked under it. These texts move in a later step of its own, and only then does the table hold for them. That step needs:
+
+1. **The measurement:** how much later a text reaches the live region this way in the real app, with nothing playing. More than 50 ms in 5 % of cases (INFER) speaks against it. Measured on 2026-12-28: 0 of 200 ([F-375](../research-paper/findings-log.md)).
+2. **An answer for a text that was queued and never comes back,** for example because the control thread hangs. There is no time limit, so nobody would hear it. For the tutorial that is acceptable: its text stays in its tab and in the history. For results and errors it is not.
+3. **A decision on ducking under `passing` texts:** typing in the palette while data plays would keep the sound 20 dB down until the typing ends.
+
+Rules:
+
+* **Who speaks.** The UI says a text only when its event arrives, through its announcer and by the `speech.announcer` route, live region and native alike. `selfVoiced` and `muted` mean what they mean for every announcement. When the request is refused, `queued` is false, or the host does not have the UI's subscription to `announcements` yet, the UI says the text itself and ignores a later event with that ticket. It sets no time limit: a late event would then say the text twice.
+* **Errors.** With `speech.route: screenReader` the UI never sends `failure` and `alert`; it says them itself at once. They must not depend on the control thread, which also opens the audio device. With `selfVoicing` it will send every kind (B07-T11).
+* **Speech off** is applied by the app core when the text is queued: `message`, `afterSound` and `passing` are muted, the others are not (OD-30).
+* **`stop_all`** drops what waits, unsaid. A UI that has something to say about the stop sends it after the reply.
+* **The history.** The UI writes its text when it hands it over, and does not write the event again. The history therefore also has texts that were replaced or dropped.
+* **The lock.** A host does not take its lock on the app core for `announce`, or a long compile would hold every text back. It keeps the handle `App::ui_texts`, which only passes the text to the control thread; `App::dispatch` answers the same request in the same way. The UI sends one text at a time, after the reply to the one before, so they keep their order.
+* **Limits.** A text of more than 2,000 characters is refused (`SNR-APP-107`), and the UI says it itself. A text can hold a file's name, never a path, and is not written to diagnostics logs.
+* **An older host** refuses the command, and the UI speaks as before.
+
+#### The tutorial
+
+> Added 2026-12-28, B07-T01 part 2: approved by the coordinator under the owner's delegation; additive, so `PROTOCOL_VERSION` and `settingsVersion` stay 1 (§5). The project format does not change.
+
+**Why.** The tutorial plays data that is ours. In the session it would look like the person's work: autosaved, offered after a crash, asked about when the window closes.
+
+**Opening it.** `tutorial_open { data }` replies `project`, as `project_open` does. It replaces the session with a project that is built into the app: one dataset, `"year"` (12 made-up monthly temperatures), and its spec.
+
+* It neither compiles nor plays. The UI compiles as after `project_open`, and the person starts the sound (HS-04).
+* The values are `exact`: read from a data file that is built into the app. The dataset's name says that they are made up.
+* It reads no file of the person's, writes none, and does not enter the recent list.
+* The app core asks nothing, as with `project_new`. **The UI asks first**, with New project's question, on `unsavedWork`.
+* This session's autosaves are deleted once the tutorial's project is open. If opening fails, the session and its autosaves are as before.
+
+**Data for practice.**
+
+> Added 2026-12-28, B07-T01 part 4: approved by the coordinator under the owner's delegation; additive, so `PROTOCOL_VERSION` stays 1 (§5). The settings and the project format do not change.
+
+`data` is `"year"` or `{ "practice": { "seed": n } }`, with `n` a whole number from 0 to 4294967295.
+
+* The app core makes 12 monthly temperatures from the seed: whole degrees between 0 and 30, one rise and one fall, and one warmest month. The warmest month is in the first, the middle or the last four months, each about as often.
+* **The same seed gives the same temperatures** on every computer. They are made with whole numbers from a seeded generator, without the clock. The generator hashes the seed first, so seeds that differ by 1 give rounds that have nothing in common.
+* **The seed is written down** in the `seed` field of the spec that opens with the data. So a round can be replayed from what the Spec tab shows, and a test can name its rounds.
+* The pitch range stays 0 to 30 °C, so a pitch means the same temperature in every round. 0 and 30 are in the range, and nothing says that they are clamped or outside it.
+* All else is as for `"year"`: not the person's work, no question, no autosave, nothing in the recent list, and nothing plays.
+
+**Who chooses the seed.** The UI, once for each round. **The random first seed is drawn in the UI** (`seed` in `useTutorial.ts`), never in the app core and never in a compile or render path (ADR-0013). So the same person gets other rounds the next time. Each further round adds 1. A test gives the first seed. The UI works out the month it asks about from the same seed. The seed is not in the settings.
+
+**Answers stay in the window.** They are not sent to the app core as answers and not stored. The feedback is said like every other text, so it is in the list of announcements until the app closes.
+
+**Marked as not the person's work.** `ProjectSummary` gains `tutorial: boolean`: the session holds the tutorial's project as it was opened. While it is `true`, `unsaved` and `unsavedWork` are `false` and no autosave is written. `name` is "Untitled", and the UI shows "Tutorial". It becomes `false`, and `project_changed` says so, with the first of these:
+
+| The person | What happens |
+|---|---|
+| opens a data file, a chart, a function or a live sound | The tutorial's data is closed first, so the new data starts in an empty project. If the new data cannot be read, the tutorial stays as it was |
+| closes the tutorial's data | An empty project |
+| starts, opens or recovers another project | It replaces the tutorial, as it replaces any project |
+| edits the spec, by any command | The project is their work from then on: unsaved, autosaved, asked about. The tutorial's data stays in it. The app core says so once |
+| saves it with Save as | It is an ordinary project in their file |
+
+Playing, moving, finding, exporting, and changing the level or other settings change nothing.
+
+**What happens when.**
+
+* **Unsaved work is open:** the question comes, and Cancel leaves everything as it was. The person's project does not come back by itself afterwards; "End for now" says that a saved one is under Open recent.
+* **Work from an earlier session** is untouched, and its offer comes first. After a crash in the tutorial there is nothing of the tutorial to recover.
+* **The window is closed in the middle of a step:** there is no question. The step was stored when it began.
+* **The next start** opens no data and says nothing by itself. The Project region offers to continue, and Continue begins the step from its start.
+
+**Settings.** `settings.tutorial` is `{ state, step }`, which the UI writes with `settings_set`:
+
+| `state` | Meaning | Offered in the Project region |
+|---|---|---|
+| `new` (default) | Never started | Start, or do not offer again |
+| `running` | Started, and not ended by the person | At the next start: continue, or do not offer again |
+| `ended` | "End for now" or "Do not offer again" | No. The Tutorial tab and the palette have it |
+| `finished` | The last step is done | No. It starts at the first step again |
+
+* `step` is the step's name (`level`, `startStop`, `highIsMore`, `readValue`, `move`, `ask`, `yourData`) or `null`. A name this version does not know is read as `null` and never makes the file unusable.
+* **Nothing about how the person did is stored:** no answers, no times, no number of tries.
+* An older version of the app cannot use a settings file with a field it does not know. It keeps a copy, as for every setting added so far.
+
+**The quiet first start (HS-03).**
+
+* The first start stores `audio.volumeDb: -20` at once, so later starts have the same level. It is the first start when there is no settings file and no recent list. A settings file that was deleted while its last good copy is there counts too. −20 is INFER.
+* No stored level changes, and `Settings::default()` stays at 0 dB.
+* `audio.firstLevel: boolean` (`false` when absent) says that the level is the app's own and the person has not been told. While it is `true`, the first playback that ends, or is paused or stopped, is followed by one text through `announce` with `afterSound`: that the volume starts low and how to change it. The UI then sets it to `false`. **A sound that does not end**, such as a live stream, is followed by it at the first pause or stop. Until a first sound is played, nothing is said.
+* The app core sets it to `false` when the volume changes. In the tutorial's step about the level, that step's own text is said instead.
+* **When settings are lost** (damaged without a good copy, from a newer version, or unreadable), the volume is −20 dB as well (F-374, INFER), and the notice says that it starts low.
 
 #### Meter frames
 

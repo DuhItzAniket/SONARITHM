@@ -442,6 +442,7 @@ impl App {
         state.file.calibration = Some(calibration);
         let template = super::chart_template(&chart, &format!("d{number}"));
         let bundle = chart.into_bundle();
+        self.leave_tutorial();
         self.next_dataset += 1;
         let summary = summarize(&format!("d{number}"), &pending.name, &bundle, &diagnostics);
         self.datasets.insert(

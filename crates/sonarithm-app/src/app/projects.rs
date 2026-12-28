@@ -18,10 +18,11 @@ use crate::ipc::{
     RecentProject, Reply, SettingsNotice, SettingsNoticeInfo,
 };
 use crate::project::{self, EXTENSION, Project, ProjectDataset};
+use crate::settings::RECENT_FILE;
 use crate::transport::Place;
 
 /// The name of a project that has none yet.
-const UNTITLED: &str = "Untitled";
+pub(super) const UNTITLED: &str = "Untitled";
 
 /// The name a project takes from its file.
 fn stem(path: &Path) -> Option<String> {
@@ -31,10 +32,6 @@ fn stem(path: &Path) -> Option<String> {
 
 /// The most projects the recent list keeps.
 const RECENT_KEPT: usize = 10;
-
-/// The recent list's file in the app-config folder: absolute paths, local only, never in a
-/// project and never sent over the protocol (ADR-0017 §7).
-const RECENT_FILE: &str = "recent-projects.json";
 
 /// The project the session belongs to.
 #[derive(Debug, Default)]
@@ -58,6 +55,9 @@ pub(super) struct ProjectState {
     /// Whether a save embeds data that is new to the project; `None` until the user has
     /// chosen (RFC-0002 §15).
     pub(super) embeds: Option<bool>,
+    /// The session is the tutorial's project as it was opened, not the user's work
+    /// (ADR-0017 "The tutorial").
+    pub(super) tutorial: bool,
 }
 
 impl ProjectState {
@@ -301,7 +301,12 @@ impl App {
     }
 
     /// Replaces the session with `opened`'s project, unsaved or saved at `path`.
-    fn load_project(&mut self, opened: project::Opened, path: Option<PathBuf>, numbers: &[u64]) {
+    pub(super) fn load_project(
+        &mut self,
+        opened: project::Opened,
+        path: Option<PathBuf>,
+        numbers: &[u64],
+    ) {
         // The user has answered for the session's own work by now, and a crash must not offer
         // the project that was replaced. An earlier session's work stays (RFC-0002 §15).
         self.autosaves.discard();
@@ -553,6 +558,7 @@ impl App {
         self.project.name = project.name;
         self.project.path = Some(path.to_path_buf());
         self.project.unsaved = false;
+        self.project.tutorial = false;
         self.project.warnings = lost;
         self.autosaves.discard();
         self.remember(path);
@@ -640,6 +646,7 @@ impl App {
             unsaved_work: self.unsaved_work(),
             embeds_data: self.project.embeds,
             needs_data_choice: self.needs_data_choice(),
+            tutorial: self.project.tutorial,
             active_spec: self
                 .spec
                 .is_some()
@@ -662,6 +669,9 @@ impl App {
     /// Marks the session changed and hands it to the autosave thread, which writes it when
     /// due (RFC-0002 §15). A session without a spec has no autosave.
     pub(super) fn changed(&mut self) {
+        if std::mem::take(&mut self.project.tutorial) {
+            self.announce_own_tutorial();
+        }
         self.project.unsaved = true;
         self.project.changes += 1;
         if let Ok(project) = self.snapshot(|_| Stored::Embedded) {

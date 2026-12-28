@@ -127,6 +127,7 @@ fn requests(dir: &TempDir) -> Vec<Value> {
             "query": { "text": "7", "number": "7", "truth": null, "missing": false },
             "field": null, "sort": { "field": "temp", "descending": true },
             "from": { "row": 0, "column": 0 }, "backward": false } }),
+        json!({ "command": "announce", "args": { "text": "Exported t.wav", "kind": "message", "ticket": 1 } }),
         json!({ "command": "stream_offer", "args": { "transport": "tail", "path": csv } }),
         // The first offer's token.
         json!({ "command": "stream_connect", "args": { "token": 1 } }),
@@ -197,6 +198,7 @@ fn requests(dir: &TempDir) -> Vec<Value> {
         json!({ "command": "audify_calculate", "args": { "dataset": "d3", "k": 1000 } }),
         json!({ "command": "dataset_close", "args": { "id": "d1" } }),
         json!({ "command": "project_new" }),
+        json!({ "command": "tutorial_open", "args": { "data": "year" } }),
     ]
 }
 

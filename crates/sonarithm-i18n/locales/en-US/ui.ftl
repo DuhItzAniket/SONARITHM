@@ -374,6 +374,7 @@ ui-width-pixels = { $value } pixels
 ui-tab-announcements = Announcements
 ui-tab-diagnostics = Diagnostics
 ui-tab-streams = Streams
+ui-tab-tutorial = Tutorial
 # Two announcements spoken together, when the first ends its own sentence (announce-join
 # adds the stop otherwise).
 ui-announcements-join = { $first } { $rest }
@@ -425,11 +426,11 @@ ui-settings-restored =
     }
 ui-settings-reset =
     { $kept ->
-        [yes] Your settings file could not be used, so SONARITHM is using its default settings. Your old file was kept as { $name }.
-       *[no] Your settings file could not be used, so SONARITHM is using its default settings. SONARITHM could not keep a copy of your old file, so it has not replaced it. Changes you make to settings last only until SONARITHM closes.
+        [yes] Your settings file could not be used, so SONARITHM is using its default settings. The volume starts low. Your old file was kept as { $name }.
+       *[no] Your settings file could not be used, so SONARITHM is using its default settings. The volume starts low. SONARITHM could not keep a copy of your old file, so it has not replaced it. Changes you make to settings last only until SONARITHM closes.
     }
-ui-settings-newer = Your settings come from a newer version of SONARITHM. This version is using its default settings and has left your file alone. Changes you make to settings last only until SONARITHM closes. Update SONARITHM to use your own settings.
-ui-settings-unreadable = Your settings file could not be read, perhaps because another program is using it. SONARITHM is using its default settings and has left your file alone. Changes you make to settings last only until SONARITHM closes.
+ui-settings-newer = Your settings come from a newer version of SONARITHM. This version is using its default settings and has left your file alone. The volume starts low. Changes you make to settings last only until SONARITHM closes. Update SONARITHM to use your own settings.
+ui-settings-unreadable = Your settings file could not be read, perhaps because another program is using it. SONARITHM is using its default settings and has left your file alone. The volume starts low. Changes you make to settings last only until SONARITHM closes.
 # $commands is a list of command names and $count how many.
 ui-settings-keys-refused =
     { $count ->
@@ -571,6 +572,12 @@ command-transport-slower = Play slower
 command-transport-normal-speed = Play at normal speed
 command-transport-stop-all = Stop all audio
 command-transport-level = Say whether sound goes out, and its level
+command-transport-louder = Louder
+command-transport-softer = Softer
+command-tutorial-start = Start the tutorial from its first step
+command-tutorial-continue = Continue the tutorial
+command-tutorial-show = Go to the tutorial
+command-tutorial-say-step = Say the step of the tutorial again
 command-view-next-region = Next region
 command-view-prev-region = Previous region
 command-view-menu-bar = Go to the menu bar
@@ -640,7 +647,7 @@ ui-help-all-shortcuts = After you close this help, { $keys } lists all shortcuts
 ui-help-reading-mode = If the arrow keys do not move through the chart, your screen reader is using them to read. In the chart explorer, use focus mode in NVDA or Orca or forms mode in JAWS, or turn off scan mode in Narrator or Quick Nav in VoiceOver.
 
 ui-help-app = SONARITHM
-ui-help-app-about = SONARITHM turns data into sound. The window has five regions: the top bar, Project, Workspace, Inspector and Status. The command palette lists everything you can do.
+ui-help-app-about = SONARITHM turns data into sound. The window has five regions: the top bar, Project, Workspace, Inspector and Status. The command palette lists everything you can do. The Tutorial tab of the Status region teaches how to hear a chart.
 ui-help-top = Top bar
 ui-help-top-about = The File menu opens, saves and exports your work. The transport beside it plays the sound.
 ui-help-transport = Transport
@@ -668,7 +675,7 @@ ui-help-function-about = For a function, this lists its critical points, such as
 ui-help-splitter = Region edge
 ui-help-splitter-about = This edge sets the width of the region beside it. You can also collapse the region. A collapsed region has an Expand button.
 ui-help-status = Status
-ui-help-status-about = This region says where you are and what happened. Its tabs are Announcements, which keeps the latest things that were said, Diagnostics, which lists problems in the spec, and Streams, which has the live streams.
+ui-help-status-about = This region says where you are and what happened. Its tabs are Announcements, which keeps the latest things that were said, Diagnostics, which lists problems in the spec, Streams, which has the live streams, and Tutorial, which teaches how to hear a chart.
 ui-help-announcements = Announcements
 # $limit is how many are kept.
 ui-help-announcements-about = The last { $limit } things that SONARITHM said are written here, the newest last, also while speech is off. Read them with your screen reader's reading keys.
@@ -676,6 +683,8 @@ ui-help-diagnostics = Diagnostics
 ui-help-diagnostics-about = These are the errors, warnings and notes about the spec. Each one says what is wrong and where.
 ui-help-streams = Streams
 ui-help-streams-about = Each live stream you connected to is listed here. Listen live starts and ends its sound. Pause and Hide notices keep the connection, and Stop ends it.
+ui-help-tutorial = Tutorial
+ui-help-tutorial-about = The tutorial teaches how to hear a chart, step by step, in the real window. You can leave it at any time and go on later. No step has a time limit.
 ui-help-dialog = Dialog
 ui-help-dialog-about = A dialog is a small window over the app. The rest of the app waits until you close it. After this help is closed, you are back in the dialog.
 ui-help-palette = Command palette

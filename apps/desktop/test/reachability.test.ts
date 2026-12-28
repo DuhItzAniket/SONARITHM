@@ -101,10 +101,6 @@ const NO_READER: Readonly<Record<string, Unreached>> = {
     "B01-T05",
     "The app core says it as an error and the clock event carries the new state.",
   ),
-  playback_finished: deliberate(
-    "B01-T05",
-    "The clock event carries the stopped state.",
-  ),
 };
 
 const APP = fileURLToPath(new URL("../", import.meta.url));

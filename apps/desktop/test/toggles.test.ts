@@ -39,6 +39,7 @@ const info = (muted: boolean): AnnouncementInfo => ({
   selfVoiced: false,
   node: null,
   muted,
+  ticket: null,
 });
 
 test("b03_t09_a_muted_announcement_is_logged_not_spoken", () => {

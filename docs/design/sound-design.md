@@ -227,7 +227,7 @@ The comfort budget is an inference, not a validated standard (SDR-39, INFER). No
 |---|---|
 | HS-01 | No unramped onsets anywhere (SDR-22); all gain changes are smoothed. |
 | HS-02 | A true-peak limiter with look-ahead sits on the master, ceiling −1 dBTP (proposal). It is transparent in normal use. In Analysis mode, limiter engagement raises a diagnostic, because limiting breaks loudness constancy (SDR-23). |
-| HS-03 | First launch starts the master at a conservative level (proposal: −20 dB), and the tutorial includes a "set a comfortable level" step with a reference tone. Later launches restore the last level. |
+| HS-03 | First launch starts the master at a conservative level (proposal: −20 dB), and the tutorial includes a "set a comfortable level" step. Later launches restore the last level. As built (B07-T01, INFER): −20 dB also when the settings are lost (F-374), a level that is stored never changes, and the step plays the tutorial's data, not a reference tone: people set the level best with the sound that they will go on to hear, and a second kind of sound would only have to be explained ([ADR-0017 "The tutorial"](../decisions/0017-ipc-protocol-v1.md#the-tutorial)). |
 | HS-04 | No autoplay: opening a project or dataset never starts sound, which is stricter than WCAG 1.4.2's 3-second limit (A11Y-15). Instrument previews in the inspector last at most 1 s (proposal). |
 | HS-05 | When the output device changes (hot-plug), playback pauses with an announcement and resumes only on user action (proposal). |
 | HS-06 | Level controls move in steps of at most 2 dB (proposal). |

@@ -116,6 +116,13 @@ import { SUMMARY_CODE } from "../points/model.ts";
 import { usePlayheadClock } from "../transport/playhead.ts";
 import { useLevelClock } from "../transport/useLevelClock.ts";
 import { useTransport } from "../transport/useTransport.ts";
+import { VolumeCommands } from "../transport/VolumeCommands.tsx";
+import {
+  TutorialCommands,
+  TutorialOffer,
+  TutorialPanel,
+} from "../tutorial/TutorialPanel.tsx";
+import { useTutorial } from "../tutorial/useTutorial.ts";
 import styles from "./App.module.css";
 import { ChunkBoundary } from "./ChunkBoundary.tsx";
 import { Frame } from "./frame/Frame.tsx";
@@ -181,6 +188,8 @@ export function App({
   // meanwhile (A11Y-15).
   const recompiler = useRef<ReturnType<typeof specRecompiler> | null>(null);
   const stops = useRef(0);
+  // The tutorial's step about stopping hears of it once it has been done (B07-T01).
+  const silenced = useRef<() => void>(() => undefined);
   const beforePlay = useCallback(async () => {
     const before = stops.current;
     await recompiler.current?.settle();
@@ -219,7 +228,10 @@ export function App({
     stops.current += 1;
     void client
       ?.call({ command: "stop_all" })
-      .then(transportView.take)
+      .then((state) => {
+        transportView.take(state);
+        silenced.current();
+      })
       .catch(() => undefined);
   });
   // The dataset the workspace shows: the first open one at the start, then the one opened
@@ -577,6 +589,40 @@ export function App({
       setDataset((shown) => (shown?.id === id ? next : shown));
     },
   });
+  // The tutorial (B07-T01; ADR-0017 "The tutorial"): its data takes the session's place, and
+  // its steps are done in the app's own controls.
+  const tutorial = useTutorial({
+    client,
+    announcer,
+    projects: flow,
+    project: project.project,
+    status: transportView.status,
+    onDataGone: () => {
+      // The person's own data has taken the place of the tutorial's, and of its spec.
+      void spec?.store.refresh().catch(() => undefined);
+    },
+  });
+  const tutorialFlow = tutorial.flow;
+  useEffect(() => {
+    silenced.current = () => tutorialFlow?.silenced();
+  }, [tutorialFlow]);
+  const tutorialHeading = useRef<HTMLHeadingElement>(null);
+  const startTutorial = (resume: boolean) => {
+    const opening = resume ? tutorialFlow?.resume() : tutorialFlow?.start();
+    void opening?.then((opened) => {
+      // The button that started it may be gone; from the palette the focus stays.
+      if (!opened) return;
+      setStatusTab("tutorial");
+      keepFocusOn(tutorialHeading);
+    });
+  };
+  // A step's own buttons go with it: the focus then goes to the next one's title.
+  const tutorialStep = useRef(tutorial.step);
+  useEffect(() => {
+    if (tutorialStep.current === tutorial.step) return;
+    tutorialStep.current = tutorial.step;
+    keepFocusOn(tutorialHeading);
+  }, [tutorial.step]);
   // Nothing is loaded after listening has ended, nor after Undo has brought back the spec
   // that a live setup replaced. The spec is compiled once then, if its data is open, so
   // that Play works again.
@@ -828,7 +874,8 @@ export function App({
   return (
     <SpecContext value={spec}>
       <Frame
-        startIn={start.state === "ready" ? "project" : null}
+        // The offer of the tutorial is the region's first control, so it has to be there.
+        startIn={start.state === "ready" && tutorial.ready ? "project" : null}
         top={
           <>
             <FileMenu
@@ -871,6 +918,14 @@ export function App({
             }}
             onRelink={relinking.start}
           >
+            <TutorialOffer
+              tutorial={tutorial}
+              onStart={startTutorial}
+              onRefuse={() => {
+                tutorialFlow?.refuse();
+                keepFocus();
+              }}
+            />
             <OpenDataList
               datasets={openData.datasets}
               labels={openData.labels}
@@ -1045,6 +1100,7 @@ export function App({
                 <Tab id="announcements">{t.format("ui-tab-announcements")}</Tab>
                 <Tab id="diagnostics">{t.format("ui-tab-diagnostics")}</Tab>
                 <Tab id="streams">{t.format("ui-tab-streams")}</Tab>
+                <Tab id="tutorial">{t.format("ui-tab-tutorial")}</Tab>
               </TabList>
               <TabPanel id="announcements" data-help="announcements">
                 <AnnouncementLog entries={log} />
@@ -1078,9 +1134,31 @@ export function App({
                   announcer={announcer}
                 />
               </TabPanel>
+              <TabPanel id="tutorial" data-help="tutorial">
+                <TutorialPanel
+                  tutorial={tutorial}
+                  headingRef={tutorialHeading}
+                  onStart={startTutorial}
+                />
+              </TabPanel>
             </Tabs>
           </>
         }
+      />
+      <TutorialCommands
+        tutorial={tutorial}
+        onStart={startTutorial}
+        onShow={() => {
+          setStatusTab("tutorial");
+          focusAfterDialog(() => tutorialHeading.current);
+        }}
+      />
+      <VolumeCommands
+        client={client}
+        announcer={announcer}
+        onVolumeChange={() => {
+          level.volumeChanged(performance.now() / 1000);
+        }}
       />
       <ExplorerCommands
         client={client}
@@ -1088,6 +1166,12 @@ export function App({
         onEffective={showEffective}
         onQueryMenu={openQueryMenu}
         onRefused={exploreRefused}
+        onMoved={(result) => {
+          tutorialFlow?.moved(result);
+        }}
+        onWhere={() => {
+          tutorialFlow?.asked();
+        }}
         refusal={
           client === null
             ? t.format("ui-find-refused", { place: "not-started" })

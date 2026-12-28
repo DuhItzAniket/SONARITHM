@@ -32,7 +32,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { mockExport } from "./mock-export.ts";
 import { mockLive } from "./mock-live.ts";
 import { METER_CHANNEL, meterBytes } from "./mock-meter.ts";
-import { mockProject } from "./mock-project.ts";
+import { mockProject, practiceData } from "./mock-project.ts";
 import { COMPILED_S, datasetOf, mockSpec, quickText } from "./mock-spec.ts";
 
 /**
@@ -108,7 +108,10 @@ let settings: Settings = {
   audio: {
     device: null,
     bufferFrames: null,
-    volumeDb: 0,
+    // `window.__SONARITHM_MOCK_FIRST_START__`: the quiet level of a new installation (HS-03).
+    volumeDb:
+      Reflect.get(window, "__SONARITHM_MOCK_FIRST_START__") === true ? -20 : 0,
+    firstLevel: Reflect.get(window, "__SONARITHM_MOCK_FIRST_START__") === true,
     calibratedLatencyS: {},
   },
   // A test sets `window.__SONARITHM_MOCK_THEME__` for a theme saved before the start.
@@ -138,6 +141,9 @@ let settings: Settings = {
   choices: {},
   braille: { mode: "review" },
   editor: { autoComplete: false },
+  // A test sets `window.__SONARITHM_MOCK_TUTORIAL__` to be offered the tutorial.
+  tutorial: (Reflect.get(window, "__SONARITHM_MOCK_TUTORIAL__") as
+    Settings["tutorial"] | undefined) ?? { state: "ended", step: null },
 };
 
 const MODALITIES = ["sonification", "speech", "braille", "visual"] as const;
@@ -172,11 +178,21 @@ function effective(): EffectiveSetting[] {
   ];
 }
 
+/** The UI's texts that wait until nothing sounds. */
+let afterSound: (() => void)[] = [];
+/** Says them, once nothing sounds. */
+function soundEnded(): void {
+  const waiting = afterSound;
+  afterSound = [];
+  for (const send of waiting) send();
+}
+
 /** Says `text` as the app core would; `assertive` for an error. */
 function say(
   text: string,
   assertive = false,
   kind: "status" | "stream" | "navigation" = "status",
+  ticket: number | null = null,
 ): void {
   announced += 1;
   emit({
@@ -190,6 +206,7 @@ function say(
     selfVoiced: false,
     node: null,
     muted: false,
+    ticket,
   });
 }
 
@@ -555,6 +572,8 @@ function correctionsState() {
 
 /** The value on row `i`: the point's for a chart, else a made-up temperature. */
 function valueOn(id: string, i: number): number {
+  const practice = id === "d1" ? practiceData.values?.[i] : undefined;
+  if (practice !== undefined) return practice;
   const chart = isChart(openDataset(id));
   return (chart ? mockPoints[i]?.y : null) ?? 15 + (i % 7);
 }
@@ -745,7 +764,15 @@ function moveCursor(
     row,
     x: null,
     node: null,
-    path: dataset === null ? [] : [{ level: "dataset", label: dataset.name }],
+    path:
+      dataset === null
+        ? []
+        : [
+            { level: "dataset", label: dataset.name },
+            ...TUTORIAL_LEVELS.slice(0, practiceData.depth ?? 0).map(
+              (level) => ({ level, label: "" }),
+            ),
+          ],
     excluded: [],
     origin,
     braille: brailleOf(row),
@@ -825,9 +852,11 @@ function playheadMap(id: string): ArrayBuffer {
  */
 function navMove(verb: string): {
   row: number;
-  outcome: "moved" | "boundary";
+  outcome: NavOutcome;
   edge: string | null;
 } {
+  if (practiceData.depth !== null)
+    return tutorialMove(verb, practiceData.depth);
   const total = explored().rows;
   const at = cursor.row ?? 0;
   const jump = Math.max(1, Math.round(total / 10));
@@ -849,6 +878,57 @@ function navMove(verb: string): {
   }
   return { row: target, outcome: "moved", edge: null };
 }
+
+/**
+ * A verb in the tutorial's data, which has the app core's levels: the dataset, its series,
+ * the one segment and the months. The other data of this host is only its rows.
+ */
+function tutorialMove(
+  verb: string,
+  depth: number,
+): { row: number; outcome: NavOutcome; edge: string | null } {
+  const { id, rows: total } = explored();
+  const at = cursor.row ?? 0;
+  const stay = (outcome: NavOutcome, edge: string | null) => ({
+    row: at,
+    outcome,
+    edge,
+  });
+  if (verb === "into" || verb === "out") {
+    const next = depth + (verb === "into" ? 1 : -1);
+    if (next < 0) return stay("boundary", "top");
+    if (next > 3) return stay("boundary", "bottom");
+    practiceData.depth = next;
+    return stay("moved", null);
+  }
+  if (verb === "maximum") {
+    if (depth === 0) return stay("invalid", null);
+    const values = Array.from({ length: total }, (_, i) =>
+      valueOn(id ?? "", i),
+    );
+    practiceData.depth = 3;
+    return {
+      row: values.indexOf(Math.max(...values)),
+      outcome: "moved",
+      edge: null,
+    };
+  }
+  if (depth < 3) return stay("boundary", "last");
+  practiceData.depth = null;
+  const step = navMove(verb);
+  practiceData.depth = depth;
+  return step;
+}
+
+/** "Go to an x value" in the tutorial's data: the nearest month. */
+function tutorialMonth(x: number) {
+  practiceData.depth = 3;
+  const month = Math.min(12, Math.max(1, Math.round(x)));
+  return { row: month - 1, outcome: "moved" as const, edge: null };
+}
+
+/** The explorer's levels in the tutorial's data, below the dataset. */
+const TUTORIAL_LEVELS = ["series", "segment", "point"] as const;
 
 /**
  * N and Shift+N on a function (C03-T08c, T-18), as the app core answers them once a
@@ -1705,7 +1785,13 @@ const handlers: MockHandlers = {
     if (verb === "nextInsight" || verb === "previousInsight") {
       return insightMove(verb === "nextInsight" ? 1 : -1);
     }
-    const step = navMove(verb);
+    const { verb: asked } = request.args;
+    const step =
+      asked.verb === "goTo" &&
+      "number" in asked.x &&
+      practiceData.depth !== null
+        ? tutorialMonth(asked.x.number)
+        : navMove(verb);
     return {
       reply: "nav" as const,
       cursor: moveCursor(step.row, "nav", id),
@@ -1750,6 +1836,18 @@ const handlers: MockHandlers = {
   },
   table_find: ({ args }) => findCell(args),
   announce_repeat: () => ({ reply: "announce" as const, queued: true }),
+  // A text of the UI comes back at once, except one for after the sound while data plays.
+  announce: ({ args }) => {
+    const send = () => {
+      say(args.text, args.kind === "alert", "status", args.ticket);
+    };
+    if (args.kind === "afterSound" && transport.status === "playing") {
+      afterSound.push(send);
+    } else {
+      send();
+    }
+    return { reply: "announce" as const, queued: true };
+  },
   cursor_set: (request) => ({
     reply: "cursor" as const,
     ...moveCursor(request.args.row, request.args.origin, request.args.dataset),
@@ -1810,12 +1908,15 @@ const handlers: MockHandlers = {
       pointer: null,
     });
   },
-  stop_all: () =>
-    reply(
+  stop_all: () => {
+    // What waits is dropped, unsaid (ADR-0017 "Announcements from the UI").
+    afterSound = [];
+    return reply(
       transport.status === "playing"
         ? { ...transport, status: "paused" }
         : transport,
-    ),
+    );
+  },
   settings_get: () => ({ reply: "settings" as const, ...settings }),
   settings_notices: () => {
     const notices = heldNotices ?? [];
@@ -1823,7 +1924,16 @@ const handlers: MockHandlers = {
     return { reply: "settings_notices" as const, notices };
   },
   settings_set: (request) => {
-    settings = request.args.settings;
+    // A change of the volume ends the first level, as in the app core (HS-03).
+    const { audio } = request.args.settings;
+    settings = {
+      ...request.args.settings,
+      audio: {
+        ...audio,
+        firstLevel:
+          audio.firstLevel && audio.volumeDb === settings.audio.volumeDb,
+      },
+    };
     // The cursor's braille line follows the modality and mode, as the app core's does.
     if (cursor.row !== null) moveCursor(cursor.row, "nav");
     return { reply: "settings" as const, ...settings };
@@ -1859,12 +1969,15 @@ const handlers: MockHandlers = {
     live.played();
     return reply({ ...transport, status: "playing", device: "Mock output" });
   },
-  transport_pause: () =>
-    reply(
+  transport_pause: () => {
+    const paused = reply(
       transport.status === "playing"
         ? { ...transport, status: "paused" }
         : transport,
-    ),
+    );
+    soundEnded();
+    return paused;
+  },
   // While a stream is listened to, Stop ends that ("Listen live").
   transport_stop: (request) =>
     transport.liveStream === null

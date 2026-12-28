@@ -44,6 +44,7 @@ export const REPLY_KINDS = {
   project_get: "project",
   project_new: "project",
   project_open: "project",
+  tutorial_open: "project",
   project_open_recent: "project",
   project_save: "project",
   project_data_choice: "project",
@@ -97,6 +98,7 @@ export const REPLY_KINDS = {
   braille_route: "cursor",
   nav_query: "announce",
   table_find: "table_match",
+  announce: "announce",
 } as const;
 
 /** The channel that carries each event. */
@@ -279,7 +281,11 @@ id: string | null, } } | { "command": "project_get" } | { "command": "project_ne
 /**
  * The project file.
  */
-path: string, } } | { "command": "project_open_recent", "args": { 
+path: string, } } | { "command": "tutorial_open", "args": { 
+/**
+ * Which data.
+ */
+data: TutorialData, } } | { "command": "project_open_recent", "args": { 
 /**
  * The position in `project_recent`'s list.
  */
@@ -620,7 +626,20 @@ cell: number, } } | { "command": "nav_query", "args": {
 /**
  * The question.
  */
-query: NavQuery, } } | { "command": "table_find", "args": { 
+query: NavQuery, } } | { "command": "announce", "args": { 
+/**
+ * The text, already localized, of at most 2,000 characters. It can hold a file's
+ * name, never a path, and is not written to diagnostics logs.
+ */
+text: string, 
+/**
+ * What it is, which decides when it is said.
+ */
+kind: TextKind, 
+/**
+ * A number the UI counts up, to know its texts again.
+ */
+ticket: number, } } | { "command": "table_find", "args": { 
 /**
  * The dataset's ID.
  */
@@ -893,7 +912,7 @@ projects: Array<RecentProject>, } | { "reply": "recovery",
  */
 autosaves: Array<AutosaveInfo>, } | { "reply": "announce", 
 /**
- * `false` when there was nothing to repeat.
+ * `false` when there was nothing to repeat, or the app core is closing.
  */
 queued: boolean, } | { "reply": "stream_offer" } & StreamOfferInfo | { "reply": "streams", 
 /**
@@ -1794,6 +1813,20 @@ export type NavQuery = { "query": "summary" } | { "query": "minimum" } | { "quer
 x: NavX, } | { "query": "mean" } | { "query": "median" } | { "query": "mode" } | { "query": "standardDeviation" } | { "query": "sum" } | { "query": "count" };
 
 /**
+ * What a text of the UI is (ADR-0017 "Announcements from the UI"; keyboard §9.1).
+ */
+export type TextKind = "message" | "afterSound" | "passing" | "refusal" | "failure" | "alert";
+
+/**
+ * The tutorial's data (ADR-0017 "The tutorial").
+ */
+export type TutorialData = "year" | { "practice": { 
+/**
+ * Any whole number of 32 bits. The caller chooses it; the app core draws none.
+ */
+seed: number, } };
+
+/**
  * Where [`NavVerb::GoTo`] goes.
  */
 export type NavX = { "number": number } | { "category": string };
@@ -2106,6 +2139,12 @@ embedsData: boolean | null,
  * Whether a save must ask first: there is new data and no choice.
  */
 needsDataChoice: boolean, 
+/**
+ * Whether the session is the tutorial's project as it was opened, which is not the
+ * user's work (ADR-0017 "The tutorial"): it is never unsaved, autosaved or asked about.
+ * It ends with the first own data, edit or save.
+ */
+tutorial: boolean, 
 /**
  * The spec IDs, in order.
  */
@@ -2614,7 +2653,12 @@ braille: BrailleSettings,
  * The spec editor's behaviour (B05-T03). Added after settings version 1 was written,
  * so files without it read the default.
  */
-editor: EditorSettings, };
+editor: EditorSettings, 
+/**
+ * Where the person is in the tutorial (B07-T01). Added after settings version 1 was
+ * written, so files without it read the default.
+ */
+tutorial: TutorialSettings, };
 
 /**
  * Audio output settings.
@@ -2632,6 +2676,11 @@ bufferFrames: number | null,
  * The sonification volume in dB, independent of the system volume (A11Y-15).
  */
 volumeDb: number, 
+/**
+ * Whether the volume is the app's own low one ([`FIRST_VOLUME_DB`]) and the person has
+ * not been told so yet (HS-03; ADR-0017 "The tutorial"). A change of the volume ends it.
+ */
+firstLevel: boolean, 
 /**
  * The measured output latency of each device, in seconds, by device ID (ADR-0016,
  * per-device latency calibration; B04-T04). For a device listed here, clock anchors
@@ -2761,6 +2810,31 @@ export type EditorSettings = {
 autoComplete: boolean, };
 
 /**
+ * Where the person is in the tutorial (ADR-0017 "The tutorial"). How they did is never
+ * stored: no answers, no times and no number of tries.
+ */
+export type TutorialSettings = { 
+/**
+ * Whether it was started or ended.
+ */
+state: TutorialState, 
+/**
+ * The step the person is at, or `None` for the first. A name in the file that this
+ * version does not know reads as `None`, so it never makes the settings unusable.
+ */
+step: TutorialStep | null, };
+
+/**
+ * Whether the tutorial was started or ended.
+ */
+export type TutorialState = "new" | "running" | "ended" | "finished";
+
+/**
+ * A step of the tutorial, by name, so that steps can be added and moved.
+ */
+export type TutorialStep = "level" | "startStop" | "highIsMore" | "readValue" | "move" | "ask" | "yourData";
+
+/**
  * Where announcements are spoken (A11Y-19).
  */
 export type SpeechRoute = "screenReader" | "selfVoicing";
@@ -2808,7 +2882,12 @@ node: number | null,
  * that is still on, or its stream's notices are hidden (keyboard §9.1). Errors and an
  * alarm's first announcement are never muted (INFER, OD-30).
  */
-muted: boolean, };
+muted: boolean, 
+/**
+ * The [`Request::Announce`] ticket of a text the UI composed: the UI says it now, and has
+ * it in its history already. `None` for the app core's own announcements.
+ */
+ticket: number | null, };
 
 /**
  * The class of an announcement (keyboard §9.1).

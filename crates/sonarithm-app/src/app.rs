@@ -54,6 +54,7 @@ mod profiles;
 mod projects;
 mod raster;
 mod relink;
+mod tutorial;
 
 pub use find::TableSearch;
 
@@ -173,7 +174,8 @@ enum Snapshot {
 /// and its undo history), the transport, the job queue and the settings.
 ///
 /// Every operation is a [`Request`] through [`App::dispatch`] (ADR-0017), except that a host
-/// searches a table with [`App::table_search`]. `App` is `Send`; a host keeps it behind one
+/// searches a table with [`App::table_search`] and hands on the UI's texts with
+/// [`App::ui_texts`]. `App` is `Send`; a host keeps it behind one
 /// lock. Its threads report through the [`EventSink`].
 pub struct App {
     snr: Sonarithm,
@@ -429,6 +431,7 @@ impl App {
             Request::ProjectGet => Ok(self.project_summary()),
             Request::ProjectNew => Ok(self.project_new()),
             Request::ProjectOpen { path } => self.project_open(Path::new(&path)),
+            Request::TutorialOpen { data } => self.tutorial_open(data),
             Request::ProjectOpenRecent { index } => self.project_open_recent(index),
             Request::ProjectSave => self.project_save(),
             Request::ProjectDataChoice { embed_data } => Ok(self.project_data_choice(embed_data)),
@@ -462,7 +465,16 @@ impl App {
             Request::BrailleRoute { cell } => self.braille_route(cell),
             Request::NavQuery { query } => self.nav_query(&query),
             request @ Request::TableFind { .. } => self.table_search(request)?.run(),
+            request @ Request::Announce { .. } => self.ui_texts().announce(request),
         }
+    }
+
+    /// Takes the texts of the UI without a lock on the app core, so that a long compile holds
+    /// none of them back (ADR-0017 "Announcements from the UI"). A host keeps it beside its
+    /// lock.
+    #[must_use]
+    pub fn ui_texts(&self) -> crate::UiTexts {
+        self.transport.ui_texts()
     }
 
     /// Runs an editing command and, when it succeeds, marks the session changed (and
@@ -817,6 +829,14 @@ impl App {
     fn datasets_request(&mut self, request: Request) -> Result<Reply, IpcError> {
         match request {
             Request::DatasetOpen { path } => self.edit(|app| app.dataset_open(Path::new(&path))),
+            // The tutorial's data goes with its project: an empty one is left.
+            Request::DatasetClose { id }
+                if self.project.tutorial
+                    && self.datasets.values().any(|open| open.summary.id == id) =>
+            {
+                self.leave_tutorial();
+                Ok(self.datasets())
+            }
             Request::DatasetClose { id } => {
                 // A dataset closed straight after the read that opened it, with nothing in
                 // between, leaves the project as unsaved as it was before (#517 review).
@@ -883,6 +903,7 @@ impl App {
             unsettled = loaded.unsettled_numbers;
             (loaded.bundle, loaded.diagnostics)
         };
+        self.leave_tutorial();
         self.next_dataset += 1;
         let id = format!("d{number}");
         let summary = summarize(&id, &name, &bundle, &diagnostics);
@@ -1449,7 +1470,11 @@ impl App {
         Ok(())
     }
 
-    fn settings_set(&mut self, settings: Settings) -> Result<Reply, IpcError> {
+    fn settings_set(&mut self, mut settings: Settings) -> Result<Reply, IpcError> {
+        // A person who sets the volume knows that it can be set (HS-03).
+        if settings.audio.volume_db.to_bits() != self.settings.audio.volume_db.to_bits() {
+            settings.audio.first_level = false;
+        }
         self.change_settings(settings)?;
         self.session_prefs = crate::profile::choices_layer(&self.settings.choices);
         self.transport.configure(self.output_config())?;

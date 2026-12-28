@@ -23,6 +23,7 @@ export type HelpTopic =
   | "announcements"
   | "diagnostics"
   | "streams"
+  | "tutorial"
   | "dialog"
   | "palette";
 
@@ -94,6 +95,8 @@ export const HELP: Readonly<Record<HelpTopic, HelpContent>> = {
       "transport.playPause",
       "transport.stopAll",
       "transport.level",
+      "transport.louder",
+      "transport.softer",
       "transport.back",
       "transport.forward",
       "transport.goToTime",
@@ -176,6 +179,18 @@ export const HELP: Readonly<Record<HelpTopic, HelpContent>> = {
   },
   streams: {
     commands: ["stream.connect", "stream.listen", "stream.setUp"],
+  },
+  tutorial: {
+    commands: [
+      "tutorial.sayStep",
+      "tutorial.show",
+      "tutorial.continue",
+      "tutorial.start",
+      "transport.playPause",
+      "transport.stopAll",
+      "transport.louder",
+      "transport.softer",
+    ],
   },
   dialog: {
     keys: [

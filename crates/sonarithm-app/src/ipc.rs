@@ -7,7 +7,8 @@
 //! A request is `{"command": "<name>", "args": {...}}` (no `args` for commands without
 //! any); a reply is tagged by `reply` and an event by `event`. Field names are camelCase.
 //! [`crate::App::dispatch`] is the only entry point; a host only moves this JSON. The one
-//! exception is [`Request::TableFind`], which a host runs with [`crate::App::table_search`].
+//! exceptions are [`Request::TableFind`], which a host runs with [`crate::App::table_search`],
+//! and [`Request::Announce`], which it hands to [`crate::UiTexts`] without its lock.
 //!
 //! ```
 //! use sonarithm_app::ipc::Request;
@@ -75,6 +76,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("project_get", "project"),
     ("project_new", "project"),
     ("project_open", "project"),
+    ("tutorial_open", "project"),
     ("project_open_recent", "project"),
     ("project_save", "project"),
     ("project_data_choice", "project"),
@@ -128,6 +130,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("braille_route", "cursor"),
     ("nav_query", "announce"),
     ("table_find", "table_match"),
+    ("announce", "announce"),
 ];
 
 /// The commands whose reply is a binary view (ADR-0017 §6), sent with
@@ -311,6 +314,13 @@ pub enum Request {
     ProjectOpen {
         /// The project file.
         path: String,
+    },
+    /// Replaces the session with the tutorial's project, which is built into the app (ADR-0017
+    /// "The tutorial"). It plays nothing and asks nothing: the UI asks about unsaved work
+    /// first. Replies [`Reply::Project`] with [`ProjectSummary::tutorial`] set.
+    TutorialOpen {
+        /// Which data.
+        data: TutorialData,
     },
     /// Opens a project from the recent list by its position. Replies [`Reply::Project`].
     ProjectOpenRecent {
@@ -732,6 +742,19 @@ pub enum Request {
         /// The question.
         query: NavQuery,
     },
+    /// Queues a text the UI composed with the app core's own announcements (ADR-0017
+    /// "Announcements from the UI"). It comes back as an [`AnnouncementInfo`] with the same
+    /// `ticket` when it may be said; only then does the UI say it. Replies
+    /// [`Reply::Announce`]. A host passes it on with [`crate::UiTexts`], without its lock.
+    Announce {
+        /// The text, already localized, of at most 2,000 characters. It can hold a file's
+        /// name, never a path, and is not written to diagnostics logs.
+        text: String,
+        /// What it is, which decides when it is said.
+        kind: TextKind,
+        /// A number the UI counts up, to know its texts again.
+        ticket: u32,
+    },
     /// Finds the next cell of a dataset that matches, in the order the data table shows, or
     /// the previous one (keyboard §5.18, ADR-0017 "Finding a cell"). Nothing moves and
     /// nothing is announced. Replies [`Reply::TableMatch`]. A host runs it with
@@ -915,6 +938,7 @@ impl Request {
             Self::ProjectGet => "project_get",
             Self::ProjectNew => "project_new",
             Self::ProjectOpen { .. } => "project_open",
+            Self::TutorialOpen { .. } => "tutorial_open",
             Self::ProjectOpenRecent { .. } => "project_open_recent",
             Self::ProjectSave => "project_save",
             Self::ProjectDataChoice { .. } => "project_data_choice",
@@ -968,6 +992,7 @@ impl Request {
             Self::BrailleRoute { .. } => "braille_route",
             Self::NavQuery { .. } => "nav_query",
             Self::TableFind { .. } => "table_find",
+            Self::Announce { .. } => "announce",
             Self::ViewGet { .. } => "view_get",
             Self::TablePage { .. } => "table_page",
             Self::PlayheadMap { .. } => "playhead_map",
@@ -1155,7 +1180,7 @@ pub enum Reply {
     },
     /// Whether an announcement was queued.
     Announce {
-        /// `false` when there was nothing to repeat.
+        /// `false` when there was nothing to repeat, or the app core is closing.
         queued: bool,
     },
     /// A stream source, described for the consent prompt.
@@ -1518,6 +1543,30 @@ pub struct AnnouncementInfo {
     /// that is still on, or its stream's notices are hidden (keyboard §9.1). Errors and an
     /// alarm's first announcement are never muted (INFER, OD-30).
     pub muted: bool,
+    /// The [`Request::Announce`] ticket of a text the UI composed: the UI says it now, and has
+    /// it in its history already. `None` for the app core's own announcements.
+    pub ticket: Option<u32>,
+}
+
+/// What a text of the UI is (ADR-0017 "Announcements from the UI"; keyboard §9.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum TextKind {
+    /// A result. Said over the ducked sound while data plays.
+    Message,
+    /// A text that would disturb listening, such as a step of the tutorial. It waits until
+    /// nothing sounds.
+    AfterSound,
+    /// What the next key makes stale: only the newest is said. It never pauses playback, and
+    /// "repeat" does not repeat it.
+    Passing,
+    /// The answer to a key that cannot do anything now: polite, at once, never muted.
+    Refusal,
+    /// Something failed or is missing: polite, at once, never muted.
+    Failure,
+    /// An error that interrupts: assertive, at once, never muted.
+    Alert,
 }
 
 /// Why a linked dataset could not be verified against its project (RFC-0008 §6).
@@ -2883,6 +2932,10 @@ pub struct HistoryState {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one project, as the UI reads them"
+)]
 pub struct ProjectSummary {
     /// The display name.
     pub name: String,
@@ -2899,6 +2952,10 @@ pub struct ProjectSummary {
     pub embeds_data: Option<bool>,
     /// Whether a save must ask first: there is new data and no choice.
     pub needs_data_choice: bool,
+    /// Whether the session is the tutorial's project as it was opened, which is not the
+    /// user's work (ADR-0017 "The tutorial"): it is never unsaved, autosaved or asked about.
+    /// It ends with the first own data, edit or save.
+    pub tutorial: bool,
     /// The spec IDs, in order.
     pub specs: Vec<String>,
     /// The spec the session edits.
@@ -2907,6 +2964,22 @@ pub struct ProjectSummary {
     pub datasets: Vec<ProjectDatasetInfo>,
     /// Warnings from opening: unavailable linked data, newer format parts.
     pub diagnostics: Vec<DiagnosticInfo>,
+}
+
+/// The tutorial's data (ADR-0017 "The tutorial").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum TutorialData {
+    /// Twelve made-up monthly temperatures: one rise and one fall.
+    Year,
+    /// Twelve monthly temperatures made from `seed`, for one round of practice: one rise and
+    /// one fall, warmest at the start, in the middle or at the end. The same seed gives the
+    /// same temperatures, and it is written in the spec.
+    Practice {
+        /// Any whole number of 32 bits. The caller chooses it; the app core draws none.
+        seed: u32,
+    },
 }
 
 /// A dataset of a project.
@@ -3035,6 +3108,7 @@ mod tests {
                 self_voiced: false,
                 node: Some(7),
                 muted: false,
+                ticket: None,
             }),
             Event::LiveNotice { error },
             Event::Cursor(CursorState::default()),

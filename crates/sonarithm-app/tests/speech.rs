@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use sonarithm::{Sonarithm, Spec};
-use sonarithm_app::ipc::{AnnouncementClass, AnnouncementInfo, Event};
+use sonarithm_app::ipc::{AnnouncementClass, AnnouncementInfo, Event, Reply, Request};
 use sonarithm_app::speech::SpeakerSource;
 use sonarithm_app::testing::TempDir;
 use sonarithm_app::{App, AppConfig, AudioOutput, CollectingSink};
@@ -245,4 +245,62 @@ fn a11y_20_the_cue_sidecar_sequences_audaxis_announcements() {
     for pair in cues.windows(2) {
         assert!(pair[0].end <= pair[1].start, "sequenced: {pair:?}");
     }
+}
+
+/// ADR-0017 "Announcements from the UI": a text of the UI comes back once, with its ticket;
+/// during playback a text for after the sound comes only after the pause. The handle needs no
+/// lock on the app, and says when the app core is gone.
+#[test]
+fn a_text_of_the_ui_comes_back_once_with_its_ticket() {
+    let mut harness = Harness::new("ui-texts", None);
+    let texts = harness.app.ui_texts();
+    let announce = |text: &str, kind: &str, ticket: u32| -> Request {
+        serde_json::from_value(json!({ "command": "announce",
+            "args": { "text": text, "kind": kind, "ticket": ticket } }))
+        .unwrap()
+    };
+    let back = |sink: &CollectingSink, ticket: u32| {
+        sink.events()
+            .into_iter()
+            .filter(|event| matches!(event, Event::Announcement(a) if a.ticket == Some(ticket)))
+            .count()
+    };
+    let wait_for = |sink: &CollectingSink, ticket: u32| {
+        let start = Instant::now();
+        while back(sink, ticket) == 0 {
+            assert!(start.elapsed() < Duration::from_secs(5), "ticket {ticket}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    harness.ok(&json!({ "command": "transport_play" }));
+    texts
+        .announce(announce("Next: press W.", "afterSound", 1))
+        .unwrap();
+    texts
+        .announce(announce("Exported t.wav", "message", 2))
+        .unwrap();
+    // The second overtakes the first, which waits for the sound.
+    wait_for(&harness.sink, 2);
+    assert_eq!(back(&harness.sink, 1), 0);
+    harness.ok(&json!({ "command": "transport_pause" }));
+    wait_for(&harness.sink, 1);
+    assert_eq!((back(&harness.sink, 1), back(&harness.sink, 2)), (1, 1));
+
+    let long = texts
+        .announce(announce(&"é".repeat(2_001), "message", 3))
+        .unwrap_err();
+    assert_eq!(long.code, "SNR-APP-107");
+    assert!(
+        texts
+            .announce(announce(&"é".repeat(2_000), "message", 4))
+            .is_ok()
+    );
+    assert_eq!(
+        texts.announce(Request::StopAll).unwrap_err().code,
+        "SNR-APP-009"
+    );
+    let Harness { app, .. } = harness;
+    app.shutdown();
+    let reply = texts.announce(announce("Too late", "message", 5)).unwrap();
+    assert_eq!(reply, Reply::Announce { queued: false });
 }

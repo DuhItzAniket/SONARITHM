@@ -42,6 +42,7 @@ function project(over: Partial<ProjectSummary> = {}): ProjectSummary {
     unsavedWork: false,
     embedsData: true,
     needsDataChoice: false,
+    tutorial: false,
     specs: ["main"],
     activeSpec: "main",
     datasets: [],
@@ -77,6 +78,12 @@ function setup(
     recover: (id) => {
       calls.push(`recover ${String(id)}`);
       return Promise.resolve(UNNAMED);
+    },
+    tutorial: () => {
+      calls.push("tutorial");
+      return Promise.resolve(
+        project({ name: "Untitled", fileName: null, tutorial: true }),
+      );
     },
     chooseData: (embed) => {
       calls.push(`data ${String(embed)}`);
@@ -660,4 +667,23 @@ test("b05_t09 a project is called by the file that is open", () => {
   assert.equal(windowTitle(t, copied), "Copy of Old - SONARITHM");
   const recovered = project({ name: "Rainfall", fileName: null });
   assert.equal(windowTitle(t, recovered), "Rainfall - SONARITHM");
+});
+
+test("b07_t01_the_tutorial_asks_about_unsaved_work_first", async () => {
+  const { flow, calls, outcomes } = setup(CHANGED);
+  const cancelled = flow.tutorial("year");
+  await settled();
+  assert.equal(kind(flow), "unsaved");
+  flow.answerUnsaved("cancel");
+  assert.equal(await cancelled, false);
+  assert.deepEqual(calls, []);
+  const opened = flow.tutorial("year");
+  await settled();
+  flow.answerUnsaved("discard");
+  assert.equal(await opened, true);
+  assert.deepEqual(calls, ["tutorial"]);
+  // The tutorial says its own step, so the project's opening says nothing.
+  assert.deepEqual(outcomes, []);
+  // It is not the person's work, so nothing asks about it.
+  assert.equal(await flow.create(), true);
 });

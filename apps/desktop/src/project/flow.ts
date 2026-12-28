@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { ProjectDatasetInfo, ProjectSummary } from "@sonarithm/ipc";
+import type {
+  ProjectDatasetInfo,
+  ProjectSummary,
+  TutorialData,
+} from "@sonarithm/ipc";
 
 import { newData } from "./data.ts";
 import type { SaveTarget } from "./model.ts";
@@ -24,6 +28,8 @@ export interface ProjectPort {
   create(): Promise<ProjectSummary>;
   open(path: string): Promise<ProjectSummary>;
   openRecent(index: number): Promise<ProjectSummary>;
+  /** The tutorial's project, which is built into the app. */
+  tutorial(data: TutorialData): Promise<ProjectSummary>;
   /** Work an earlier session left, by its ID. */
   recover(id: number): Promise<ProjectSummary>;
   /** Records whether new data goes into the file; writes nothing. */
@@ -87,7 +93,8 @@ export type Outcome =
   /** The window cannot close while a question is open. */
   | { readonly kind: "answerFirst" }
   | {
-      readonly kind: "saveFailed" | "openFailed" | "recoverFailed";
+      readonly kind:
+        "saveFailed" | "openFailed" | "recoverFailed" | "tutorialFailed";
       readonly cause: string;
     };
 
@@ -193,6 +200,11 @@ export class ProjectFlow {
     return this.replace("opened", () => this.port.openRecent(index));
   }
 
+  /** The tutorial's project, once the unsaved changes are settled. */
+  tutorial(data: TutorialData): Promise<boolean> {
+    return this.replace("tutorial", () => this.port.tutorial(data));
+  }
+
   /** Work an earlier session left, once the unsaved changes are settled. */
   recover(id: number): Promise<boolean> {
     return this.replace("recovered", () => this.port.recover(id));
@@ -284,7 +296,7 @@ export class ProjectFlow {
   }
 
   private replace(
-    kind: "created" | "opened" | "recovered",
+    kind: "created" | "opened" | "recovered" | "tutorial",
     run: () => Promise<ProjectSummary>,
     failed?: (cause: string) => void,
   ): Promise<boolean> {
@@ -301,7 +313,12 @@ export class ProjectFlow {
         const cause = messageOf(error);
         if (failed === undefined) {
           this.events.report({
-            kind: kind === "recovered" ? "recoverFailed" : "openFailed",
+            kind:
+              kind === "recovered"
+                ? "recoverFailed"
+                : kind === "tutorial"
+                  ? "tutorialFailed"
+                  : "openFailed",
             cause,
           });
         } else {
@@ -315,7 +332,8 @@ export class ProjectFlow {
       });
       this.events.replaced(project);
       this.events.leaving(false);
-      this.events.report({ kind, project });
+      // The tutorial says itself what comes next.
+      if (kind !== "tutorial") this.events.report({ kind, project });
       return true;
     });
   }

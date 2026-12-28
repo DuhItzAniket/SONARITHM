@@ -9,20 +9,22 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use sonarithm_app::App;
 use sonarithm_app::codes;
 use sonarithm_app::ipc::{Channel, IpcError, Reply, Request};
+use sonarithm_app::{App, UiTexts};
 use tauri::State;
 use tauri::ipc::Response;
 
 use crate::channels::Router;
 
 /// The app core, behind one lock as ADR-0017 §1 asks; empty once the app has shut down.
-pub(crate) struct Core(Mutex<Option<App>>);
+/// Beside it, the way in for the UI's texts, which takes no lock.
+pub(crate) struct Core(Mutex<Option<App>>, UiTexts);
 
 impl Core {
     pub(crate) fn new(app: App) -> Self {
-        Self(Mutex::new(Some(app)))
+        let texts = app.ui_texts();
+        Self(Mutex::new(Some(app)), texts)
     }
 
     /// Runs `f` on the app core.
@@ -67,13 +69,18 @@ pub(crate) fn parse(request: serde_json::Value) -> Result<Request, IpcError> {
 
 /// A command with a JSON reply: `App::dispatch`. A search in a table takes its table under the
 /// lock and searches after releasing it, on a thread for blocking work, so that no other
-/// command waits for it, stopping all audio least of all (ADR-0017 "Finding a cell").
+/// command waits for it, stopping all audio least of all (ADR-0017 "Finding a cell"). A text
+/// to announce takes no lock at all, so that no long command holds it back (ADR-0017
+/// "Announcements from the UI").
 #[tauri::command]
 pub(crate) async fn ipc_dispatch(
     core: State<'_, Core>,
     request: serde_json::Value,
 ) -> Result<Reply, IpcError> {
     let request = parse(request)?;
+    if matches!(request, Request::Announce { .. }) {
+        return core.1.announce(request);
+    }
     if matches!(request, Request::TableFind { .. }) {
         let search = core.with(|app| app.table_search(request))?;
         return tauri::async_runtime::spawn_blocking(move || search.run())

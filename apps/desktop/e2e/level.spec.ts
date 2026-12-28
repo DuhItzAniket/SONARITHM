@@ -401,6 +401,7 @@ test("a11y_05_the_line_that_stays_in_view_never_covers_the_focus", async ({
         assertive: false,
         selfVoiced: false,
         muted: true,
+        ticket: null,
         seq,
         speech: `Row ${String(seq)}`,
         display: `Row ${String(seq)}`,
