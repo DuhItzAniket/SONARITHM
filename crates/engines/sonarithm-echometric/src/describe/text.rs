@@ -9,7 +9,6 @@ use serde::Serialize;
 use sonarithm_core::provenance::ProvenanceClass;
 use sonarithm_i18n::{
     Args, DateLength, DatePattern, I18nError, Localizer, Number, NumberOptions, UnitRef, UnitStyle,
-    civil_from_days,
 };
 
 use super::facts::{Fact, FactKind, FactList, Level, Qualifier, Quantity, QuantityKind};
@@ -67,18 +66,21 @@ impl<'l> Writer<'l> {
         self
     }
 
-    /// The description of `list` at `levels`.
+    /// The description of `list` at `levels`. A line that cannot be made says so in its place,
+    /// and the others stay (F-330).
     ///
     /// # Errors
     ///
-    /// [`I18nError`] when a message is missing or cannot be formatted, which the tests rule
-    /// out for the shipped catalogues.
+    /// [`I18nError`] when the catalogue has no text for such a line either.
     pub fn describe(&self, list: &FactList, levels: &[Level]) -> Result<Description, I18nError> {
         let at = |level: Level| -> Result<Vec<String>, I18nError> {
             list.facts
                 .iter()
                 .filter(|fact| fact.level == level && levels.contains(&level))
-                .map(|fact| self.line(fact))
+                .map(|fact| {
+                    self.line(fact)
+                        .or_else(|_| self.message("describe-not-worded", &Args::new()))
+                })
                 .collect()
         };
         Ok(Description::new(at(Level::L1)?, at(Level::L2)?))
@@ -394,11 +396,8 @@ impl<'l> Writer<'l> {
             reason = "day numbers of real dates fit in i64; the cast saturates"
         )]
         let day = days.floor() as i64;
-        self.localizer.date(
-            civil_from_days(day),
-            DatePattern::YearMonthDay,
-            DateLength::Long,
-        )
+        self.localizer
+            .day(day, DatePattern::YearMonthDay, DateLength::Long)
     }
 
     /// "July 14, 2026, 14:02:11", as the explorer says an instant.

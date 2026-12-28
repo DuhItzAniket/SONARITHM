@@ -574,7 +574,7 @@ W speaks a full orientation report regardless of the verbosity setting (A11Y-07)
 
 The visual equivalent is the breadcrumb above the plot and the persistent cursor readout. On a braille display the review line shows the same path in compact form.
 
-**Dates are dates wherever the place is shown or said:** in the breadcrumb, the explorer's surface, the braille line, the answers of §7, and the plot's axis and shown range, which is also said after a zoom. The number behind a date (days, or seconds, since 1970) is never shown. A year is written without a thousands separator. On an x axis of dates, "Go to x" (G) and "Value at x" take a date such as 2026-01-31, or 2026-01-31 14:30 where x has a time; anything else is refused in the field and nothing moves.
+**Dates are dates wherever the place is shown or said:** in the breadcrumb, the explorer's surface, the braille line, the answers of §7, and the plot's axis and shown range, which is also said after a zoom. The number behind a date (days, or seconds, since 1970) is never shown. A year is written without a thousands separator. A short announcement leaves the year of a date out, except outside the years -9999 to 9999, where the year is what is odd about it (B04-T09, INFER): "Jan 1, 10000". Beyond the year 999,999, where the calendar data end, the year is said apart: "July 11, year 5,881,580". Where a text cannot be made for whatever reason, "This place cannot be put into words." is said and stands on the braille line; an answer and an alarm say so in their own words. On an x axis of dates, "Go to x" (G) and "Value at x" take a date such as 2026-01-31, or 2026-01-31 14:30 where x has a time; anything else is refused in the field and nothing moves.
 
 ## 7. Query commands
 
@@ -826,5 +826,6 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-28 | §5.8: leaving Presentation mode removes the musical settings, and says so (F-341). Approved by the coordinator. | Lane U session |
 | 2026-12-28 | §2: a dialog's field has the focus as the dialog opens (F-342). Asked for by the coordinator. | Lane U session |
 | 2026-12-28 | §5.10: the Checks tab, and `view.checks` in §5.1 (C05-T11, part 2). Approved by the coordinator. | ECHOMETRIC session |
+| 2026-12-28 | §6: dates of any year have a text, and a place without one is never met with silence (B04-T09, F-330). Approved by the coordinator under the owner's delegation. | C05-T05 session |
 | 2026-12-28 | §5.8: the section "Music, AXONOTE" (C04-T09): instrument, hearing it, and the scale with its cost. Design approved by the coordinator. | Lane U session |
 | 2026-12-28 | §5.20 added: sending the notes to other programs (C04-T09b). Wording and design approved by the coordinator. | Lane U session |

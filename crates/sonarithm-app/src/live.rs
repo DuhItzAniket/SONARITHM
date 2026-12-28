@@ -554,7 +554,10 @@ impl Run {
             .filter_map(|event| {
                 let (detector, row) = (event.detector?, event.src?);
                 let track = event.track.as_ref();
-                let announcement = composer.alarm(tree, &detector, track, row).ok()??;
+                let announcement = composer
+                    .alarm(tree, &detector, track, row)
+                    .or_else(|_| composer.alarm_not_worded().map(Some))
+                    .ok()??;
                 Some(LiveAlarm {
                     stream: self.said.stream.clone(),
                     condition: match track {

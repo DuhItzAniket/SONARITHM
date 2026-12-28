@@ -610,3 +610,31 @@ fn dates_and_polarity_are_worded() {
     );
     assert!(text.contains("higher values sound lower"), "{text}");
 }
+
+/// F-330: a line that cannot be worded says so in its place, and takes no other with it.
+#[test]
+fn f_330_one_line_that_cannot_be_worded_leaves_the_others() {
+    let ys = [3.0, 8.0, 5.0].map(Some);
+    let mut list = list(&compile(&spec(&ys, &[], &json!([]))));
+    let whole = words(&list);
+    let (at, fact) = list
+        .facts
+        .iter_mut()
+        .filter(|fact| fact.level == Level::L2)
+        .enumerate()
+        .find(|(_, fact)| fact.kind == FactKind::Maximum)
+        .unwrap();
+    for number in fact.numbers.values_mut() {
+        number.value = f64::NAN;
+    }
+    let broken = words(&list);
+    assert_eq!(broken.l1, whole.l1);
+    assert_eq!(broken.l2.len(), whole.l2.len());
+    assert_eq!(
+        broken.l2[at],
+        "One line of this description could not be put into words."
+    );
+    for (i, line) in whole.l2.iter().enumerate().filter(|(i, _)| *i != at) {
+        assert_eq!(&broken.l2[i], line);
+    }
+}
