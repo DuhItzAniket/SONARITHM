@@ -146,3 +146,4 @@ The A01 research hook records CI times as a baseline.
 | 2026-12-26 | PB-03 rerun after the voice handover (F-263): met on HW-01e, no measurable change. | ECHOMETRIC lane (AI agent), for review |
 | 2026-12-28 | Desktop row: PB-10 on private memory, two runs on HW-01 (445.1 and 396.1 MB peak; F-231). PB-08 and PB-09 in the same runs are over their figures of 2026-12-06. | B05 UI session (AI agent), for review |
 | 2026-12-27 | Compiler and data: the table search row (`find_cell`). | AXONOTE lane (AI agent), for review |
+| 2026-12-28 | PB-10: v0.4.0 goes without a run on reference-class hardware; not declared met, due before v0.5.0-beta. Decided by the coordinator under delegation. | Coordinator session (AI agent), for review |
