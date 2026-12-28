@@ -279,6 +279,44 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     keys: [],
   },
   {
+    // B07-T01 (HS-06): 2 dB a step; default keys wait for the B07 key matrix.
+    id: "transport.louder",
+    name: "command-transport-louder",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "transport.softer",
+    name: "command-transport-softer",
+    scope: "global",
+    keys: [],
+  },
+  {
+    // B07-T01: the tutorial, from the Project region, its tab and the palette.
+    id: "tutorial.start",
+    name: "command-tutorial-start",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "tutorial.continue",
+    name: "command-tutorial-continue",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "tutorial.show",
+    name: "command-tutorial-show",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "tutorial.sayStep",
+    name: "command-tutorial-say-step",
+    scope: "global",
+    keys: [],
+  },
+  {
     id: "view.nextRegion",
     name: "command-view-next-region",
     scope: "global",

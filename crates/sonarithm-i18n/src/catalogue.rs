@@ -26,6 +26,10 @@ const EN_US: &[(&str, &str)] = &[
         include_str!("../locales/en-US/function.ftl"),
     ),
     ("stream.ftl", include_str!("../locales/en-US/stream.ftl")),
+    (
+        "tutorial.ftl",
+        include_str!("../locales/en-US/tutorial.ftl"),
+    ),
     ("ui.ftl", include_str!("../locales/en-US/ui.ftl")),
     ("units.ftl", include_str!("../locales/en-US/units.ftl")),
 ];

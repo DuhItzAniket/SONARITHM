@@ -47,6 +47,13 @@ const CHANGES = new Set<string>([
   "function_open",
 ]);
 
+/** Those that bring the person's own data, before which the tutorial's goes. */
+const OWN_DATA = new Set<string>([
+  "dataset_open",
+  "chart_calibration_apply",
+  "function_open",
+]);
+
 /** How the project's file holds a dataset. */
 type Stored = "embedded" | "linked";
 
@@ -150,6 +157,8 @@ export function mockProject(session: MockSession): MockProject {
   let name = "Untitled";
   let file: string | null = null;
   let unsaved = false;
+  /** The session is the tutorial's project as it was opened. */
+  let tutorial = false;
   let embeds: boolean | null = null;
   /** How the file holds each dataset, by its ID; data new to the project has no entry. */
   const stored = new Map<string, Stored>();
@@ -184,6 +193,7 @@ export function mockProject(session: MockSession): MockProject {
       unsavedWork: unsaved && (file !== null || session.spec() !== null),
       embedsData: embeds,
       needsDataChoice: datasets.some((dataset) => storage(dataset) === null),
+      tutorial,
       specs: ["main"],
       activeSpec: session.spec() === null ? null : "main",
       datasets: [
@@ -220,6 +230,7 @@ export function mockProject(session: MockSession): MockProject {
     name = next.name;
     file = next.file;
     unsaved = false;
+    tutorial = false;
     diagnostics = [];
     unavailable = null;
     stored.clear();
@@ -302,6 +313,7 @@ export function mockProject(session: MockSession): MockProject {
     }
     file = target;
     unsaved = false;
+    tutorial = false;
     diagnostics = [];
     const next = session
       .datasets()
@@ -315,6 +327,16 @@ export function mockProject(session: MockSession): MockProject {
     project_get: reply,
     project_new: () => {
       load({ name: "Untitled", file: null, spec: null, data: null });
+      return reply();
+    },
+    tutorial_open: () => {
+      load({
+        name: "Untitled",
+        file: null,
+        spec: SPEC,
+        data: data("Made-up temperatures"),
+      });
+      tutorial = true;
       return reply();
     },
     project_open: ({ args }) => {
@@ -448,7 +470,25 @@ export function mockProject(session: MockSession): MockProject {
         : Promise.resolve();
     },
     after: ({ command }) => {
-      if (CHANGES.has(command)) unsaved = true;
+      if (CHANGES.has(command)) {
+        unsaved = true;
+        if (tutorial) {
+          // As the app core: ADR-0017 "The tutorial".
+          tutorial = false;
+          if (OWN_DATA.has(command)) {
+            session.setDatasets(session.datasets().slice(-1));
+            session.loadSpec(null);
+          } else if (command === "dataset_close") {
+            session.setDatasets([]);
+            session.loadSpec(null);
+            unsaved = false;
+          } else {
+            session.say(
+              "This is now a project of your own, with the tutorial's data in it. Save it to keep it.",
+            );
+          }
+        }
+      }
       const project = summary();
       const text = JSON.stringify(project);
       if (text === sent) return;

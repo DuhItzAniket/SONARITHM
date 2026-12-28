@@ -164,6 +164,10 @@ fn sample_args(style: UnitStyle) -> Args {
         .text("span", "19")
         // Preferences › Keyboard (B03-T09).
         .text("keys", "20")
+        // The tutorial (tutorial.ftl): the keys are data.
+        .text("play", "41")
+        .text("stop", "42")
+        .text("project", "yes")
         .text("rule", "reserved")
         .text("other", "21")
         // Applying k to a track (C03-T08c): the track id is data.

@@ -108,7 +108,10 @@ let settings: Settings = {
   audio: {
     device: null,
     bufferFrames: null,
-    volumeDb: 0,
+    // `window.__SONARITHM_MOCK_FIRST_START__`: the quiet level of a new installation (HS-03).
+    volumeDb:
+      Reflect.get(window, "__SONARITHM_MOCK_FIRST_START__") === true ? -20 : 0,
+    firstLevel: Reflect.get(window, "__SONARITHM_MOCK_FIRST_START__") === true,
     calibratedLatencyS: {},
   },
   // A test sets `window.__SONARITHM_MOCK_THEME__` for a theme saved before the start.
@@ -138,6 +141,9 @@ let settings: Settings = {
   choices: {},
   braille: { mode: "review" },
   editor: { autoComplete: false },
+  // A test sets `window.__SONARITHM_MOCK_TUTORIAL__` to be offered the tutorial.
+  tutorial: (Reflect.get(window, "__SONARITHM_MOCK_TUTORIAL__") as
+    Settings["tutorial"] | undefined) ?? { state: "ended", step: null },
 };
 
 const MODALITIES = ["sonification", "speech", "braille", "visual"] as const;
@@ -1849,7 +1855,16 @@ const handlers: MockHandlers = {
     return { reply: "settings_notices" as const, notices };
   },
   settings_set: (request) => {
-    settings = request.args.settings;
+    // A change of the volume ends the first level, as in the app core (HS-03).
+    const { audio } = request.args.settings;
+    settings = {
+      ...request.args.settings,
+      audio: {
+        ...audio,
+        firstLevel:
+          audio.firstLevel && audio.volumeDb === settings.audio.volumeDb,
+      },
+    };
     // The cursor's braille line follows the modality and mode, as the app core's does.
     if (cursor.row !== null) moveCursor(cursor.row, "nav");
     return { reply: "settings" as const, ...settings };

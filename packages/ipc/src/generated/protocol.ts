@@ -44,6 +44,7 @@ export const REPLY_KINDS = {
   project_get: "project",
   project_new: "project",
   project_open: "project",
+  tutorial_open: "project",
   project_open_recent: "project",
   project_save: "project",
   project_data_choice: "project",
@@ -280,7 +281,11 @@ id: string | null, } } | { "command": "project_get" } | { "command": "project_ne
 /**
  * The project file.
  */
-path: string, } } | { "command": "project_open_recent", "args": { 
+path: string, } } | { "command": "tutorial_open", "args": { 
+/**
+ * Which data.
+ */
+data: TutorialData, } } | { "command": "project_open_recent", "args": { 
 /**
  * The position in `project_recent`'s list.
  */
@@ -1813,6 +1818,11 @@ x: NavX, } | { "query": "mean" } | { "query": "median" } | { "query": "mode" } |
 export type TextKind = "message" | "afterSound" | "passing" | "refusal" | "failure" | "alert";
 
 /**
+ * The tutorial's data (ADR-0017 "The tutorial").
+ */
+export type TutorialData = "year";
+
+/**
  * Where [`NavVerb::GoTo`] goes.
  */
 export type NavX = { "number": number } | { "category": string };
@@ -2125,6 +2135,12 @@ embedsData: boolean | null,
  * Whether a save must ask first: there is new data and no choice.
  */
 needsDataChoice: boolean, 
+/**
+ * Whether the session is the tutorial's project as it was opened, which is not the
+ * user's work (ADR-0017 "The tutorial"): it is never unsaved, autosaved or asked about.
+ * It ends with the first own data, edit or save.
+ */
+tutorial: boolean, 
 /**
  * The spec IDs, in order.
  */
@@ -2633,7 +2649,12 @@ braille: BrailleSettings,
  * The spec editor's behaviour (B05-T03). Added after settings version 1 was written,
  * so files without it read the default.
  */
-editor: EditorSettings, };
+editor: EditorSettings, 
+/**
+ * Where the person is in the tutorial (B07-T01). Added after settings version 1 was
+ * written, so files without it read the default.
+ */
+tutorial: TutorialSettings, };
 
 /**
  * Audio output settings.
@@ -2651,6 +2672,11 @@ bufferFrames: number | null,
  * The sonification volume in dB, independent of the system volume (A11Y-15).
  */
 volumeDb: number, 
+/**
+ * Whether the volume is the app's own low one ([`FIRST_VOLUME_DB`]) and the person has
+ * not been told so yet (HS-03; ADR-0017 "The tutorial"). A change of the volume ends it.
+ */
+firstLevel: boolean, 
 /**
  * The measured output latency of each device, in seconds, by device ID (ADR-0016,
  * per-device latency calibration; B04-T04). For a device listed here, clock anchors
@@ -2778,6 +2804,31 @@ export type EditorSettings = {
  * request (Primary+I). INFER: to be checked in the OD-30 walkthrough with NVDA.
  */
 autoComplete: boolean, };
+
+/**
+ * Where the person is in the tutorial (ADR-0017 "The tutorial"). How they did is never
+ * stored: no answers, no times and no number of tries.
+ */
+export type TutorialSettings = { 
+/**
+ * Whether it was started or ended.
+ */
+state: TutorialState, 
+/**
+ * The step the person is at, or `None` for the first. A name in the file that this
+ * version does not know reads as `None`, so it never makes the settings unusable.
+ */
+step: TutorialStep | null, };
+
+/**
+ * Whether the tutorial was started or ended.
+ */
+export type TutorialState = "new" | "running" | "ended" | "finished";
+
+/**
+ * A step of the tutorial, by name, so that steps can be added and moved.
+ */
+export type TutorialStep = "level" | "startStop" | "highIsMore" | "readValue" | "move" | "ask" | "yourData";
 
 /**
  * Where announcements are spoken (A11Y-19).

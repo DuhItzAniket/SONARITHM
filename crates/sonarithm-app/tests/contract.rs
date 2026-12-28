@@ -198,6 +198,7 @@ fn requests(dir: &TempDir) -> Vec<Value> {
         json!({ "command": "audify_calculate", "args": { "dataset": "d3", "k": 1000 } }),
         json!({ "command": "dataset_close", "args": { "id": "d1" } }),
         json!({ "command": "project_new" }),
+        json!({ "command": "tutorial_open", "args": { "data": "year" } }),
     ]
 }
 

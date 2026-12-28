@@ -142,6 +142,7 @@ pub fn typescript() -> String {
     declare::<crate::settings::UiChoices>(&mut out, &cfg);
     declare::<crate::ipc::NavQuery>(&mut out, &cfg);
     declare::<crate::ipc::TextKind>(&mut out, &cfg);
+    declare::<crate::ipc::TutorialData>(&mut out, &cfg);
     declare::<crate::ipc::NavX>(&mut out, &cfg);
     declare::<crate::ipc::NavOutcome>(&mut out, &cfg);
     declare::<crate::ipc::NavResult>(&mut out, &cfg);
@@ -194,6 +195,9 @@ pub fn typescript() -> String {
     declare::<crate::settings::GpuPreference>(&mut out, &cfg);
     declare::<crate::settings::BrailleSettings>(&mut out, &cfg);
     declare::<crate::settings::EditorSettings>(&mut out, &cfg);
+    declare::<crate::settings::TutorialSettings>(&mut out, &cfg);
+    declare::<crate::settings::TutorialState>(&mut out, &cfg);
+    declare::<crate::settings::TutorialStep>(&mut out, &cfg);
     declare::<crate::speech::SpeechRoute>(&mut out, &cfg);
     declare::<crate::ipc::AnnouncementInfo>(&mut out, &cfg);
     declare::<crate::ipc::AnnouncementClass>(&mut out, &cfg);

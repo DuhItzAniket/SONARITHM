@@ -76,6 +76,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("project_get", "project"),
     ("project_new", "project"),
     ("project_open", "project"),
+    ("tutorial_open", "project"),
     ("project_open_recent", "project"),
     ("project_save", "project"),
     ("project_data_choice", "project"),
@@ -313,6 +314,13 @@ pub enum Request {
     ProjectOpen {
         /// The project file.
         path: String,
+    },
+    /// Replaces the session with the tutorial's project, which is built into the app (ADR-0017
+    /// "The tutorial"). It plays nothing and asks nothing: the UI asks about unsaved work
+    /// first. Replies [`Reply::Project`] with [`ProjectSummary::tutorial`] set.
+    TutorialOpen {
+        /// Which data.
+        data: TutorialData,
     },
     /// Opens a project from the recent list by its position. Replies [`Reply::Project`].
     ProjectOpenRecent {
@@ -930,6 +938,7 @@ impl Request {
             Self::ProjectGet => "project_get",
             Self::ProjectNew => "project_new",
             Self::ProjectOpen { .. } => "project_open",
+            Self::TutorialOpen { .. } => "tutorial_open",
             Self::ProjectOpenRecent { .. } => "project_open_recent",
             Self::ProjectSave => "project_save",
             Self::ProjectDataChoice { .. } => "project_data_choice",
@@ -2923,6 +2932,10 @@ pub struct HistoryState {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one project, as the UI reads them"
+)]
 pub struct ProjectSummary {
     /// The display name.
     pub name: String,
@@ -2939,6 +2952,10 @@ pub struct ProjectSummary {
     pub embeds_data: Option<bool>,
     /// Whether a save must ask first: there is new data and no choice.
     pub needs_data_choice: bool,
+    /// Whether the session is the tutorial's project as it was opened, which is not the
+    /// user's work (ADR-0017 "The tutorial"): it is never unsaved, autosaved or asked about.
+    /// It ends with the first own data, edit or save.
+    pub tutorial: bool,
     /// The spec IDs, in order.
     pub specs: Vec<String>,
     /// The spec the session edits.
@@ -2947,6 +2964,15 @@ pub struct ProjectSummary {
     pub datasets: Vec<ProjectDatasetInfo>,
     /// Warnings from opening: unavailable linked data, newer format parts.
     pub diagnostics: Vec<DiagnosticInfo>,
+}
+
+/// The tutorial's data (ADR-0017 "The tutorial").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum TutorialData {
+    /// Twelve made-up monthly temperatures: one rise and one fall.
+    Year,
 }
 
 /// A dataset of a project.

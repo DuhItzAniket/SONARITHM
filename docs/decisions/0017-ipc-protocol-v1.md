@@ -133,6 +133,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-27 | `TransportState.output` and `OutputMode` added (A05-T13, ADR-0016): which output the open device plays through, for a diagnosis (F-032). Approved by the coordinator under the owner's delegation, 2026-12-27; additive |
 | 2026-12-27 | `FunctionInfo` gains `spoken` ("Functions"): the summary as the UI announces it, what was found first and a long expression shortened; `summary` stays the sentence to read. Approved by the coordinator under the owner's delegation, 2026-12-27; additive |
 | 2026-12-28 | "Announcements from the UI": `announce` added, with `TextKind`, `AnnouncementInfo.ticket` and `SNR-APP-107` (B07-T01 part 1; it takes over part 2 of B07-T11). A host runs it without its lock on the app core (`App::ui_texts`), the second exception to §1's single entry point. Approved by the coordinator under the owner's delegation, 2026-12-28; additive |
+| 2026-12-28 | "The tutorial": `tutorial_open`, with `TutorialData`, `ProjectSummary.tutorial`, `settings.tutorial` and `audio.firstLevel` added; the quiet first start (HS-03) is stored (B07-T01 part 2). Approved by the coordinator under the owner's delegation, 2026-12-28; additive |
 
 #### Cursor
 
@@ -564,6 +565,60 @@ Rules:
 * **The lock.** A host does not take its lock on the app core for `announce`, or a long compile would hold every text back. It keeps the handle `App::ui_texts`, which only passes the text to the control thread; `App::dispatch` answers the same request in the same way. The UI sends one text at a time, after the reply to the one before, so they keep their order.
 * **Limits.** A text of more than 2,000 characters is refused (`SNR-APP-107`), and the UI says it itself. A text can hold a file's name, never a path, and is not written to diagnostics logs.
 * **An older host** refuses the command, and the UI speaks as before.
+
+#### The tutorial
+
+> Added 2026-12-28, B07-T01 part 2: approved by the coordinator under the owner's delegation; additive, so `PROTOCOL_VERSION` and `settingsVersion` stay 1 (§5). The project format does not change.
+
+**Why.** The tutorial plays data that is ours. In the session it would look like the person's work: autosaved, offered after a crash, asked about when the window closes.
+
+**Opening it.** `tutorial_open { data }` replies `project`, as `project_open` does. It replaces the session with a project that is built into the app: one dataset, `"year"` (12 made-up monthly temperatures), and its spec.
+
+* It neither compiles nor plays. The UI compiles as after `project_open`, and the person starts the sound (HS-04).
+* The values are `exact`: read from a data file that is built into the app. The dataset's name says that they are made up.
+* It reads no file of the person's, writes none, and does not enter the recent list.
+* The app core asks nothing, as with `project_new`. **The UI asks first**, with New project's question, on `unsavedWork`.
+* This session's autosaves are deleted once the tutorial's project is open. If opening fails, the session and its autosaves are as before.
+
+**Marked as not the person's work.** `ProjectSummary` gains `tutorial: boolean`: the session holds the tutorial's project as it was opened. While it is `true`, `unsaved` and `unsavedWork` are `false` and no autosave is written. `name` is "Untitled", and the UI shows "Tutorial". It becomes `false`, and `project_changed` says so, with the first of these:
+
+| The person | What happens |
+|---|---|
+| opens a data file, a chart, a function or a live sound | The tutorial's data is closed first, so the new data starts in an empty project. If the new data cannot be read, the tutorial stays as it was |
+| closes the tutorial's data | An empty project |
+| starts, opens or recovers another project | It replaces the tutorial, as it replaces any project |
+| edits the spec, by any command | The project is their work from then on: unsaved, autosaved, asked about. The tutorial's data stays in it. The app core says so once |
+| saves it with Save as | It is an ordinary project in their file |
+
+Playing, moving, finding, exporting, and changing the level or other settings change nothing.
+
+**What happens when.**
+
+* **Unsaved work is open:** the question comes, and Cancel leaves everything as it was. The person's project does not come back by itself afterwards; "End for now" says that a saved one is under Open recent.
+* **Work from an earlier session** is untouched, and its offer comes first. After a crash in the tutorial there is nothing of the tutorial to recover.
+* **The window is closed in the middle of a step:** there is no question. The step was stored when it began.
+* **The next start** opens no data and says nothing by itself. The Project region offers to continue, and Continue begins the step from its start.
+
+**Settings.** `settings.tutorial` is `{ state, step }`, which the UI writes with `settings_set`:
+
+| `state` | Meaning | Offered in the Project region |
+|---|---|---|
+| `new` (default) | Never started | Start, or do not offer again |
+| `running` | Started, and not ended by the person | At the next start: continue, or do not offer again |
+| `ended` | "End for now" or "Do not offer again" | No. The Tutorial tab and the palette have it |
+| `finished` | The last step is done | No. It starts at the first step again |
+
+* `step` is the step's name (`level`, `startStop`, `highIsMore`, `readValue`, `move`, `ask`, `yourData`) or `null`. A name this version does not know is read as `null` and never makes the file unusable.
+* **Nothing about how the person did is stored:** no answers, no times, no number of tries.
+* An older version of the app cannot use a settings file with a field it does not know. It keeps a copy, as for every setting added so far.
+
+**The quiet first start (HS-03).**
+
+* The first start stores `audio.volumeDb: -20` at once, so later starts have the same level. It is the first start when there is no settings file and no recent list. A settings file that was deleted while its last good copy is there counts too. −20 is INFER.
+* No stored level changes, and `Settings::default()` stays at 0 dB.
+* `audio.firstLevel: boolean` (`false` when absent) says that the level is the app's own and the person has not been told. While it is `true`, the first playback that ends, or is paused or stopped, is followed by one text through `announce` with `afterSound`: that the volume starts low and how to change it. The UI then sets it to `false`. **A sound that does not end**, such as a live stream, is followed by it at the first pause or stop. Until a first sound is played, nothing is said.
+* The app core sets it to `false` when the volume changes. In the tutorial's step about the level, that step's own text is said instead.
+* **When settings are lost** (damaged without a good copy, from a newer version, or unreadable), the volume is −20 dB as well (F-374, INFER), and the notice says that it starts low.
 
 #### Meter frames
 
