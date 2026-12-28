@@ -74,7 +74,11 @@ test("sdr_36_the_mode_switch_by_keyboard_is_said_logged_and_undoable", async ({
   await page.keyboard.press("Enter");
   await expect(header).toHaveAttribute("aria-expanded", "true");
   const group = inspector(page).getByRole("radiogroup", { name: "Mode" });
-  await expect(group).toHaveAccessibleDescription(
+  // With the radio that has the focus, and not with the group too: NVDA read it twice (F-309).
+  await expect(group).toHaveAccessibleDescription("");
+  await expect(
+    group.getByRole("radio", { name: "Analysis" }),
+  ).toHaveAccessibleDescription(
     /^Analysis: pitch is continuous, for reading exact values\. Default \(SDR-36\)\.$/,
   );
   const analysis = group.getByRole("radio", { name: "Analysis" });
@@ -91,7 +95,7 @@ test("sdr_36_the_mode_switch_by_keyboard_is_said_logged_and_undoable", async ({
   await expect(polite(page)).toHaveText("Presentation mode.");
   await expect(log(page).last()).toHaveText(/Presentation mode\./);
   await expect(status(page)).toHaveText("Presentation mode");
-  await expect(group).toHaveAccessibleDescription(
+  await expect(presentation).toHaveAccessibleDescription(
     "Presentation: for an audience. Musical settings may change how values sound.",
   );
 

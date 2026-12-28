@@ -11,8 +11,9 @@ import {
   Select,
   Switch,
 } from "@sonarithm/ui";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { Key } from "react-aria-components";
+import { flushSync } from "react-dom";
 
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
@@ -37,8 +38,8 @@ const FROM_SPEC = "spec";
  * its result is still said.
  *
  * Focus is never lost (#505 review): the progress bar shows once a file is chosen, and
- * Export and Cancel export move the focus to it before they act, so neither is disabled
- * while focused and a held Enter cannot cancel what it started. After an export, Export
+ * Export and Cancel export move the focus to it as they act, so neither keeps the focus
+ * while disabled and a held Enter cannot cancel what it started. After an export, Export
  * runs again with the same file. If the app core refuses to replace an existing file the
  * save dialog did not ask about (a typed name without its extension, ADR-0033), an alert
  * dialog asks, with Cancel as the default.
@@ -60,8 +61,14 @@ export function ExportDialog({
   const t = useLocalizer();
   const view = useExport(client);
   const progress = useRef<HTMLDivElement>(null);
-  /** Moves the focus to the progress bar before the focused button goes away or is disabled. */
-  const focusProgress = () => {
+  const chosen = useId();
+  /**
+   * Does what `act` does and moves the focus to the progress bar, both before the browser
+   * acts on a button that is disabled under the focus. The bar shows the new state already:
+   * with the focus moved first, NVDA read the old one, "Not started" or "100 %" (F-309).
+   */
+  const thenFocusProgress = (act: () => void) => {
+    flushSync(act);
     progress.current?.focus();
   };
   const snapshot = view.snapshot;
@@ -133,6 +140,8 @@ export function ExportDialog({
           <div className={styles.row}>
             <Button
               isDisabled={busy}
+              // Read again when a file is chosen: its name is the answer (F-309).
+              aria-describedby={chosen}
               onPress={() => {
                 view.choose(
                   t.format("ui-export-title"),
@@ -142,7 +151,7 @@ export function ExportDialog({
             >
               {t.format("ui-export-choose")}
             </Button>
-            <p className={styles.file}>
+            <p id={chosen} className={styles.file}>
               {file === null
                 ? t.format("ui-export-no-file")
                 : t.format("ui-export-file", { name: file.name })}
@@ -229,8 +238,7 @@ export function ExportDialog({
             <Button
               isDisabled={state !== "running"}
               onPress={() => {
-                focusProgress();
-                view.cancel();
+                thenFocusProgress(view.cancel);
               }}
             >
               {t.format("ui-export-cancel")}
@@ -238,8 +246,7 @@ export function ExportDialog({
             <Button
               isDisabled={file === null || busy || state === "confirming"}
               onPress={() => {
-                focusProgress();
-                view.start();
+                thenFocusProgress(view.start);
               }}
             >
               {t.format("ui-export-start")}

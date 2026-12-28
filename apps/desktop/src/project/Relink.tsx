@@ -118,16 +118,10 @@ export function RelinkDialog({ relinking }: { readonly relinking: Relinking }) {
     <ModalDialog
       role="alertdialog"
       title={t.format("ui-relink-title", { name: check?.name ?? "" })}
-      isOpen={check !== null}
-      isDismissable={false}
-      onOpenChange={(open) => {
-        if (!open) cancel();
-      }}
-    >
-      {() =>
+      text={
         check !== null && (
-          <div className={styles.form}>
-            <p className={styles.text}>
+          <>
+            <p>
               {t.format(LEAD[check.reason])}{" "}
               {check.reason === "unchanged"
                 ? t.format("ui-relink-rows-same", {
@@ -140,13 +134,25 @@ export function RelinkDialog({ relinking }: { readonly relinking: Relinking }) {
               {check.rows !== check.recordedRows &&
                 ` ${t.format("ui-relink-rows-differ")}`}
             </p>
-            <p className={styles.text}>
+            <p>
               {t.format(
                 check.reason === "unchanged"
                   ? "ui-relink-effect-unchanged"
                   : "ui-relink-effect",
               )}
             </p>
+          </>
+        )
+      }
+      isOpen={check !== null}
+      isDismissable={false}
+      onOpenChange={(open) => {
+        if (!open) cancel();
+      }}
+    >
+      {() =>
+        check !== null && (
+          <div className={styles.form}>
             {failure !== null && (
               <p key={failure.key} role="alert" className={styles.failure}>
                 {failure.text}

@@ -135,7 +135,11 @@ function QuickForm({
 }) {
   const t = useLocalizer();
   const store = useSpecContext()?.store ?? null;
-  const replaced = useSpecSnapshot(store).text;
+  const now = useSpecSnapshot(store).text;
+  // What the sound would replace, as it was when the choice was shown. The spec changes as
+  // the sound is made, and the button then said that it replaced one where there had been
+  // none (F-309).
+  const [replaced, setReplaced] = useState(now);
   // The app core's quick spec is an analysis spec, and it says the change once it is made
   // (SDR-36); here it is said before.
   const mode = modeOf(replaced);
@@ -177,6 +181,7 @@ function QuickForm({
           ? ` ${await tooLongText(t, client, dataset.id)}`
           : "";
       busy.current = false;
+      if (!outcome.restored) setReplaced(store.snapshot().text);
       // The choice stays open to change, with the focus where it is; the alert says why.
       setFailure(
         t.format(ended ? "ui-quick-failed-ended" : "ui-quick-failed", {

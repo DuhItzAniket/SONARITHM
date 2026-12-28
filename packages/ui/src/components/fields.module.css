@@ -73,7 +73,8 @@
 }
 
 .error::before {
-  content: "\26A0\FE0E\00A0";
+  /* Not for a screen reader, which says "alert" or reads the words (F-309). */
+  content: "\26A0\FE0E\00A0" / "";
   color: var(--signal-error);
 }
 

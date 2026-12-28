@@ -76,7 +76,12 @@ export function focusIfLost(find: () => HTMLElement | null): void {
       if (target !== null) focusOn(target);
       // The Project region may be collapsed or, in a narrow window, not shown.
       if (target === null || document.activeElement !== target) {
-        document.querySelector("main")?.focus();
+        // Its tab, not the region itself, all of which NVDA would read (F-308).
+        document
+          .querySelector<HTMLElement>(
+            'main [role="tab"][aria-selected="true"], main:not(:has([role="tab"]))',
+          )
+          ?.focus();
       }
     } else if (now - start < WATCH_MS || since !== null) {
       requestAnimationFrame(look);

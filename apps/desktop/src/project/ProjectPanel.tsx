@@ -95,7 +95,12 @@ export function ProjectPanel({
   return (
     <div className={styles.panel}>
       <div>
-        <h3 ref={headingRef} tabIndex={-1} className={styles.name}>
+        <h3
+          ref={headingRef}
+          tabIndex={-1}
+          data-lands-else=""
+          className={styles.name}
+        >
           {projectName(t, project)}
         </h3>
         {project !== null && (

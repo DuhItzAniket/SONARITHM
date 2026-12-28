@@ -52,13 +52,14 @@ export function OpenDataList({
           const name = labels.get(id) ?? dataset.name;
           return (
             <li key={id}>
-              <span className={styles.file}>{name}</span>
-              <span className={styles.file}>
+              {/* Paragraphs: two spans are read as one word, "days.csv60 rows" (F-309). */}
+              <p className={styles.file}>{name}</p>
+              <p className={styles.file}>
                 {t.format("ui-data-rows", {
                   rows: { number: rows },
                   current: id === shown ? "yes" : "no",
                 })}
-              </span>
+              </p>
               <span className={styles.actions}>
                 <ToggleButton
                   id={showButtonId(id)}
@@ -143,6 +144,18 @@ export function CloseDataDialog({
     <ModalDialog
       role="alertdialog"
       title={t.format("ui-data-close-title", { name: question?.name ?? "" })}
+      text={
+        <>
+          {question?.losses.map((loss) => (
+            <p key={loss.kind}>{lossText(t, loss)}</p>
+          ))}
+          <p>
+            {t.format("ui-data-close-final", {
+              saved: question?.saved === true ? "yes" : "no",
+            })}
+          </p>
+        </>
+      }
       isOpen={question !== null}
       isDismissable={false}
       onOpenChange={(open) => {
@@ -150,37 +163,25 @@ export function CloseDataDialog({
       }}
     >
       {() => (
-        <div className={styles.form}>
-          {question?.losses.map((loss) => (
-            <p key={loss.kind} className={styles.text}>
-              {lossText(t, loss)}
-            </p>
-          ))}
-          <p className={styles.text}>
-            {t.format("ui-data-close-final", {
-              saved: question?.saved === true ? "yes" : "no",
-            })}
-          </p>
-          <DialogActions>
-            {/* The least destructive action takes the focus (APG Alert Dialog). */}
-            <Button
-              // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
-              autoFocus
-              onPress={() => {
-                onAnswer(false);
-              }}
-            >
-              {t.format("ui-cancel")}
-            </Button>
-            <Button
-              onPress={() => {
-                onAnswer(true);
-              }}
-            >
-              {t.format("ui-data-close")}
-            </Button>
-          </DialogActions>
-        </div>
+        <DialogActions>
+          {/* The least destructive action takes the focus (APG Alert Dialog). */}
+          <Button
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+            autoFocus
+            onPress={() => {
+              onAnswer(false);
+            }}
+          >
+            {t.format("ui-cancel")}
+          </Button>
+          <Button
+            onPress={() => {
+              onAnswer(true);
+            }}
+          >
+            {t.format("ui-data-close")}
+          </Button>
+        </DialogActions>
       )}
     </ModalDialog>
   );

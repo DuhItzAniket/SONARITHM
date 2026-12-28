@@ -32,7 +32,7 @@ All parts ran to the end, and the app core refused nothing unexpected. 13 of 14 
 | 1 | High | "Connect to a live stream", the consent question | "Cancel button" | The question is missing: what will be opened, and that it is a question at all (F-306) |
 | 2 | Medium | After a file is opened, "Make the sound" from the palette, Connect | The whole Project region, then the result; after opening a file, the region twice | The result comes last, after 312 to 601 characters (F-308) |
 | 3 | Medium | Export, after a file was chosen | Nothing | The chosen file's name is only shown. "No file chosen yet." isn't tied to the button either (F-309) |
-| 4 | Medium, seen once | Find in the table, the first match | "12, row 28", and later "12, row 13" | Row 13 is right, with the header as row 1. Why it said 28 is not known (F-309) |
+| 4 | Medium, seen once | Find in the table, the first match | "12, row 28", and later "12, row 13" | Row 13 is right, with the header as row 1. The table's rows are out of order in the page for a moment after a jump (F-309) |
 | 5 | Low | Export starts | "Not started, Export of lev.wav, progress bar", the second time "100%" | The state from before the press (F-309) |
 | 6 | Low | "Make the sound" for the first time | "… This replaces the project's spec; Undo brings the old spec back." | There was no spec. The button's description changes while the dialog closes, and NVDA reads the new one (F-309) |
 | 7 | Low | A refusal in "Choose what to hear" | "alert ⚠︎", then the reason | The sign comes from the style sheet and is read (F-309) |
@@ -69,5 +69,6 @@ All parts ran to the end, and the app core refused nothing unexpected. 13 of 14 
 
 ## Next steps
 
-- [ ] The coordinator decides which of F-306, F-308 and F-309 go into the next batch. Nothing is repaired yet.
+- [x] F-306, F-308 and F-309 repaired in the next batch, on the coordinator's word; the findings say how and with which tests.
+- [ ] A short run with NVDA of only these points, on a build with the repairs.
 - [ ] A person with NVDA: text by arrow keys in the spec editor, Enter on Play, and anything cut off (HP-07).

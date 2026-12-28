@@ -2460,12 +2460,15 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-306 · The question before a live stream is opened is not read by NVDA
 
-- **Date:** 2026-12-28 · **Phase:** B06 (B06-T06 code) · **Type:** accessibility (screen reader), consent · **Status:** open, for the next batch
+- **Date:** 2026-12-28 · **Phase:** B06 (B06-T06 code) · **Type:** accessibility (screen reader), consent · **Status:** repaired in the next batch; not yet heard with NVDA
 - **Statement:** "Connect to a live stream" first asks for the source, then shows in the same dialog what will be opened, with Cancel and Connect. NVDA said only "Cancel button" there. A listener isn't told what is about to be opened, nor that they are being asked.
 - **Why it matters:** this is the consent step of ADR-0012. The safe answer, Cancel, has the focus, so nothing opens by a mere Enter. But whoever goes on to Connect agrees to something that they haven't heard.
 - **Cause:** the question takes the form's place inside the open dialog. The dialog's title and the text change, but no dialog opens, and nothing ties the text to the button that gets the focus.
 - **Why no test saw it:** the browser tests look for the text and the focus, and both are right.
-- **Possible repairs, not tried:** the question as an alert dialog of its own, as for "Save the changes?", or as the description of Cancel.
+- **The repair:** the question is an alert dialog of its own, a new element on the page, and its text describes it. `ModalDialog` has a `text` for what a dialog says before its controls, and a `step` that makes each step another dialog.
+- **The other questions:** Save changes, close data, relink, discard recovered work, the choice about the data on Save, and "nothing to pick" had their text beside the dialog's title and tied to nothing. NVDA collects an alert dialog's text by itself (F-237), so "Save the changes?" was read. That is NVDA's own way, not something every screen reader does. All of them now have the text as their description. The second step of a chart image, "Calibrate …", was put in the first one's place too, and is a dialog of its own now.
+- **Beside it:** when a connection fails, the focus goes back to the address, which is described by the reason, and not to the source.
+- **Tests:** `f_306_*` in `e2e/dialogs.spec.ts` go through every dialog of that file: one that starts on a button, or asks, has no paragraph that describes neither it nor a control in it. In Chromium and WebKit, those of the repaired dialogs fail without the repair.
 - **Evidence:** an agent's run with NVDA 2026.3.3 on a Windows debug build of 1df24a35 ([worklog](../sdlc/worklog/2026-12-28-nvda-run-six-screens.md)); `apps/desktop/src/streams/StreamConnectDialog.tsx`. Heard once
 - **Evidence level / confidence:** EV-C / Strong: heard, and the code accounts for it
 - **Affects:** ADR-0012, A11Y-25, B06-T06
@@ -2487,12 +2490,14 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-308 · When the focus goes to a whole region, NVDA reads all of it before the result of what was done
 
-- **Date:** 2026-12-28 · **Phase:** B05 (B01-T07 code) · **Type:** accessibility (screen reader) · **Status:** open, for the next batch
+- **Date:** 2026-12-28 · **Phase:** B05 (B01-T07 code) · **Type:** accessibility (screen reader) · **Status:** repaired in the next batch; not yet heard with NVDA
 - **Statement:** the app starts with the focus on the Project region itself. A dialog opened from there gives the focus back to it, and NVDA then reads the region from its heading to the width of its splitter, "264 pixels". Only then comes "days.csv opened: 60 rows. …" or "Ready to play: …".
 - **How much:** NVDA had 601 characters before the message when the first file was opened, where the region was read twice, 433 when the second was, 467 after "Make the sound" and 312 after Connect. It grows with each open file.
 - **What a listener meets:** the answer comes last, and a key pressed meanwhile stops NVDA, so the answer can be missed. It stays in the Announcements list.
 - **Not known:** how long this takes at a person's own speech rate, and whether NVDA's users mind it. Other screen readers were not tried.
-- **Possible repairs, not tried:** give the focus back to a small element of the region, such as the project's heading. After Connect the focus already goes on to "Listen live", but the region was still read on the way.
+- **The repair:** when the region has nothing to use yet, the focus lands on the project's name instead of the region. F6 goes to the first control once there is one. Where the focus is lost and nothing better is left, it goes to the workspace's tab, not to the whole workspace.
+- **What stays:** a screen reader says where the focus is before a polite message, so the project's name still comes first.
+- **Test:** `f_308_the_focus_is_on_the_projects_name_not_on_the_whole_region` in `e2e/workspace.spec.ts`, which fails in Chromium and WebKit without the repair.
 - **Evidence:** as F-306 ([worklog](../sdlc/worklog/2026-12-28-nvda-run-six-screens.md)); `apps/desktop/src/app/frame/Frame.tsx`
 - **Evidence level / confidence:** EV-C / Strong for what NVDA was given to say, Weak for how much it disturbs
 - **Affects:** 09 "Focus on start", KB-05, A11Y-17
@@ -2500,20 +2505,21 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-309 · Smaller faults in what NVDA says, from the first run through the Inspector, the export, Find and "Choose what to hear"
 
-- **Date:** 2026-12-28 · **Phase:** B05, B01, C03 · **Type:** accessibility (screen reader) · **Status:** open; the coordinator decides what goes into the next batch
+- **Date:** 2026-12-28 · **Phase:** B05, B01, C03 · **Type:** accessibility (screen reader) · **Status:** repaired in the next batch, but for Play, which stays; not yet heard with NVDA
 - **Medium:**
-  - **Export, the chosen file:** its name is shown beside "Choose file…" but not said, and the text isn't tied to the button. The driver answered in place of the system's dialog; after the real one, NVDA may read the button again, but still without the name.
-  - **Find in the table:** the first match was read as "12, row 28", and the same cell later as "row 13", which is right. Heard once, not explained.
+  - **Export, the chosen file:** its name is shown beside "Choose file…" but not said, and the text isn't tied to the button. The driver answered in place of the system's dialog; after the real one, NVDA may read the button again, but still without the name. *Repair:* the text describes the button.
+  - **Find in the table:** the first match was read as "12, row 28", and the same cell later as "row 13", which is right. *Cause:* React Aria's table gives the elements of rows that have gone to those that come, and puts them in order 300 ms after the last scroll. In that time, row 13 can come after rows 18 to 22 in the page. In Chromium, a row's number is never less than that of the row before it, whatever its `aria-rowindex` says. A page with the rows in that order gives "row 28" in Chromium's own tree for screen readers. So every jump, and every step up past the first row shown, could name a wrong row. *Repair:* while the rows are out of order, the table tells the right order with `aria-owns`; the same page then gives row 13.
 - **Low:**
-  - **Export, the start:** the focus goes to the progress bar before the export begins, so NVDA reads the old state: "Not started", or "100%" of the export before.
-  - **"Make the sound" for the first time:** "This replaces the project's spec" is read although there was none. The button's description changes once the new spec is there, while the dialog closes.
-  - **The warning sign** before an error comes from `content` in the style sheets of the fields, "New function…" and "Choose what to hear". NVDA was given it as text in the last of them.
-  - **"days.csv60 rows":** the name and the count of an open file have no space between them.
-  - **Mode in the Inspector:** the sentence about the chosen mode is read three times.
-- **Open:** nothing was said after Enter on Play, though the button's name changes to "Pause" while it plays, and NVDA reads such a change (08 §4). The run didn't record whether it played in that step.
+  - **Export, the start:** the focus goes to the progress bar before the export begins, so NVDA reads the old state: "Not started", or "100%" of the export before. *Repair:* the export starts and the focus moves in one step, so the bar shows the new state.
+  - **"Make the sound" for the first time:** "This replaces the project's spec" is read although there was none. The button's description changes once the new spec is there, while the dialog closes. *Repair:* it keeps what it said when the choice was shown.
+  - **The warning sign** before an error comes from `content` in the style sheets of the fields, "New function…" and "Choose what to hear". NVDA was given it as text in the last of them. *Repair:* `content` with an empty text for screen readers.
+  - **"days.csv60 rows":** the name and the count of an open file have no space between them. *Repair:* two paragraphs.
+  - **Mode in the Inspector:** the sentence about the chosen mode is read three times. *Repair:* a radio group's description belongs to its radios, and no longer to the group as well.
+- **Play stays as it is:** nothing was said after Enter on Play. On the mock page the button is called "Pause" in Chromium's tree while it plays, so the name is right. But Chromium reports a changed text there and no changed name, and NVDA has nothing to read. 08 §4 said that NVDA reads it. The sound itself is the answer. The run didn't record whether it played in that step.
+- **Tests:** `f_309_*` in `e2e/export.spec.ts`, `quick.spec.ts` and `table-find.spec.ts`, and changed tests for the list, the sign and the mode. Each fails in Chromium and WebKit without its repair.
 - **Evidence:** as F-306 ([worklog](../sdlc/worklog/2026-12-28-nvda-run-six-screens.md)); `ExportDialog.tsx`, `OpenData.tsx`, `quick.module.css`
-- **Evidence level / confidence:** EV-C / Moderate: each heard once, or a few times
-- **Affects:** A11Y-17, A11Y-25, F-237, F-238
+- **Evidence level / confidence:** EV-C / Moderate: each heard once, or a few times. Strong for the row's number: seen in Chromium's tree, with and without the repair
+- **Affects:** A11Y-03, A11Y-17, A11Y-25, F-237, F-238, F-247
 - **Papers:** none
 
 ### F-320 · In smooth data `outliers` calls ordinary values outliers, thousands an hour in a live stream, and misses a second spike

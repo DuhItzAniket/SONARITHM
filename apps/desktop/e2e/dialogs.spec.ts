@@ -225,6 +225,34 @@ const CASES: readonly Case[] = [
     first: button("Cancel"),
   },
   {
+    name: "close open data",
+    open: async (page) => {
+      await openFile(page, "C:/work/Rainfall.sonarithm");
+      await page
+        .getByRole("button", { name: "Close temps.csv", exact: true })
+        .press("Enter");
+      return alert(page, "Close temps.csv?");
+    },
+    first: button("Cancel"),
+  },
+  {
+    name: "nothing to hear",
+    open: async (page) => {
+      await run(page, "Choose what to hear");
+      return dialog(page, "Choose what to hear");
+    },
+    first: button("Close"),
+  },
+  {
+    name: "choose what to hear",
+    rows: 36,
+    open: async (page) => {
+      await run(page, "Choose what to hear");
+      return dialog(page, "Choose what to hear");
+    },
+    first: button("Make the sound"),
+  },
+  {
     name: "command palette",
     open: async (page) => {
       await press(page, "Shift+P");
@@ -307,7 +335,7 @@ const CASES: readonly Case[] = [
       );
       await field.fill(`ws://localhost:8080/${"station_7_".repeat(12)}`);
       await field.press("Enter");
-      return dialog(page, "Connect to this source?");
+      return alert(page, "Connect to this source?");
     },
     first: button("Cancel"),
   },
@@ -475,6 +503,91 @@ for (const given of CASES) {
     ).toBeFocused();
   });
 }
+
+/**
+ * What is only shown in `shown`: the paragraphs that describe neither the dialog nor a control
+ * or group in it. A screen reader reads the title, the dialog's description and the control
+ * with the focus; a paragraph that is none of these is not read (F-306).
+ */
+const untold = (shown: Locator) =>
+  shown.evaluate((element) => {
+    const told = [element, ...element.querySelectorAll("[aria-describedby]")]
+      .flatMap((e) => (e.getAttribute("aria-describedby") ?? "").split(/\s+/))
+      .map((id) => (id === "" ? null : document.getElementById(id)));
+    return [...element.querySelectorAll("p")]
+      .filter((p) => p.textContent.trim() !== "")
+      .filter((p) => !told.some((e) => e?.contains(p) === true))
+      .map((p) => p.textContent);
+  });
+
+/** Alert dialogs whose title is all they say. */
+const TITLE_ONLY = ["replace a project"];
+
+for (const given of CASES) {
+  test(`f_306_a_dialog_that_starts_on_a_button_tells_what_it_shows: ${given.name}`, async ({
+    page,
+  }) => {
+    await start(page, given);
+    const shown = await given.open(page);
+    await expect(shown).toBeVisible();
+    await expect(
+      given.first === null ? shown : given.first(shown),
+    ).toBeFocused();
+    const question = (await shown.getAttribute("role")) === "alertdialog";
+    const onAction = await page.evaluate(
+      () =>
+        document.activeElement?.tagName === "BUTTON" &&
+        !document.activeElement.hasAttribute("aria-haspopup"),
+    );
+    // The choice about the data starts on a radio button, and is a question all the same.
+    const asks = question || onAction || given.name === "data choice";
+    if (asks) expect(await untold(shown)).toEqual([]);
+    if (question && !TITLE_ONLY.includes(given.name)) {
+      await expect(shown).toHaveAccessibleDescription(/\w+ \w+/);
+    }
+  });
+}
+
+test("f_306_the_question_before_a_stream_is_a_dialog_of_its_own", async ({
+  page,
+}) => {
+  await start(page, PLAIN);
+  await run(page, "Connect to a live stream");
+  const form = await dialog(page, "Connect to a live stream").elementHandle();
+  const field = page.getByRole("textbox", { name: "Address" });
+  await field.fill("ws://localhost:8080/station");
+  await field.press("Enter");
+  const question = alert(page, "Connect to this source?");
+  await expect(question.getByRole("button", { name: "Cancel" })).toBeFocused();
+  // The focus has gone into another element, not only the text of the same one.
+  expect(await form.evaluate((element) => element.isConnected)).toBe(false);
+  await expect(question).toHaveAccessibleDescription(
+    /a WebSocket connection to ws:\/\/localhost:8080\/station\. .*nothing is sent/,
+  );
+  // Cancel is the focused answer, and the focus goes back to where it was.
+  await page.keyboard.press("Enter");
+  await expect(question).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.tagName))
+    .not.toBe("BODY");
+});
+
+test("f_306_the_second_step_of_a_chart_image_is_a_dialog_of_its_own", async ({
+  page,
+}) => {
+  await start(page, PLAIN);
+  await run(page, "Open chart image");
+  const first = await dialog(page, "Open chart image").elementHandle();
+  await expect(
+    page.getByRole("textbox", { name: "Chart image file" }),
+  ).toBeFocused();
+  await page.keyboard.insertText("C:/charts/rain.png");
+  await page.keyboard.press("Enter");
+  await expect(
+    dialog(page, "Calibrate rain.png").getByRole("slider").first(),
+  ).toBeFocused();
+  expect(await first.evaluate((element) => element.isConnected)).toBe(false);
+});
 
 test("kb_05_preferences_start_on_their_first_control_each_time", async ({
   page,

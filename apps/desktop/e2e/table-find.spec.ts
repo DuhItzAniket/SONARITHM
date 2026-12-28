@@ -364,3 +364,54 @@ test("find_again_goes_on_from_where_a_move_under_way_goes", async ({
   await expect(polite(page)).toHaveText("Match 430 of 430.");
   await expect.poll(() => focused(page)).toEqual(["2,998", "3", "16"]);
 });
+
+// Chromium counts a table's rows in the order it is told, and never backwards: out of order,
+// row 13 became "row 28" to NVDA (F-309).
+test("f_309_the_rows_are_told_in_order_as_the_focus_jumps_and_scrolls", async ({
+  page,
+}) => {
+  await start(page, { rows: 500 });
+  await page.evaluate(() => {
+    const seen: string[][] = [];
+    Reflect.set(window, "seen", seen);
+    const numbers = (rows: readonly (Element | null)[]) =>
+      rows.map((row) => row?.getAttribute("aria-rowindex") ?? "?");
+    document.addEventListener("focusin", ({ target }) => {
+      if (!(target instanceof Element)) return;
+      const body = target.closest('[role="rowgroup"]');
+      if (body === null) return;
+      // As the browser tells it: after the frame in which the focus came.
+      requestAnimationFrame(() => {
+        const owns = body.getAttribute("aria-owns");
+        seen.push(
+          numbers(
+            owns === null
+              ? [...body.querySelectorAll('[role="row"]')]
+              : owns.split(" ").map((id) => document.getElementById(id)),
+          ),
+        );
+      });
+    });
+  });
+  await find(page, "16");
+  await expect.poll(() => focused(page)).toEqual(["2", "3", "16"]);
+  for (const row of ["9", "16", "23", "30"]) {
+    await page.keyboard.press("F3");
+    await expect.poll(() => focused(page)).toEqual([row, "3", "16"]);
+  }
+  await page.keyboard.press("Shift+F3");
+  await expect.poll(() => focused(page)).toEqual(["23", "3", "16"]);
+  // Up, past the first row shown, without waiting for the table to come to rest.
+  for (let i = 0; i < 8; i++) await page.keyboard.press("ArrowUp");
+  await expect.poll(async () => (await focused(page))[0]).toBe("15");
+  const seen = await page.evaluate(
+    () => Reflect.get(window, "seen") as string[][],
+  );
+  expect(seen.length).toBeGreaterThan(12);
+  for (const rows of seen) {
+    expect(rows).toEqual(rows.toSorted((a, b) => Number(a) - Number(b)));
+  }
+  // At rest the page itself is in order, and says nothing beside it.
+  await expect(page.locator("[role=rowgroup][aria-owns]")).toHaveCount(0);
+  expect(await seriousViolations(page)).toEqual([]);
+});
