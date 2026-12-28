@@ -2489,6 +2489,8 @@ dependencies = [
  "serde_json",
  "sonarithm-core",
  "sonarithm-data",
+ "sonarithm-i18n",
+ "sonarithm-spec",
  "thiserror 2.0.21",
  "toml",
 ]
@@ -2535,6 +2537,7 @@ dependencies = [
  "serde_json",
  "sonarithm-core",
  "sonarithm-data",
+ "sonarithm-i18n",
  "sonarithm-spec",
  "thiserror 2.0.21",
  "toml",
