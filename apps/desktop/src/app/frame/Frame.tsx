@@ -51,10 +51,17 @@ const TABBABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"], [role="separator"])';
 
 /**
+ * What names a region that has nothing to use yet, such as the project's name. With the focus
+ * on the region itself, NVDA reads all that is in it, before the result of what was done and
+ * each time a dialog gives the focus back (F-308).
+ */
+const ELSE = "[data-lands-else]";
+
+/**
  * Focuses `remembered` if it is still inside `element` and shown, otherwise the first shown
  * Tab stop of the region's `data-lands-first` part (the transport in the top bar, keyboard
- * §3), otherwise the region's first shown Tab stop, otherwise the region itself. What has the
- * focus is brought into view: all of it, or its start where it is higher than the window.
+ * §3), otherwise the region's first shown Tab stop, otherwise its {@link ELSE} part, otherwise the
+ * region itself. What has the focus is brought into view: all of it, or its start where it is higher than the window.
  */
 function focusIn(
   element: HTMLElement | undefined,
@@ -76,7 +83,7 @@ function focusIn(
     element.contains(remembered) &&
     remembered.getClientRects().length > 0
       ? remembered
-      : (first ?? element);
+      : (first ?? element.querySelector<HTMLElement>(ELSE) ?? element);
   target.focus();
   // Browsers differ in how far they scroll for a focus. Firefox leaves a region where it is
   // when part of it is in view, so in a low window F6 went to one that was mostly out of it.
@@ -288,7 +295,8 @@ export function Frame(props: FrameProps) {
     onFocus: (event: FocusEvent<HTMLElement>) => {
       // From here on the person moves the focus, also back to where the start put it.
       if (event.target !== startFocus.current) startFocus.current = null;
-      if (event.target !== event.currentTarget) {
+      // The part that names the region stands for it: once there is a control, F6 goes there.
+      if (event.target !== event.currentTarget && !event.target.matches(ELSE)) {
         lastFocused.set(id, event.target);
       }
     },
