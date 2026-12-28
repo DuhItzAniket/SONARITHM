@@ -247,6 +247,34 @@ export function validate(
       );
     }
   });
+  // What a reset or a change of the mode must not leave behind (F-340, F-341).
+  const empty = (path: string) => {
+    const value = at(spec as Json, path);
+    return isObject(value) && Object.keys(value).length === 0;
+  };
+  if (empty("/substrate/time/pace")) {
+    out.push(
+      diagnostic(
+        "SNR-SPEC-002",
+        "Expected a map with a single key.",
+        "/substrate/time/pace",
+      ),
+    );
+  }
+  if (empty("/context/reference")) {
+    out.push(
+      diagnostic("SNR-SPEC-003", "Missing key `kind`.", "/context/reference"),
+    );
+  }
+  if (spec.music !== undefined && spec.mode !== "presentation") {
+    out.push(
+      diagnostic(
+        "SNR-SPEC-040",
+        '`music` is allowed only in Presentation mode; Analysis keeps pitch unquantized (SDR-10). Set "mode": "presentation" or remove `music`.',
+        "/music",
+      ),
+    );
+  }
   if (spec.mode === undefined) {
     out.push(
       diagnostic(
@@ -262,13 +290,14 @@ export function validate(
 
 /**
  * The defaults the mock writes in for `spec_effective`, with their rules: a stand-in for the
- * app core's `apply_defaults` (whose own tests check the real values).
+ * app core's `apply_defaults` (whose own tests check the real values), at its pointers: the
+ * pace and the reference tone are filled in whole.
  */
 const DEFAULTS: readonly (readonly [string, Json, readonly string[]])[] = [
   ["/mode", "analysis", ["SDR-36"]],
   ["/context/ticks/enabled", "auto", ["SDR-16"]],
-  ["/context/reference/kind", "dynamic-extreme", ["SDR-17"]],
-  ["/substrate/time/pace/pointsPerSecond", 3, ["SDR-19"]],
+  ["/context/reference", { kind: "dynamic-extreme" }, ["SDR-17"]],
+  ["/substrate/time/pace", { pointsPerSecond: 3 }, ["SDR-19"]],
 ];
 const PITCH_DEFAULTS: readonly (readonly [string, Json, readonly string[]])[] =
   [

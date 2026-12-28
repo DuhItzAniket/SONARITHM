@@ -124,6 +124,7 @@ function sampleArgs(style: string): MessageArgs {
     on: "yes",
     // Mode changes (B05-T06).
     quantized: "yes",
+    what: "scale",
     verbosity: "verbose",
     // The query answers (B03-T09).
     span: "19",

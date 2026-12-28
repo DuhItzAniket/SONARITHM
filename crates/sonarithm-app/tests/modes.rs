@@ -179,6 +179,49 @@ fn sdr_36_presentation_claims_quantized_pitch_only_when_the_spec_asks_for_it() {
     );
 }
 
+/// F-341: `music` is refused outside Presentation (SDR-10), so an edit that changes the mode
+/// alone leaves a spec that does not compile. The desktop's edit takes `music` away too, and
+/// one Undo brings both back.
+#[test]
+fn sdr_10_leaving_presentation_takes_the_music_away_in_the_same_edit() {
+    let mut h = Harness::new("mode-music");
+    h.open();
+    h.ok(&json!({ "command": "spec_apply", "args": {
+        "patch": [
+            { "op": "add", "path": "/music", "value": { "quantize": { "scale": "C major pentatonic" } } },
+            { "op": "add", "path": "/mode", "value": "presentation" }
+        ],
+        "label": "Set mode" } }));
+    assert_eq!(h.ok(&json!({ "command": "compile" }))["ok"], true);
+    let with_scale = h.ok(&json!({ "command": "spec_get" }))["text"].clone();
+
+    h.set_mode("analysis");
+    let refused = h.ok(&json!({ "command": "compile" }));
+    assert_eq!(refused["ok"], false);
+    let codes: Vec<&Value> = refused["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| &d["code"])
+        .collect();
+    assert!(codes.contains(&&json!("SNR-SPEC-040")), "{codes:?}");
+    h.ok(&json!({ "command": "history_undo" }));
+
+    for first in [
+        json!({ "op": "add", "path": "/mode", "value": "analysis" }),
+        json!({ "op": "remove", "path": "/mode" }),
+    ] {
+        h.ok(&json!({ "command": "spec_apply", "args": {
+            "patch": [first, { "op": "remove", "path": "/music" }],
+            "label": "Set mode" } }));
+        assert_eq!(h.ok(&json!({ "command": "compile" }))["ok"], true);
+        h.ok(&json!({ "command": "history_undo" }));
+        let text = h.ok(&json!({ "command": "spec_get" }))["text"].clone();
+        assert_eq!(text, with_scale);
+        assert_eq!(h.ok(&json!({ "command": "compile" }))["ok"], true);
+    }
+}
+
 /// `spec_quick` writes an analysis spec, so replacing a presentation one changes the mode:
 /// it is said, as for any other edit, and Undo says the old one again.
 #[test]

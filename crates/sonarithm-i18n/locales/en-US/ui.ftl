@@ -1011,6 +1011,13 @@ ui-status-mode =
         [monitoring] Monitoring mode
        *[analysis] Analysis mode
     }
+# Said when the spec left Presentation mode and its musical settings went with the same edit,
+# because no other mode takes them (F-341).
+ui-mode-music-removed =
+    { $what ->
+        [scale] The scale was removed, because only Presentation mode has one. Undo brings it back.
+       *[settings] The musical settings were removed, because only Presentation mode has them. Undo brings them back.
+    }
 ui-mode-no-spec = There is no spec to set the mode of. Open a file, then choose what to hear.
 
 ## The output level in the Status region (F-239), and the answer of "Say whether sound goes

@@ -41,6 +41,11 @@ export interface Setting<T> {
   readonly pointer: string;
   /** The default's rules (`["SDR-08"]`), or `null` when the spec writes the value. */
   readonly defaultRules: readonly string[] | null;
+  /**
+   * The part of the spec that the default fills in, and that a reset takes away: the pointer
+   * itself, or a whole object, such as the pace, which the spec does not take empty.
+   */
+  readonly whole: string;
 }
 
 /** A channel range: the unit key (`hz`) or `null` for a plain `[low, high]`. */
@@ -213,8 +218,9 @@ export function inspectorModel(
     return null;
   }
   const rules = new Map(effective.defaults.map((d) => [d.pointer, d.rules]));
-  function setting<T>(path: string, value: T): Setting<T> {
-    return { value, pointer: path, defaultRules: rules.get(path) ?? null };
+  function setting<T>(path: string, value: T, whole = path): Setting<T> {
+    const defaultRules = rules.get(whole) ?? null;
+    return { value, pointer: path, defaultRules, whole };
   }
   const text = (path: string): string | null => {
     const value = at(spec, path);
@@ -296,10 +302,16 @@ export function inspectorModel(
             ticks === true ? "on" : ticks === false ? "off" : "auto",
           ),
     reference:
-      reference === null ? null : setting("/context/reference/kind", reference),
+      reference === null
+        ? null
+        : setting("/context/reference/kind", reference, "/context/reference"),
     pointsPerSecond:
       typeof pace === "number"
-        ? setting("/substrate/time/pace/pointsPerSecond", pace)
+        ? setting(
+            "/substrate/time/pace/pointsPerSecond",
+            pace,
+            "/substrate/time/pace",
+          )
         : null,
     mode: setting("/mode", text("/mode") ?? "analysis"),
     editable: !effective.migrated,

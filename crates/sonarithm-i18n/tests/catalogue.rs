@@ -113,6 +113,7 @@ fn sample_args(style: UnitStyle) -> Args {
         .number("high", 1400.0)
         .text("polarity", "positive")
         .text("mode", "analysis")
+        .text("what", "scale")
         .text("ticks", "yes")
         .text("reference", "yes")
         .text("name", "11")
