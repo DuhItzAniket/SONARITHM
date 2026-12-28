@@ -183,6 +183,8 @@ pub struct App {
     localizer: Option<Localizer>,
     /// Interaction choices made in this session: the explicit-UI-action layer (12 §3).
     session_prefs: crate::profile::InteractionPrefs,
+    /// Whether the user knows that speech stays on against the layers (`SNR-APP-094`).
+    told_kept_speech: bool,
     /// Stream sources described to the user and not yet approved, by token.
     offers: BTreeMap<u64, sonarithm_stream::Endpoint>,
     next_offer: u64,
@@ -279,6 +281,7 @@ impl App {
             connector,
             localizer: Localizer::new(LOCALE).ok(),
             session_prefs,
+            told_kept_speech: false,
             offers: BTreeMap::new(),
             next_offer: 1,
             next_stream: 1,
@@ -311,6 +314,9 @@ impl App {
         };
         // Nothing has changed yet: the first `project_changed` is of a real change.
         app.project_sent = app.project_info();
+        // Choices and a profile that together turn every output off, such as from a file
+        // edited by hand, leave speech on, and that is said (`SNR-APP-094`).
+        app.say_kept_speech();
         // The active profile's speech preferences (ADR-0020 §3).
         app.transport.configure(app.output_config())?;
         // A reserved binding edited into the active profile's file is said once (#513).
@@ -1450,8 +1456,19 @@ impl App {
     }
 
     fn settings_set(&mut self, settings: Settings) -> Result<Reply, IpcError> {
+        let active = settings
+            .active_profile
+            .as_deref()
+            .and_then(|id| self.find_profile(id));
+        self.refuse_silence(
+            modalities::Silencer::Settings,
+            &settings,
+            active.as_ref(),
+            self.project_profile().as_ref(),
+        )?;
         self.change_settings(settings)?;
         self.session_prefs = crate::profile::choices_layer(&self.settings.choices);
+        self.say_kept_speech();
         self.transport.configure(self.output_config())?;
         // The braille line follows its mode, cell count and modality at once (B03-T10).
         self.send_cursor(None, false);

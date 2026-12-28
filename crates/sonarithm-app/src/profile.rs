@@ -496,8 +496,12 @@ pub struct Interaction {
     pub verbosity: Verbosity,
     /// The part order, if any layer sets one.
     pub part_order: Option<PartOrder>,
-    /// Modalities: sonification, speech, braille, visual.
+    /// Modalities: sonification, speech, braille, visual. Never the first three off
+    /// together: speech is then on ([`Interaction::speech_kept`]).
     pub modalities: [bool; 4],
+    /// Whether the layers together turn sonification, speech and braille all off, so that
+    /// speech stays on against them (`SNR-APP-094`; INFER, OD-30).
+    pub speech_kept: bool,
     /// The speech route.
     pub route: SpeechRoute,
     /// Duck instead of pause.
@@ -678,15 +682,27 @@ pub fn effective(layers: &Layers<'_>) -> Interaction {
         });
     }
     let flag = |v: &Value| v.as_bool().unwrap_or(true);
+    // No lockout, whatever file or project asks for it: a blind listener would be left with
+    // an app that says nothing (`SNR-APP-094`; INFER, OD-30).
+    let speech_kept = !(flag(&sonification) || flag(&speech) || flag(&braille));
+    if speech_kept
+        && let Some(shown) = view
+            .iter_mut()
+            .find(|s| s.key == "interaction.modalities.speech")
+    {
+        shown.value = json!(true);
+        shown.layer = Layer::Default;
+    }
     Interaction {
         verbosity: serde_json::from_value(verbosity).unwrap_or_default(),
         part_order: serde_json::from_value(part_order).ok(),
         modalities: [
             flag(&sonification),
-            flag(&speech),
+            flag(&speech) || speech_kept,
             flag(&braille),
             flag(&visual),
         ],
+        speech_kept,
         route: serde_json::from_value(route).unwrap_or_default(),
         duck_instead_of_pause: duck.as_bool().unwrap_or(false),
         rate_wpm: rate.as_f64().unwrap_or(ds.rate_wpm),

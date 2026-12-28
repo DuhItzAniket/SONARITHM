@@ -121,6 +121,18 @@ function sampleArgs(style: string): MessageArgs {
     audibleHigh: { number: 20000 },
     // The chart explorer's toggles (B03-T09).
     modality: "speech",
+    way: "sound",
+    project: "yes",
+    // Profiles (B05-T10): a setting and its value are catalogue text.
+    setting: "41",
+    actual: "42",
+    by: "you",
+    speech: "off",
+    position: { number: 2 },
+    sounds: "lower",
+    says: "higher",
+    copied: "yes",
+    file: "43",
     on: "yes",
     // Mode changes (B05-T06).
     quantized: "yes",

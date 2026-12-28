@@ -403,6 +403,11 @@ impl App {
             }
         }
         self.project = state;
+        // The project's profile speaks for the outputs too (ADR-0020 §3), from now on and not
+        // only after the next change of a setting. A project cannot be refused for turning
+        // them all off, so speech stays on and that is said.
+        self.say_kept_speech();
+        let _ = self.transport.configure(self.output_config());
     }
 
     /// Opens the project at `path` (canonical, checked).

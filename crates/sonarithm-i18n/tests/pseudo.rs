@@ -31,6 +31,7 @@ fn sample_args(style: UnitStyle) -> Args {
         .number("count", 3.0)
         .number("index", 2.0)
         .number("total", 5.0)
+        .number("position", 2.0)
         // The correction view (C02-T11).
         .number("shown", 4.0)
         .number("applies", 3.0)
@@ -133,6 +134,17 @@ fn sample_args(style: UnitStyle) -> Args {
         .number("audibleHigh", 20000.0)
         // The chart explorer toggles (B03-T09).
         .text("modality", "speech")
+        .text("way", "sound")
+        .text("project", "yes")
+        // Profiles (B05-T10): a setting and its value are catalogue text.
+        .text("setting", "41")
+        .text("actual", "42")
+        .text("by", "you")
+        .text("speech", "off")
+        .text("sounds", "lower")
+        .text("says", "higher")
+        .text("copied", "yes")
+        .text("file", "43")
         .text("on", "yes")
         // Mode changes (B05-T06).
         .text("quantized", "yes")

@@ -9,6 +9,7 @@ use sonarithm::{Mark, Spec};
 use sonarithm_audaxis::announce::{Part, Settings as ComposerSettings};
 
 use super::App;
+use super::modalities::Silencer;
 use crate::codes;
 use crate::ipc::{IpcError, KeySource, ProfileInfo, Reply};
 use crate::profile::{
@@ -125,7 +126,7 @@ impl App {
     }
 
     /// The profile with `id`: a preset, a user profile, or the project's.
-    fn find_profile(&self, id: &str) -> Option<Profile> {
+    pub(super) fn find_profile(&self, id: &str) -> Option<Profile> {
         if id == PROJECT_ID {
             return self.project_profile();
         }
@@ -249,9 +250,17 @@ impl App {
         {
             return Err(unknown(id));
         }
+        let next = id.as_deref().and_then(|id| self.find_profile(id));
         let mut settings = self.settings.clone();
         settings.active_profile = id;
+        self.refuse_silence(
+            Silencer::Profile,
+            &settings,
+            next.as_ref(),
+            self.project_profile().as_ref(),
+        )?;
         self.change_settings(settings)?;
+        self.say_kept_speech();
         self.transport.configure(self.output_config())?;
         self.notice_reserved_profile_keys();
         Ok(self.profile_list(&[]))
@@ -288,10 +297,21 @@ impl App {
         if slug.is_empty() || slug == PROJECT_ID {
             "profile".clone_into(&mut slug);
         }
-        let taken: Vec<String> = self.user_profiles().into_iter().map(|(id, _)| id).collect();
+        // Any file counts, also one that cannot be read: a damaged profile, or one of a newer
+        // version, must not be replaced by an import, least of all the profile in use.
+        // The ID in use counts even when its file is gone: a new profile must not come into use
+        // by its name alone, past the check of its outputs.
+        let taken = |id: &str| {
+            self.settings.active_profile.as_deref() == Some(id)
+                || self
+                    .profiles_dir()
+                    .join(format!("{id}.json"))
+                    .try_exists()
+                    .unwrap_or(true)
+        };
         let mut id = slug.clone();
         let mut n = 2;
-        while taken.contains(&id) {
+        while taken(&id) {
             id = format!("{slug}-{n}");
             n += 1;
         }
@@ -325,6 +345,23 @@ impl App {
     ) -> Result<Reply, IpcError> {
         profile::validate(profile)?;
         profile::check_keys(profile)?;
+        let active = self.active_profile();
+        let project = self.project_profile();
+        if id == Some(PROJECT_ID) {
+            self.refuse_silence(
+                Silencer::Profile,
+                &self.settings,
+                active.as_ref(),
+                Some(profile),
+            )?;
+        } else if id.is_some() && id == self.settings.active_profile.as_deref() {
+            self.refuse_silence(
+                Silencer::Profile,
+                &self.settings,
+                Some(profile),
+                project.as_ref(),
+            )?;
+        }
         match id {
             Some(PROJECT_ID) => {
                 let bytes = profile::write(profile)?;
@@ -342,6 +379,7 @@ impl App {
                 self.write_user(&id, profile)?;
             }
         }
+        self.say_kept_speech();
         self.transport.configure(self.output_config())?;
         Ok(self.profile_list(&[]))
     }
