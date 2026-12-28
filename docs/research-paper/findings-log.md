@@ -2469,7 +2469,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-306 · The question before a live stream is opened is not read by NVDA
 
-- **Date:** 2026-12-28 · **Phase:** B06 (B06-T06 code) · **Type:** accessibility (screen reader), consent · **Status:** repaired in the next batch; the live stream's question, closing data and Save changes heard with NVDA in an agent's run (2026-12-28, 7734c84b), the other questions not
+- **Date:** 2026-12-28 · **Phase:** B06 (B06-T06 code) · **Type:** accessibility (screen reader), consent · **Status:** repaired in the next batch; the live stream's question, closing data and Save changes heard with NVDA in an agent's run (2026-12-28, 7734c84b), relinking checked by keyboard in the real app, not with NVDA; the other questions not
 - **Statement:** "Connect to a live stream" first asks for the source, then shows in the same dialog what will be opened, with Cancel and Connect. NVDA said only "Cancel button" there. A listener isn't told what is about to be opened, nor that they are being asked.
 - **Why it matters:** this is the consent step of ADR-0012. The safe answer, Cancel, has the focus, so nothing opens by a mere Enter. But whoever goes on to Connect agrees to something that they haven't heard.
 - **Cause:** the question takes the form's place inside the open dialog. The dialog's title and the text change, but no dialog opens, and nothing ties the text to the button that gets the focus.
@@ -2793,7 +2793,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-340 · The Inspector showed the default rate and the default reference tone as if the spec had set them, and could not reset either
 
-- **Date:** 2026-12-28 · **Phase:** B05 (affects B05-T02) · **Type:** engineering (accessibility, a mock host that differs) · **Status:** fixed; not yet tried in the real app
+- **Date:** 2026-12-28 · **Phase:** B05 (affects B05-T02) · **Type:** engineering (accessibility, a mock host that differs) · **Status:** fixed; the rate seen in the real app (2026-12-28, Windows debug build of 44af43dd, driven by keyboard), the reference tone not
 - **Statement:** the compiler fills in the rate and the reference tone as whole objects and reports the default at `/substrate/time/pace` and `/context/reference`. The Inspector looked for it one step deeper, at `…/pace/pointsPerSecond` and `…/reference/kind`, and found none. So for a spec that leaves them open:
   - "Default (SDR-19)" and "Default (SDR-17)" were missing, and a button "Reset … to default" was there that did nothing.
   - After a change, the reset took only the inner value away. An empty `pace` or `reference` does not compile, so somebody who changed the rate and reset it lost the sound.
@@ -2807,7 +2807,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-341 · Leaving Presentation mode with a scale in the spec left a spec that does not compile
 
-- **Date:** 2026-12-28 · **Phase:** B05 (affects B05-T06, C04-T09) · **Type:** engineering (integration gap) · **Status:** fixed; not yet tried in the real app
+- **Date:** 2026-12-28 · **Phase:** B05 (affects B05-T06, C04-T09) · **Type:** engineering (integration gap) · **Status:** fixed; the Inspector's switch and Undo seen in the real app (2026-12-28, Windows debug build of 44af43dd, driven by keyboard)
 - **Statement:** `music` is refused outside Presentation (SDR-10, `SNR-SPEC-040`). The Inspector's mode switch, its reset and the palette's three mode commands changed the mode alone. So a spec with a scale or a tempo stopped compiling as soon as another mode was chosen.
 - **Who could meet it:** only somebody whose spec has `music`, which nothing in the app writes yet. It takes a spec from elsewhere or typed by hand. With C04-T09 everybody could.
 - **How it was found:** by reading, for the design of C04-T09.
@@ -2820,7 +2820,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-342 · What was typed as a dialog opened was lost after a press by a screen reader
 
-- **Date:** 2026-12-28 · **Phase:** B02 (affects B02-T07, B06-T06) · **Type:** accessibility · **Status:** fixed; not yet tried in the real app or with a screen reader
+- **Date:** 2026-12-28 · **Phase:** B02 (affects B02-T07, B06-T06) · **Type:** accessibility · **Status:** fixed; seen in the real app (2026-12-28, Windows debug build of 44af43dd, driven by keyboard), with a screen reader's press imitated; not yet tried with a screen reader
 - **Statement:** React Aria (3.54.0) gives the field of a new dialog its focus one frame late, and only after every CSS transition on the page, if it takes the last input for a screen reader's: a press or a focus that came from no key and no mouse. A shortcut with Ctrl or Cmd does not change that. In that time the dialog itself had the focus. Somebody who pressed the shortcut of the command palette and typed a command's name and Enter at once lost all of it, and the palette stood there empty with every command listed. The same went for a path typed right after Primary+O, and for every dialog of ours that starts in a field.
 - **Who meets it:** people who press buttons through a screen reader. After Enter or Space on a button nothing was lost, in the same test.
 - **Not affected:** the button behind the dialog. The dialog has had the focus at once since F-298, so the Enter did nothing.
@@ -2864,4 +2864,15 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** an agent's run with NVDA 2026.3.3 on a Windows debug build of 7734c84b ([worklog](../sdlc/worklog/2026-12-28-nvda-run-of-the-repairs.md)): two of two exports; `apps/desktop/src/export/ExportDialog.tsx`; `f_309_the_export_tells_which_file_and_where_it_is_as_it_starts`
 - **Evidence level / confidence:** EV-C / Strong for what NVDA was given to say, Weak for the cause
 - **Affects:** A11Y-17, B05-T05, F-309
+- **Papers:** none
+
+### F-391 · The rate field in the Inspector refuses the text that it shows itself
+
+- **Date:** 2026-12-28 · **Phase:** B05-T02 · **Type:** accessibility, engineering · **Status:** open; low
+- **Statement:** Pace shows "8.5 points per second". Somebody who changes only the number, to "7 points per second", and presses Enter gets "Not a number in points/s. Type a number, with or without its unit.", and the spec keeps its value. The field takes the number alone.
+- **Who meets it:** those who move the caret into the text. After Tab the whole text is selected, so a typed number replaces it, and Up and Down work. The error is tied to the field and says that the number was not taken; what it says about the unit is wrong.
+- **Cause:** the field has no unit (`unit={null}`), so `parseQuantity` takes nothing after the number, while the shown text comes from a message with the words in it.
+- **Evidence:** in the real app on Windows (debug build of 44af43dd), one time ([worklog](../sdlc/worklog/2026-12-28-keyboard-walk-before-v040.md)); `apps/desktop/src/inspector/Inspector.tsx`, `packages/ui/src/components/quantity.ts`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** B05-T02, WCAG 3.3.1, 3.3.3
 - **Papers:** none
