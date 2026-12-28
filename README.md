@@ -88,7 +88,7 @@ Contributions are welcome, from code, sound design, research and documentation t
 
 ## Citing
 
-Citation metadata is in [CITATION.cff](CITATION.cff). A Zenodo DOI will be minted with the first release.
+Citation metadata is in [CITATION.cff](CITATION.cff). The DOI [10.5281/zenodo.23816602](https://doi.org/10.5281/zenodo.23816602) leads to the newest release; to cite the version you used, take its own DOI from the list of versions there.
 
 ## Licence
 
