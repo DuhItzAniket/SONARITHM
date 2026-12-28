@@ -139,3 +139,15 @@ C05-T07:
   - They come from the bundle's primary table only, as the encoders read it. A rule over a secondary table would need facts from it: a gap, recorded here.
   - Values are built only for pitch fields (SDR-21), and labels only for timbre fields. Repeating timbres compares the categories the track plays with the timbres it plays.
 - **Registration:** the facade registers ECHOMETRIC on every compile, so its linter runs; its analyzers still run only for the detectors a spec names.
+
+## Amendment (2026-12-27, C05-T08; approved by the coordinator under the owner's delegation)
+
+- **The experimental rules (C05-T08),** all as information, off unless the spec asks for them, and each message says that the rule is experimental:
+
+  | Rule | Code | Reported when |
+  |---|---|---|
+  | SDR-26 | `SNR-LINT-008` | more than 4 data tracks play at the same time, from the first onset to the last end of each |
+  | SDR-28 | `SNR-LINT-009` | the tones of two data tracks are within 1 ERB of each other at some time; the share of the time is given. Context tracks do not count: the reference tone meets the data on purpose |
+  | SDR-39 | `SNR-LINT-010` | the Score plays longer than 45 minutes. That is the project's own proposal (sound-design §11), not a measured limit (INFER, F-016). Two figures are given and not judged: the share of the time with two data tones within 1 ERB, and with a data tone brighter than 0.5. They are read from the Score, not from the audio; the Fastl and Zwicker models are not built |
+
+  - An experimental rule that the spec does not name is not reported as off: only a rule the spec turns off is.

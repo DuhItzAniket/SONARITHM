@@ -196,6 +196,30 @@ code!(
     []
 );
 
+code!(
+    /// More data series play at once than a listener is expected to follow (SDR-26, INFER).
+    LINT_STREAMS, "SNR-LINT-008", Info,
+    "Many series at once (experimental)",
+    "Play the tracks one after the other, or take some out. The rule is an inference (INFER) and runs only when the spec asks for it.",
+    ["SDR-26"]
+);
+
+code!(
+    /// Two data tracks sound within about one critical band of each other (SDR-28, INFER).
+    LINT_SPACING, "SNR-LINT-009", Info,
+    "Tones close together (experimental)",
+    "Give the tracks separate pitch ranges, or play them one after the other. The rule is an inference (INFER) and runs only when the spec asks for it.",
+    ["SDR-28"]
+);
+
+code!(
+    /// The Score plays longer than 45 minutes (SDR-39, INFER).
+    LINT_SESSION, "SNR-LINT-010", Info,
+    "Long session (experimental)",
+    "Consider playing the Score in parts. The 45 minutes are the project's own proposal, not a measured limit; the rule is an inference (INFER) and runs only when the spec asks for it.",
+    ["SDR-39"]
+);
+
 /// The perceptual lint's codes, in ascending order.
 pub const LINT_CODES: CodeTable = CodeTable {
     area: Area::Lint,
@@ -208,6 +232,9 @@ pub const LINT_CODES: CodeTable = CodeTable {
         LINT_PAN_REPEATS_PITCH,
         LINT_TIMBRES_REPEAT,
         LINT_RULE_QUIET,
+        LINT_STREAMS,
+        LINT_SPACING,
+        LINT_SESSION,
     ],
 };
 

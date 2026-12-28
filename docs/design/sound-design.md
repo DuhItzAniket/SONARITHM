@@ -217,7 +217,8 @@ Design rules:
 
 The comfort budget is an inference, not a validated standard (SDR-39, INFER). No validated psychoacoustic thresholds for long sonification sessions and no longitudinal fatigue study were found ([notes 02 §3](../research/notes/02-theory-perception.md)).
 
-- **Lint.** ECHOMETRIC estimates sustained sharpness and roughness (Fastl & Zwicker models) and high-frequency energy over a session. Thresholds start as provisional, information-level diagnostics and are tuned by findings; they cannot become defaults without an experiment.
+- **Lint, as built (C05-T08).** An experimental rule, off unless the spec asks for it, reports a Score that plays longer than 45 minutes as information (`SNR-LINT-010`). The 45 minutes are the proposal below, not a measured limit. It gives two figures and judges neither: the share of the time with two data tones within 1 ERB, and with a data tone brighter than 0.5. Both are read from the Score, not from the audio.
+- **Lint, not built.** Sustained sharpness and roughness from the Fastl & Zwicker models, and high-frequency energy over a session, need the audio. Thresholds start as provisional, information-level diagnostics and are tuned by findings; they cannot become defaults without an experiment.
 - **Defaults that follow the evidence.** Discrete tones for chart reading (Sharif, Wang & Muongchan 2022), ambient sound for long monitoring (Hildebrandt et al. 2016), a low-pass on the square preset, and no sustained high-frequency-heavy timbres.
 - **Session reminders (proposal).** After 45 minutes of cumulative audio output in a session, a polite status announcement and log entry: "Audio has been on for 45 minutes. Consider a short break." The interval is configurable; reminders are off in Presentation mode, never modal, and never interrupt playback.
 

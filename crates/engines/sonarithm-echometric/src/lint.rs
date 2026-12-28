@@ -12,6 +12,11 @@
 //! or suppressed for a track, is reported once per rule and scope as information instead
 //! (RFC-0004 §4).
 //!
+//! Three rules are experimental (`INFER`, C05-T08): SDR-26, too many series at once, SDR-28,
+//! tones too close together, and SDR-39, a long session ([`together`]). They run only when the spec sets
+//! `lint.experimental` or names them in `lint.rules`, they are reported as information, and
+//! every message says that the rule is experimental.
+//!
 //! Two rules stay where they are for now: SDR-14's flagged concept (`SNR-ENG-021`) needs the
 //! profile-resolved polarity and the concept votes that exist only inside NUMISONA, and
 //! SDR-17's static reference (`SNR-ENG-104`) needs the reference's own configuration, which
@@ -29,11 +34,17 @@ use sonarithm_core::score::{Mode, Score, ScoreEvent, ScoreTrack, TrackRole};
 use crate::codes;
 use crate::detect::{Series, extrema};
 
+pub mod together;
+
 /// Tones faster than this per second are linted (SDR-19).
 pub const MAX_POINTS_PER_SECOND: f64 = 8.0;
 
 /// More trend reversals than the studied stimuli had are linted (SDR-21).
 pub const STUDIED_REVERSALS: usize = 3;
+
+/// The rules that are inferences (`INFER`), which no study with listeners has tested on
+/// data: off unless the spec asks for them (RFC-0004 §4, ADR-0032).
+pub const EXPERIMENTAL_RULES: [&str; 3] = ["SDR-26", "SDR-28", "SDR-39"];
 
 /// ECHOMETRIC's linter.
 #[derive(Clone, Copy, Debug, Default)]
@@ -65,9 +76,25 @@ impl Linter for PerceptualLint {
             spatial(input.score, facts, reported, &mut findings);
             timbres(input, facts, track, &mut findings);
         }
+        if asked_for(input.config, "SDR-26") {
+            streams(input.score, &mut findings);
+        }
+        if asked_for(input.config, "SDR-28") {
+            spacing(input, cx, &mut findings)?;
+        }
+        if asked_for(input.config, "SDR-39") {
+            comfort(input.score, cx, &mut findings)?;
+        }
         report(input.config, findings, cx);
         cx.check_cancelled()
     }
+}
+
+/// Whether the spec turned the experimental `rule` on, or named it at all: a rule named
+/// `off` still runs, so the note that it is off appears where it would have spoken, as for
+/// every other rule.
+fn asked_for(config: &LintConfig, rule: &'static str) -> bool {
+    config.experimental || config.levels.contains_key(&RuleId::from_static(rule))
 }
 
 /// Reports each finding at its rule's level; an off or suppressed rule once per rule and
@@ -81,7 +108,8 @@ fn report(config: &LintConfig, findings: Vec<Finding>, cx: &mut CompileContext) 
             sonarithm_core::diagnostic::Severity::Warning => LintLevel::Warning,
             sonarithm_core::diagnostic::Severity::Error => LintLevel::Error,
         };
-        let level = config.level(&rule, default, false);
+        let experimental = EXPERIMENTAL_RULES.contains(&finding.rule);
+        let level = config.level(&rule, default, experimental);
         let suppression = config.suppression(&rule, finding.track.as_ref());
         let Some(severity) = level.severity().filter(|_| suppression.is_none()) else {
             let scope = suppression.and_then(|s| s.track.clone());
@@ -101,7 +129,13 @@ fn report(config: &LintConfig, findings: Vec<Finding>, cx: &mut CompileContext) 
             }
             continue;
         };
-        let mut diagnostic = Diagnostic::new(finding.code, finding.message).at(finding.at);
+        let mut message = finding.message;
+        if experimental {
+            message.push_str(
+                " This rule is experimental: it is an inference, not tested with listeners on data.",
+            );
+        }
+        let mut diagnostic = Diagnostic::new(finding.code, message).at(finding.at);
         diagnostic.severity = severity;
         cx.report(diagnostic);
     }
@@ -304,6 +338,107 @@ fn timbres(
             ),
             at: facts.at.key("channels").key("timbre"),
         });
+    }
+}
+
+/// SDR-26 (INFER): more data series play at once than the 3 to 4 a listener is expected to
+/// follow.
+fn streams(score: &Score, out: &mut Vec<Finding>) {
+    let crowd = together::crowd(score);
+    if crowd.tracks > together::MAX_STREAMS {
+        out.push(Finding {
+            code: &codes::LINT_STREAMS,
+            rule: "SDR-26",
+            track: None,
+            message: format!(
+                "{} data tracks play at the same time, first at {:.1} s; listeners are expected to follow at most 3 to 4 at once (SDR-26). Play them one after the other, or take some out.",
+                crowd.tracks, crowd.from
+            ),
+            at: SpecPointer::root().key("tracks"),
+        });
+    }
+}
+
+/// SDR-28 (INFER): the tones of two data tracks come within about 1 ERB of each other. A
+/// track has one finding, about every earlier track it comes too close to.
+fn spacing(
+    input: &LintInput<'_>,
+    cx: &CompileContext,
+    out: &mut Vec<Finding>,
+) -> Result<(), CompileError> {
+    let rule = RuleId::from_static("SDR-28");
+    let clashes = together::clashes(input.score, cx)?;
+    for facts in input.tracks {
+        let mut named = Vec::new();
+        let mut from = f64::INFINITY;
+        for clash in clashes.iter().filter(|clash| clash.second == facts.id) {
+            // The finding is about two tracks, so a suppression for either one covers it.
+            let quiet = [&clash.first, &clash.second]
+                .into_iter()
+                .find(|track| input.config.suppression(&rule, Some(track)).is_some());
+            if let Some(track) = quiet {
+                out.push(Finding {
+                    code: &codes::LINT_SPACING,
+                    rule: "SDR-28",
+                    track: Some(track.clone()),
+                    message: String::new(),
+                    at: facts.at.clone(),
+                });
+                continue;
+            }
+            from = from.min(clash.from);
+            named.push(format!(
+                "track `{}` ({})",
+                clash.first,
+                percent(clash.share)
+            ));
+        }
+        if named.is_empty() {
+            continue;
+        }
+        out.push(Finding {
+            code: &codes::LINT_SPACING,
+            rule: "SDR-28",
+            track: Some(facts.id.clone()),
+            message: format!(
+                "Track `{}` comes within 1 ERB, about one critical band, of {}, first at {from:.1} s. The figure is the share of the time that both sound. Tones that close can sound rough or hide each other (SDR-28). Give the tracks separate pitch ranges, or play them one after the other.",
+                facts.id,
+                named.join(" and ")
+            ),
+            at: facts.at.key("channels").key("pitch"),
+        });
+    }
+    Ok(())
+}
+
+/// SDR-39 (INFER): a long session. It judges nothing: no threshold for comfort has been
+/// measured (F-016), so it says how long the Score is and gives two figures.
+fn comfort(score: &Score, cx: &CompileContext, out: &mut Vec<Finding>) -> Result<(), CompileError> {
+    if let Some(session) = together::session(score, cx)? {
+        out.push(Finding {
+            code: &codes::LINT_SESSION,
+            rule: "SDR-39",
+            track: None,
+            message: format!(
+                "The Score plays for {:.0} minutes. Longer than {:.0} counts as a long session here; that is the project's own proposal, not a measured limit (SDR-39). Two data tones are within 1 ERB of each other for {} of the time, and a data tone is brighter than {} for {}. Both figures are read from the Score, not measured in the sound. Consider playing it in parts.",
+                session.seconds / 60.0,
+                together::SESSION_S / 60.0,
+                percent(session.close),
+                together::BRIGHT,
+                percent(session.bright),
+            ),
+            at: SpecPointer::root(),
+        });
+    }
+    Ok(())
+}
+
+/// A share as words: "35 %", "less than 1 %" or "0 %".
+fn percent(share: f64) -> String {
+    if share > 0.0 && share < 0.01 {
+        "less than 1 %".to_owned()
+    } else {
+        format!("{:.0} %", share * 100.0)
     }
 }
 

@@ -334,6 +334,9 @@ Owner: `sonarithm-echometric`.
 | `SNR-LINT-005` | warning | Pan repeats the pitch field | Map pan to another field or to a constant in Analysis mode. | SDR-27 |
 | `SNR-LINT-006` | warning | Timbres repeat | Split the track by category, or announce the categories. | SDR-25, A11Y-14 |
 | `SNR-LINT-007` | info | A lint rule is off or suppressed | This is a record of the spec's `lint` settings; remove the level or the suppression to hear the rule again. | — |
+| `SNR-LINT-008` | info | Many series at once (experimental) | Play the tracks one after the other, or take some out. The rule is an inference (INFER) and runs only when the spec asks for it. | SDR-26 |
+| `SNR-LINT-009` | info | Tones close together (experimental) | Give the tracks separate pitch ranges, or play them one after the other. The rule is an inference (INFER) and runs only when the spec asks for it. | SDR-28 |
+| `SNR-LINT-010` | info | Long session (experimental) | Consider playing the Score in parts. The 45 minutes are the project's own proposal, not a measured limit; the rule is an inference (INFER) and runs only when the spec asks for it. | SDR-39 |
 
 ## SNR-RENDER
 
