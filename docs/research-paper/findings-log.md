@@ -3110,4 +3110,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `f_357_a_line_at_zero_is_a_line` and `f_357_low_bars_stay_bars` in `crates/engines/sonarithm-plotsona/src/raster/extract/tests.rs`; `vl-line-zero` in DS-007's raster part; the first test and the corpus chart fail with the reader of v0.4.0 (1de1ff1a)
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C02-T04, C02-T08, DS-007, F-183, F-355, FR-007
+
+### F-334 · After Pause and Play inside a glide, live MIDI output is silent until the glide has moved 2 semitones
+
+- **Date:** 2026-12-28 · **Phase:** C04 (affects C04-T06, C04-T09, C04-T12) · **Type:** engineering (live output) · **Status:** open: read in the code, not shown by a test yet
+- **Statement:** On Pause, Play and a seek, the player sends "all notes off" to a MIDI port. When playback goes on inside a glide, it sends only that glide's next pitch bends. A bend starts no note, so the glide stays silent until it is more than 2 semitones from its key and its note starts again. A glide that stays within 2 semitones is silent to its end.
+- **Why it matters:** a line chart is often one glide, so one pause can silence the rest of it. The sound engine does start a glide again part-way, for this reason.
+- **Who meets it:** `sonarithm play --midi-out` today, and the desktop app with C04-T09b.
+- **Not touched:** OSC, where each point of a glide is a whole message with pitch, gain and pan; single notes, which are not started again part-way after a pause or a seek, as with a SoundFont.
+- **Repair (approved 2026-12-28, together with F-331):** the player keeps what sounds in the other program, and starts the glides at the playhead again after Play or a seek.
+- **Evidence:** read in `LivePlayer::advance` (`crates/engines/sonarithm-axonote-live/src/lib.rs`) and `Step::Move` in `midi_schedule` (`crates/engines/sonarithm-axonote/src/live.rs`) at 25b30bce; no test and no measurement yet
+- **Evidence level / confidence:** EV-C / Moderate (read, not run)
+- **Affects:** 07 AXONOTE, C04-T06, C04-T09, C04-T12, SDR-10, FR-072
 - **Papers:** none
