@@ -484,9 +484,7 @@ export function Inspector({
                   "errorMessage",
                   problem(model.pointsPerSecond.whole),
                 )}
-                invalidMessage={t.format("ui-inspector-not-a-number", {
-                  unit: "points/s",
-                })}
+                invalidMessage={t.format("ui-inspector-pace-not-a-number")}
                 onChange={(value) => {
                   if (model.pointsPerSecond !== null) {
                     write(
@@ -786,9 +784,12 @@ function RangeControls({
           ? t.format("ui-inspector-range-at-most", { to: format(max) })
           : undefined;
   const description = joined(limitText, defaultNote(t, range));
-  const invalid = t.format("ui-inspector-not-a-number", {
-    unit: unit === null ? "" : (UNIT_SYMBOLS[unit] ?? unit),
-  });
+  const invalid =
+    unit === null
+      ? t.format("ui-inspector-not-a-number-plain")
+      : t.format("ui-inspector-not-a-number", {
+          unit: UNIT_SYMBOLS[unit] ?? unit,
+        });
   const shared = {
     unit: unit as "hz" | "midi" | "cents" | "s" | "ms" | "db" | null,
     formatValue: format,

@@ -317,6 +317,17 @@ test("b04_t04_preferences_store_the_measured_latency_of_the_selected_device", as
   await expect
     .poll(async () => (await audio(page)).calibratedLatencyS)
     .toEqual({ speakers: 0.071 });
+  // Only the number changed, with the unit left as the field shows it (F-391).
+  await expect(field).toHaveValue("71 ms");
+  await field.focus();
+  await field.evaluate((input: HTMLInputElement) => {
+    input.setSelectionRange(0, 2);
+  });
+  await page.keyboard.type("85");
+  await page.keyboard.press("Tab");
+  await expect
+    .poll(async () => (await audio(page)).calibratedLatencyS)
+    .toEqual({ speakers: 0.085 });
   // Emptying the field removes it, so the playhead uses the system's estimate again.
   await field.fill("");
   await page.keyboard.press("Tab");
