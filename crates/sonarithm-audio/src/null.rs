@@ -19,6 +19,17 @@ use crate::backend::{
 };
 use crate::callback::Callback;
 
+/// How late a paced device's thread may wake so that the lost time is made up (F-332). **An
+/// engineering limit, not a research value:** longer than every late wake in two soaks on one of
+/// GitHub's macOS machines (145 ms), and far shorter than the 5 s by which the stream soak judges.
+const MADE_UP_AT_MOST: Duration = Duration::from_millis(200);
+
+/// Said at the end of a soak on the null device, so that nobody takes a green one for a check
+/// of a real device's sound.
+const SAYS_NOTHING_ABOUT_GAPS: &str = "The null output makes up a late wake. A real device does \
+     not: a block that comes late is a gap in the sound. So this says nothing about gaps, only \
+     whether rendering and the data keep up.";
+
 /// The null device's identifier and name.
 pub const NULL_DEVICE: &str = "null";
 
@@ -37,6 +48,17 @@ pub struct NullConfig {
     /// A paced device counts an underrun (an xrun) whenever a block is ready after its
     /// deadline, one period after the device asked for it. That is a device holding two
     /// periods, the one playing and the one being rendered: stricter than most real devices.
+    ///
+    /// **A late wake is made up, up to 200 ms** (F-332). The device keeps its timetable: block
+    /// *n* is due *n* periods after the start. If its thread wakes late, it renders the blocks
+    /// that are due one after the other, until it is on time again. The late wake still counts
+    /// as one xrun. The timetable starts anew at the present, and the lost time stays lost, when
+    /// the thread wakes more than 200 ms late, or when a block took longer than a period to
+    /// render. Both count as an xrun.
+    ///
+    /// A real device doesn't do this: a block that comes late is a gap in the sound. So a run
+    /// on the null output says nothing about gaps, only about whether rendering and the data
+    /// keep up.
     pub paced: bool,
     /// Interleaved samples to keep for inspection, at most.
     pub capture: usize,
@@ -47,6 +69,9 @@ pub struct NullConfig {
     /// Once, before this block, the paced device stops for this long, as when the machine is
     /// busy: for tests of what is played after that. None by default.
     pub stall: Option<(u32, Duration)>,
+    /// Every this many blocks, the paced device's thread wakes this late: for tests of what
+    /// takes the blocks that are then rendered at once. None by default.
+    pub late: Option<(u32, Duration)>,
     /// Once, before this block, the device goes away, and the one that takes its place has this
     /// sample rate: for tests of what plays on. None by default.
     pub replaced: Option<(u32, u32)>,
@@ -66,6 +91,8 @@ pub struct NullTimes {
     elapsed: AtomicU64,
     late_wakes: AtomicU64,
     slow_renders: AtomicU64,
+    /// Nanoseconds of late wakes that were made up.
+    made_up: AtomicU64,
     /// The longest of all sleeps past their end, and of all renders, in nanoseconds.
     longest_wake: AtomicU64,
     longest_render: AtomicU64,
@@ -90,15 +117,76 @@ enum Late {
     Render,
 }
 
-impl Late {
-    /// The cause for a block that was `render` in the making and was not ready at its
-    /// deadline.
-    fn of(render: Duration, period: Duration) -> Self {
-        if render > period {
-            Self::Render
-        } else {
-            Self::Wake
+/// When the blocks of a paced device are due, in the time since its start. It has no clock of its
+/// own, so that tests can give it one.
+struct Timetable {
+    period: Duration,
+    /// When the block that is being rendered has to be ready.
+    due: Duration,
+    /// How late the wake was that is being made up now.
+    owed: Option<Duration>,
+}
+
+/// What a paced device does once a block is ready.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Ready {
+    /// Sleep until then. Without it, the next block is due already.
+    wait_until: Option<Duration>,
+    /// The block missed its deadline: one xrun.
+    missed: Option<Late>,
+    /// A late wake of this length has just been made up.
+    made_up: Option<Duration>,
+}
+
+impl Timetable {
+    fn new(period: Duration) -> Self {
+        Self {
+            period,
+            due: period,
+            owed: None,
         }
+    }
+
+    /// The block whose render began at `began` is ready at `now`.
+    fn ready(&mut self, began: Duration, now: Duration) -> Ready {
+        let due = self.due;
+        if now <= due {
+            self.due += self.period;
+            return Ready {
+                wait_until: Some(due),
+                made_up: self.owed.take(),
+                ..Ready::default()
+            };
+        }
+        // The time that a slow render took is lost, also while a late wake is being made up.
+        if now.saturating_sub(began) > self.period {
+            self.start_anew(now);
+            return Ready {
+                missed: Some(Late::Render),
+                ..Ready::default()
+            };
+        }
+        if self.owed.is_some() {
+            // Still the wake that was counted.
+            self.due += self.period;
+            return Ready::default();
+        }
+        let late = (began + self.period).saturating_sub(due);
+        if late > MADE_UP_AT_MOST {
+            self.start_anew(now);
+        } else {
+            self.owed = Some(late);
+            self.due += self.period;
+        }
+        Ready {
+            missed: Some(Late::Wake),
+            ..Ready::default()
+        }
+    }
+
+    fn start_anew(&mut self, now: Duration) {
+        self.due = now + self.period;
+        self.owed = None;
     }
 }
 
@@ -111,6 +199,7 @@ impl NullTimes {
             elapsed: AtomicU64::new(0),
             late_wakes: AtomicU64::new(0),
             slow_renders: AtomicU64::new(0),
+            made_up: AtomicU64::new(0),
             longest_wake: AtomicU64::new(0),
             longest_render: AtomicU64::new(0),
         }
@@ -126,6 +215,12 @@ impl NullTimes {
     #[must_use]
     pub fn slow_renders(&self) -> u64 {
         self.slow_renders.load(Ordering::Relaxed)
+    }
+
+    /// How much time was lost by late wakes and made up again.
+    #[must_use]
+    pub fn made_up(&self) -> Duration {
+        Duration::from_nanos(self.made_up.load(Ordering::Relaxed))
     }
 
     /// The longest time a sleep went on after its end, whether an xrun followed or not.
@@ -170,13 +265,17 @@ impl NullTimes {
         count.fetch_add(1, Ordering::Relaxed);
     }
 
+    fn caught_up(&self, late: Duration) {
+        self.made_up.fetch_add(nanos(late), Ordering::Relaxed);
+    }
+
     fn passed(&self, played: Duration, elapsed: Duration) {
         self.played.fetch_add(nanos(played), Ordering::Relaxed);
         self.elapsed.fetch_add(nanos(elapsed), Ordering::Relaxed);
     }
 }
 
-/// One line for a soak's report.
+/// For a soak's report: a line with the numbers, and what they do not say.
 impl std::fmt::Display for NullTimes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let ms = |time: Duration| time.as_secs_f64() * 1_000.0;
@@ -187,11 +286,12 @@ impl std::fmt::Display for NullTimes {
         write!(
             f,
             "; xruns after a late wake {}, after a slow render {}; longest late wake {:.1} ms, \
-             longest render {:.1} ms",
+             longest render {:.1} ms; made up {:.1} s\n{SAYS_NOTHING_ABOUT_GAPS}",
             self.late_wakes(),
             self.slow_renders(),
             ms(self.longest_wake()),
             ms(self.longest_render()),
+            self.made_up().as_secs_f64(),
         )
     }
 }
@@ -213,6 +313,7 @@ impl NullConfig {
             capture: 0,
             driver_delay: Duration::ZERO,
             stall: None,
+            late: None,
             replaced: None,
             times: None,
         }
@@ -380,13 +481,11 @@ fn run(
         u64::try_from(device.block).unwrap_or(u64::MAX) * 1_000_000_000
             / u64::from(device.sample_rate.max(1)),
     );
-    // Deadlines run from an anchor that moves to the present after a missed one, so one
-    // late block counts once.
-    let mut anchor = Instant::now();
-    let mut anchored_at = 0_u32;
+    let start = Instant::now();
+    let mut timetable = Timetable::new(period);
     let mut blocks = 0_u32;
     // When this block's render began: the end of the last sleep, or the last missed deadline.
-    let mut began = anchor;
+    let mut began = Duration::ZERO;
     while !control.stop.load(Ordering::Acquire) {
         if device.replaced.is_some_and(|(block, _)| block == blocks) {
             control.unplug();
@@ -405,29 +504,45 @@ fn run(
             if let Some((_, pause)) = device.stall.filter(|(block, _)| *block == blocks) {
                 std::thread::sleep(pause);
             }
-            let due = anchor + period * (blocks - anchored_at);
-            let now = Instant::now();
-            let render = now.duration_since(began);
-            let next = if let Some(wait) = due.checked_duration_since(now) {
-                std::thread::sleep(wait);
-                Instant::now()
-            } else {
+            let now = start.elapsed();
+            let ready = timetable.ready(began, now);
+            if ready.missed.is_some() {
                 control.status.xrun();
-                anchor = now;
-                anchored_at = blocks;
-                now
-            };
-            if let Some(times) = device.times {
-                times.rendered(render);
-                if anchored_at == blocks {
-                    times.missed(Late::of(render, period));
-                } else {
-                    times.woke(next.saturating_duration_since(due));
+            }
+            if let Some(due) = ready.wait_until {
+                std::thread::sleep(due.saturating_sub(now));
+                if let Some((every, late)) = device.late
+                    && blocks.is_multiple_of(every)
+                {
+                    wake_late(start, due + late);
                 }
-                times.passed(period, next.duration_since(began));
+            }
+            let next = start.elapsed();
+            if let Some(times) = device.times {
+                times.rendered(now.saturating_sub(began));
+                if let Some(late) = ready.missed {
+                    times.missed(late);
+                }
+                if let Some(late) = ready.made_up {
+                    times.caught_up(late);
+                }
+                if let Some(due) = ready.wait_until {
+                    times.woke(next.saturating_sub(due));
+                }
+                times.passed(period, next.saturating_sub(began));
             }
             began = next;
         }
+    }
+}
+
+/// Goes on at `until`, in the time since `start`, and not much later on any system: the end of the
+/// wait does not sleep. For tests ([`NullConfig::late`]).
+fn wake_late(start: Instant, until: Duration) {
+    let sleep = until.saturating_sub(start.elapsed() + Duration::from_millis(60));
+    std::thread::sleep(sleep);
+    while start.elapsed() < until {
+        std::thread::yield_now();
     }
 }
 
@@ -464,20 +579,113 @@ mod tests {
         status.xruns()
     }
 
-    /// F-332: a render longer than a period misses its deadline whenever the thread wakes. A
-    /// shorter one misses it only after a late wake.
-    #[test]
-    fn f_332_a_miss_is_a_slow_render_only_when_no_wake_was_early_enough() {
-        let period = Duration::from_millis(5);
-        for (render_ms, late) in [
-            (0, Late::Wake),
-            (4, Late::Wake),
-            (5, Late::Wake),
-            (6, Late::Render),
-            (50, Late::Render),
-        ] {
-            assert_eq!(Late::of(Duration::from_millis(render_ms), period), late);
+    /// What a device of 5 ms blocks did on a clock of the test's own.
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct Run {
+        /// How long all blocks took, the last wait included.
+        took: Duration,
+        late_wakes: usize,
+        slow_renders: usize,
+        made_up: Duration,
+    }
+
+    const PERIOD: Duration = Duration::from_millis(5);
+
+    /// Runs `blocks` blocks. `render` says how long each takes, and `late` how late the thread
+    /// wakes if it sleeps after it.
+    fn on_time(
+        blocks: u32,
+        render: impl Fn(u32) -> Duration,
+        late: impl Fn(u32) -> Duration,
+    ) -> Run {
+        let mut timetable = Timetable::new(PERIOD);
+        let mut run = Run::default();
+        for block in 0..blocks {
+            let began = run.took;
+            let now = began + render(block);
+            let ready = timetable.ready(began, now);
+            run.took = ready.wait_until.map_or(now, |due| due + late(block));
+            match ready.missed {
+                Some(Late::Wake) => run.late_wakes += 1,
+                Some(Late::Render) => run.slow_renders += 1,
+                None => {}
+            }
+            run.made_up += ready.made_up.unwrap_or_default();
         }
+        run
+    }
+
+    fn at(block: u32, time: Duration) -> impl Fn(u32) -> Duration {
+        move |now| if now == block { time } else { Duration::ZERO }
+    }
+
+    const MS: fn(u64) -> Duration = Duration::from_millis;
+
+    /// F-332: a late wake of up to 200 ms is made up and counted once; a longer one is lost, and
+    /// counted once too. One that no block misses its deadline for is not counted.
+    #[test]
+    fn f_332_a_late_wake_is_made_up_to_200_ms() {
+        let quick = |_| Duration::from_micros(100);
+        for (late, late_wakes, made_up) in [
+            (MS(0), 0, MS(0)),
+            (MS(4), 0, MS(0)),
+            (MS(6), 1, MS(6)),
+            (MS(50), 1, MS(50)),
+            (MS(200), 1, MS(200)),
+            (MS(201), 1, MS(0)),
+            (MS(300), 1, MS(0)),
+        ] {
+            let run = on_time(100, quick, at(3, late));
+            assert_eq!(
+                (run.late_wakes, run.slow_renders),
+                (late_wakes, 0),
+                "{late:?}"
+            );
+            assert_eq!(run.made_up, made_up, "{late:?}");
+            let lost = run.took.checked_sub(PERIOD * 100).unwrap();
+            if late <= MS(200) {
+                assert_eq!(lost, MS(0), "{late:?}");
+            } else {
+                assert!(lost + PERIOD > late, "{late:?}: only {lost:?} lost");
+            }
+        }
+    }
+
+    /// F-332: as on the Mac that was measured, every sleep ends 26 ms late. The device keeps
+    /// real time, and each wake is counted.
+    #[test]
+    fn f_332_a_thread_that_always_wakes_late_keeps_real_time() {
+        let run = on_time(1_000, |_| Duration::from_micros(100), |_| MS(26));
+        assert!(run.took <= PERIOD * 1_000 + MS(26), "{run:?}");
+        // 26 ms are the next five blocks and a part of the sixth.
+        assert!((160..=200).contains(&run.late_wakes), "{run:?}");
+        assert_eq!(run.slow_renders, 0);
+    }
+
+    /// F-332: a render longer than a period is never made up, also not in the middle of making up
+    /// a late wake. A render that is always too slow falls behind by all it is too slow.
+    #[test]
+    fn f_332_a_slow_render_is_never_made_up() {
+        let run = on_time(100, at(7, MS(50)), |_| MS(0));
+        assert_eq!((run.late_wakes, run.slow_renders), (0, 1));
+        assert_eq!(run.took, PERIOD * 100 + MS(45));
+
+        // The wake after block 3 is 50 ms late, and block 7 is among those made up.
+        let run = on_time(100, at(7, MS(50)), at(3, MS(50)));
+        assert_eq!((run.late_wakes, run.slow_renders), (1, 1));
+        assert_eq!(run.made_up, MS(0));
+        assert!(run.took >= PERIOD * 100 + MS(45), "{run:?}");
+
+        let run = on_time(100, |_| MS(6), |_| MS(0));
+        assert_eq!((run.late_wakes, run.slow_renders), (0, 100));
+        assert_eq!(run.took, MS(600));
+    }
+
+    /// F-332: the soaks say that a run on the null output is no check of a device's sound.
+    #[test]
+    fn f_332_the_report_says_what_it_does_not_show() {
+        let said = NullTimes::new().to_string();
+        assert!(said.contains("says nothing about gaps"), "{said}");
     }
 
     /// F-332: every xrun of the device is counted once, under one of the two causes, and a
