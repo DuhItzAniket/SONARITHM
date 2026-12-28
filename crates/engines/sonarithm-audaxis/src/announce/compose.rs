@@ -288,6 +288,17 @@ pub enum Query {
     Statistic(sonarithm_core::query::StatAnswer),
 }
 
+/// An insight in words, for a list ([`Composer::insight_line`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct InsightLine {
+    /// What it is, its value and where it is. It ends with `qualifier`, so whoever shows only
+    /// the text still says that a value is an estimate (AGENTS rule 7).
+    pub text: String,
+    /// That it rests on estimates, if it does.
+    pub qualifier: Option<String>,
+}
+
 /// Composes announcements for one localizer and settings.
 #[derive(Debug)]
 pub struct Composer<'l> {
@@ -572,6 +583,45 @@ impl<'l> Composer<'l> {
         let mut announcement = Announcement::error(speech, text(UnitStyle::Symbol)?);
         announcement.earcon = Some(EarconId::Alarm);
         Ok(Some(announcement))
+    }
+
+    /// The insight `node` as a line of a list (A11Y-24, C05-T11): what it is, its value, where
+    /// it is, and whether it rests on estimates, verbose whatever the setting. It names no
+    /// series and no place in a group, which the list shows itself. `None` for another node.
+    ///
+    /// # Errors
+    ///
+    /// As [`Composer::outcome`].
+    pub fn insight_line(
+        &self,
+        tree: &NavTree,
+        node: NavNodeId,
+    ) -> Result<Option<InsightLine>, I18nError> {
+        let Some((found, insight)) = tree.node(node).and_then(|found| match &found.kind {
+            NavKind::Insight(insight) => Some((found, insight)),
+            _ => None,
+        }) else {
+            return Ok(None);
+        };
+        let plan = Plan {
+            verbosity: Verbosity::Verbose,
+            with_series: false,
+            with_hint: false,
+        };
+        let pieces = self.pieces(tree, node, found, None, plan, UnitStyle::Symbol)?;
+        let label = found
+            .label
+            .as_deref()
+            .map(|label| self.insight_label(insight.analyzer.as_str(), label))
+            .transpose()?;
+        let parts: Vec<String> = [label, pieces.value, pieces.x, pieces.provenance.clone()]
+            .into_iter()
+            .flatten()
+            .collect();
+        Ok(Some(InsightLine {
+            text: self.join(&parts)?,
+            qualifier: pieces.provenance,
+        }))
     }
 
     /// The spoken legend (SDR-18, sound-design §7.3), verbose whatever the setting: the

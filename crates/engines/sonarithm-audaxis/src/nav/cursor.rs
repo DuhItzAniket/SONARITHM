@@ -579,34 +579,25 @@ impl Cursor {
         let series = self
             .context_series(tree)
             .ok_or(Stop::Invalid(Invalid::NotInSeries))?;
-        let points = tree.points(series);
-        let mut found: Vec<(usize, NavNodeId, NavNodeId)> = insights(tree)
-            .filter_map(|(insight, target)| {
-                points
-                    .iter()
-                    .position(|&p| p == target)
-                    .map(|index| (index, target, insight))
-            })
-            .collect();
+        let found = series_insights(tree, series);
         if found.is_empty() {
             return Err(Stop::Invalid(Invalid::NoInsights));
         }
-        found.sort_by_key(|(index, _, insight)| (*index, *insight));
-        let current = points.iter().position(|&p| p == self.node);
+        let current = tree.points(series).iter().position(|&p| p == self.node);
         let pick = if next {
             found
                 .iter()
-                .find(|(index, _, _)| current.is_none_or(|c| *index > c))
+                .find(|found| current.is_none_or(|c| found.index > c))
         } else {
             found
                 .iter()
                 .rev()
-                .find(|(index, _, _)| current.is_none_or(|c| *index < c))
+                .find(|found| current.is_none_or(|c| found.index < c))
         };
-        pick.map(|&(_, target, insight)| Target::Move {
-            node: target,
+        pick.map(|found| Target::Move {
+            node: found.target,
             nearest: false,
-            insight: Some(insight),
+            insight: Some(found.insight),
         })
         .ok_or(Stop::Edge(if next { Edge::Last } else { Edge::First }))
     }
@@ -765,6 +756,39 @@ fn insights(tree: &NavTree) -> impl Iterator<Item = (NavNodeId, NavNodeId)> + '_
         NavKind::Insight(insight) => insight.target.map(|target| (id, target)),
         _ => None,
     })
+}
+
+/// One insight of a series, at a point of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SeriesInsight {
+    /// The point's place in its series, from 0.
+    pub index: usize,
+    /// The point.
+    pub target: NavNodeId,
+    /// The insight.
+    pub insight: NavNodeId,
+}
+
+/// The insights of `series` in the order the next-insight verb (N) visits their points. Two
+/// at one point are both listed, in the tree's order, though the verb stops there once.
+#[must_use]
+pub fn series_insights(tree: &NavTree, series: NavNodeId) -> Vec<SeriesInsight> {
+    let points = tree.points(series);
+    let mut found: Vec<SeriesInsight> = insights(tree)
+        .filter_map(|(insight, target)| {
+            points
+                .iter()
+                .position(|&p| p == target)
+                .map(|index| SeriesInsight {
+                    index,
+                    target,
+                    insight,
+                })
+        })
+        .collect();
+    found.sort_by_key(|found| (found.index, found.insight));
+    found
 }
 
 fn is_insight_target(tree: &NavTree, node: NavNodeId) -> bool {

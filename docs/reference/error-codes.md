@@ -70,6 +70,7 @@ Owner: `sonarithm-app`.
 | `SNR-APP-105` | error | The text to find is too long | Search for at most 256 characters: a part of the text in the cell is enough. | — |
 | `SNR-APP-106` | info | A newer search has taken the place of this one | One search runs at a time. Use the answer of the newest one. | — |
 | `SNR-APP-107` | error | The text to announce is too long | Announce at most 2,000 characters. The user interface says a longer text itself. | — |
+| `SNR-APP-108` | error | There is no such series to ask about | Name the track of a series of the compiled Score that no filter has taken out, or leave the series out to ask about the one the explorer is in. | — |
 
 ## SNR-COMP
 

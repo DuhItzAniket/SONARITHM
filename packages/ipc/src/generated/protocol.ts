@@ -97,6 +97,9 @@ export const REPLY_KINDS = {
   choices_reset: "effective",
   braille_route: "cursor",
   nav_query: "announce",
+  lint_list: "lint",
+  suggest_mappings: "suggestions",
+  insight_list: "insights",
   table_find: "table_match",
   announce: "announce",
 } as const;
@@ -626,7 +629,12 @@ cell: number, } } | { "command": "nav_query", "args": {
 /**
  * The question.
  */
-query: NavQuery, } } | { "command": "announce", "args": { 
+query: NavQuery, 
+/**
+ * The track of the series to answer about; by default the cursor's series, as
+ * before (C05-T11, additive).
+ */
+series?: string | null, } } | { "command": "announce", "args": { 
 /**
  * The text, already localized, of at most 2,000 characters. It can hold a file's
  * name, never a path, and is not written to diagnostics logs.
@@ -639,7 +647,7 @@ kind: TextKind,
 /**
  * A number the UI counts up, to know its texts again.
  */
-ticket: number, } } | { "command": "table_find", "args": { 
+ticket: number, } } | { "command": "lint_list" } | { "command": "suggest_mappings" } | { "command": "insight_list" } | { "command": "table_find", "args": { 
 /**
  * The dataset's ID.
  */
@@ -742,7 +750,27 @@ appVersion: string, } | { "reply": "dataset" } & DatasetSummary | { "reply": "da
 /**
  * The datasets.
  */
-datasets: Array<DatasetSummary>, } | { "reply": "spec" } & SpecState | { "reply": "spec_patch" } & SpecPatchResult | { "reply": "spec_effective" } & SpecEffective | { "reply": "validation", 
+datasets: Array<DatasetSummary>, } | { "reply": "spec" } & SpecState | { "reply": "spec_patch" } & SpecPatchResult | { "reply": "spec_effective" } & SpecEffective | { "reply": "lint", 
+/**
+ * The findings, in the compile's order.
+ */
+findings: Array<FindingInfo>, 
+/**
+ * Whether the spec turns the experimental rules on (`lint.experimental`).
+ */
+experimental: boolean, } | { "reply": "suggestions", 
+/**
+ * The suggestions, in a fixed order that says nothing about importance.
+ */
+list: Array<SuggestionInfo>, 
+/**
+ * What to say about the list as a whole.
+ */
+notes: Array<string>, } | { "reply": "insights", 
+/**
+ * The insights, series by series.
+ */
+list: Array<InsightInfo>, } | { "reply": "validation", 
 /**
  * Every diagnostic, in the validator's order.
  */
@@ -1161,6 +1189,94 @@ message: string,
  * A JSON pointer into the spec.
  */
 pointer: string | null, };
+
+/**
+ * One edit of the spec with its name (C05-T11). A host sends `patch` with `spec_apply` when
+ * a person says so; it tests what it changes, so a spec edited there since refuses it.
+ */
+export type SpecEditInfo = { 
+/**
+ * What will be true afterwards, in the user's language.
+ */
+label: string, 
+/**
+ * The edit.
+ */
+patch: Array<PatchOp>, };
+
+/**
+ * A finding of the perceptual lint (C05-T11, ADR-0017 "Checks").
+ */
+export type FindingInfo = { 
+/**
+ * The finding, with its rules.
+ */
+diagnostic: DiagnosticInfo, 
+/**
+ * The one edit that settles it, when there is one: compiled with it, the finding is gone
+ * and no other has come.
+ */
+fix: SpecEditInfo | null, 
+/**
+ * Where the value comes from when it is not the spec's but a profile's, so there is
+ * nothing in the spec to fix (ADR-0020).
+ */
+note: string | null, };
+
+/**
+ * A mapping suggestion in words (C05-T11, FR-132).
+ */
+export type SuggestionInfo = { 
+/**
+ * What it would do.
+ */
+title: string, 
+/**
+ * Why, one sentence each, with the rule IDs.
+ */
+reasons: Array<string>, 
+/**
+ * The design rules it rests on.
+ */
+rules: Array<string>, 
+/**
+ * Whether one of them is an inference that no study with listeners has tested.
+ */
+experimental: boolean, 
+/**
+ * The ways to follow it, none of them the default.
+ */
+options: Array<SpecEditInfo>, };
+
+/**
+ * An insight in words (C05-T11, A11Y-24).
+ */
+export type InsightInfo = { 
+/**
+ * The detector, such as `extrema`.
+ */
+kind: string, 
+/**
+ * The series it is in, shown as it is; `null` when it is about no point of one.
+ */
+series: string | null, 
+/**
+ * What it is, its value and its place, ending with `qualifier` when there is one.
+ */
+text: string, 
+/**
+ * That it rests on estimates, if it does (AGENTS rule 7).
+ */
+qualifier: string | null, 
+/**
+ * The open dataset its point is in, for `cursor_set`; `null` for a spec that holds its
+ * own data.
+ */
+dataset: string | null, 
+/**
+ * The row of its point now; `null` without one, or when the point was deleted since.
+ */
+row: number | null, };
 
 /**
  * The session's spec.

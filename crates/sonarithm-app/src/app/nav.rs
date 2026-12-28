@@ -297,13 +297,19 @@ impl App {
             .collect()
     }
 
-    /// `nav_query`: answers a query about the cursor's series (keyboard §7), announced as a
-    /// response. The cursor does not move and no `cursor` event is sent.
+    /// `nav_query`: answers a query about the cursor's series, or about the series of `track`
+    /// (keyboard §7), announced as a response. The cursor does not move and no `cursor` event
+    /// is sent.
     ///
     /// # Errors
     ///
-    /// `SNR-APP-090` when no compiled Score has a navigation tree.
-    pub(super) fn nav_query(&self, query: &NavQuery) -> Result<Reply, IpcError> {
+    /// `SNR-APP-090` when no compiled Score has a navigation tree; `SNR-APP-108` when no
+    /// series the filters keep plays `track`.
+    pub(super) fn nav_query(
+        &self,
+        query: &NavQuery,
+        track: Option<&str>,
+    ) -> Result<Reply, IpcError> {
         if self.live.is_some() {
             return Ok(Reply::Announce {
                 queued: self.say_not_while_live(),
@@ -312,11 +318,19 @@ impl App {
         let settings = self.composer_settings();
         let compiled = self.compiled.as_ref().ok_or_else(no_tree)?;
         let tree = compiled.nav().ok_or_else(no_tree)?;
-        let cursor = self.cursor.nav.clone().unwrap_or_else(|| {
+        let mut cursor = self.cursor.nav.clone().unwrap_or_else(|| {
             let mut cursor = Cursor::new();
             cursor.set_excluded(self.cursor.excluded.iter().copied());
             cursor
         });
+        if let Some(track) = track {
+            let series = self.series_of_track(tree, track)?;
+            // In that series already, the cursor stays as it is; else a copy goes there.
+            if cursor.series() != Some(series) {
+                cursor = Cursor::at(tree, series).ok_or_else(no_tree)?;
+                cursor.set_excluded(self.cursor.excluded.iter().copied());
+            }
+        }
         // Over the series the composer words the answer for: the cursor's, else the first the
         // filters keep. With none, the composer says so, whatever the answer is.
         let series = cursor.query_series(tree);
@@ -349,6 +363,30 @@ impl App {
             self.transport.announce(announcement);
         }
         Ok(Reply::Announce { queued })
+    }
+
+    /// The series that plays `track`, unless a filter took it out: an answer about another
+    /// series than the one asked for would be wrong without a sign.
+    fn series_of_track(&self, tree: &NavTree, track: &str) -> Result<NavNodeId, IpcError> {
+        let found = tree.series().find_map(|id| {
+            let node = tree.node(id)?;
+            match &node.kind {
+                NavKind::Series(series) if series.track.as_str() == track => Some((id, node)),
+                _ => None,
+            }
+        });
+        let refused = |message| Err(IpcError::new(&codes::UNKNOWN_SERIES, message));
+        match found {
+            None => refused(format!("The Score has no series of the track `{track}`.")),
+            Some((id, node)) if self.cursor.excluded.contains(&id) => {
+                let name = node.label.as_deref().unwrap_or(track);
+                refused(format!(
+                    "A filter took the series `{name}` out, so there is no answer about it. \
+                     Include it again first."
+                ))
+            }
+            Some((id, _)) => Ok(id),
+        }
     }
 
     /// The Score the transport plays: the compiled Score without the excluded series' tracks,
@@ -507,7 +545,7 @@ fn reason_name(reason: Invalid) -> String {
     .to_owned()
 }
 
-fn no_tree() -> IpcError {
+pub(super) fn no_tree() -> IpcError {
     IpcError::new(
         &codes::NAV_NO_TREE,
         "There is nothing to explore yet. Compile the spec first.",

@@ -200,6 +200,13 @@ impl App {
         profile::effective_spec(text, &layers, &data)
     }
 
+    /// The directions the profile layers decide, for what reads the spec as written.
+    pub(super) fn polarity_profile(&self) -> sonarithm::PolarityProfile {
+        let active = self.active_profile();
+        let project = self.project_profile();
+        profile::polarity_profile(&profile::sound(active.as_ref(), project.as_ref()))
+    }
+
     /// The marks the profile layers prefer, if any.
     pub(super) fn preferred_marks(&self) -> Option<MarkPreference> {
         let active = self.active_profile();

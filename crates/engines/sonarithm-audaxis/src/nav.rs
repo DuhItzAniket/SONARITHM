@@ -8,5 +8,6 @@ pub mod cursor;
 pub mod tree;
 
 pub use cursor::{
-    Cursor, Edge, Invalid, Landmark, Move, Outcome, PathStep, Verb, WhereAmI, XTarget,
+    Cursor, Edge, Invalid, Landmark, Move, Outcome, PathStep, SeriesInsight, Verb, WhereAmI,
+    XTarget, series_insights,
 };

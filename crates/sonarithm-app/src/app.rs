@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use sonarithm::{Compiled, DataBundle, Datasets, Normalization, RenderOptions, Sonarithm, Spec};
+use sonarithm::{
+    Compiled, DataBundle, Datasets, Diagnostics, Normalization, RenderOptions, Sonarithm, Spec,
+};
 use sonarithm_audaxis::announce::{Announcement, Composer};
 use sonarithm_core::TableId;
 use sonarithm_core::nav::{NavKind, NavNodeId, NavTree};
@@ -35,6 +37,7 @@ use crate::streams::{self, StreamAction};
 use crate::transport::{Action, AudioOutput, LiveStart, OutputConfig, Place, Transport};
 
 mod braille;
+mod checks;
 mod corrections;
 pub(crate) mod cue;
 mod cursor;
@@ -208,6 +211,9 @@ pub struct App {
     /// The data that `compiled` is of: the sound of other data starts at its beginning
     /// (F-327).
     sounding: Option<Source>,
+    /// The lint findings of the last compile, whether it gave a Score or not (C05-T11);
+    /// `None` before the session's first one.
+    findings: Option<Diagnostics>,
     /// The compiled Score's prepared instruments (C04-T04), read once per compile and
     /// handed to the transport with every load.
     instruments: crate::transport::Instruments,
@@ -300,6 +306,7 @@ impl App {
             spec: None,
             compiled: None,
             sounding: None,
+            findings: None,
             instruments: crate::transport::Instruments::new(),
             instrument_notice: String::new(),
             history: History::default(),
@@ -471,7 +478,10 @@ impl App {
             Request::ModalityToggle { modality } => self.modality_toggle(modality),
             Request::ChoicesReset => self.choices_reset(),
             Request::BrailleRoute { cell } => self.braille_route(cell),
-            Request::NavQuery { query } => self.nav_query(&query),
+            Request::NavQuery { query, series } => self.nav_query(&query, series.as_deref()),
+            Request::LintList => self.lint_list(),
+            Request::SuggestMappings => self.suggest_mappings(),
+            Request::InsightList => self.insight_list(),
             request @ Request::TableFind { .. } => self.table_search(request)?.run(),
             request @ Request::Announce { .. } => self.ui_texts().announce(request),
         }
@@ -1101,6 +1111,7 @@ impl App {
             .ok()
             .map(|spec| spec.data.source);
         let compiled = self.snr.compile_with(&spec, &datasets);
+        self.findings = Some(checks::findings(&compiled));
         if listening && compiled.is_err() {
             self.forget_score();
             self.transport.live(None)?;
@@ -1159,7 +1170,9 @@ impl App {
     ) -> Result<Reply, IpcError> {
         let plan = crate::live::plan(effective)?;
         let window = self.played_rows()?.map(|rows| plan.window(&rows));
-        let mut report = match window.map(|rows| self.snr.compile_stream(spec, datasets, &rows)) {
+        let compiled = window.map(|rows| self.snr.compile_stream(spec, datasets, &rows));
+        self.findings = compiled.as_ref().map(checks::findings);
+        let mut report = match compiled {
             None => {
                 let diagnostics = spec.validate();
                 let ok = !diagnostics.iter().any(sonarithm::Diagnostic::is_error);

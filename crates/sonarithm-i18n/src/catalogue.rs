@@ -19,6 +19,7 @@ const EN_US: &[(&str, &str)] = &[
         include_str!("../locales/en-US/announce.ftl"),
     ),
     ("chart.ftl", include_str!("../locales/en-US/chart.ftl")),
+    ("checks.ftl", include_str!("../locales/en-US/checks.ftl")),
     ("common.ftl", include_str!("../locales/en-US/common.ftl")),
     (
         "describe.ftl",
