@@ -97,7 +97,7 @@ SONARITHM/
 | `sonarithm` | Facade: stable public API (`Sonarithm::compile`, `render_to_file`, builders) | all library crates (feature-gated) | Yes | 1.89 | A07 |
 | `sonarithm-cli` | `sonarithm` binary: `render`, `play`, `validate`, `schema`, `describe`, `lint`, `inspect` | facade, app, clap, miette | No | 1.89 | A07 |
 | `sonarithm-py` | Python module (`sonarithm._core`) | facade, pyo3, numpy, arrow (C Data Interface) | No | 1.89 | A07 |
-| `sonarithm-desktop` | Tauri host: commands, channels, a11y bridge, menus, updater | app, tauri | No | 1.90 (Tauri) | B01 |
+| `sonarithm-desktop` | Tauri host: commands, channels, a11y bridge, menus, updater | app, tauri | No | 1.94 (Tauri's dialog plugin) | B01 |
 | `sonarithm-plugin-host` | wasmtime component host for engine plugins (compile-time only) | core, wasmtime | No | 1.96 (wasmtime) | D05 |
 | `sonarithm-wasm` | Browser build: compile + WebAudio render | facade, wasm-bindgen | Yes | 1.89 | D05 |
 | Engine crates (9) | One per engine (see [07-engines.md](07-engines.md)) | core, spec, data (+ dsp for Voice providers) | Yes (except stream-facing parts) | 1.89 | Per roadmap |

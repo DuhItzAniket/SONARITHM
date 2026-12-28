@@ -54,7 +54,7 @@
 
 | Area | Choice | Version | Ring | Licence | Introduced | Notes |
 |---|---|---|---|---|---|---|
-| Shell | **Tauri** | 2.12.x (2.12.3 latest patch) | Adopt (provisional) | MIT/Apache | B01 | Confirmed at the A02 gate. **Electron 44/45** is the fallback |
+| Shell | **Tauri** | 2.13.x (2.13.1) | Adopt (provisional) | MIT/Apache | B01 | Confirmed at the A02 gate. **Electron 44/45** is the fallback |
 | Language / build | TypeScript (strict); Vite | — | Adopt | — | B01 | |
 | Framework | **React** + React Compiler | 19.2 | Adopt | MIT | B01 | |
 | Components | **React Aria Components** | RAC 1.17+ | Adopt | Apache-2.0 | B02 | Single primitive layer; Base UI only for trivial primitives if ever needed |

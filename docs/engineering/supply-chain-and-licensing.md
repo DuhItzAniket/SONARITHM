@@ -415,7 +415,7 @@ Read in the source of `flacenc` 0.5.1, not tested. Read it again when `flacenc` 
 |---|---|---|
 | heapless to 0.9.4, where all nine are repaired | A `flacenc` that takes it: 0.5.1, the newest (2025-12-18), asks for `^0.8.0`, so Dependabot cannot do it. Look before v0.5.0-beta. If there is none, propose it to `flacenc`; opening an issue or a pull request there is the owner's decision | Remove this part |
 
-The others are not in the desktop app for Windows and macOS: `glib` 0.18 is in Linux builds only, through Tauri's GTK bindings (RUSTSEC-2024-0429, [#514](https://github.com/DuhItzAniket/SONARITHM/issues/514)), and `rustix` 1.1.5 (RUSTSEC-2026-0486) on Linux and macOS, through crossterm (the command line tool) and tempfile. Neither calls the functions for extended attributes that the advisory names. `tao` (RUSTSEC-2026-0717) is repaired in the version we ship; only a spike has the older one.
+Another one is not in the desktop app for Windows and macOS: `rustix` 1.1.5 (RUSTSEC-2026-0486) is there on Linux and macOS, through crossterm (the command line tool) and tempfile. Neither calls the functions for extended attributes that the advisory names. With Tauri 2.13 (B01-T10), `glib` is 0.22, which has the repair of RUSTSEC-2024-0429, and proc-macro-error (RUSTSEC-2024-0370) is gone; only a spike still has both, and the older `tao` (RUSTSEC-2026-0717).
 
 ## Dependency updates: Dependabot or Renovate
 

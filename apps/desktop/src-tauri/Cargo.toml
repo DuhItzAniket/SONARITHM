@@ -3,8 +3,8 @@ name = "sonarithm-desktop"
 description = "SONARITHM desktop host: a thin Tauri 2 adapter over the sonarithm-app IPC protocol."
 version.workspace = true
 edition.workspace = true
-# Tauri's own minimum (02 §2); the core crates keep the workspace MSRV.
-rust-version = "1.90"
+# The minimum of tauri-plugin-dialog 2.9 (02 §2); the core crates keep the workspace MSRV.
+rust-version = "1.94"
 repository.workspace = true
 license.workspace = true
 # Shipped as installers (B01-T09), never as a crate.

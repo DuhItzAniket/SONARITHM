@@ -194,7 +194,7 @@ jobs:
         with:
           tool: cargo-hack
       # Checks each crate with the toolchain of its own `rust-version` (1.89 for core
-      # crates; higher for leaf crates that declare it). The desktop host (Tauri's 1.90) is
+      # crates; higher for leaf crates that declare it). The desktop host (Tauri's 1.94) is
       # checked by the `desktop-msrv` job of nightly.yml; the `desktop` job here builds it
       # with the pinned stable.
       - run: cargo hack check --rust-version --workspace --exclude sonarithm-desktop --all-targets --locked
