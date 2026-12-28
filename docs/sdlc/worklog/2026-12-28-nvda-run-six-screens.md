@@ -70,5 +70,5 @@ All parts ran to the end, and the app core refused nothing unexpected. 13 of 14 
 ## Next steps
 
 - [x] F-306, F-308 and F-309 repaired in the next batch, on the coordinator's word; the findings say how and with which tests.
-- [ ] A short run with NVDA of only these points, on a build with the repairs.
+- [x] A short run with NVDA of only these points, on a build with the repairs: [2026-12-28](2026-12-28-nvda-run-of-the-repairs.md).
 - [ ] A person with NVDA: text by arrow keys in the spec editor, Enter on Play, and anything cut off (HP-07).

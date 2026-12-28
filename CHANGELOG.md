@@ -100,7 +100,7 @@ The desktop app is released for the first time, as a preview. Its parts that are
 - Screen readers read every question before its buttons: what "Connect to a live stream…" will open and that nothing is sent, what is lost when data is closed, and the others. NVDA had said only "Cancel" for the live stream (F-306).
 - After a file is opened or a sound is made, a screen reader no longer reads the whole Project region before the result (F-308).
 - The table names the right row to a screen reader after Find, Go to row and moves up. It could name a row further down (F-309).
-- The export says which file was chosen, and no longer the state of the export before. "Make the sound" no longer says that it replaces a spec when there is none (F-309).
+- The export says which file was chosen. "Make the sound" no longer says that it replaces a spec when there is none (F-309).
 - The rows of a table can be clicked again after the clock of the computer was set back while the table scrolled (F-354). Before, they took no clicks until the next scroll.
 - The sound of another file starts at its beginning (F-327). It started where the sound before had been paused, so Play left out its first seconds without a word. This holds for every way to a new sound: "Make the sound", "Make an audification", a chart, a function. Its loop is off, and the speed stays. After a change to the same data, playback still goes on from where it was, and a loop over the whole sound covers the whole new one.
 - After "Make an audification" and "Make the sound", the focus is on Play also when you used another button of the transport before (F-329). When "Apply k" goes away, as after opening another file, the focus goes to the button in its place and no longer to the top of the page.

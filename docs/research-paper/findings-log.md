@@ -2469,7 +2469,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-306 · The question before a live stream is opened is not read by NVDA
 
-- **Date:** 2026-12-28 · **Phase:** B06 (B06-T06 code) · **Type:** accessibility (screen reader), consent · **Status:** repaired in the next batch; not yet heard with NVDA
+- **Date:** 2026-12-28 · **Phase:** B06 (B06-T06 code) · **Type:** accessibility (screen reader), consent · **Status:** repaired in the next batch; the live stream's question, closing data and Save changes heard with NVDA in an agent's run (2026-12-28, 7734c84b), the other questions not
 - **Statement:** "Connect to a live stream" first asks for the source, then shows in the same dialog what will be opened, with Cancel and Connect. NVDA said only "Cancel button" there. A listener isn't told what is about to be opened, nor that they are being asked.
 - **Why it matters:** this is the consent step of ADR-0012. The safe answer, Cancel, has the focus, so nothing opens by a mere Enter. But whoever goes on to Connect agrees to something that they haven't heard.
 - **Cause:** the question takes the form's place inside the open dialog. The dialog's title and the text change, but no dialog opens, and nothing ties the text to the button that gets the focus.
@@ -2499,7 +2499,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-308 · When the focus goes to a whole region, NVDA reads all of it before the result of what was done
 
-- **Date:** 2026-12-28 · **Phase:** B05 (B01-T07 code) · **Type:** accessibility (screen reader) · **Status:** repaired in the next batch; not yet heard with NVDA
+- **Date:** 2026-12-28 · **Phase:** B05 (B01-T07 code) · **Type:** accessibility (screen reader) · **Status:** repaired in the next batch; heard with NVDA in an agent's run (2026-12-28, 7734c84b): 143 and 147 characters before the result, where it had been 601 and 467
 - **Statement:** the app starts with the focus on the Project region itself. A dialog opened from there gives the focus back to it, and NVDA then reads the region from its heading to the width of its splitter, "264 pixels". Only then comes "days.csv opened: 60 rows. …" or "Ready to play: …".
 - **How much:** NVDA had 601 characters before the message when the first file was opened, where the region was read twice, 433 when the second was, 467 after "Make the sound" and 312 after Connect. It grows with each open file.
 - **What a listener meets:** the answer comes last, and a key pressed meanwhile stops NVDA, so the answer can be missed. It stays in the Announcements list.
@@ -2514,7 +2514,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-309 · Smaller faults in what NVDA says, from the first run through the Inspector, the export, Find and "Choose what to hear"
 
-- **Date:** 2026-12-28 · **Phase:** B05, B01, C03 · **Type:** accessibility (screen reader) · **Status:** repaired in the next batch, but for Play, which stays; not yet heard with NVDA
+- **Date:** 2026-12-28 · **Phase:** B05, B01, C03 · **Type:** accessibility (screen reader) · **Status:** repaired in the next batch and heard with NVDA in an agent's run (2026-12-28, 7734c84b), but for the start of an export, which NVDA still reads wrongly (F-390), Play, which stays, and the space in the list of open data, which was not read
 - **Medium:**
   - **Export, the chosen file:** its name is shown beside "Choose file…" but not said, and the text isn't tied to the button. The driver answered in place of the system's dialog; after the real one, NVDA may read the button again, but still without the name. *Repair:* the text describes the button.
   - **Find in the table:** the first match was read as "12, row 28", and the same cell later as "row 13", which is right. *Cause:* React Aria's table gives the elements of rows that have gone to those that come, and puts them in order 300 ms after the last scroll. In that time, row 13 can come after rows 18 to 22 in the page. In Chromium, a row's number is never less than that of the row before it, whatever its `aria-rowindex` says. A page with the rows in that order gives "row 28" in Chromium's own tree for screen readers. So every jump, and every step up past the first row shown, could name a wrong row. *Repair:* while the rows are out of order, the table tells the right order with `aria-owns`; the same page then gives row 13.
@@ -2852,4 +2852,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `packages/ui/src/components/DataTable.tsx`; `e2e/table.spec.ts`, `f_354_rows_can_be_clicked_after_the_clock_was_set_back`: 3 of 3 runs fail without the workaround and 10 of 10 pass with it, in WebKit and in Chromium, on Windows
 - **Evidence level / confidence:** EV-C / Strong for the fault, Weak for its part in the failure on Linux
 - **Affects:** B04-T05; every table of the app
+- **Papers:** none
+
+### F-390 · NVDA reads the old state of the progress bar as an export starts, although the page already shows the new one
+
+- **Date:** 2026-12-28 · **Phase:** B05-T05 · **Type:** accessibility (screen reader) · **Status:** open; low
+- **Statement:** with the repair of F-309 the bar's value text is "0 %" at the moment it gets the focus, and a browser test holds that. NVDA 2026.3.3 still said "Not started, Export of lev.wav, progress bar", and at the second export "100%". 0.12 and 0.15 s later came "Exporting lev.wav.", which is right.
+- **Presumed cause, not checked:** NVDA reads the bar from its own copy of the page (browse mode), which is brought up to date a moment after the change. It says the value before the name here, while it says other controls that get the focus with their name first. If so, a new element for each export could help, as it did for F-306. That needs another run with NVDA to know.
+- **Also in the table:** as Find goes from one match to the next, NVDA can first say a cell that is no longer selected, once with a value that was not the match before: "2, unselected" on the way from 5 to 22. The match itself came right after, with its right row, five times of five. The table gives the elements of old rows to new ones (F-309), which would account for it; not checked.
+- **Lesson:** a test of what the page says at the moment of the focus does not show what a screen reader reads.
+- **Evidence:** an agent's run with NVDA 2026.3.3 on a Windows debug build of 7734c84b ([worklog](../sdlc/worklog/2026-12-28-nvda-run-of-the-repairs.md)): two of two exports; `apps/desktop/src/export/ExportDialog.tsx`; `f_309_the_export_tells_which_file_and_where_it_is_as_it_starts`
+- **Evidence level / confidence:** EV-C / Strong for what NVDA was given to say, Weak for the cause
+- **Affects:** A11Y-17, B05-T05, F-309
 - **Papers:** none
