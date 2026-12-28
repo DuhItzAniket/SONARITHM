@@ -140,8 +140,21 @@ C05-T07:
   - Values are built only for pitch fields (SDR-21), and labels only for timbre fields. Repeating timbres compares the categories the track plays with the timbres it plays.
 - **Registration:** the facade registers ECHOMETRIC on every compile, so its linter runs; its analyzers still run only for the detectors a spec names.
 
-## Amendment (2026-12-27, C05-T08; approved by the coordinator under the owner's delegation)
+## Amendment (2026-12-27, C05-T08 and issue #500; approved by the coordinator under the owner's delegation)
 
+- **AUDAXIS's warnings moved.** This replaces "SDR-17 stays with AUDAXIS (`SNR-ENG-104`)" and the "Duplicates" point of the amendment of 2026-12-06.
+
+  | Rule | Old code (retired) | New code |
+  |---|---|---|
+  | A11Y-14 (only pan varies along a track) | `SNR-ENG-100` | `SNR-LINT-004` |
+  | A11Y-14 (only timbre varies) | `SNR-ENG-101` | `SNR-LINT-011` |
+  | A11Y-14, SDR-08 (pitches outside 65 to 1480 Hz) | `SNR-ENG-102` | `SNR-LINT-012` |
+  | SDR-17 (static reference) | `SNR-ENG-104` | `SNR-LINT-013` |
+
+  - Severities and meanings are unchanged. A track along which only pan varies has one finding, in place of the one about its field.
+  - **One new fact:** `LintInput::static_reference`, the value of a `static-value` reference. From the Score alone, a dynamic reference on a series that only rises looks the same.
+  - **They now appear in every compile.** AUDAXIS is registered only by the app, `sonarithm lint` and `sonarithm query`; the lint pass runs always. So `render`, `play`, `inspect`, `quick` and the Python package also report them, and `--deny-warnings` can refuse a spec it accepted before. `lint.rules` and `lint.suppress` now apply to them, which they did not before.
+- **`SNR-ENG-105` stays in AUDAXIS** ("reference tone left out"). It is no judgement of a design: AUDAXIS could not build what the spec asked for, and only it knows why, as `SNR-ENG-106` does for ticks. In the lint pass, turning SDR-17 off would hide that the reference is missing.
 - **The experimental rules (C05-T08),** all as information, off unless the spec asks for them, and each message says that the rule is experimental:
 
   | Rule | Code | Reported when |
