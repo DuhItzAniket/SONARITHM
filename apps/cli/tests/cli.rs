@@ -391,6 +391,35 @@ fn query_says_what_it_cannot_answer() {
     assert!(invalid.stdout.contains("did not compile"));
 }
 
+/// C05-T09, FR-132: `suggest` lists what the design rules propose with their rule IDs, for a
+/// spec that has only its data, and changes nothing.
+#[test]
+fn fr_132_suggest_lists_suggestions_with_their_rules() {
+    let bare = r#"{ "specVersion": "0.4", "data": { "source": { "kind": "inline", "values": [
+        { "day": 1, "temp": 8.5 }, { "day": 2, "temp": 9.25 }, { "day": 3, "temp": 7 },
+        { "day": 4, "temp": 10 } ] } } }"#;
+    let plain = run_in(&fixtures(), &["--plain", "suggest", "-"], Some(bare));
+    assert_eq!(plain.code, 0, "{}", plain.transcript());
+    assert_linear(&plain);
+    assert!(
+        plain.stdout.contains("1. Play temp as pitch."),
+        "{}",
+        plain.stdout
+    );
+    assert!(plain.stdout.contains("SDR-07"), "{}", plain.stdout);
+    assert!(plain.stderr.contains("Nothing was changed"));
+    let json = run_in(&fixtures(), &["--json", "suggest", "-"], Some(bare));
+    assert!(json.stderr.is_empty(), "{}", json.stderr);
+    let value = json.json();
+    let first = &value["suggestions"][0];
+    assert_eq!(first["suggestion"]["kind"], "play-as-pitch");
+    assert_eq!(first["rules"][0], "SDR-07");
+    assert_eq!(first["options"][0]["patch"][0]["op"], "test");
+
+    let invalid = run_in(&fixtures(), &["--plain", "suggest", "-"], Some("{}"));
+    assert_eq!(invalid.code, 1, "{}", invalid.transcript());
+}
+
 #[test]
 fn quick_sonifies_a_data_file_with_the_defaults() {
     let quick = run(&[

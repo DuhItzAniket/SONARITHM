@@ -205,6 +205,29 @@ impl<D: CompilerData> Compiler<D> {
         self.compile_prepared(prepared, cancel)
     }
 
+    /// The data a spec's tracks would play: its source, read by the registered engine, with
+    /// `transform` applied. Nothing else runs, so the spec may still lack tracks: a host
+    /// needs its data to suggest some (C05-T09). A `template` is not expanded.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Compiler::compile`], for the source and the transforms.
+    pub fn read_data(&self, spec: &str, cancel: &CancelToken) -> Result<D, Failure> {
+        let spec = sonarithm_spec::parse(spec).map_err(Failure::Invalid)?;
+        let mut run = Run {
+            registry: &self.registry,
+            cx: CompileContext::new(spec.seed.unwrap_or(0), self.budget, cancel.clone()),
+            used: BTreeMap::new(),
+            diagnostics: Diagnostics::new(),
+        };
+        let read = run.resolve_source(&spec).and_then(|mut data| {
+            let at = SpecPointer::root().key("transform");
+            run.run_transforms(&mut data, &spec.transform, at)?;
+            Ok(data)
+        });
+        read.map_err(|stop| run.failure(stop))
+    }
+
     /// Compiles an already prepared spec (for callers that also need [`Prepared`]).
     ///
     /// # Errors
@@ -252,18 +275,7 @@ impl<D: CompilerData> Compiler<D> {
                     instruments,
                 })
             }
-            Err(Stop::Cancelled) => Err(Failure::Cancelled),
-            Err(Stop::Reported) => {
-                let mut diagnostics = run.diagnostics;
-                diagnostics.extend(run.cx.take_diagnostics());
-                Err(Failure::Invalid(diagnostics))
-            }
-            Err(Stop::Error(diagnostic)) => {
-                let mut diagnostics = run.diagnostics;
-                diagnostics.extend(run.cx.take_diagnostics());
-                diagnostics.push(*diagnostic);
-                Err(Failure::Invalid(diagnostics))
-            }
+            Err(stop) => Err(run.failure(stop)),
         }
     }
 }
@@ -296,6 +308,18 @@ struct Run<'a, D> {
 }
 
 impl<D: CompilerData> Run<'_, D> {
+    /// The failure of a run that stopped, with everything it reported so far.
+    fn failure(mut self, stop: Stop) -> Failure {
+        let mut diagnostics = self.diagnostics;
+        diagnostics.extend(self.cx.take_diagnostics());
+        match stop {
+            Stop::Cancelled => return Failure::Cancelled,
+            Stop::Reported => {}
+            Stop::Error(diagnostic) => diagnostics.push(*diagnostic),
+        }
+        Failure::Invalid(diagnostics)
+    }
+
     /// The stages. `written` is the spec as written, which a template merges with;
     /// `resolved` has its defaults.
     fn stages(

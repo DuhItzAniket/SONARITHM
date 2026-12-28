@@ -71,6 +71,16 @@ pub mod query;
 mod quick;
 mod render;
 mod spec;
+/// Mapping suggestions (C05-T09, FR-132): what the design rules propose for a dataset
+/// ([`Sonarithm::suggest`]), each with its rule IDs, its words and a JSON Patch.
+pub mod suggest {
+    pub use sonarithm_i18n::{I18nError, Localizer, SOURCE_LOCALE};
+    pub use sonarithm_numisona::polarity::Polarity;
+    pub use sonarithm_numisona::suggest::{
+        Choice, Direction, Kind, ListenerCounts, MAX_SERIES, SuggestError, Suggestion, Suggestions,
+        Words,
+    };
+}
 
 pub use api::{Builder, Datasets, Sonarithm};
 #[cfg(feature = "fs")]

@@ -18,6 +18,7 @@ Commands:
   inspect   Compile a spec; print the Score summary, a description and the diagnostics
   lint      Compile a spec and report the perceptual lint's findings with their rule IDs
   query     Answer questions about a spec's data: minimum, maximum, range, mean, median, mode, standard deviation, sum, count, and the value at an x
+  suggest   List what the design rules suggest for a spec's data, with rule IDs. Nothing is changed
   quick     Sonify one data file with the default design (x along time, y as pitch) and play it, or render it with -o
   schema    Print a JSON Schema
   spec      Work on spec files

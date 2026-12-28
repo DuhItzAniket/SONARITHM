@@ -33,7 +33,22 @@ Each engine is one crate under `crates/engines/` and implements `Engine`. This p
 | `encode` | Data rows → `Note`/`Glide` events with `RowRef`; redundant `duration` and `taps` (A11Y-13); categorical → timbre (SDR-25) |
 | `density` | Events-per-second estimate. `auto` mark switching above about 10 events/s (SDR-20, flagged experimental) |
 | `templates` | Reusable designs ("sonecules", SDR-03): `line-overview`, `bar-discrete`, `scatter-xy`, `histogram`, `box-five-number`, `heatmap-rowscan`, with named slots bound to a dataset's fields; `box-five-number` computes its quartiles itself (no aggregate has them) and marks them `derived`. Since C01-T09 each is registered with the compiler (`TemplateSet`) for spec v0.2's `template` key, and `Template::sections` gives the sections it designs; `Template::apply` still writes a whole v0.1 spec |
+| `suggest` | The rule-based mapping suggester (C05-T09, FR-132): what the design rules propose for a dataset and a spec, each with its rule IDs and a JSON Patch |
 | `import::erie` | Erie spec subset → SONARITHM spec (A06), broader in C05 |
+
+**Mapping suggestions as built (C05-T09).** `suggest::suggest(spec, data, profile)` gives a list; the facade's `Sonarithm::suggest` reads the data first, so the spec needs only its version and its source. It lives here and not in ECHOMETRIC, whose phase C05 is, because the rules, the concept table with its listener counts, the polarity profile and the timbres are NUMISONA's, and engines never depend on each other.
+
+| Suggestion | When | Rules |
+|---|---|---|
+| Play a field as pitch | a field with measured values that no track plays | SDR-07, SDR-09, the concept's rule; SDR-26 beside other tracks |
+| Choose the direction | a pitch field whose concept listeners disagree on, with automatic polarity: two options with the listener counts, neither called better | SDR-14 and the concept's rule |
+| Each category as its own series | one track that mixes 2 to 4 categories along time. Each gets a track with a timbre, a place and the same pitch scale, never timbre alone (A11Y-14) | SDR-25, SDR-26, A11Y-14 |
+| Repeat the value as the tone's length | a tone for each category, with no second channel | A11Y-13 |
+
+- **A patch** (RFC 6902) first tests the part of the spec it changes, so a late one is refused. `spec_apply` takes it as one undoable edit. The IPC command for the list comes with C05-T11.
+- **Fields** come in the table's order. Dates, years, the x axis, identifiers, weights and error bounds are left out by their type or role (03 §3), and so is a field whose values are all the same; there is no other guess. At most 4 series are suggested in all, and the list says how many fields it left out. A suggestion that rests on SDR-26 is marked experimental (INFER).
+- **What a default already does** is no suggestion: the x field along time, the pitch range, and the direction of a concept that listeners agree on.
+- **No new lint finding** comes from following one (tested over the gallery), except SDR-21's information that the data turn often, which any track that plays them has.
 
 **Timing as built (A06-T04, #440).** Rows are placed by the pace: `pointsPerSecond` and `duration` space them evenly (`duration` is `n` points over the whole series, so its last point sounds one spacing before the end), and `secondsPerUnit` places them in proportion to the time field (the first value at 0 s). A `glide` holds its last value for one point's spacing, so the last value is heard: 1/rate, duration/n, or under `secondsPerUnit` the mean spacing of the points in time-field units times the seconds per unit (one unit for a single point). Before #440 the `secondsPerUnit` hold was always one unit, which points closer than a unit apart made far too long (F-220). Notes are not affected: a note's length is its `duration` channel.
 

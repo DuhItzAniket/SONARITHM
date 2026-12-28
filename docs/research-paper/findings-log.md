@@ -2587,3 +2587,27 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C03-T08c, SDR-31, FR-061, F-258, F-291, NFR-12
 - **Papers:** none
+
+### F-360 · Whole numbers written in a spec are read as decimals, so the rules for years, identifiers and small scales do not reach them
+
+- **Date:** 2026-12-28 · **Phase:** C05 (affects A04) · **Type:** engineering (data typing) · **Status:** open; found while building C05-T09 and not part of it
+- **Statement:** the same five rows give other field types when they stand in the spec (`"kind": "inline"`) than when they come from a CSV file. The rules that need whole numbers (03 §3.1) apply only to the file.
+
+| Column | Values | From a CSV file | Inline in the spec |
+|---|---|---|---|
+| `year` | 2020 to 2024 | temporal; role x as the first date or time field | quantitative; role x as the first increasing number field |
+| `station_id` | 7000 to 7004 | nominal, role id | quantitative, no role |
+| `rating` | 1 and 2 | ordinal | quantitative |
+| `height` | 3.5 to 7.2 | quantitative | quantitative |
+
+- **Cause:** a spec's numbers are kept as `f64` (`JsonValue::Number`, as RFC 8785 treats them for hashing). The inline source writes them out as JSON again for the reader, where 7000 has become `7000.0`, and a column of such values is read as decimals.
+- **What it means:** `sonarithm suggest` offers an identifier as pitch when the table is inline. Everything else that reads a field's type or role meets the same difference. In this example the sound itself was not compared.
+- **What helps today:** declare the field's type in `data.fields`. Declarations are merged before the types are inferred (03 §3.1), whatever the source. The test for this uses a file, not an inline table.
+- **Ways to repair it,** none chosen; each needs a decision and a review of the Score snapshots:
+  1. **The inline source writes a number without a fraction as a whole number.** The smallest change, and both sources then agree. The column's type is part of the data fingerprint (RFC-0008 §3), so every spec with an inline column of whole numbers gets another fingerprint, and it no longer matches manifests, projects and replication records made before. Its types and roles change too, and with them its Score where a default rests on them.
+  2. **The same, only from the next spec version on.** Existing specs keep their fingerprints and Scores. The cost is an RFC for the spec language, and two behaviours to keep and test for good.
+  3. **The type rules also look at inline decimals that are all whole.** The table stays as it is, and so do the fingerprints. Types, roles and some Scores change as in the first way, so the same fingerprint can then belong to two Scores, told apart only by the version. A column that is decimal by nature and holds only whole values by chance is then read as whole numbers.
+- **Evidence:** `sonarithm --json inspect` at 63fe32a9 on two specs that differ only in the source; `InlineSource` in `crates/sonarithm-compiler/src/data.rs` and `JsonValue` in `crates/sonarithm-spec/src/json.rs`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 03 §3.1, FR-132, C05-T09, A04
+- **Papers:** none

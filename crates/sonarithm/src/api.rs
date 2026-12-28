@@ -146,6 +146,43 @@ impl Sonarithm {
         self.compile_engines(spec, datasets, &CancelToken::new(), Some(&sonotrace))
     }
 
+    /// The mapping suggestions for a spec (C05-T09, FR-132): what the design rules propose
+    /// for its data, each with its rule IDs and a JSON Patch to apply when a person says so.
+    /// Nothing is changed. The spec may still lack tracks.
+    ///
+    /// ```
+    /// use sonarithm::{Datasets, Sonarithm, Spec};
+    ///
+    /// let spec = Spec::from_json_str(r#"{ "specVersion": "0.1",
+    ///     "data": { "source": { "kind": "inline", "values": [
+    ///         { "day": 1, "rain": 3 }, { "day": 2, "rain": 0 }, { "day": 3, "rain": 2 } ] } } }"#)?;
+    /// let found = Sonarithm::new().suggest(&spec, &Datasets::new())?;
+    /// assert_eq!(found.list[0].rules[0].as_str(), "SDR-07");
+    /// # Ok::<(), sonarithm::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Spec`] when the spec or its data cannot be read.
+    pub fn suggest(
+        &self,
+        spec: &Spec,
+        datasets: &Datasets,
+    ) -> Result<crate::suggest::Suggestions, Error> {
+        let Some(numisona) = &self.numisona else {
+            return Ok(crate::suggest::Suggestions::default());
+        };
+        let data = self.with_compiler(spec, datasets, None, |compiler| {
+            compiler.read_data(spec.text(), &CancelToken::new())
+        })?;
+        // `read_data` has parsed the text, so this cannot fail.
+        let written = serde_json::from_str(spec.text()).unwrap_or_default();
+        numisona.suggest(&written, &data).map_err(|err| match err {
+            crate::suggest::SuggestError::Spec(diagnostics) => Error::Spec(diagnostics),
+            _ => Error::Spec(sonarithm_core::Diagnostics::new()),
+        })
+    }
+
     fn compile_engines(
         &self,
         spec: &Spec,
@@ -153,6 +190,20 @@ impl Sonarithm {
         cancel: &CancelToken,
         stream: Option<&Sonotrace>,
     ) -> Result<Compiled, Error> {
+        self.with_compiler(spec, datasets, stream, |compiler| {
+            compiler.compile(spec.text(), cancel)
+        })
+        .map(|output| Compiled::new(output, spec.name(), spec.base_dir()))
+    }
+
+    /// Calls `run` with a compiler that has this instance's engines, set up for `spec`.
+    fn with_compiler<T>(
+        &self,
+        spec: &Spec,
+        datasets: &Datasets,
+        stream: Option<&Sonotrace>,
+        run: impl FnOnce(&Compiler<DataBundle>) -> Result<T, Failure>,
+    ) -> Result<T, Error> {
         let mut platform = spec
             .base_dir()
             .map_or_else(Platform::new, Platform::with_base_dir);
@@ -199,12 +250,11 @@ impl Sonarithm {
             one.push(*diagnostic);
             Error::Spec(one)
         })?;
-        match compiler.compile(spec.text(), cancel) {
-            Ok(output) => Ok(Compiled::new(output, spec.name(), spec.base_dir())),
-            Err(Failure::Invalid(diagnostics)) => Err(Error::Spec(diagnostics)),
-            Err(Failure::Cancelled) => Err(Error::Cancelled),
-            Err(_) => Err(Error::Spec(sonarithm_core::Diagnostics::new())),
-        }
+        run(&compiler).map_err(|failure| match failure {
+            Failure::Invalid(diagnostics) => Error::Spec(diagnostics),
+            Failure::Cancelled => Error::Cancelled,
+            _ => Error::Spec(sonarithm_core::Diagnostics::new()),
+        })
     }
 
     /// A quick sonification of one dataset with the `line-overview` template: x along

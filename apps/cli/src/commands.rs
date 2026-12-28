@@ -19,7 +19,7 @@ use sonarithm::{
 
 use crate::cli::{
     Checked, Command, Devices, FormatArg, Inspect, MarkArg, Migrate, Output, Play, Query, Quick,
-    Render, Schema, SpecCommand, StatArg, StudyCommand,
+    Render, Schema, SpecCommand, StatArg, StudyCommand, Suggest,
 };
 use crate::output::{Counts, Exit, Out, counts, error, json_value, line, raw, shown};
 
@@ -33,6 +33,7 @@ pub(crate) fn run(command: &Command, out: Out) -> Exit {
         Command::Inspect(args) => inspect(args, out),
         Command::Lint(args) => lint(args, out),
         Command::Query(args) => query(args, out),
+        Command::Suggest(args) => suggest(args, out),
         Command::Quick(args) => quick(args, out),
         Command::Schema(args) => schema(args),
         Command::Spec(SpecCommand::Migrate(args)) => migrate(args, out),
@@ -1018,6 +1019,115 @@ fn query(args: &Query, out: Out) -> Exit {
     out.diagnostics(&source.name, &source.text, &diagnostics, checked.verbose);
     hint_verbose(out, &diagnostics, checked.verbose);
     exit
+}
+
+/// A suggestion in words, with what `--json` adds.
+#[derive(Serialize)]
+struct SuggestedJson {
+    title: String,
+    reasons: Vec<String>,
+    rules: Vec<String>,
+    experimental: bool,
+    suggestion: sonarithm::suggest::Kind,
+    options: Vec<OptionJson>,
+}
+
+#[derive(Serialize)]
+struct OptionJson {
+    label: String,
+    patch: Value,
+}
+
+/// `suggest` (C05-T09): what the design rules propose. It reads the spec and changes nothing.
+fn suggest(args: &Suggest, out: Out) -> Exit {
+    use sonarithm::suggest::{I18nError, Localizer, SOURCE_LOCALE};
+    let source = match read_source(&args.spec) {
+        Ok(source) => source,
+        Err(message) => return unreadable(out, &file_name(&args.spec), &message),
+    };
+    let found = source
+        .spec()
+        .map_err(Failed::Diagnostics)
+        .and_then(|spec| Ok(Sonarithm::new().suggest(&spec, &sonarithm::Datasets::new())?));
+    let found = match found {
+        Ok(found) => found,
+        Err(Failed::Message(message)) => return unreadable(out, &source.name, &message),
+        Err(Failed::Diagnostics(diagnostics)) => {
+            if out.json() {
+                json_value(&json!({
+                    "spec": source.name, "ok": false, "suggestions": [], "diagnostics": diagnostics,
+                }));
+            } else {
+                line(format!(
+                    "{} cannot be read: {}.",
+                    source.name,
+                    counts(&diagnostics)
+                ));
+                out.diagnostics(&source.name, &source.text, &diagnostics, false);
+            }
+            return Exit::Errors;
+        }
+    };
+    let worded = Localizer::new(SOURCE_LOCALE).and_then(|localizer| {
+        let list = found
+            .list
+            .iter()
+            .map(|suggestion| {
+                let words = suggestion.words(&localizer)?;
+                Ok(SuggestedJson {
+                    title: words.title,
+                    reasons: words.reasons,
+                    rules: suggestion.rules.iter().map(ToString::to_string).collect(),
+                    experimental: suggestion.experimental,
+                    suggestion: suggestion.what.clone(),
+                    options: words
+                        .options
+                        .into_iter()
+                        .zip(&suggestion.options)
+                        .map(|(label, option)| OptionJson {
+                            label,
+                            patch: option.patch.clone(),
+                        })
+                        .collect(),
+                })
+            })
+            .collect::<Result<Vec<_>, I18nError>>()?;
+        Ok((list, found.notes(&localizer)?))
+    });
+    let (list, notes) = match worded {
+        Ok(worded) => worded,
+        Err(err) => return unreadable(out, &source.name, &err.to_string()),
+    };
+    if out.json() {
+        json_value(&json!({
+            "spec": source.name, "ok": true, "suggestions": list,
+            "left_out": found.left_out, "notes": notes, "diagnostics": [],
+        }));
+        return Exit::Success;
+    }
+    line(match list.len() {
+        0 => format!("{}: no suggestions.", source.name),
+        1 => format!("{}: 1 suggestion.", source.name),
+        n => format!("{}: {n} suggestions.", source.name),
+    });
+    for (index, suggestion) in list.iter().enumerate() {
+        line(format!("{}. {}.", index + 1, suggestion.title));
+        for reason in &suggestion.reasons {
+            line(format!("   {reason}"));
+        }
+        if suggestion.options.len() > 1 {
+            for option in &suggestion.options {
+                line(format!("   Option: {}.", option.label));
+            }
+        }
+    }
+    for note in &notes {
+        line(note);
+    }
+    if !list.is_empty() {
+        out.note("Nothing was changed. --json gives each option as a JSON Patch for the spec.");
+    }
+    Exit::Success
 }
 
 /// The most row ranges a line names; `--json` lists them all.

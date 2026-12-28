@@ -48,7 +48,9 @@ pub const GENERIC: &str = "generic";
 const GRAPH_FAMILY: &str = "graph";
 
 /// A resolved mapping direction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, serde::Serialize,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum Polarity {
     /// Higher values sound higher.

@@ -141,6 +141,12 @@ fn sample_args(style: UnitStyle) -> Args {
         // Preferences › Keyboard (B03-T09).
         .text("keys", "20")
         .text("rule", "reserved")
+        // Mapping suggestions (suggest.ftl, C05-T09): rule IDs and a concept are data.
+        .text("rules", "41")
+        .text("concept", "42")
+        .number("votesUp", 9.0)
+        .number("votesDown", 8.0)
+        .number("votesNone", 2.0)
         .text("other", "21")
         // Applying k to a track (C03-T08c): the track id is data.
         .text("track", "31")
