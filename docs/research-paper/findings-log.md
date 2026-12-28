@@ -2728,3 +2728,16 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong for the late frame, Moderate for the cause of the rare loss on Linux
 - **Affects:** A11Y-05, WCAG 2.4.7, 2.4.11; F-248, F-249, F-352
 - **Papers:** none
+
+### F-341 · Leaving Presentation mode with a scale in the spec left a spec that does not compile
+
+- **Date:** 2026-12-28 · **Phase:** B05 (affects B05-T06, C04-T09) · **Type:** engineering (integration gap) · **Status:** fixed; not yet tried in the real app
+- **Statement:** `music` is refused outside Presentation (SDR-10, `SNR-SPEC-040`). The Inspector's mode switch, its reset and the palette's three mode commands changed the mode alone. So a spec with a scale or a tempo stopped compiling as soon as another mode was chosen.
+- **Who could meet it:** only somebody whose spec has `music`, which nothing in the app writes yet. It takes a spec from elsewhere or typed by hand. With C04-T09 everybody could.
+- **How it was found:** by reading, for the design of C04-T09.
+- **The fix:** the change of mode takes `music` away in the same edit, and the app says so: "The scale was removed, because only Presentation mode has one. Undo brings it back." One Undo brings back both. The mock host refuses `music` in the other modes as the app core does.
+- **What stays:** a mode typed in the Spec tab is the author's own text, so nothing is removed there; the check reports `SNR-SPEC-040` with what to do.
+- **Evidence:** `crates/sonarithm-app/tests/modes.rs`, which also shows the refusal; `apps/desktop/test/mode-patch.test.ts` and `apps/desktop/e2e/mode.spec.ts`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** SDR-10, SDR-36, B05-T06, C04-T09
+- **Papers:** none

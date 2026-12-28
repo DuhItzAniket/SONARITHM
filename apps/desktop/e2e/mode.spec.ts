@@ -29,13 +29,17 @@ interface Mock {
   specText(): string | null;
 }
 
-const specMode = async (page: Page): Promise<unknown> => {
+const spec = async (
+  page: Page,
+): Promise<{ mode?: unknown; music?: unknown }> => {
   const host = await page.evaluateHandle(
     () => Reflect.get(window, "__SONARITHM_MOCK__") as Mock,
   );
   const text = await host.evaluate((m) => m.specText());
-  return (JSON.parse(text ?? "{}") as { mode?: unknown }).mode;
+  return JSON.parse(text ?? "{}") as { mode?: unknown; music?: unknown };
 };
+const specMode = async (page: Page): Promise<unknown> =>
+  (await spec(page)).mode;
 const polite = (page: Page) =>
   page.locator('[data-announcer] [aria-live="polite"]');
 const log = (page: Page) =>
@@ -133,4 +137,73 @@ test("sdr_36_the_palette_sets_the_mode_and_says_nothing_when_it_is_already_set",
   await page.waitForTimeout(300);
   await expect(monitoring).toHaveCount(1);
   expect(await specMode(page)).toBe("monitoring");
+});
+
+test("sdr_10_leaving_presentation_takes_the_scale_with_it_and_undo_brings_it_back", async ({
+  page,
+}) => {
+  const music = { quantize: { scale: "C major pentatonic" } };
+  await page.addInitScript(
+    (text) => {
+      Reflect.set(window, "__SONARITHM_MOCK_SPEC__", text);
+    },
+    JSON.stringify({
+      ...(JSON.parse(SPEC) as object),
+      mode: "presentation",
+      music,
+    }),
+  );
+  await page.goto("/e2e.html");
+  const removed =
+    "The scale was removed, because only Presentation mode has one. Undo brings it back.";
+  const header = inspector(page).getByRole("button", { name: "Mode" });
+  await header.press("Enter");
+  const analysis = inspector(page).getByRole("radio", { name: "Analysis" });
+  const presentation = inspector(page).getByRole("radio", {
+    name: "Presentation",
+  });
+  const undone = async (times: number) => {
+    await page.keyboard.press(`${await primary(page)}+z`);
+    await expect
+      .poll(() => spec(page))
+      .toMatchObject({
+        mode: "presentation",
+        music,
+      });
+    await expect(presentation).toBeChecked();
+    await expect(log(page).filter({ hasText: removed })).toHaveCount(times);
+  };
+
+  // The switch. The app core says the mode, then what went with it is said.
+  await expect(presentation).toBeChecked();
+  await presentation.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(analysis).toBeChecked();
+  await expect.poll(() => specMode(page)).toBe("analysis");
+  expect((await spec(page)).music).toBeUndefined();
+  await expect(polite(page)).toContainText(removed);
+  const said = await log(page).allTextContents();
+  const place = (text: string) => said.findIndex((one) => one.includes(text));
+  expect(place("Analysis mode.")).toBeGreaterThanOrEqual(0);
+  expect(place("Analysis mode.")).toBeLessThan(place(removed));
+  await undone(1);
+
+  // The reset: analysis is the default.
+  await inspector(page)
+    .getByRole("button", { name: "Reset Mode to default" })
+    .press("Enter");
+  await expect(polite(page)).toContainText(
+    `Reset to default: Mode. ${removed}`,
+  );
+  expect(await spec(page)).not.toHaveProperty("mode");
+  expect(await spec(page)).not.toHaveProperty("music");
+  await undone(2);
+
+  // The palette.
+  await page.keyboard.press(`${await primary(page)}+Shift+P`);
+  await page.keyboard.type("Monitoring mode");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => specMode(page)).toBe("monitoring");
+  expect((await spec(page)).music).toBeUndefined();
+  await expect(log(page).filter({ hasText: removed })).toHaveCount(3);
 });

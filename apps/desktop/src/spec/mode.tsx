@@ -1,17 +1,16 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import type { Localizer } from "@sonarithm/i18n";
 import { IpcFailure } from "@sonarithm/ipc";
 
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useCommand } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import { useSpecContext, useSpecSnapshot } from "./context.ts";
+import type { SpecModeName } from "./mode-patch.ts";
+import { MODES, modePatch } from "./mode-patch.ts";
 import type { SpecStore } from "./store.ts";
-
-/** The modes, in the order the UI offers them (SDR-36; sound-design §2). */
-export const MODES = ["analysis", "presentation", "monitoring"] as const;
-export type SpecModeName = (typeof MODES)[number];
 
 /**
  * The mode a spec text records: analysis when the key is absent (the compiler's default,
@@ -33,22 +32,44 @@ export function modeOf(text: string | null): SpecModeName | null {
 }
 
 /**
- * Sets the spec's mode as one undoable edit (`spec_apply`), unless it already is that mode.
- * The app core says the change, with E-MODE, and logs it (ADR-0017 "Mode changes"), so the
- * UI adds no speech of its own; a refusal is said here.
+ * Sets the spec's mode, or its default with `null`, as one undoable edit (`spec_apply`),
+ * unless it already is that mode. The app core says the change, with E-MODE, and logs it
+ * (ADR-0017 "Mode changes"). What is said here: that musical settings went with it, which
+ * only Presentation has (F-341), and a refusal.
  */
 export function setMode(
   store: SpecStore,
-  mode: SpecModeName,
-  label: string,
-  refused: (cause: string) => void,
+  t: Localizer,
+  mode: SpecModeName | null,
+  say: (text: string, assertive: boolean) => void,
 ): void {
-  if (modeOf(store.snapshot().text) === mode) return;
+  const { text } = store.snapshot();
+  if (modeOf(text) === mode) return;
+  const { patch, removed } = modePatch(text, mode);
+  const name = t.format("ui-section-mode");
   store
-    .patch([{ op: "add", path: "/mode", value: mode }], label)
-    .catch((error: unknown) => {
-      refused(error instanceof IpcFailure ? error.message : String(error));
-    });
+    .patch(
+      patch,
+      t.format(mode === null ? "ui-edit-reset" : "ui-edit-set", { name }),
+    )
+    .then(
+      () => {
+        const said = [
+          ...(mode === null
+            ? [t.format("ui-inspector-reset-done", { name })]
+            : []),
+          ...(removed === null
+            ? []
+            : [t.format("ui-mode-music-removed", { what: removed })]),
+        ];
+        if (said.length > 0) say(said.join(" "), false);
+      },
+      (error: unknown) => {
+        const cause =
+          error instanceof IpcFailure ? error.message : String(error);
+        say(t.format("ui-inspector-refused", { cause }), true);
+      },
+    );
 }
 
 /**
@@ -86,17 +107,9 @@ export function ModeCommands({
       });
       return;
     }
-    setMode(
-      store,
-      mode,
-      t.format("ui-edit-set", { name: t.format("ui-section-mode") }),
-      (cause) => {
-        announcer.announce({
-          text: t.format("ui-inspector-refused", { cause }),
-          assertive: true,
-        });
-      },
-    );
+    setMode(store, t, mode, (text, assertive) => {
+      announcer.announce({ text, assertive });
+    });
   };
   useCommand("spec.modeAnalysis", () => {
     run("analysis");

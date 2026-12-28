@@ -29,7 +29,9 @@ import { useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import { shownNumber } from "../number-text.ts";
 import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
-import { MODES } from "../spec/mode.tsx";
+import type { SpecModeName } from "../spec/mode-patch.ts";
+import { MODES } from "../spec/mode-patch.ts";
+import { setMode } from "../spec/mode.tsx";
 import styles from "./inspector.module.css";
 import type {
   ChannelModel,
@@ -280,12 +282,20 @@ export function Inspector({
 
   const editable = model.editable;
   const track = model.tracks[Math.min(trackIndex, model.tracks.length - 1)];
-  const resetButton = (setting: Setting<unknown> | null, name: string) =>
+  const writeMode = (mode: SpecModeName | null) => {
+    const store = context?.store;
+    if (store !== undefined) setMode(store, t, mode, say);
+  };
+  const resetButton = (
+    setting: Setting<unknown> | null,
+    name: string,
+    onReset = reset,
+  ) =>
     setting?.defaultRules === null && editable ? (
       <Button
         onPress={(event) => {
           settingControl(event.target)?.focus();
-          reset(setting, name);
+          onReset(setting, name);
         }}
       >
         {t.format("ui-inspector-reset", { name })}
@@ -496,7 +506,7 @@ export function Inspector({
         </Disclosure>
         <Disclosure id="mode" title={t.format("ui-section-mode")}>
           {/* The mode switch (B05-T06; SDR-36): one undoable edit, which the app core says
-              with E-MODE and logs, so nothing is said here. */}
+              with E-MODE and logs. */}
           <div className={styles.row}>
             <RadioGroup
               label={t.format("ui-section-mode")}
@@ -510,9 +520,8 @@ export function Inspector({
                 ),
               )}
               onChange={(value) => {
-                if (value !== model.mode.value) {
-                  write(model.mode, t.format("ui-section-mode"), value);
-                }
+                const mode = MODES.find((m) => m === value);
+                if (mode !== undefined) writeMode(mode);
               }}
             >
               {MODES.map((mode) => (
@@ -521,7 +530,9 @@ export function Inspector({
                 </Radio>
               ))}
             </RadioGroup>
-            {resetButton(model.mode, t.format("ui-section-mode"))}
+            {resetButton(model.mode, t.format("ui-section-mode"), () => {
+              writeMode(null);
+            })}
           </div>
         </Disclosure>
       </DisclosureGroup>

@@ -247,6 +247,16 @@ export function validate(
       );
     }
   });
+  // What a change of the mode must not leave behind (F-341).
+  if (spec.music !== undefined && spec.mode !== "presentation") {
+    out.push(
+      diagnostic(
+        "SNR-SPEC-040",
+        '`music` is allowed only in Presentation mode; Analysis keeps pitch unquantized (SDR-10). Set "mode": "presentation" or remove `music`.',
+        "/music",
+      ),
+    );
+  }
   if (spec.mode === undefined) {
     out.push(
       diagnostic(
