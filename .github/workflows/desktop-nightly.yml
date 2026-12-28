@@ -5,15 +5,27 @@
 # from nightly.yml so pull requests that touch the app core do not build three release
 # bundles; a pull request that edits this workflow, the nightly Tauri configuration or the
 # harness runs it as a dry run. Not a required check.
+#
+# release-desktop.yml calls it for a preview (`release: true`): the same build and checks,
+# without a cache (ci-cd.md, hardening rules).
 name: desktop-nightly
 
 on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        description: "Build for a release: restore no cache"
+        type: boolean
+        default: false
   pull_request:
     paths:
       - ".github/workflows/desktop-nightly.yml"
+      - ".github/scripts/desktop_release.py"
+      - "about.hbs"
+      - "about.toml"
       - "apps/desktop/src-tauri/tauri.nightly.conf.json"
       - "xtask/src/network_deny.rs"
 
@@ -67,6 +79,7 @@ jobs:
         run: test -z "$TAURI_SIGNING_PRIVATE_KEY"
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: ${{ !inputs.release }}
         with:
           key: desktop-nightly
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -74,8 +87,19 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: pnpm
+          cache: ${{ !inputs.release && 'pnpm' || '' }}
+          package-manager-cache: false
       - run: pnpm install --frozen-lockfile
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        with:
+          tool: cargo-about
+      # The licences of what the app ships, installed beside it (tauri.nightly.conf.json).
+      - name: Third-party notices
+        run: |
+          mkdir -p target/notices
+          cargo about generate --manifest-path apps/desktop/src-tauri/Cargo.toml --fail about.hbs --output-file target/notices/rust.html
+          pnpm -r licenses list --json --prod > target/notices/npm.json
+          python3 .github/scripts/desktop_release.py notices target/notices/rust.html target/notices/npm.json --output target/notices/THIRD-PARTY-NOTICES.html
       - name: Build the ${{ matrix.bundle }} bundle (release, unsigned)
         run: pnpm -C apps/desktop tauri build --config src-tauri/tauri.nightly.conf.json --bundles ${{ matrix.bundle }} -- --locked
       - name: Collect the bundle
@@ -88,6 +112,7 @@ jobs:
             dmg) cp target/release/bundle/dmg/*.dmg nightly/ ;;
             appimage) cp target/release/bundle/appimage/*.AppImage nightly/ ;;
           esac
+          cp target/notices/THIRD-PARTY-NOTICES.html nightly/
           ls -l nightly
           echo "ARTIFACT=sonarithm-desktop-nightly-${GITHUB_SHA::12}-${{ runner.os }}" >> "$GITHUB_ENV"
       # Install as a tester would: NSIS silently per user, the DMG's app copied to
@@ -124,6 +149,16 @@ jobs:
           (cd "$RUNNER_TEMP/sonarithm-nightly" && "$appimage" --appimage-extract > /dev/null)
           echo "APP=$RUNNER_TEMP/sonarithm-nightly/squashfs-root/AppRun" >> "$GITHUB_ENV"
           echo "DISPLAY_WRAP=xvfb-run -a" >> "$GITHUB_ENV"
+      - name: The installed app holds its licences
+        run: |
+          case "$RUNNER_OS" in
+            Windows) resources=$(dirname "$APP") ;;
+            macOS) resources="${APP%/MacOS/*}/Resources" ;;
+            Linux) resources=$(dirname "$(find "$(dirname "$APP")/usr/lib" -name THIRD-PARTY-NOTICES.html)") ;;
+          esac
+          cmp "$resources/THIRD-PARTY-NOTICES.html" target/notices/THIRD-PARTY-NOTICES.html
+          cmp "$resources/LICENSE-MIT" LICENSE-MIT
+          cmp "$resources/LICENSE-APACHE" LICENSE-APACHE
       - name: Launch the installed app (smoke test)
         timeout-minutes: 10
         run: |
