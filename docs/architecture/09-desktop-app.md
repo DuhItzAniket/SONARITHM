@@ -66,6 +66,7 @@ Tauri offers three primitives with very different performance ([notes/05 §1](..
 | `view_get(dataset, x_range, px_width)` | Binary M4 tile | B04 |
 | `table_page(dataset, offset, limit, sort)` | Binary columnar page + header | B04 |
 | `table_find(dataset, query, field, sort, from, backward)` | `table_match`: the cell and how many match ([ADR-0017 "Finding a cell"](../decisions/0017-ipc-protocol-v1.md#finding-a-cell)). Run outside the lock on the app core | B04 |
+| `announce(text, kind, ticket)` | `queued`: the UI's text goes through the app core's queue and comes back as an event when it may be said ([ADR-0017 "Announcements from the UI"](../decisions/0017-ipc-protocol-v1.md#announcements-from-the-ui)). Run without the host's lock | B07 |
 | `spec_get / spec_apply(patch) / spec_validate(text)` | Spec, diagnostics | B05 |
 | `compile(spec_id)` | `CompileReport` (diagnostics, duration, track summary) | B01 |
 | `transport_play / pause / stop / seek / set_speed / set_loop` | `TransportState` (authoritative) | B01 |

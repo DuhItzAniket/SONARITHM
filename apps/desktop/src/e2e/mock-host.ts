@@ -172,11 +172,21 @@ function effective(): EffectiveSetting[] {
   ];
 }
 
+/** The UI's texts that wait until nothing sounds. */
+let afterSound: (() => void)[] = [];
+/** Says them, once nothing sounds. */
+function soundEnded(): void {
+  const waiting = afterSound;
+  afterSound = [];
+  for (const send of waiting) send();
+}
+
 /** Says `text` as the app core would; `assertive` for an error. */
 function say(
   text: string,
   assertive = false,
   kind: "status" | "stream" | "navigation" = "status",
+  ticket: number | null = null,
 ): void {
   announced += 1;
   emit({
@@ -190,6 +200,7 @@ function say(
     selfVoiced: false,
     node: null,
     muted: false,
+    ticket,
   });
 }
 
@@ -1750,6 +1761,18 @@ const handlers: MockHandlers = {
   },
   table_find: ({ args }) => findCell(args),
   announce_repeat: () => ({ reply: "announce" as const, queued: true }),
+  // A text of the UI comes back at once, except one for after the sound while data plays.
+  announce: ({ args }) => {
+    const send = () => {
+      say(args.text, args.kind === "alert", "status", args.ticket);
+    };
+    if (args.kind === "afterSound" && transport.status === "playing") {
+      afterSound.push(send);
+    } else {
+      send();
+    }
+    return { reply: "announce" as const, queued: true };
+  },
   cursor_set: (request) => ({
     reply: "cursor" as const,
     ...moveCursor(request.args.row, request.args.origin, request.args.dataset),
@@ -1810,12 +1833,15 @@ const handlers: MockHandlers = {
       pointer: null,
     });
   },
-  stop_all: () =>
-    reply(
+  stop_all: () => {
+    // What waits is dropped, unsaid (ADR-0017 "Announcements from the UI").
+    afterSound = [];
+    return reply(
       transport.status === "playing"
         ? { ...transport, status: "paused" }
         : transport,
-    ),
+    );
+  },
   settings_get: () => ({ reply: "settings" as const, ...settings }),
   settings_notices: () => {
     const notices = heldNotices ?? [];
@@ -1859,12 +1885,15 @@ const handlers: MockHandlers = {
     live.played();
     return reply({ ...transport, status: "playing", device: "Mock output" });
   },
-  transport_pause: () =>
-    reply(
+  transport_pause: () => {
+    const paused = reply(
       transport.status === "playing"
         ? { ...transport, status: "paused" }
         : transport,
-    ),
+    );
+    soundEnded();
+    return paused;
+  },
   // While a stream is listened to, Stop ends that ("Listen live").
   transport_stop: (request) =>
     transport.liveStream === null

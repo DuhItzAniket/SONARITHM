@@ -69,6 +69,7 @@ Owner: `sonarithm-app`.
 | `SNR-APP-104` | warning | Some values of the live stream were not played | The sound was further behind than the spec's window is long. Close other programs, or write a longer `data.source.window`. | — |
 | `SNR-APP-105` | error | The text to find is too long | Search for at most 256 characters: a part of the text in the cell is enough. | — |
 | `SNR-APP-106` | info | A newer search has taken the place of this one | One search runs at a time. Use the answer of the newest one. | — |
+| `SNR-APP-107` | error | The text to announce is too long | Announce at most 2,000 characters. The user interface says a longer text itself. | — |
 
 ## SNR-COMP
 

@@ -9,6 +9,7 @@ use sonarithm_core::Seconds;
 use sonarithm_speech::WordsPerMinute;
 
 use super::{Output, Sequencer, SequencerConfig, SpeechRoute};
+use crate::ipc::TextKind;
 
 /// 60 words per minute: one word takes exactly one second.
 fn config() -> SequencerConfig {
@@ -361,4 +362,129 @@ fn a_message_about_the_sound_does_not_wait_for_a_pause() {
         off.poll(0, true, None).as_slice(),
         [Output::Log(_)]
     ));
+}
+
+/// The texts of the UI delivered or logged, with their tickets.
+fn tickets(sequencer: &Sequencer, outputs: &[Output]) -> Vec<(String, Option<u32>)> {
+    outputs
+        .iter()
+        .filter_map(|output| match output {
+            Output::Deliver(d) | Output::Log(d) => {
+                Some((d.announcement.speech.clone(), sequencer.ticket(d.seq)))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// ADR-0017 "Announcements from the UI": while data plays, a result is said over the ducked
+/// sound, a text for after the sound waits for it, and neither pauses playback. Each comes
+/// back with its ticket; the app core's own announcements have none.
+#[test]
+fn a_text_of_the_ui_is_said_by_its_kind_and_keeps_its_ticket() {
+    let mut sequencer = Sequencer::new(config());
+    sequencer.push_ui("Next: press W.", TextKind::AfterSound, 1, 0);
+    sequencer.push_ui("Exported a.flac", TextKind::Message, 2, 0);
+    sequencer.push(of(Class::Status, "Saved"), 0);
+    let out = sequencer.poll(0, true, None);
+    assert_eq!(out.first(), Some(&Output::Duck(true)));
+    assert!(!out.contains(&Output::Pause));
+    assert_eq!(
+        tickets(&sequencer, &out),
+        [("Exported a.flac".to_owned(), Some(2))]
+    );
+    // It still waits after more steps of playback, and comes when nothing sounds.
+    assert_eq!(
+        spoken(&sequencer.poll(60_000, true, None)),
+        Vec::<String>::new()
+    );
+    let out = sequencer.poll(60_010, false, None);
+    assert_eq!(
+        tickets(&sequencer, &out),
+        [
+            ("Next: press W.".to_owned(), Some(1)),
+            ("Saved".to_owned(), None)
+        ]
+    );
+}
+
+/// A passing text is replaced by a newer one, never pauses playback, and "repeat" says the
+/// text before it.
+#[test]
+fn a_passing_text_is_replaced_and_not_repeated() {
+    let mut sequencer = Sequencer::new(config());
+    sequencer.push_ui("Exported a.flac", TextKind::Message, 1, 0);
+    sequencer.poll(0, false, None);
+    sequencer.push_ui("12 commands", TextKind::Passing, 2, 5_000);
+    sequencer.push_ui("3 commands", TextKind::Passing, 3, 5_000);
+    let out = sequencer.poll(5_000, true, None);
+    assert!(!out.contains(&Output::Pause));
+    assert_eq!(
+        tickets(&sequencer, &out),
+        [("3 commands".to_owned(), Some(3))]
+    );
+    assert!(sequencer.repeat(10_000));
+    assert_eq!(
+        spoken(&sequencer.poll(10_000, false, None)),
+        ["Exported a.flac"]
+    );
+}
+
+/// What answers a key or reports a failure is said at once, over the sound and during a cue,
+/// also with speech off; the other kinds are then only logged, with their tickets.
+#[test]
+fn a_refusal_a_failure_and_an_alert_never_wait_and_are_never_muted() {
+    for kind in [TextKind::Refusal, TextKind::Failure, TextKind::Alert] {
+        let mut sequencer = Sequencer::new(config());
+        sequencer.set_speech_off(true);
+        sequencer.cue(0, Seconds(1.0));
+        sequencer.push_ui("No match", kind, 7, 0);
+        let out = sequencer.poll(10, true, None);
+        assert_eq!(spoken(&out), ["No match"], "{kind:?}");
+        assert!(!out.contains(&Output::Pause), "{kind:?}");
+        let assertive = out.iter().any(|output| {
+            matches!(output, Output::Deliver(d)
+                if super::info(d, false).assertive)
+        });
+        assert_eq!(assertive, kind == TextKind::Alert, "{kind:?}");
+    }
+    for kind in [TextKind::Message, TextKind::AfterSound, TextKind::Passing] {
+        let mut sequencer = Sequencer::new(config());
+        sequencer.set_speech_off(true);
+        sequencer.push_ui("Saved", kind, 7, 0);
+        let out = sequencer.poll(0, false, None);
+        assert!(matches!(out.as_slice(), [Output::Log(_)]), "{kind:?}");
+        assert_eq!(tickets(&sequencer, &out), [("Saved".to_owned(), Some(7))]);
+    }
+}
+
+/// A11Y-20: a text of the UI follows the cue, also when an error passes it during the cue while
+/// data plays: a result does not then wait for the end of the data.
+#[test]
+fn a11y_20_a_result_passed_by_an_error_is_not_held_until_the_pause() {
+    let mut sequencer = Sequencer::new(config());
+    sequencer.cue(0, Seconds(0.2));
+    sequencer.push_ui("Exported a.flac", TextKind::Message, 1, 0);
+    sequencer.push(Announcement::error("Device lost", "Device lost"), 0);
+    assert_eq!(spoken(&sequencer.poll(10, true, None)), ["Device lost"]);
+    let out = sequencer.poll(200, true, None);
+    assert_eq!(
+        tickets(&sequencer, &out),
+        [("Exported a.flac".to_owned(), Some(1))]
+    );
+}
+
+/// "Stop all audio" drops what waits, and nothing of it stays behind.
+#[test]
+fn stopping_all_audio_drops_a_text_that_waits_for_the_sound() {
+    let mut sequencer = Sequencer::new(config());
+    let seq = sequencer.push_ui("Next: press W.", TextKind::AfterSound, 1, 0);
+    sequencer.poll(0, true, None);
+    assert_eq!(sequencer.ticket(seq), Some(1), "it waits");
+    sequencer.silence();
+    assert_eq!(sequencer.ticket(seq), None);
+    assert_eq!(
+        spoken(&sequencer.poll(10, false, None)),
+        Vec::<String>::new()
+    );
 }

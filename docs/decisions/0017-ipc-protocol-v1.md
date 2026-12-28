@@ -34,7 +34,7 @@ Chosen option: **A**, because the whole protocol, including command names, then 
 
 ### 1. Where it lives
 
-`sonarithm-app` has a module `ipc` with `Request`, `Reply`, `Event`, `IpcError`, `PROTOCOL_VERSION` and the binary view header. `App::dispatch(Request) -> Result<Reply, IpcError>` is the only entry point for commands (with one exception, "Finding a cell"); `App` is `Send`, and a host keeps it behind one lock. The app core drives itself: its own control thread owns the audio player (whose device stream is not `Send` on every OS) and ticks it every 10 ms, and long work runs in the job queue on worker threads. Those threads hand events to the host's `EventSink` directly, so the host never polls. `sonarithm-app` has no Tauri, Electron or webview types.
+`sonarithm-app` has a module `ipc` with `Request`, `Reply`, `Event`, `IpcError`, `PROTOCOL_VERSION` and the binary view header. `App::dispatch(Request) -> Result<Reply, IpcError>` is the only entry point for commands (with two exceptions, "Finding a cell" and "Announcements from the UI"); `App` is `Send`, and a host keeps it behind one lock. The app core drives itself: its own control thread owns the audio player (whose device stream is not `Send` on every OS) and ticks it every 10 ms, and long work runs in the job queue on worker threads. Those threads hand events to the host's `EventSink` directly, so the host never polls. `sonarithm-app` has no Tauri, Electron or webview types.
 
 ### 2. Commands and replies (JSON)
 
@@ -132,6 +132,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-27 | "Finding a cell": `table_find` added, with the `table_match` reply, `TableQuery`, `TableCell`, `FoundCell`, `SNR-APP-105` and `SNR-APP-106`. A host runs it outside its lock on the app core (`App::table_search`), the one exception to §1's single entry point. Approved by the coordinator under the owner's delegation, 2026-12-27; additive |
 | 2026-12-27 | `TransportState.output` and `OutputMode` added (A05-T13, ADR-0016): which output the open device plays through, for a diagnosis (F-032). Approved by the coordinator under the owner's delegation, 2026-12-27; additive |
 | 2026-12-27 | `FunctionInfo` gains `spoken` ("Functions"): the summary as the UI announces it, what was found first and a long expression shortened; `summary` stays the sentence to read. Approved by the coordinator under the owner's delegation, 2026-12-27; additive |
+| 2026-12-28 | "Announcements from the UI": `announce` added, with `TextKind`, `AnnouncementInfo.ticket` and `SNR-APP-107` (B07-T01 part 1; it takes over part 2 of B07-T11). A host runs it without its lock on the app core (`App::ui_texts`), the second exception to §1's single entry point. Approved by the coordinator under the owner's delegation, 2026-12-28; additive |
 
 #### Cursor
 
@@ -531,6 +532,38 @@ What a person needs to hear a stream: the app core reads its rows, suggests a fi
 **Outside the lock.** A search reads the whole table, since it also counts the matches. The host takes the table under its lock on the app core with `App::table_search`, which shares the data and copies none of it, and searches after releasing the lock, on a thread for blocking work, so no command waits for a search, `stop_all` least of all (A11Y-15). `App::dispatch` answers the same command with the same code, for hosts and tests that do not need this.
 
 **One at a time.** The app core runs one search at a time, whoever asks. A newer one takes the place of an older one, which ends within the next 10,000 rows or matches with `SNR-APP-106`; so a search that was dropped in the UI does not make the next one wait for its end. The UI sends no second search while it waits for one, except from the dialog, which drops a search by F3.
+
+#### Announcements from the UI
+
+> Added 2026-12-28, B07-T01 part 1: approved by the coordinator under the owner's delegation; additive, so `PROTOCOL_VERSION` stays 1 (§5).
+
+`announce { text, kind, ticket }` gives the app core a text that the UI composed. The app core puts it in the one queue with its own (keyboard §9), so that it is said in order and after the cue. It replies `announce { queued }` and later sends the text as an `announcement` event with the same `ticket`. `ticket` is a number that the UI counts up; the app core's own announcements have `null`.
+
+| `kind` | For | In the queue | While data plays |
+|---|---|---|---|
+| `message` | A result: "Exported temps.flac" | Status | Said over the ducked sound |
+| `afterSound` | A text that would disturb listening: the tutorial | Status | Waits until nothing sounds |
+| `passing` | What the next key makes stale: a result count, the new speed | Navigation; only the newest is said; "repeat" does not repeat it | Said over the ducked sound; it never pauses |
+| `refusal` | The answer to a key that cannot do anything | Response, as an error; the UI's announcer says only the newest | Said at once, politely; it never pauses |
+| `failure` | Something failed or is missing | Status, as an error, polite | Said at once |
+| `alert` | An error that interrupts | Status, as an error, assertive | Said at once |
+
+**What the UI sends today: only `afterSound`, the tutorial's texts.** Every other text of the UI is said by the UI itself at once, as before, and the sound is not ducked under it. These texts move in a later step of its own, and only then does the table hold for them. That step needs:
+
+1. **The measurement:** how much later a text reaches the live region this way in the real app, with nothing playing. More than 50 ms in 5 % of cases (INFER) speaks against it.
+2. **An answer for a text that was queued and never comes back,** for example because the control thread hangs. There is no time limit, so nobody would hear it. For the tutorial that is acceptable: its text stays in its tab and in the history. For results and errors it is not.
+3. **A decision on ducking under `passing` texts:** typing in the palette while data plays would keep the sound 20 dB down until the typing ends.
+
+Rules:
+
+* **Who speaks.** The UI says a text only when its event arrives, through its announcer and by the `speech.announcer` route, live region and native alike. `selfVoiced` and `muted` mean what they mean for every announcement. When the request is refused, `queued` is false, or the host does not have the UI's subscription to `announcements` yet, the UI says the text itself and ignores a later event with that ticket. It sets no time limit: a late event would then say the text twice.
+* **Errors.** With `speech.route: screenReader` the UI never sends `failure` and `alert`; it says them itself at once. They must not depend on the control thread, which also opens the audio device. With `selfVoicing` it will send every kind (B07-T11).
+* **Speech off** is applied by the app core when the text is queued: `message`, `afterSound` and `passing` are muted, the others are not (OD-30).
+* **`stop_all`** drops what waits, unsaid. A UI that has something to say about the stop sends it after the reply.
+* **The history.** The UI writes its text when it hands it over, and does not write the event again. The history therefore also has texts that were replaced or dropped.
+* **The lock.** A host does not take its lock on the app core for `announce`, or a long compile would hold every text back. It keeps the handle `App::ui_texts`, which only passes the text to the control thread; `App::dispatch` answers the same request in the same way. The UI sends one text at a time, after the reply to the one before, so they keep their order.
+* **Limits.** A text of more than 2,000 characters is refused (`SNR-APP-107`), and the UI says it itself. A text can hold a file's name, never a path, and is not written to diagnostics logs.
+* **An older host** refuses the command, and the UI speaks as before.
 
 #### Meter frames
 

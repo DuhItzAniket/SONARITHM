@@ -26,7 +26,7 @@
 //! Time is passed in, in milliseconds on any monotonic clock, so the sequencer is
 //! deterministic and its rules are tested without a clock (ADR-0013).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -36,7 +36,7 @@ use sonarithm_core::Seconds;
 use sonarithm_speech::{Speaker, SpeechError, WordsPerMinute, spoken_duration};
 use ts_rs::TS;
 
-use crate::ipc::{AnnouncementClass, AnnouncementInfo};
+use crate::ipc::{AnnouncementClass, AnnouncementInfo, TextKind};
 
 /// Where announcements are spoken (A11Y-19).
 #[derive(
@@ -112,6 +112,10 @@ pub struct Sequencer {
     muted: BTreeSet<u64>,
     /// The queued announcements that do not wait for a pause, by order.
     over_sound: BTreeSet<u64>,
+    /// The UI's tickets of its own texts, by order (ADR-0017 "Announcements from the UI").
+    tickets: BTreeMap<u64, u32>,
+    /// The texts that "repeat" does not repeat, by order: the UI's passing ones.
+    passing: BTreeSet<u64>,
 }
 
 impl Sequencer {
@@ -130,6 +134,8 @@ impl Sequencer {
             speech_off: false,
             muted: BTreeSet::new(),
             over_sound: BTreeSet::new(),
+            tickets: BTreeMap::new(),
+            passing: BTreeSet::new(),
         }
     }
 
@@ -165,6 +171,50 @@ impl Sequencer {
         let seq = self.push(announcement, now_ms);
         self.over_sound.insert(seq);
         seq
+    }
+
+    /// Queues a text the UI composed, by what it is (ADR-0017 "Announcements from the UI").
+    /// Its delivery is known again by [`ticket`](Self::ticket).
+    pub fn push_ui(&mut self, text: &str, kind: TextKind, ticket: u32, now_ms: u64) -> u64 {
+        let mut announcement = Announcement::status(text, text);
+        match kind {
+            TextKind::Message | TextKind::AfterSound => {}
+            TextKind::Passing => announcement.class = Class::Navigation,
+            TextKind::Refusal => {
+                announcement.class = Class::Response;
+                announcement.error = true;
+            }
+            TextKind::Failure => announcement.error = true,
+            TextKind::Alert => announcement = Announcement::error(text, text),
+        }
+        let seq = if matches!(kind, TextKind::Message | TextKind::Passing) {
+            self.push_over_sound(announcement, now_ms)
+        } else {
+            self.push(announcement, now_ms)
+        };
+        self.tickets.insert(seq, ticket);
+        if kind == TextKind::Passing {
+            self.passing.insert(seq);
+        }
+        seq
+    }
+
+    /// The UI's ticket of the announcement with the order `seq`, if it is one of the UI's
+    /// texts. It is known from its queueing until the next step after its delivery.
+    #[must_use]
+    pub fn ticket(&self, seq: u64) -> Option<u32> {
+        self.tickets.get(&seq).copied()
+    }
+
+    /// Forgets what was noted about announcements that no longer wait: they were delivered in
+    /// an earlier step, replaced or dropped.
+    fn forget(&mut self) {
+        let waits = |seq: &u64| {
+            self.queue.waits(*seq) || self.held.iter().any(|(held, _)| held.seq == *seq)
+        };
+        self.tickets.retain(|seq, _| waits(seq));
+        self.passing.retain(waits);
+        self.over_sound.retain(waits);
     }
 
     /// Records `announcement`, composed at `now_ms`, for the log only: a repeat of an alarm
@@ -212,6 +262,8 @@ impl Sequencer {
         self.held.clear();
         self.muted.clear();
         self.over_sound.clear();
+        self.tickets.clear();
+        self.passing.clear();
         self.speech_end_ms = 0;
         self.cue_end_ms = 0;
         if self.ducked {
@@ -246,6 +298,7 @@ impl Sequencer {
     pub fn poll(&mut self, now_ms: u64, playing: bool, speaking: Option<bool>) -> Vec<Output> {
         let mut out = Vec::new();
         self.queue.expire(now_ms);
+        self.forget();
         if self.ducked && speaking != Some(true) && now_ms >= self.speech_end_ms {
             self.ducked = false;
             out.push(Output::Duck(false));
@@ -287,13 +340,20 @@ impl Sequencer {
                 ready.push(delivery);
             }
         }
-        if !playing && !holding {
-            let released = std::mem::take(&mut self.held);
-            ready.extend(released.into_iter().filter_map(|(delivery, at)| {
+        if !holding {
+            for (delivery, at) in std::mem::take(&mut self.held) {
+                // What does not wait for a pause can be here too: an error came before it
+                // while a cue sounded.
+                if playing && !self.over_sound.remove(&delivery.seq) {
+                    self.held.push((delivery, at));
+                    continue;
+                }
                 let stale = delivery.announcement.class == Class::Stream
                     && now_ms.saturating_sub(at) > STREAM_MAX_AGE_MS;
-                (!stale).then_some(delivery)
-            }));
+                if !stale {
+                    ready.push(delivery);
+                }
+            }
         }
         // Only the newest navigation, response or earcon text survives (A11Y-17), also
         // across items held back and items still queued.
@@ -325,7 +385,7 @@ impl Sequencer {
         if self.muted.remove(&delivery.seq) {
             // Nothing is spoken, so nothing to wait for or duck under; "repeat" still
             // repeats it, as it would have been spoken.
-            if delivery.announcement.class != Class::Stream {
+            if self.repeatable(&delivery) {
                 self.last = Some(delivery.announcement.clone());
             }
             out.push(Output::Log(delivery));
@@ -345,10 +405,15 @@ impl Sequencer {
             self.ducked = true;
             out.push(Output::Duck(true));
         }
-        if delivery.announcement.class != Class::Stream {
+        if self.repeatable(&delivery) {
             self.last = Some(delivery.announcement.clone());
         }
         out.push(Output::Deliver(delivery));
+    }
+
+    /// Whether "repeat" says it again: not a stream's notice, nor a passing text of the UI.
+    fn repeatable(&self, delivery: &Delivery) -> bool {
+        delivery.announcement.class != Class::Stream && !self.passing.contains(&delivery.seq)
     }
 }
 
@@ -404,6 +469,7 @@ pub(crate) fn info(delivery: &Delivery, self_voiced: bool) -> AnnouncementInfo {
         self_voiced,
         node: announcement.node.map(|node| node.0),
         muted: false,
+        ticket: None,
     }
 }
 

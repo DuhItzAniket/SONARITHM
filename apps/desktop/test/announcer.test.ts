@@ -184,6 +184,7 @@ test("a11y_17_the_app_cores_interrupt_decides_what_is_passing", () => {
     selfVoiced: false,
     node: null,
     muted: false,
+    ticket: null,
   };
   deliver(info, announcer);
   deliver({ ...info, class: "status", interrupt: false }, announcer);
@@ -347,7 +348,7 @@ test("b01_t04 meters are never announced", () => {
   assert.deepEqual(offenders, []);
   const feed = readFileSync(new URL("announcer/feed.ts", src), "utf8");
   assert.deepEqual(
-    [...feed.matchAll(/subscribe\("([a-z]+)"/g)].map((m) => m[1]),
+    [...feed.matchAll(/subscribe\(\s*"([a-z]+)"/g)].map((m) => m[1]),
     ["announcements"],
   );
 });

@@ -173,7 +173,8 @@ enum Snapshot {
 /// and its undo history), the transport, the job queue and the settings.
 ///
 /// Every operation is a [`Request`] through [`App::dispatch`] (ADR-0017), except that a host
-/// searches a table with [`App::table_search`]. `App` is `Send`; a host keeps it behind one
+/// searches a table with [`App::table_search`] and hands on the UI's texts with
+/// [`App::ui_texts`]. `App` is `Send`; a host keeps it behind one
 /// lock. Its threads report through the [`EventSink`].
 pub struct App {
     snr: Sonarithm,
@@ -462,7 +463,16 @@ impl App {
             Request::BrailleRoute { cell } => self.braille_route(cell),
             Request::NavQuery { query } => self.nav_query(&query),
             request @ Request::TableFind { .. } => self.table_search(request)?.run(),
+            request @ Request::Announce { .. } => self.ui_texts().announce(request),
         }
+    }
+
+    /// Takes the texts of the UI without a lock on the app core, so that a long compile holds
+    /// none of them back (ADR-0017 "Announcements from the UI"). A host keeps it beside its
+    /// lock.
+    #[must_use]
+    pub fn ui_texts(&self) -> crate::UiTexts {
+        self.transport.ui_texts()
     }
 
     /// Runs an editing command and, when it succeeds, marks the session changed (and

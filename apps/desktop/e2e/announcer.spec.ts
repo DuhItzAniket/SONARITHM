@@ -27,6 +27,8 @@ async function announce(
       node: null,
       assertive: false,
       selfVoiced: false,
+      muted: false,
+      ticket: null,
       ...f,
     });
   }, fields);

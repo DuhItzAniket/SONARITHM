@@ -97,6 +97,7 @@ export const REPLY_KINDS = {
   braille_route: "cursor",
   nav_query: "announce",
   table_find: "table_match",
+  announce: "announce",
 } as const;
 
 /** The channel that carries each event. */
@@ -620,7 +621,20 @@ cell: number, } } | { "command": "nav_query", "args": {
 /**
  * The question.
  */
-query: NavQuery, } } | { "command": "table_find", "args": { 
+query: NavQuery, } } | { "command": "announce", "args": { 
+/**
+ * The text, already localized, of at most 2,000 characters. It can hold a file's
+ * name, never a path, and is not written to diagnostics logs.
+ */
+text: string, 
+/**
+ * What it is, which decides when it is said.
+ */
+kind: TextKind, 
+/**
+ * A number the UI counts up, to know its texts again.
+ */
+ticket: number, } } | { "command": "table_find", "args": { 
 /**
  * The dataset's ID.
  */
@@ -893,7 +907,7 @@ projects: Array<RecentProject>, } | { "reply": "recovery",
  */
 autosaves: Array<AutosaveInfo>, } | { "reply": "announce", 
 /**
- * `false` when there was nothing to repeat.
+ * `false` when there was nothing to repeat, or the app core is closing.
  */
 queued: boolean, } | { "reply": "stream_offer" } & StreamOfferInfo | { "reply": "streams", 
 /**
@@ -1792,6 +1806,11 @@ export type NavQuery = { "query": "summary" } | { "query": "minimum" } | { "quer
  * The x value.
  */
 x: NavX, } | { "query": "mean" } | { "query": "median" } | { "query": "mode" } | { "query": "standardDeviation" } | { "query": "sum" } | { "query": "count" };
+
+/**
+ * What a text of the UI is (ADR-0017 "Announcements from the UI"; keyboard §9.1).
+ */
+export type TextKind = "message" | "afterSound" | "passing" | "refusal" | "failure" | "alert";
 
 /**
  * Where [`NavVerb::GoTo`] goes.
@@ -2808,7 +2827,12 @@ node: number | null,
  * that is still on, or its stream's notices are hidden (keyboard §9.1). Errors and an
  * alarm's first announcement are never muted (INFER, OD-30).
  */
-muted: boolean, };
+muted: boolean, 
+/**
+ * The [`Request::Announce`] ticket of a text the UI composed: the UI says it now, and has
+ * it in its history already. `None` for the app core's own announcements.
+ */
+ticket: number | null, };
 
 /**
  * The class of an announcement (keyboard §9.1).

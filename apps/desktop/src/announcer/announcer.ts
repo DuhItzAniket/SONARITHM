@@ -27,6 +27,12 @@ export interface Announcement {
    * failures, status): none is lost while it waits.
    */
   readonly passing?: boolean;
+  /**
+   * It would disturb listening, such as a step of the tutorial: the app core says when
+   * nothing sounds and it may be said (ADR-0017 "Announcements from the UI"). Only the
+   * announcer of the feed knows it ({@link logged}); never for errors or results.
+   */
+  readonly afterSound?: boolean;
 }
 
 /**
