@@ -75,6 +75,7 @@
 
 .file {
   display: block;
+  margin: 0;
   overflow-wrap: anywhere;
   color: var(--text-1);
   font-size: var(--type-13-size);

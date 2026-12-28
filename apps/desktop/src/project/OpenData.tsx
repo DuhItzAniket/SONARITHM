@@ -52,13 +52,14 @@ export function OpenDataList({
           const name = labels.get(id) ?? dataset.name;
           return (
             <li key={id}>
-              <span className={styles.file}>{name}</span>
-              <span className={styles.file}>
+              {/* Paragraphs: two spans are read as one word, "days.csv60 rows" (F-309). */}
+              <p className={styles.file}>{name}</p>
+              <p className={styles.file}>
                 {t.format("ui-data-rows", {
                   rows: { number: rows },
                   current: id === shown ? "yes" : "no",
                 })}
-              </span>
+              </p>
               <span className={styles.actions}>
                 <ToggleButton
                   id={showButtonId(id)}

@@ -41,12 +41,14 @@ export const Default: Story = {
     const group = canvas.getByRole("radiogroup", {
       name: t.format("ui-calibrate-area"),
     });
-    await expect(group).toHaveAccessibleDescription(
-      t.format("ui-calibrate-area-hint"),
-    );
     const anchors = canvas.getByRole("radio", {
       name: t.format("ui-calibrate-area-anchors"),
     });
+    // Each radio carries the hint and the group does not, so it is read once (F-309).
+    await expect(group).not.toHaveAccessibleDescription();
+    await expect(anchors).toHaveAccessibleDescription(
+      t.format("ui-calibrate-area-hint"),
+    );
     await userEvent.tab();
     await expect(anchors).toHaveFocus();
     await expect(anchors).toBeChecked();

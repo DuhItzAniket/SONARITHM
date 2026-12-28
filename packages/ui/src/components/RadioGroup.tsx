@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import { createContext, useContext, useId } from "react";
 import type { RadioGroupProps as RACRadioGroupProps } from "react-aria-components";
 import {
   Label,
@@ -20,11 +21,18 @@ export interface RadioGroupProps extends Omit<
 > {
   /** The visible label, which names the group. */
   readonly label: string;
-  /** Visible text the group is described by. Never only a tooltip (DL-X11). */
+  /**
+   * Visible text about the choice, which describes each radio but not the group: React Aria's
+   * own slot describes both, and NVDA read it with the group and again with the radio (F-309).
+   * Never only a tooltip (DL-X11).
+   */
   readonly description?: string;
   /** The choices, in order. */
   readonly children: React.ReactNode;
 }
+
+/** The ID of the group's description, for its radios. */
+const Description = createContext<string | undefined>(undefined);
 
 /**
  * One choice of a few, all in view (React Aria `RadioGroup`, APG Radio Group): Tab reaches
@@ -37,14 +45,19 @@ export function RadioGroup({
   children,
   ...props
 }: RadioGroupProps) {
+  const id = useId();
   return (
     <RACRadioGroup {...props} className={cx(styles.group)}>
       <Label className={cx(styles.label)}>{label}</Label>
-      <div className={cx(styles.choices)}>{children}</div>
+      <div className={cx(styles.choices)}>
+        <Description value={description === undefined ? undefined : id}>
+          {children}
+        </Description>
+      </div>
       {description !== undefined && (
-        <Text slot="description" className={cx(styles.description)}>
+        <span id={id} className={cx(styles.description)}>
           {description}
-        </Text>
+        </span>
       )}
     </RACRadioGroup>
   );
@@ -75,9 +88,15 @@ export function Radio({
   isDisabled = false,
   autoFocus = false,
 }: RadioProps) {
+  const about = useContext(Description);
   return (
-    // eslint-disable-next-line jsx-a11y/no-autofocus -- the caller's choice
-    <RadioField value={value} isDisabled={isDisabled} autoFocus={autoFocus}>
+    <RadioField
+      value={value}
+      isDisabled={isDisabled}
+      // eslint-disable-next-line jsx-a11y/no-autofocus -- the caller's choice
+      autoFocus={autoFocus}
+      {...(about === undefined ? {} : { "aria-describedby": about })}
+    >
       <RadioButton className={cx(styles.radio)}>
         <span className={cx(styles.dot)} aria-hidden="true" />
         {children}
