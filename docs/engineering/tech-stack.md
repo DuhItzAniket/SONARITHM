@@ -37,7 +37,7 @@
 | Streaming | tokio; tokio-tungstenite; serialport; rumqttc | 1.53; 0.30; 4.10.1; 0.25.1 | Adopt (rumqttc Trial) | MIT/Apache (serialport MPL-2.0) | B06 | |
 | Expressions | exmex (behind a facade) | 0.22 | Trial | MIT/Apache | C03 | Symbolic derivatives. Single maintainer, hence the facade |
 | Scripting | rhai | 1.26.1 | Adopt | MIT/Apache | A04 | Sandboxed spec expressions (`filter`, `derive`): a raw engine without default features (no runtime RNG, no time package), user functions, modules, closures and custom syntax compiled out, fuel-limited per row. Its dependency `smartstring` is unmaintained (RUSTSEC-2026-0249, ignored in `deny.toml`, tracked in #115) |
-| Analytics | statrs; ndarray; augurs | 0.19.1; 0.17.2; 0.10.2 | Adopt / Trial (augurs) | MIT/Apache | C05 | linfa 0.8, changepoint Assess |
+| Analytics | statrs; ndarray; augurs | 0.19.1; 0.17.2; 0.11.1 | Adopt / Trial (augurs) | MIT/Apache | C05 | linfa 0.8, changepoint Assess |
 | Chart ML | tract-onnx (default); ort (opt-in) | 0.23.9; 2.0.0-rc.14 | Trial | MIT/Apache | D04 | ort is still RC; use `load-dynamic` |
 | Python | pyo3 + arrow-pyarrow + maturin | 0.29.3; 60.0.0; 1.15 | Adopt | MIT/Apache; Apache-2.0; MIT/Apache | A07 | abi3 wheels (CPython 3.10+); Arrow PyCapsule interop through arrow-pyarrow, which fixes PyO3 at 0.29 (F-101); numpy is not needed |
 | WebAssembly | wasm-bindgen (+ cli) | 0.2.129 | Adopt | MIT/Apache | A01 (build check), D05 | wasm-pack 0.15 Assess (maintainer churn) |
