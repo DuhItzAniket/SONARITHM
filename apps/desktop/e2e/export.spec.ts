@@ -100,6 +100,49 @@ test("t_11_export_audio_with_its_cue_sidecar_by_keyboard", async ({ page }) => {
   await expect(dialog(page)).toBeHidden();
 });
 
+test("f_309_the_export_tells_which_file_and_where_it_is_as_it_starts", async ({
+  page,
+}) => {
+  await start(page, { save: SAVED });
+  await page.keyboard.press(`${await primary(page)}+e`);
+  const choose = dialog(page).getByRole("button", { name: "Choose file…" });
+  await expect(choose).toHaveAccessibleDescription(/^No file chosen yet\./);
+  await choose.focus();
+  await page.keyboard.press("Enter");
+  // The name is the answer to the button, which has the focus.
+  await expect(choose).toBeFocused();
+  await expect(choose).toHaveAccessibleDescription("File: temps.wav");
+  // What the progress bar says at the moment it gets the focus.
+  await page.evaluate(() => {
+    const heard: string[] = [];
+    Reflect.set(window, "heard", heard);
+    document.addEventListener("focusin", ({ target }) => {
+      if (target instanceof Element && target.role === "progressbar")
+        heard.push(target.ariaValueText ?? "");
+    });
+  });
+  const exporting = dialog(page).getByRole("button", {
+    name: "Export",
+    exact: true,
+  });
+  for (let time = 0; time < 2; time++) {
+    await expect(exporting).toBeEnabled();
+    await exporting.focus();
+    await page.keyboard.press("Enter");
+    await expect(exporting).toBeDisabled();
+    await expect(
+      dialog(page).getByRole("progressbar", { name: "Export of temps.wav" }),
+    ).toBeFocused();
+    await expect(dialog(page).getByText(/^Exported temps\.wav/)).toBeVisible();
+  }
+  // Not "Not started", and not the end of the export before.
+  expect(
+    (await page.evaluate(() => Reflect.get(window, "heard") as string[])).map(
+      (text) => text.replace(/\s/g, ""),
+    ),
+  ).toEqual(["0%", "0%"]);
+});
+
 test("a_cancelled_save_dialog_changes_nothing_and_says_nothing_alarming", async ({
   page,
 }) => {
