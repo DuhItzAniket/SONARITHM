@@ -17,10 +17,13 @@
 //! `lint.experimental` or names them in `lint.rules`, they are reported as information, and
 //! every message says that the rule is experimental.
 //!
-//! Two rules stay where they are for now: SDR-14's flagged concept (`SNR-ENG-021`) needs the
-//! profile-resolved polarity and the concept votes that exist only inside NUMISONA, and
-//! SDR-17's static reference (`SNR-ENG-104`) needs the reference's own configuration, which
-//! AUDAXIS reads (ADR-0032 amendment).
+//! A11Y-14's guard over the finished Score and SDR-17's static reference came from AUDAXIS
+//! (`SNR-ENG-100`, `101`, `102` and `104`, retired by issue #500).
+//!
+//! Two reports stay where they are (ADR-0032 amendments): SDR-14's flagged concept
+//! (`SNR-ENG-021`) needs the profile-resolved polarity and the concept votes that exist only
+//! inside NUMISONA, and a reference tone that was left out (`SNR-ENG-105`) is no judgement of
+//! a design: AUDAXIS could not build what the spec asked for, and says why.
 
 use std::collections::BTreeSet;
 
@@ -34,7 +37,10 @@ use sonarithm_core::score::{Mode, Score, ScoreEvent, ScoreTrack, TrackRole};
 use crate::codes;
 use crate::detect::{Series, extrema};
 
+mod alone;
 pub mod together;
+
+use alone::Carriers;
 
 /// Tones faster than this per second are linted (SDR-19).
 pub const MAX_POINTS_PER_SECOND: f64 = 8.0;
@@ -67,15 +73,15 @@ impl Linter for PerceptualLint {
             pace(facts, track, &mut findings);
             volatility(input, facts, track, &mut findings);
             loudness(facts, &mut findings);
-            // AUDAXIS's spatial shaper ran before the lint pass and reports a track whose
-            // pan alone varies (`SNR-ENG-100`, A11Y-14, at the track): it is not said twice.
-            let reported = cx.diagnostics().iter().any(|d| {
-                d.rules.iter().any(|r| r.as_str() == "A11Y-14")
-                    && d.location.as_ref() == Some(&facts.at)
-            });
-            spatial(input.score, facts, reported, &mut findings);
+            let carriers = track
+                .filter(|track| track.role == TrackRole::Data)
+                .map(Carriers::of)
+                .unwrap_or_default();
+            spatial(input.score, facts, carriers, &mut findings);
+            alone(facts, carriers, &mut findings);
             timbres(input, facts, track, &mut findings);
         }
+        static_reference(input, &mut findings);
         if asked_for(input.config, "SDR-26") {
             streams(input.score, &mut findings);
         }
@@ -261,7 +267,22 @@ fn loudness(facts: &TrackFacts, out: &mut Vec<Finding>) {
 
 /// A11Y-14 and SDR-27: pan must not be the only carrier of a field (was `SNR-ENG-052`), and
 /// in Analysis mode it should not repeat the pitch field (was `SNR-ENG-053`).
-fn spatial(score: &Score, facts: &TrackFacts, reported: bool, out: &mut Vec<Finding>) {
+///
+/// A track along which nothing but pan varies (was AUDAXIS's `SNR-ENG-100`) loses all of its
+/// information, so that is said in place of the finding about the field.
+fn spatial(score: &Score, facts: &TrackFacts, carriers: Carriers, out: &mut Vec<Finding>) {
+    if carriers.pan_alone() {
+        out.push(Finding {
+            code: &codes::LINT_PAN_ONLY,
+            rule: "A11Y-14",
+            track: Some(facts.id.clone()),
+            message: format!(
+                "Along track `{}` only the stereo position changes; in mono, with NVDA's sound split or with one ear, the track carries no information (A11Y-14).",
+                facts.id
+            ),
+            at: facts.at.clone(),
+        });
+    }
     let Some(pan) = facts.field_of("pan") else {
         return;
     };
@@ -270,7 +291,7 @@ fn spatial(score: &Score, facts: &TrackFacts, reported: bool, out: &mut Vec<Find
         .channels
         .iter()
         .any(|(channel, field)| channel != "pan" && field == pan);
-    if !carried && !reported {
+    if !carried && !carriers.pan_alone() {
         out.push(Finding {
             code: &codes::LINT_PAN_ONLY,
             rule: "A11Y-14",
@@ -292,6 +313,57 @@ fn spatial(score: &Score, facts: &TrackFacts, reported: bool, out: &mut Vec<Find
                 facts.id
             ),
             at,
+        });
+    }
+}
+
+/// A11Y-14: only the timbre varies along the track (was AUDAXIS's `SNR-ENG-101`), or its
+/// pitches leave the expanded SDR-08 range (was `SNR-ENG-102`).
+fn alone(facts: &TrackFacts, carriers: Carriers, out: &mut Vec<Finding>) {
+    if carriers.timbre_alone() {
+        out.push(Finding {
+            code: &codes::LINT_TIMBRE_ONLY,
+            rule: "A11Y-14",
+            track: Some(facts.id.clone()),
+            message: format!(
+                "Along track `{}` only the timbre changes; listeners who cannot tell the timbres apart get no information (A11Y-14).",
+                facts.id
+            ),
+            at: facts.at.clone(),
+        });
+    }
+    if let Some((low, high)) = carriers.beyond_range() {
+        out.push(Finding {
+            code: &codes::LINT_PITCH_EXTREME,
+            rule: "A11Y-14",
+            track: Some(facts.id.clone()),
+            message: format!(
+                "Track `{}` plays {low:.0} to {high:.0} Hz, outside {} to {} Hz (SDR-08); pitches out there are lost with high-frequency hearing loss or small speakers (A11Y-14).",
+                facts.id,
+                alone::LOWEST_HZ,
+                alone::HIGHEST_HZ
+            ),
+            at: facts.at.clone(),
+        });
+    }
+}
+
+/// SDR-17: the spec asks for a static reference tone (was AUDAXIS's `SNR-ENG-104`). A
+/// reference that cannot be built is still AUDAXIS's to report (`SNR-ENG-105`): only it
+/// knows why.
+fn static_reference(input: &LintInput<'_>, out: &mut Vec<Finding>) {
+    if let Some(value) = input.static_reference {
+        out.push(Finding {
+            code: &codes::LINT_STATIC_REFERENCE,
+            rule: "SDR-17",
+            track: None,
+            message: format!(
+                "A static reference tone at {value} was asked for; the dynamic-extreme reference helped listeners and a static one did not (SDR-17)."
+            ),
+            at: SpecPointer::root()
+                .key("context")
+                .key("reference")
+                .key("kind"),
         });
     }
 }

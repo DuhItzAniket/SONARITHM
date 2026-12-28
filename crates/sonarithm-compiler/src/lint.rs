@@ -14,6 +14,7 @@ use sonarithm_core::lint::{
     ConceptSource, FieldFacts, LintConfig, LintLevel, LintSuppression, PolaritySource, TrackFacts,
 };
 use sonarithm_spec::Spec;
+use sonarithm_spec::sections::ReferenceKind;
 use sonarithm_spec::track::{ChannelName, Polarity};
 use sonarithm_spec::v02::LintLevel as SpecLevel;
 
@@ -45,6 +46,14 @@ pub(crate) fn config(spec: &Spec) -> LintConfig {
     }
     config.experimental = lint.experimental.unwrap_or(false);
     config
+}
+
+/// The value of the static reference tone the spec asks for, if it does (SDR-17).
+pub(crate) fn static_reference(spec: &Spec) -> Option<f64> {
+    let reference = spec.context.as_ref()?.reference.as_ref()?;
+    (reference.kind == ReferenceKind::StaticValue)
+        .then_some(reference.value)
+        .flatten()
 }
 
 /// Each track's mark and the channels that map a field.

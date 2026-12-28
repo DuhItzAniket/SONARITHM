@@ -172,8 +172,8 @@ fn compile(source: &Source) -> Result<Compiled, Failed> {
 }
 
 /// Compiles a spec with navigation (AUDAXIS) registered, for the two commands that write no
-/// Score: `lint`, whose job is to report every perceptual rule, some of which AUDAXIS still
-/// reports itself (ADR-0032), and `query`, whose answers come from the navigation tree. The
+/// Score: `lint`, whose job is to report everything about a design, a reference tone that
+/// AUDAXIS had to leave out included (`SNR-ENG-105`, ADR-0032), and `query`, whose answers come from the navigation tree. The
 /// other commands keep their registration, so their Scores do not change.
 fn compile_with_navigation(source: &Source) -> Result<Compiled, Failed> {
     let spec = source.spec().map_err(Failed::Diagnostics)?;
@@ -876,8 +876,8 @@ struct Linted<'a> {
 }
 
 /// The lint findings: the lint pass's (`SNR-LINT-*`, ADR-0032), every other diagnostic that
-/// carries a rule `lint` governs (SDR-14's flagged concept, SDR-17's static reference and
-/// AUDAXIS's pan-alone check, still reported by their engines under their own codes), and
+/// carries a rule `lint` governs (SDR-14's flagged concept from NUMISONA, and the SDR-17
+/// reference tone AUDAXIS left out, under their own codes), and
 /// any error, which stops the compile before lint can say anything.
 fn lint_findings(all: &Diagnostics) -> Diagnostics {
     let mut kept = Diagnostics::new();

@@ -152,7 +152,7 @@ These targets are a proposal and need a finding before the export defaults are f
 | Direction changes | Trend direction from a smoothed slope with hysteresis (proposal), so noise does not make the reference flap; switches crossfade over at least 40 ms |
 | Lint | The reference converging with the data tone near an extreme is the information, so the critical-band spacing check (SDR-28) treats the reference as an intentional exception |
 | Equivalent | The plot can draw the current reference level as a faint line; the legend states that the reference is on |
-| B03 build | One note per trend run, at the pitch the data gives the series maximum (rising) or minimum (falling), so the reference follows the track's own mapping. The trend is a 3-point moving average with hysteresis of 5 % of the value range (provisional). Consecutive notes overlap by 40 ms, and the engine's 40 ms ramps make the overlap a crossfade. An explicit `static-value` reference is built with warning `SNR-ENG-104` (SDR-17) |
+| B03 build | One note per trend run, at the pitch the data gives the series maximum (rising) or minimum (falling), so the reference follows the track's own mapping. The trend is a 3-point moving average with hysteresis of 5 % of the value range (provisional). Consecutive notes overlap by 40 ms, and the engine's 40 ms ramps make the overlap a crossfade. An explicit `static-value` reference is built, and the lint pass warns about it (`SNR-LINT-013`, SDR-17; `SNR-ENG-104` until issue #500) |
 
 ### 7.3 Spoken legend (SDR-18)
 

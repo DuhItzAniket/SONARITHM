@@ -319,7 +319,7 @@ fn a11y_14_cues_carry_nothing_in_pan() {
             .diagnostics
             .iter()
             .all(
-                |d| !(d.code.as_str() == "SNR-ENG-100" || d.code.as_str() == "SNR-ENG-101")
+                |d| !(d.code.as_str() == "SNR-LINT-004" || d.code.as_str() == "SNR-LINT-011")
                     || !d.message.contains(CUE_TRACK)
             ),
         "{:?}",

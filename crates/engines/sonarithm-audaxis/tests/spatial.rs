@@ -18,6 +18,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use sonarithm_audaxis::spatial::Spatial;
+use sonarithm_core::codes::CodeStatus;
 use sonarithm_core::engine::{Budget, CancelToken, CompileContext, Shaper};
 use sonarithm_core::score::{Score, ScoreEvent, ShaperStage};
 use sonarithm_core::units::{SampleRate, Seconds};
@@ -161,49 +162,27 @@ fn a11y_14_information_survives_a_mono_downmix() {
     assert!(high - low < 6.0, "mono levels stay close: {levels:?}");
 }
 
-/// A11Y-14: a track that differs only in pan is reported by AUDAXIS (`SNR-ENG-100`). Since
-/// C05-T07 the encoder no longer warns (its `SNR-ENG-052` moved to ECHOMETRIC's lint pass,
-/// which steps aside for a track AUDAXIS has reported), so it is said once.
+/// Issue #500 (ADR-0032): A11Y-14's guard and SDR-17's static reference are the lint pass's.
+/// AUDAXIS says nothing about a track whose pan alone varies, and its old codes stay
+/// registered as retired, each pointing to its successor.
 #[test]
-fn a11y_14_pan_alone_is_reported_once() {
-    let values: Vec<Value> = (0..4).map(|x| json!({"x": x, "y": x})).collect();
-    let spec = inline(
-        &values,
-        &json!({"value": {"hz": 600}}),
-        Some(&json!({"field": "y"})),
-    );
-    let found = codes(&compile(&spec.to_string(), None));
-    assert!(found.contains(&"SNR-ENG-100".to_owned()), "{found:?}");
-    assert!(!found.contains(&"SNR-ENG-052".to_owned()), "{found:?}");
-
-    let mut score = score_of(&[(0.0, -1.0, None), (0.0, 0.0, None), (0.0, 1.0, None)]);
-    assert_eq!(shape(&mut score), ["SNR-ENG-100"]);
-}
-
-/// A11Y-14: timbre alone is reported; timbre with pitch is not.
-#[test]
-fn a11y_14_timbre_alone_is_reported() {
-    let mut alone = score_of(&[(0.0, 0.0, Some("mallet")), (0.0, 0.0, Some("pluck"))]);
-    assert_eq!(shape(&mut alone), ["SNR-ENG-101"]);
-    let mut with_pitch = score_of(&[(0.0, 0.0, Some("mallet")), (300.0, 0.0, Some("pluck"))]);
-    assert_eq!(shape(&mut with_pitch), Vec::<String>::new());
-}
-
-/// A11Y-14, SDR-08: data pitches outside 65–1480 Hz are reported; a constant pitch is not
-/// data, so it is not.
-#[test]
-fn a11y_14_sdr_08_pitch_extremes_are_reported() {
-    // 0 cents is A4 (440 Hz); 2400 cents is 1760 Hz.
-    let mut high = score_of(&[(0.0, 0.0, None), (2400.0, 0.0, None)]);
-    assert_eq!(shape(&mut high), ["SNR-ENG-102"]);
-    let mut inside = score_of(&[(-900.0, 0.0, None), (1200.0, 0.0, None)]);
-    assert!(
-        shape(&mut inside).is_empty(),
-        "260 to 880 Hz is inside the range"
-    );
-    let mut constant = score_of(&[(2400.0, -0.5, None), (2400.0, 0.5, None)]);
-    let found = shape(&mut constant);
-    assert!(!found.contains(&"SNR-ENG-102".to_owned()), "{found:?}");
+fn a11y_14_the_guard_moved_to_the_lint_pass() {
+    let mut alone = score_of(&[(0.0, -1.0, None), (0.0, 0.0, None), (0.0, 1.0, None)]);
+    assert_eq!(shape(&mut alone), Vec::<String>::new());
+    for (old, new) in [
+        ("SNR-ENG-100", "SNR-LINT-004"),
+        ("SNR-ENG-101", "SNR-LINT-011"),
+        ("SNR-ENG-102", "SNR-LINT-012"),
+        ("SNR-ENG-104", "SNR-LINT-013"),
+    ] {
+        let info = sonarithm_audaxis::codes::CODES
+            .codes
+            .iter()
+            .find(|c| c.code == old)
+            .unwrap_or_else(|| panic!("{old} is still registered"));
+        assert_eq!(info.status, CodeStatus::Retired, "{old}");
+        assert!(info.help.contains(new), "{old}: {}", info.help);
+    }
 }
 
 /// Stereo placement keeps every position finite and within [−1, 1].

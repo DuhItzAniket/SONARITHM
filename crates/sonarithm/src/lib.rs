@@ -126,8 +126,8 @@ pub use sonarithm_data::{
 };
 pub use sonarithm_numisona::polarity::PolarityProfile;
 /// The design rules the spec's `lint` governs (RFC-0004 §4): the lint pass's and the ones
-/// still reported by their engines (SDR-14 by NUMISONA, SDR-17 and A11Y-14's pan-alone check
-/// by AUDAXIS, ADR-0032).
+/// still reported by their engines (SDR-14 by NUMISONA, and by AUDAXIS a reference tone of
+/// SDR-17 that was left out, ADR-0032).
 pub use sonarithm_spec::v02::LINT_RULES;
 
 pub use sonarithm_spec::{Mark, SPEC_VERSION};

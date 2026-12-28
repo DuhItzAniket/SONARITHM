@@ -170,6 +170,88 @@ fn a11y_14_pan_alone_is_linted() {
     assert!(!has(&constant, "SNR-LINT-004"));
 }
 
+/// A11Y-14 (issue #500, was AUDAXIS's `SNR-ENG-100`): a track along which only pan varies is
+/// said to carry nothing in mono, once, in place of the finding about the field; a pitch or a
+/// duration that varies too keeps the information.
+#[test]
+fn a11y_14_a_track_that_only_pans_is_linted_once() {
+    let constant = json!({ "value": { "hz": 600 } });
+    let only = compile(&plain(
+        &json!({ "pitch": constant, "pan": { "field": "y" } }),
+    ));
+    let found: Vec<_> = only
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.as_str() == "SNR-LINT-004")
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].message.contains("only the stereo position"),
+        "{}",
+        found[0].message
+    );
+    assert_eq!(found[0].severity, Severity::Warning);
+    let longer = compile(&plain(&json!({
+        "pitch": constant, "pan": { "field": "y" }, "duration": { "field": "y" }
+    })));
+    assert!(!has(&longer, "SNR-LINT-004"));
+}
+
+/// A11Y-14 (issue #500, was `SNR-ENG-101`): timbre alone is linted; with pitch it is not.
+#[test]
+fn a11y_14_timbre_alone_is_linted() {
+    let only = compile(&plain(
+        &json!({ "pitch": { "value": { "hz": 600 } }, "timbre": { "field": "kind" } }),
+    ));
+    assert!(has(&only, "SNR-LINT-011"));
+    let both = compile(&plain(
+        &json!({ "pitch": { "field": "y" }, "timbre": { "field": "kind" } }),
+    ));
+    assert!(!has(&both, "SNR-LINT-011"));
+}
+
+/// A11Y-14, SDR-08 (issue #500, was `SNR-ENG-102`): data pitches outside 65 to 1480 Hz are
+/// linted; a constant pitch out there is not data.
+#[test]
+fn a11y_14_sdr_08_pitch_extremes_are_linted() {
+    let range = |low: u32, high: u32| {
+        compile(&plain(
+            &json!({ "pitch": { "field": "y", "range": { "hz": [low, high] } } }),
+        ))
+    };
+    assert!(has(&range(400, 1760), "SNR-LINT-012"));
+    assert!(!has(&range(400, 1400), "SNR-LINT-012"));
+    let constant = compile(&plain(
+        &json!({ "pitch": { "value": { "hz": 1760 } }, "duration": { "field": "y" } }),
+    ));
+    assert!(!has(&constant, "SNR-LINT-012"));
+}
+
+/// SDR-17 (issue #500, was `SNR-ENG-104`): a static reference tone is linted, a dynamic one
+/// is not, and since the move the spec can suppress it.
+#[test]
+fn sdr_17_a_static_reference_is_linted() {
+    let with = |reference: &Value, lint: &Value| {
+        compile(&spec(
+            &json!({ "pitch": { "field": "y" } }),
+            2,
+            &json!({ "context": { "reference": reference }, "lint": lint }),
+        ))
+    };
+    let fixed = json!({ "kind": "static-value", "value": 3 });
+    let linted = with(&fixed, &json!({}));
+    let found = finding(&linted, "SNR-LINT-013").unwrap();
+    assert_eq!(found.severity, Severity::Warning);
+    assert!(found.rules.iter().any(|r| r.as_str() == "SDR-17"));
+    let dynamic = with(&json!({ "kind": "dynamic-extreme" }), &json!({}));
+    assert!(!has(&dynamic, "SNR-LINT-013"));
+    let suppressed = with(
+        &fixed,
+        &json!({ "suppress": [{ "rule": "SDR-17", "reason": "0 is the lesson" }] }),
+    );
+    assert!(!has(&suppressed, "SNR-LINT-013") && has(&suppressed, "SNR-LINT-007"));
+}
+
 /// SDR-27 (SHOULD): pan repeating the pitch field is linted in Analysis mode only.
 #[test]
 fn sdr_27_pan_repeating_pitch_is_linted_in_analysis_mode() {

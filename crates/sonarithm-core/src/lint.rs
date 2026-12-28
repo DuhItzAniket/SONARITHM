@@ -45,6 +45,10 @@ pub struct LintInput<'a> {
     pub tracks: &'a [TrackFacts],
     /// Per mapped field: its concept, polarity and values.
     pub fields: &'a [FieldFacts],
+    /// The value of a static reference tone (`context.reference.kind: static-value`), when
+    /// the spec asks for one: from the Score alone, a dynamic reference over a series that
+    /// only rises looks the same.
+    pub static_reference: Option<f64>,
 }
 
 impl<'a> LintInput<'a> {
@@ -63,7 +67,15 @@ impl<'a> LintInput<'a> {
             annotations,
             tracks,
             fields,
+            static_reference: None,
         }
+    }
+
+    /// The same input for a spec that asks for a static reference tone at `value`.
+    #[must_use]
+    pub const fn with_static_reference(mut self, value: Option<f64>) -> Self {
+        self.static_reference = value;
+        self
     }
 
     /// The facts of the field `name`, if a track maps it.

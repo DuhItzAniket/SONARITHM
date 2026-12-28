@@ -654,7 +654,8 @@ impl<D: CompilerData> Run<'_, D> {
         let tracks = crate::lint::tracks(spec);
         let fields = crate::lint::fields(spec, data);
         let input =
-            sonarithm_core::lint::LintInput::new(score, &config, annotations, &tracks, &fields);
+            sonarithm_core::lint::LintInput::new(score, &config, annotations, &tracks, &fields)
+                .with_static_reference(crate::lint::static_reference(spec));
         for (_, linter) in registry.linters() {
             linter.lint(&input, &mut self.cx).map_err(stop)?;
             self.cx.check_cancelled().map_err(stop)?;
