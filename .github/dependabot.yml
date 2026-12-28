@@ -24,6 +24,16 @@ updates:
       # versions export the same C symbols, so the Windows link fails (LNK1169). Remove this
       # entry when cpal requires a newer version (#173).
       - dependency-name: audio_thread_priority
+      # Must fit cpal, midir and Tauri, which all ask for `windows` 0.62. Another version would
+      # be a second copy in the app, and its window handles are other types than Tauri's.
+      # wasapi asks for `windows-core` 0.101 from 0.29 on. Patches still come. Remove both
+      # entries when cpal and Tauri have moved, and take them in one step.
+      - dependency-name: windows
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: wasapi
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: npm
     directory: /
