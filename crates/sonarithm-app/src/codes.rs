@@ -664,6 +664,17 @@ pub const UNKNOWN_SERIES: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// The work on the lint's fixes ended early (`lint_fixes`, C05-T11).
+pub const FIXES_ENDED: CodeInfo = CodeInfo {
+    code: "SNR-APP-109",
+    severity: Severity::Info,
+    summary: "The fixes are being worked out for something newer",
+    help: "Fixes are for one spec and its last compile. A change of the spec, a compile or a \
+           newer call ends the work on them. Ask again when the spec is compiled.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every `SNR-APP` code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::App,
@@ -729,6 +740,7 @@ pub const CODES: CodeTable = CodeTable {
         FIND_REPLACED,
         ANNOUNCE_TEXT,
         UNKNOWN_SERIES,
+        FIXES_ENDED,
     ],
 };
 

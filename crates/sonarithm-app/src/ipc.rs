@@ -130,6 +130,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("braille_route", "cursor"),
     ("nav_query", "announce"),
     ("lint_list", "lint"),
+    ("lint_fixes", "lint_fixes"),
     ("suggest_mappings", "suggestions"),
     ("insight_list", "insights"),
     ("table_find", "table_match"),
@@ -214,6 +215,12 @@ pub enum Request {
         patch: Vec<crate::patch::PatchOp>,
         /// A name for the edit in the history, such as `Set pitch range`.
         label: Option<String>,
+        /// The generation an edit was worked out for ([`Reply::LintFixes`]). When the spec has
+        /// changed or was compiled since, it is refused with `SNR-APP-040`. Without it the
+        /// patch applies to the spec there is (C05-T11, additive).
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        generation: Option<u64>,
     },
     /// Validates spec text without changing the session. Replies [`Reply::Validation`].
     SpecValidate {
@@ -765,10 +772,14 @@ pub enum Request {
         /// A number the UI counts up, to know its texts again.
         ticket: u32,
     },
-    /// The perceptual lint's findings in the last compile, as `sonarithm lint` selects them,
-    /// each with a fix where one edit settles it (C05-T11, ADR-0017 "Checks"). It changes
-    /// nothing. Replies [`Reply::Lint`].
+    /// The perceptual lint's findings in the last compile, as `sonarithm lint` selects them
+    /// (C05-T11, ADR-0017 "Checks"). It compiles and changes nothing. Replies
+    /// [`Reply::Lint`].
     LintList,
+    /// Works out the one edit that settles each fixable finding of `lint_list`, by compiling
+    /// the spec with it (C05-T11). It changes nothing. Replies [`Reply::LintFixes`]. A host
+    /// runs it with [`crate::App::lint_fixes`], so that other commands need not wait for it.
+    LintFixes,
     /// What the design rules suggest for the session's spec and data (C05-T09, C05-T11). It
     /// changes nothing. Replies [`Reply::Suggestions`].
     SuggestMappings,
@@ -1027,6 +1038,7 @@ impl Request {
             Self::BrailleRoute { .. } => "braille_route",
             Self::NavQuery { .. } => "nav_query",
             Self::LintList => "lint_list",
+            Self::LintFixes => "lint_fixes",
             Self::SuggestMappings => "suggest_mappings",
             Self::InsightList => "insight_list",
             Self::TableFind { .. } => "table_find",
@@ -1075,6 +1087,16 @@ pub enum Reply {
         findings: Vec<FindingInfo>,
         /// Whether the spec turns the experimental rules on (`lint.experimental`).
         experimental: bool,
+        /// The generation of the spec and its last compile, as [`Reply::LintFixes`] has it.
+        generation: u64,
+    },
+    /// The fixes of the last compile's findings (C05-T11).
+    LintFixes {
+        /// One for each finding that has a fix. A fixable finding without one has none.
+        fixes: Vec<FixInfo>,
+        /// The generation they are for: `spec_apply` takes it and refuses an older one. A
+        /// change of the spec and a compile each begin a new one.
+        generation: u64,
     },
     /// The mapping suggestions (C05-T11).
     Suggestions {
@@ -2623,12 +2645,26 @@ pub struct SpecEditInfo {
 pub struct FindingInfo {
     /// The finding, with its rules.
     pub diagnostic: DiagnosticInfo,
-    /// The one edit that settles it, when there is one: compiled with it, the finding is gone
-    /// and no other has come.
-    pub fix: Option<SpecEditInfo>,
+    /// Whether there is an edit to try: `lint_fixes` says whether it settles the finding.
+    pub fixable: bool,
+    /// The rule that `lint.suppress` names to turn the finding off, one of those it cites;
+    /// `null` for a note of another engine, an error, and a rule that is off already.
+    pub rule: Option<String>,
     /// Where the value comes from when it is not the spec's but a profile's, so there is
     /// nothing in the spec to fix (ADR-0020).
     pub note: Option<String>,
+}
+
+/// The fix of a finding (C05-T11): compiled with it, the finding is gone and no other has
+/// come.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct FixInfo {
+    /// The finding's place in the list of `lint_list` with the same generation, from 0.
+    pub finding: u32,
+    /// The edit.
+    pub edit: SpecEditInfo,
 }
 
 /// A mapping suggestion in words (C05-T11, FR-132).

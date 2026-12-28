@@ -60,12 +60,20 @@ export class EditorBridge {
     this.lastStep = null;
   }
 
-  /** Called by the editor when it mounts. */
+  /**
+   * Called by the editor when it mounts. What waited for it runs a moment later, and in the
+   * editor there is then: in development StrictMode mounts each view twice in one go, and the
+   * first editor took the focus and the selection with it.
+   */
   attach(handle: CodeEditorHandle): void {
     this.handle = handle;
-    const waiting = this.pending;
-    this.pending = [];
-    for (const { action } of waiting) action(handle);
+    if (this.pending.length === 0) return;
+    queueMicrotask(() => {
+      if (this.handle === null) return;
+      const waiting = this.pending;
+      this.pending = [];
+      for (const { action } of waiting) action(this.handle);
+    });
   }
 
   /** Called by the editor when it unmounts. */
@@ -125,6 +133,8 @@ const NO_SPEC: SpecSnapshot = {
   applied: null,
   session: 0,
   scores: 0,
+  compiles: 0,
+  compiledText: null,
   checked: null,
   checking: false,
   effective: null,

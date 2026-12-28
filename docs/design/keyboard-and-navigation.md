@@ -142,6 +142,7 @@ Columns give Windows and Linux bindings, then macOS where it differs. Command ID
 | `view.zoomIn` / `zoomOut` / `zoomReset` | UI zoom | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Cmd+Plus / Cmd+Minus / Cmd+0 |
 | `view.focusExplorer` | Move focus to the chart explorer | Ctrl+Shift+C | Cmd+Shift+C |
 | `view.announcements` | Show and focus the announcement history | Ctrl+Shift+H | Cmd+Shift+H |
+| `view.checks` | Go to the checks: what the perceptual lint found (§5.10) | — | — |
 | `transport.playPause` | Play or pause from the cursor | Ctrl+Shift+Space | Cmd+Shift+Space [CHECK] |
 | `transport.stopAll` | Stop all audio: sonification, earcons, self-voicing | Ctrl+Period | Cmd+Period |
 
@@ -324,6 +325,23 @@ The Spec tab uses CodeMirror 6 with its standard editing keys.
 | Enter on an announcement | Move the cursor to the data node it describes |
 | Enter on a diagnostic | Go to its source (spec range in the editor, or the data node) |
 | Primary+C | Copy the entry text |
+
+**Checks tab (C05-T11).** What the perceptual lint found in the last compile, with what can be done about each finding. `view.checks` ("Go to the checks", no default key) opens the tab and focuses its heading.
+
+| Key | Action |
+|---|---|
+| Up / Down, Home / End | Move through the findings; the list is one Tab stop |
+| Enter | Go to the finding's place in the spec, as in Diagnostics |
+| Right / Left | Go to the finding's buttons and back |
+
+- **The buttons:** "About SDR-27" for each rule it cites (the text of the rule, how binding it is and what it rests on); "Turn off SDR-27 for track rain…", or for this spec, which asks for the reason that the spec then keeps (and says when it also raises a spec of version 0.1 to 0.2; one Undo takes back both); and last, on a line of its own, the fix.
+- **The fix** names its outcome: "Fix: pitch range back to the default (400 to 1,400 hertz)". The app tries it on a copy of the spec first, so the line says "Looking for a fix…" until then, and "No automatic fix." when no single edit settles the finding. A finding that needs a decision about the data has no such line.
+- **When the fix comes,** nothing is announced, no row moves and the focus stays. The row's name for a screen reader takes the new words only when the focus has left the row, because NVDA reads a changed name of the focused element aloud.
+- **Every change is one undoable edit,** compiled at once and said once: "Fixed: pitch range back to the default (400 to 1,400 hertz). Spec applied. Compiled 1 track, 12.5 seconds." The focus goes to the row that takes the finding's place, else to the heading.
+- **Too late:** the app core refuses a fix for a spec that has changed or was compiled again since. "Not changed: …" is said, and the list is read again.
+- **After an edit elsewhere** the findings are of the compile before. The tab says so and has "Check now", which compiles.
+- Notes about defaults stay in Diagnostics.
+- F6 goes from region to region and does not stop inside this tab. The list is one Tab stop, so Tab leaves it for the next control without passing the rows.
 
 **Streams tab (B06-T06).** Each open live stream is a group named by its address, with its status in words and four controls: Listen live (§5.16), Pause and Hide notices (toggle buttons with a pressed state) and Stop. After a connection the tab is shown and the focus is on the new stream's Listen live. Tab and Shift+Tab move between them; Space or Enter presses one (A11Y-16, T-14). Turning Pause or Hide notices off leaves the other as it is. After Stop the focus moves to the next stream's Listen live, else the previous one's, else the "No live stream is open" text, so it is never lost. A control that fails says why, assertively.
 
@@ -794,4 +812,5 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-27 | §5.19 added: the profiles, and the polarity flip that a profile keeps. §5.4: P flips back too and is not undoable, since a profile is not part of the project's history. Approved by the coordinator. | Lane U session |
 | 2026-12-28 | §5.8: leaving Presentation mode removes the musical settings, and says so (F-341). Approved by the coordinator. | Lane U session |
 | 2026-12-28 | §2: a dialog's field has the focus as the dialog opens (F-342). Asked for by the coordinator. | Lane U session |
+| 2026-12-28 | §5.10: the Checks tab, and `view.checks` in §5.1 (C05-T11, part 2). Approved by the coordinator. | ECHOMETRIC session |
 | 2026-12-28 | §5.8: the section "Music, AXONOTE" (C04-T09): instrument, hearing it, and the scale with its cost. Design approved by the coordinator. | Lane U session |

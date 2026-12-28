@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
 import { IpcFailure, connect, createMockTransport } from "@sonarithm/ipc";
+import type { CodeEditorHandle } from "@sonarithm/ui/code-editor";
 
 import { coalesce } from "../src/spec/coalesce.ts";
 import { EditorBridge } from "../src/spec/context.ts";
@@ -302,6 +303,23 @@ test("commands queued for an editor that fails to load each say it is not availa
   );
   assert.deepEqual(said, ["first", "second", "later"]);
   assert.equal(ran, 0);
+});
+
+// StrictMode mounts, unmounts and mounts again in one go (C05-T11).
+test("a command that waited for the editor runs once, in the editor that stays", async () => {
+  const bridge = new EditorBridge();
+  const [first, second] = [{}, {}] as [CodeEditorHandle, CodeEditorHandle];
+  const ran: CodeEditorHandle[] = [];
+  bridge.withEditor((editor) => ran.push(editor));
+  bridge.attach(first);
+  bridge.detach(first);
+  bridge.attach(second);
+  await Promise.resolve();
+  assert.equal(ran.length, 1);
+  assert.equal(ran[0], second);
+  // With an editor there, a command runs at once.
+  bridge.withEditor((editor) => ran.push(editor));
+  assert.equal(ran.length, 2);
 });
 
 test("a missing effective spec is fetched again without counting a change", async () => {

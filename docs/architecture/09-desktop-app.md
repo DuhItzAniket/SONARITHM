@@ -76,7 +76,7 @@ Tauri offers three primitives with very different performance ([notes/05 §1](..
 | `cursor_set(dataset, row, origin) / cursor_get` | `CursorState`, and a `cursor` event to every view (B04-T06) | B04 |
 | `inspector_set(track, channel, value)` | `SpecPatchResult` (undo token). As built: the inspector sends `spec_apply` patches (B05-T01, B05-T02) | B05 |
 | `spec_effective` | The spec as the compiler reads it, defaults and their rules, and the concept table ([ADR-0017 "Spec effective values"](../decisions/0017-ipc-protocol-v1.md#spec-effective-values)) | B05 |
-| `lint_list / suggest_mappings / insight_list` | The last compile's lint findings with their fixes, the mapping suggestions and the insights in words. They only read; a fix or a suggestion is applied with `spec_apply` ([ADR-0017 "Checks"](../decisions/0017-ipc-protocol-v1.md#checks)) | C05 |
+| `lint_list / lint_fixes / suggest_mappings / insight_list` | The last compile's lint findings, the edits that settle them, the mapping suggestions and the insights in words. They only read; a fix or a suggestion is applied with `spec_apply`. `lint_fixes` compiles, so it runs outside the lock on the app core ([ADR-0017 "Checks"](../decisions/0017-ipc-protocol-v1.md#checks)) | C05 |
 | `history_undo / history_redo` | `SpecPatchResult` | B05 |
 | `export_render(options)` | Job id; progress over a channel; `ExportResult` | B05 |
 | `project_open / save / save_as / recent` | `ProjectSummary` | B05 |

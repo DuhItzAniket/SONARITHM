@@ -134,6 +134,7 @@ import { Frame } from "./frame/Frame.tsx";
 // and the JSON parser stay out of the start-up bundle (B05-T03, PB-07).
 const SpecEditor = lazy(() => import("../spec/SpecEditor.tsx"));
 const DiagnosticsPanel = lazy(() => import("../spec/DiagnosticsPanel.tsx"));
+const ChecksPanel = lazy(() => import("../checks/ChecksPanel.tsx"));
 
 /**
  * Start-up facts the host passes before the page loads (`src-tauri/src/gpu.rs`): whether
@@ -855,6 +856,12 @@ export function App({
     sound: heard,
   });
   const [statusTab, setStatusTab] = useState<Key>("announcements");
+  // The Checks tab (C05-T11) loads when it first opens; its heading then takes the focus.
+  const checksHeading = useRef<HTMLHeadingElement>(null);
+  useCommand("view.checks", () => {
+    setStatusTab("checks");
+    focusAfterDialog(() => checksHeading.current);
+  });
   const liveNotices = useLiveNotice({ client, announcer, live: monitoring });
   const listening = useListening({
     client,
@@ -1138,6 +1145,7 @@ export function App({
               <TabList label={t.format("ui-region-status")}>
                 <Tab id="announcements">{t.format("ui-tab-announcements")}</Tab>
                 <Tab id="diagnostics">{t.format("ui-tab-diagnostics")}</Tab>
+                <Tab id="checks">{t.format("ui-tab-checks")}</Tab>
                 <Tab id="streams">{t.format("ui-tab-streams")}</Tab>
                 <Tab id="tutorial">{t.format("ui-tab-tutorial")}</Tab>
               </TabList>
@@ -1159,6 +1167,28 @@ export function App({
                       announcer={announcer}
                       showSpec={showSpec}
                     />
+                  </Suspense>
+                </ChunkBoundary>
+              </TabPanel>
+              <TabPanel id="checks" data-help="checks">
+                <ChunkBoundary
+                  fallback={chunkFailed(t.format("ui-tab-checks"))}
+                >
+                  <Suspense
+                    fallback={
+                      <p className={styles.status}>
+                        {t.format("ui-checks-none", { state: "loading" })}
+                      </p>
+                    }
+                  >
+                    {client !== null && (
+                      <ChecksPanel
+                        client={client}
+                        announcer={announcer}
+                        showSpec={showSpec}
+                        headingRef={checksHeading}
+                      />
+                    )}
                   </Suspense>
                 </ChunkBoundary>
               </TabPanel>

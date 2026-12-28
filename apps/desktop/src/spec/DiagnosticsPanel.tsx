@@ -7,12 +7,8 @@ import { useMemo, useSyncExternalStore } from "react";
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
 import { useSpecContext, useSpecSnapshot } from "./context.ts";
-import {
-  diagnosticSpeech,
-  locationText,
-  place,
-  severityLabel,
-} from "./place.ts";
+import { goToDiagnostic } from "./go-to.ts";
+import { locationText, place, severityLabel } from "./place.ts";
 import { messageOf } from "./speech.ts";
 
 const noop = () => () => undefined;
@@ -68,23 +64,7 @@ export default function DiagnosticsPanel({
       onActivate={(id) => {
         const target = placed.find((d) => d.id === id);
         if (target === undefined || context === null) return;
-        showSpec();
-        context.bridge.withEditor(
-          (editor) => {
-            editor.select(target.span?.from ?? 0);
-            announcer.announce({
-              text: diagnosticSpeech(t, target),
-              assertive: false,
-              error: target.severity === "error",
-            });
-          },
-          () => {
-            announcer.announce({
-              text: t.format("ui-spec-editor-unavailable"),
-              assertive: true,
-            });
-          },
-        );
+        goToDiagnostic(t, context, announcer, showSpec, target);
       }}
     />
   );

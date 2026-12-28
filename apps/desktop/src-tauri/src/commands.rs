@@ -69,7 +69,8 @@ pub(crate) fn parse(request: serde_json::Value) -> Result<Request, IpcError> {
 
 /// A command with a JSON reply: `App::dispatch`. A search in a table takes its table under the
 /// lock and searches after releasing it, on a thread for blocking work, so that no other
-/// command waits for it, stopping all audio least of all (ADR-0017 "Finding a cell"). A text
+/// command waits for it, stopping all audio least of all (ADR-0017 "Finding a cell"). The
+/// lint's fixes, which take a compile each, run the same way (ADR-0017 "Checks"). A text
 /// to announce takes no lock at all, so that no long command holds it back (ADR-0017
 /// "Announcements from the UI").
 #[tauri::command]
@@ -83,16 +84,24 @@ pub(crate) async fn ipc_dispatch(
     }
     if matches!(request, Request::TableFind { .. }) {
         let search = core.with(|app| app.table_search(request))?;
-        return tauri::async_runtime::spawn_blocking(move || search.run())
-            .await
-            .unwrap_or_else(|_| {
-                Err(IpcError::new(
-                    &codes::CONTROL_THREAD,
-                    "The search in the table ended early.",
-                ))
-            });
+        return unlocked(move || search.run(), "The search in the table ended early.").await;
+    }
+    if matches!(request, Request::LintFixes) {
+        let fixes = core.with(App::lint_fixes)?;
+        return unlocked(move || fixes.run(), "The work on the fixes ended early.").await;
     }
     core.with(|app| app.dispatch(request))
+}
+
+/// Runs `work`, which needs no app core, on a thread for blocking work. `ended` is said when
+/// that thread fails.
+async fn unlocked(
+    work: impl FnOnce() -> Result<Reply, IpcError> + Send + 'static,
+    ended: &str,
+) -> Result<Reply, IpcError> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|_| Err(IpcError::new(&codes::CONTROL_THREAD, ended)))
 }
 
 /// A command with a binary reply (`view_get`, `table_page`): `App::dispatch_binary`. The

@@ -23,10 +23,25 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use sonarithm_core::{Diagnostics, Severity};
+use sonarithm_core::ids::RuleId;
+use sonarithm_core::{Diagnostic, Diagnostics, Severity};
+use sonarithm_echometric::codes::LINT_RULE_QUIET;
 pub use sonarithm_echometric::lint::fix::{Change, Fix, fix};
 
 use crate::LINT_RULES;
+
+/// The rule that `lint.rules` and `lint.suppress` name to turn a finding off: of the rules it
+/// cites, the one `lint` governs. `None` for what is no finding of the lint pass, and for its
+/// note that a rule is off already.
+#[must_use]
+pub fn governing_rule(finding: &Diagnostic) -> Option<&str> {
+    let code = finding.code.as_str();
+    if !code.starts_with("SNR-LINT-") || code == LINT_RULE_QUIET.code {
+        return None;
+    }
+    let mut rules = finding.rules.iter().map(RuleId::as_str);
+    rules.find(|rule| LINT_RULES.contains(rule))
+}
 
 /// The lint findings among a compile's diagnostics: the lint pass's (`SNR-LINT-*`,
 /// ADR-0032), every other one that carries a rule `lint` governs (SDR-14's flagged concept
@@ -48,4 +63,63 @@ pub fn findings(all: &Diagnostics) -> Diagnostics {
         }
     }
     kept
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use sonarithm_echometric::codes::LINT_CODES;
+
+    use super::*;
+    use crate::{Sonarithm, Spec};
+
+    /// RFC-0004 §4: each finding can be turned off, and by one rule only.
+    #[test]
+    fn every_finding_is_governed_by_exactly_one_rule() {
+        for code in LINT_CODES.codes {
+            let finding = Diagnostic::new(code, "");
+            let governed = finding
+                .rules
+                .iter()
+                .filter(|rule| LINT_RULES.contains(&rule.as_str()))
+                .count();
+            let quiet = code.code == LINT_RULE_QUIET.code;
+            assert_eq!(governed, usize::from(!quiet), "{}", code.code);
+            let rule = governing_rule(&finding);
+            assert_eq!(rule.is_none(), quiet, "{}", code.code);
+            if let Some(rule) = rule {
+                assert!(code.rules.contains(&rule), "{} cites {rule}", code.code);
+            }
+        }
+    }
+
+    /// Repeating timbres cite SDR-25 first, but `lint` turns them off by A11Y-14.
+    #[test]
+    fn a11y_14_suppressing_the_governing_rule_makes_the_finding_go() {
+        let rows: Vec<_> = (0..40)
+            .map(|i| json!({ "t": i, "y": i, "kind": format!("k{}", i % 9) }))
+            .collect();
+        let mut spec = json!({
+            "specVersion": "0.4",
+            "data": { "source": { "kind": "inline", "values": rows } },
+            "substrate": { "time": { "field": "t" } },
+            "tracks": [{ "id": "a", "mark": "tone", "channels": {
+                "pitch": { "field": "y" }, "timbre": { "field": "kind" } } }],
+        });
+        let timbres = |spec: &serde_json::Value| {
+            let compiled = Sonarithm::new().compile(&Spec::from_value(spec)).unwrap();
+            findings(compiled.diagnostics())
+                .iter()
+                .find(|finding| finding.code.as_str() == "SNR-LINT-006")
+                .cloned()
+        };
+        let finding = timbres(&spec).unwrap();
+        assert_eq!(finding.rules[0].as_str(), "SDR-25");
+        let suppress = |rule: &str| json!({ "suppress": [{ "rule": rule, "track": "a", "reason": "Nine kinds." }] });
+        let rule = governing_rule(&finding).unwrap();
+        spec["lint"] = suppress(rule);
+        assert_eq!(timbres(&spec), None, "suppressing {rule} turns it off");
+        spec["lint"] = suppress("SDR-25");
+        assert!(timbres(&spec).is_some(), "the first rule it cites does not");
+    }
 }

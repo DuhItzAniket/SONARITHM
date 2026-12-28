@@ -2276,6 +2276,10 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
   undoCorrection() {
     void spec.handlers.history_undo?.({ command: "history_undo" });
   },
+  /** Compiles the spec behind the UI's back, so edits worked out before are too old (C05-T11). */
+  compileElsewhere() {
+    void spec.handlers.compile?.({ command: "compile" });
+  },
   /** Which x value plays when, from the next `playhead_map` on; `null` for an even one. */
   setPath(next: { t: number[]; x: number[] } | null) {
     path = next;
