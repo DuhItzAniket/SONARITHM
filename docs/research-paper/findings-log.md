@@ -928,6 +928,8 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** source read of `tauri` 2.12.4, `tauri-runtime-wry` 2.12.2 and `wry` 0.57.0 (no `browser_accelerator_keys` outside wry); the `desktop` CI job's smoke report (`browserAccelerators`)
 - **Evidence level / confidence:** EV-C / Strong for the API gap; which keys a page can block in WebView2 is not measured, TODO(verify) during the NVDA walkthrough
 - **Affects:** B01-T03, KB-04, A11Y-05, keyboard §12.3, ADR-0025
+- **Papers:** none yet
+
 ### F-166 · MAIDR's data schema states no version and leaves stacked bars undocumented
 
 - **Date:** 2026-10-26 · **Phase:** C01 · **Type:** engineering · **Status:** new
@@ -971,6 +973,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `packages/ui/tokens/cvd.ts`; `packages/ui/test/cvd.test.ts` (`a11y_25 indicators keep 3 to 1 under every cvd type`, `dl_x08 some signal pairs collapse under cvd so signals need text`); [B02 design review](../sdlc/reviews/B02-design-review.md) (the per-theme table)
 - **Evidence level / confidence:** EV-C / Moderate. A simulation, not a test with CVD viewers; the severity-1.0 matrices model full dichromacy, so anomalous trichromats see more difference than shown. Matrix values TODO(verify) against the paper's published table
 - **Affects:** B02-T09, DL-X08, A11Y-25, design-language §5.3; B04 series colours (§6)
+- **Papers:** none yet
 
 ### F-180 · Raster line charts read through hand-entered anchors within 0.15 % median error at 1x and 2x
 
@@ -997,6 +1000,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `crates/engines/sonarithm-plotsona/src/raster/extract/tests.rs` (`raster_bar_charts_read_within_two_percent`, `raster_scatter_charts_report_their_markers`, which print each render's figures); `raster/marks/tests.rs`; the C02-T04 PR
 - **Evidence level / confidence:** EV-C / Moderate. Clean renders of synthetic data, well-separated markers and five bars; overlapping markers in dense scatters, stacked and grouped bars, horizontal bars, JPEG artefacts and anchors clicked by people are not measured (C02-T08)
 - **Affects:** C02 exit, FR-007, FR-008, DS-007, F-180, 10 §3
+- **Papers:** none yet
 
 ### F-174 · Okabe–Ito keeps 3:1 and stays apart under CVD only if light themes darken its warm hues to browns
 
@@ -1395,6 +1399,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `crates/engines/sonarithm-curvasona/src/expr.rs` (`Node::print`); the test `f_199_a_divisor_at_the_depth_limit_reads_back`; the corpus seed `seed-regression-divisor-depth.txt`, replayed by `tests/fuzz_regressions.rs` on every run
 - **Evidence level / confidence:** EV-D / Strong (a reproduced fuzz failure, with a regression test)
 - **Affects:** C03-T01 (the expression facade), ADR-0028's canonical form
+- **Papers:** none yet
 
 ### F-198 · An unboxed `Expr` was 19 KB, and sampling a function overflowed the CLI's 1 MB main-thread stack in debug builds
 
@@ -1533,6 +1538,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (reproduced and fixed). The WebKitGTK behaviour is inferred from the CI report; TODO(verify) on a desktop Linux with `LANG=C` (HP-02).
 - **Upstream:** uPlot's module-scope `Intl.NumberFormat(navigator.language)` (1.6.32, `uPlot.esm.js:442`) could be reported upstream: guard the tag, or create the formatter lazily. Whether to open a public issue is the owner's decision.
 - **Affects:** B04-T06, any library that reads `navigator.language` at import; 12 §5 (locales); B07-T07 (the locale setting must pass through `normalizeLocale`)
+- **Papers:** none yet
 
 ### F-179 · uPlot's drag selection missed in WebKit because it positions from a cached box
 
@@ -1902,6 +1908,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** the CI crash input (4437 bytes, SHA-1 500dcd70…), committed as `crates/engines/sonarithm-plotsona/fuzz/corpus/pdf_chart/seed-regression-cid-widths-overflow`; `tests/fuzz_regressions.rs` (no panic hook, every `seed-regression-*` PDF through the fuzz target's check); `pdf/content.rs` tests `cid_widths_never_overflow_or_run_away` and `a_repeated_cmap_range_is_bounded`.
 - **Evidence level / confidence:** EV-C / Strong (the crash input reproduced, then passed)
 - **Affects:** C01-T08 (the PDF tier), #510
+- **Papers:** none
 
 ### F-242 · Thin, one-colour axis groups removed 12 axis misreads in the raster corpus and changed no clean line or bar score; area fills are still not read
 
@@ -2045,6 +2052,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `fix/deny-calamine-pin-project` (5cca638f, rebased on 634ae95f); a structural diff of the two lockfiles (per-package dependency sets); the crates.io index's `rust_version` fields (2026-12-06)
 - **Evidence level / confidence:** EV-C / Strong for what changed; Moderate for the cause (inferred from the before and after, not from cargo's source)
 - **Affects:** ADR-0034; supply-chain-and-licensing (lockfile policy)
+- **Papers:** none
 
 ### F-253 · A followed file could give wrong values: a half-written line was read from its middle, and an empty cell moved the values after it
 
@@ -2129,6 +2137,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** a read of `origin/main` (`app/functions.rs`, `app/profiles.rs::spec_quick`, `compiler/pipeline.rs::detector_id`, `sonarithm/src/function.rs::function_spec`); `crates/sonarithm-app/tests/functions.rs::a11y_28_quick_spec_on_a_function_has_its_critical_points`; `tests/profiles.rs::c03_t08c_quick_spec_on_data_is_unchanged`.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
+- **Papers:** none
 
 ### F-299 · When the window becomes narrow, a control in the Project region loses the focus to nothing
 
@@ -2549,6 +2558,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `f_321_an_offset_score_ends_with_its_last_note` in `sonarithm-core`; `f_320_a_live_wave_with_two_spikes_has_two_alarms` in `sonarithm-app`
 - **Evidence level / confidence:** EV-C / Strong (reproduced, then fixed)
 - **Affects:** `sonarithm-core` (`Score::offset`), B06-T07
+- **Papers:** none
 
 ### F-330 · A value beyond the calendar or beyond 64 signed bits is shown as missing, and such a date stops the sound or the speech
 
@@ -2653,6 +2663,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `commit` in React Aria's `useNumberFieldState`; `c03_t08_the_range_is_divided_by_a_step_instead_of_a_number_of_samples` and `c03_t08_names_in_an_expression_get_values_by_keyboard_alone` in `apps/desktop/e2e/function.spec.ts`
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C03-T08, NFR-12
+- **Papers:** none
 
 ### F-326 · A typed speed-up k was used for the next file too
 
