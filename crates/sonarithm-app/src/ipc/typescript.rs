@@ -109,6 +109,10 @@ pub fn typescript() -> String {
     declare::<DatasetSummary>(&mut out, &cfg);
     declare::<FieldSummary>(&mut out, &cfg);
     declare::<DiagnosticInfo>(&mut out, &cfg);
+    declare::<crate::ipc::SpecEditInfo>(&mut out, &cfg);
+    declare::<crate::ipc::FindingInfo>(&mut out, &cfg);
+    declare::<crate::ipc::SuggestionInfo>(&mut out, &cfg);
+    declare::<crate::ipc::InsightInfo>(&mut out, &cfg);
     declare::<SpecState>(&mut out, &cfg);
     declare::<SpecPatchResult>(&mut out, &cfg);
     declare::<crate::ipc::SpecEffective>(&mut out, &cfg);

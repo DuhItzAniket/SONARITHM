@@ -11,6 +11,7 @@
 //! | `schemas/sonarithm-profile-1.schema.json` | `sonarithm_app::profile::json_schema` (B03-T08, ADR-0020) |
 //! | `packages/ipc/src/generated/protocol.ts` | `sonarithm_app::ipc::typescript` with ts-rs (B01-T02, ADR-0011, ADR-0017) |
 //! | `packages/ipc/src/generated/fixtures.ts` | `sonarithm_app::ipc::typescript::fixtures` (a Rust-encoded binary view for the TypeScript reader's test) |
+//! | `packages/ipc/src/generated/rules.ts` | [`crate::rules`] (the design rules' texts, from `docs/research/design-rules.md`; C05-T11) |
 //!
 //! The `docs / schema-diff` CI job runs this task and then fails on any diff, so a stale
 //! generated file cannot be merged.
@@ -19,7 +20,7 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result};
 
-use crate::codes;
+use crate::{codes, rules};
 
 pub(crate) fn run(root: &Path) -> Result<()> {
     codes::run(root)?;
@@ -47,7 +48,8 @@ pub(crate) fn run(root: &Path) -> Result<()> {
         root,
         sonarithm_app::ipc::typescript::FIXTURES_PATH,
         &sonarithm_app::ipc::typescript::fixtures(),
-    )
+    )?;
+    write(root, rules::PATH, &rules::typescript()?)
 }
 
 fn write(root: &Path, relative: &str, contents: &str) -> Result<()> {

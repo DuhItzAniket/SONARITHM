@@ -17,7 +17,9 @@ use std::fmt::Write as _;
 use proptest::prelude::*;
 use serde_json::json;
 use sonarithm_audaxis::earcons::EarconId;
-use sonarithm_audaxis::nav::{Cursor, Edge, Invalid, Landmark, Outcome, Verb, XTarget};
+use sonarithm_audaxis::nav::{
+    Cursor, Edge, Invalid, Landmark, Outcome, Verb, XTarget, series_insights,
+};
 use sonarithm_core::nav::{NavKind, NavNodeId, NavTree};
 use support::{tree_with, weather};
 
@@ -253,6 +255,26 @@ fn lateral_moves_keep_x_or_land_on_the_nearest() {
             edge: Edge::Last
         }
     );
+}
+
+/// C05-T11: the list of a series' insights is in the order N visits them.
+#[test]
+fn a11y_24_the_insight_list_is_in_the_order_of_the_next_insight_verb() {
+    let tree = fixture();
+    let series = tree.series().next().unwrap();
+    let mut listed: Vec<NavNodeId> = series_insights(&tree, series)
+        .into_iter()
+        .map(|found| found.target)
+        .collect();
+    listed.dedup();
+    // The first press from the first point goes past an insight that is on it.
+    let mut cursor = Cursor::at(&tree, tree.points(series)[0]).unwrap();
+    let mut visited = Vec::new();
+    while let Outcome::Moved(moved) = cursor.apply(&tree, &Verb::NextInsight) {
+        visited.push(moved.to);
+    }
+    assert!(visited.len() > 1, "{visited:?}");
+    assert_eq!(listed, visited);
 }
 
 /// Targeted verbs: extremes, insights, landmarks, go to x and find value.

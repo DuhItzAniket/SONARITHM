@@ -129,6 +129,9 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("choices_reset", "effective"),
     ("braille_route", "cursor"),
     ("nav_query", "announce"),
+    ("lint_list", "lint"),
+    ("suggest_mappings", "suggestions"),
+    ("insight_list", "insights"),
     ("table_find", "table_match"),
     ("announce", "announce"),
 ];
@@ -741,6 +744,11 @@ pub enum Request {
     NavQuery {
         /// The question.
         query: NavQuery,
+        /// The track of the series to answer about; by default the cursor's series, as
+        /// before (C05-T11, additive).
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        series: Option<String>,
     },
     /// Queues a text the UI composed with the app core's own announcements (ADR-0017
     /// "Announcements from the UI"). It comes back as an [`AnnouncementInfo`] with the same
@@ -755,6 +763,16 @@ pub enum Request {
         /// A number the UI counts up, to know its texts again.
         ticket: u32,
     },
+    /// The perceptual lint's findings in the last compile, as `sonarithm lint` selects them,
+    /// each with a fix where one edit settles it (C05-T11, ADR-0017 "Checks"). It changes
+    /// nothing. Replies [`Reply::Lint`].
+    LintList,
+    /// What the design rules suggest for the session's spec and data (C05-T09, C05-T11). It
+    /// changes nothing. Replies [`Reply::Suggestions`].
+    SuggestMappings,
+    /// The compiled Score's insights in words, in the order the next-insight verb visits them
+    /// (A11Y-24, C05-T11). It moves nothing. Replies [`Reply::Insights`].
+    InsightList,
     /// Finds the next cell of a dataset that matches, in the order the data table shows, or
     /// the previous one (keyboard §5.18, ADR-0017 "Finding a cell"). Nothing moves and
     /// nothing is announced. Replies [`Reply::TableMatch`]. A host runs it with
@@ -991,6 +1009,9 @@ impl Request {
             Self::ChoicesReset => "choices_reset",
             Self::BrailleRoute { .. } => "braille_route",
             Self::NavQuery { .. } => "nav_query",
+            Self::LintList => "lint_list",
+            Self::SuggestMappings => "suggest_mappings",
+            Self::InsightList => "insight_list",
             Self::TableFind { .. } => "table_find",
             Self::Announce { .. } => "announce",
             Self::ViewGet { .. } => "view_get",
@@ -1029,6 +1050,25 @@ pub enum Reply {
     SpecPatch(SpecPatchResult),
     /// The spec as the compiler reads it (B05-T02).
     SpecEffective(SpecEffective),
+    /// The lint findings of the last compile (C05-T11).
+    Lint {
+        /// The findings, in the compile's order.
+        findings: Vec<FindingInfo>,
+        /// Whether the spec turns the experimental rules on (`lint.experimental`).
+        experimental: bool,
+    },
+    /// The mapping suggestions (C05-T11).
+    Suggestions {
+        /// The suggestions, in a fixed order that says nothing about importance.
+        list: Vec<SuggestionInfo>,
+        /// What to say about the list as a whole.
+        notes: Vec<String>,
+    },
+    /// The compiled Score's insights (C05-T11).
+    Insights {
+        /// The insights, series by series.
+        list: Vec<InsightInfo>,
+    },
     /// The diagnostics of spec text.
     Validation {
         /// Every diagnostic, in the validator's order.
@@ -2489,6 +2529,70 @@ impl From<&Diagnostic> for DiagnosticInfo {
                 .map(|pointer| pointer.as_str().to_owned()),
         }
     }
+}
+
+/// One edit of the spec with its name (C05-T11). A host sends `patch` with `spec_apply` when
+/// a person says so; it tests what it changes, so a spec edited there since refuses it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct SpecEditInfo {
+    /// What will be true afterwards, in the user's language.
+    pub label: String,
+    /// The edit.
+    pub patch: Vec<crate::patch::PatchOp>,
+}
+
+/// A finding of the perceptual lint (C05-T11, ADR-0017 "Checks").
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct FindingInfo {
+    /// The finding, with its rules.
+    pub diagnostic: DiagnosticInfo,
+    /// The one edit that settles it, when there is one: compiled with it, the finding is gone
+    /// and no other has come.
+    pub fix: Option<SpecEditInfo>,
+    /// Where the value comes from when it is not the spec's but a profile's, so there is
+    /// nothing in the spec to fix (ADR-0020).
+    pub note: Option<String>,
+}
+
+/// A mapping suggestion in words (C05-T11, FR-132).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct SuggestionInfo {
+    /// What it would do.
+    pub title: String,
+    /// Why, one sentence each, with the rule IDs.
+    pub reasons: Vec<String>,
+    /// The design rules it rests on.
+    pub rules: Vec<String>,
+    /// Whether one of them is an inference that no study with listeners has tested.
+    pub experimental: bool,
+    /// The ways to follow it, none of them the default.
+    pub options: Vec<SpecEditInfo>,
+}
+
+/// An insight in words (C05-T11, A11Y-24).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct InsightInfo {
+    /// The detector, such as `extrema`.
+    pub kind: String,
+    /// The series it is in, shown as it is; `null` when it is about no point of one.
+    pub series: Option<String>,
+    /// What it is, its value and its place, ending with `qualifier` when there is one.
+    pub text: String,
+    /// That it rests on estimates, if it does (AGENTS rule 7).
+    pub qualifier: Option<String>,
+    /// The open dataset its point is in, for `cursor_set`; `null` for a spec that holds its
+    /// own data.
+    pub dataset: Option<String>,
+    /// The row of its point now; `null` without one, or when the point was deleted since.
+    pub row: Option<u64>,
 }
 
 /// The session's spec.

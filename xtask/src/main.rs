@@ -24,6 +24,7 @@ mod gallery;
 mod golden;
 mod network_deny;
 mod replication;
+mod rules;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

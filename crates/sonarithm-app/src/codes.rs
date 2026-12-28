@@ -652,6 +652,18 @@ pub const ANNOUNCE_TEXT: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// A query about a series the explorer does not have, or that a filter took out
+/// (`nav_query`, C05-T11).
+pub const UNKNOWN_SERIES: CodeInfo = CodeInfo {
+    code: "SNR-APP-108",
+    severity: Severity::Error,
+    summary: "There is no such series to ask about",
+    help: "Name the track of a series of the compiled Score that no filter has taken out, or \
+           leave the series out to ask about the one the explorer is in.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every `SNR-APP` code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::App,
@@ -716,6 +728,7 @@ pub const CODES: CodeTable = CodeTable {
         FIND_TEXT,
         FIND_REPLACED,
         ANNOUNCE_TEXT,
+        UNKNOWN_SERIES,
     ],
 };
 

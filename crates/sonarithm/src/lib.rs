@@ -67,6 +67,7 @@ mod compiled;
 mod error;
 mod function;
 mod instruments;
+pub mod lint;
 pub mod query;
 mod quick;
 mod render;

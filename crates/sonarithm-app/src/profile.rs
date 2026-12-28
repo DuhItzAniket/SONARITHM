@@ -824,6 +824,29 @@ pub fn effective_spec(
     Ok((text, view))
 }
 
+/// The directions the sound layers decide, by concept and by flipped field (higher layers
+/// win).
+#[must_use]
+pub fn polarity_profile(layers: &[(Layer, SoundPrefs)]) -> PolarityProfile {
+    let mut profile = PolarityProfile::default();
+    for polarity in layers
+        .iter()
+        .filter_map(|(_, prefs)| prefs.polarity.as_ref())
+    {
+        for (concept, direction) in &polarity.concepts {
+            let direction = match direction {
+                Direction::Positive => Polarity::Positive,
+                Direction::Negative => Polarity::Negative,
+            };
+            profile.concepts.insert(concept.clone(), direction);
+        }
+        for field in &polarity.flipped_fields {
+            profile.flipped_fields.insert(field.clone());
+        }
+    }
+    profile
+}
+
 /// Writes every polarity the profile layers decide as an explicit value (ADR-0020 §3):
 /// NUMISONA's resolution (spec explicit > profile concept > concept table > generic), then
 /// the one-key flip.
@@ -833,23 +856,17 @@ fn polarities(
     data: &BTreeMap<String, DataBundle>,
     view: &mut Vec<EffectiveSetting>,
 ) {
-    let mut profile = PolarityProfile::default();
+    let profile = polarity_profile(layers);
     let mut decided_by: BTreeMap<String, Layer> = BTreeMap::new();
     let mut flip_layer: BTreeMap<String, Layer> = BTreeMap::new();
     for (layer, prefs) in layers {
         let Some(polarity) = &prefs.polarity else {
             continue;
         };
-        for (concept, direction) in &polarity.concepts {
-            let direction = match direction {
-                Direction::Positive => Polarity::Positive,
-                Direction::Negative => Polarity::Negative,
-            };
-            profile.concepts.insert(concept.clone(), direction);
+        for concept in polarity.concepts.keys() {
             decided_by.insert(concept.clone(), *layer);
         }
         for field in &polarity.flipped_fields {
-            profile.flipped_fields.insert(field.clone());
             flip_layer.insert(field.clone(), *layer);
         }
     }

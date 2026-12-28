@@ -893,27 +893,6 @@ struct Linted<'a> {
     diagnostics: Diagnostics,
 }
 
-/// The lint findings: the lint pass's (`SNR-LINT-*`, ADR-0032), every other diagnostic that
-/// carries a rule `lint` governs (SDR-14's flagged concept from NUMISONA, and the SDR-17
-/// reference tone AUDAXIS left out, under their own codes), and
-/// any error, which stops the compile before lint can say anything.
-fn lint_findings(all: &Diagnostics) -> Diagnostics {
-    let mut kept = Diagnostics::new();
-    for diagnostic in all {
-        let governed = diagnostic
-            .rules
-            .iter()
-            .any(|rule| sonarithm::LINT_RULES.contains(&rule.as_str()));
-        if diagnostic.code.as_str().starts_with("SNR-LINT-")
-            || governed
-            || diagnostic.severity == sonarithm::Severity::Error
-        {
-            kept.push(diagnostic.clone());
-        }
-    }
-    kept
-}
-
 fn lint(args: &Checked, out: Out) -> Exit {
     let source = match read_source(&args.spec) {
         Ok(source) => source,
@@ -925,7 +904,7 @@ fn lint(args: &Checked, out: Out) -> Exit {
         Err(Failed::Message(message)) => return unreadable(out, &source.name, &message),
     };
     // The perceptual lint (C05-T07): its findings, at their levels, decide the exit code.
-    let diagnostics = lint_findings(&compiled);
+    let diagnostics = sonarithm::lint::findings(&compiled);
     let exit = Exit::of(&diagnostics, args.deny_warnings);
     let findings = shown(&diagnostics, args.verbose);
     if out.json() {

@@ -38,6 +38,7 @@ use crate::codes;
 use crate::detect::{Series, extrema};
 
 mod alone;
+pub mod fix;
 pub mod together;
 
 use alone::Carriers;
