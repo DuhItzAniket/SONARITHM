@@ -35,6 +35,7 @@ function job(id: number, state: JobInfo["state"]): JobInfo {
             sampleRate: 48000,
             integratedLufs: -16.1,
             truePeakDbtp: -1.2,
+            diagnostics: [],
           }
         : null,
     error:

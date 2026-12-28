@@ -51,6 +51,7 @@ fn sample_args(style: UnitStyle) -> Args {
         .number_with("value", Number::with_options(28.7, NumberOptions::fixed(1)))
         .text("style", style.selector())
         .number("count", 3.0)
+        .text("message", "A warning.")
         .number("index", 2.0)
         .number("total", 5.0)
         .number("position", 2.0)

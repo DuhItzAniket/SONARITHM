@@ -138,6 +138,8 @@ struct Settings {
     options: ExportOptions,
     /// The instrument files the plan plays, for the manifest (C04-T04).
     instruments: Vec<sonarithm_export::InstrumentFile>,
+    /// What preparing the instruments warned about (C04-T11).
+    warnings: Diagnostics,
 }
 
 fn settings(
@@ -173,7 +175,6 @@ fn settings(
     let base = options.instrument_dir.as_deref().or(compiled.base_dir());
     // Refused, never replaced: a file must not sound of an instrument its spec does not
     // name (C04-T04, ADR-0014 amendment 2026-12-26).
-    crate::instruments::refuse_glides(compiled)?;
     let instruments =
         crate::instruments::prepare_instruments_in(compiled, base)?.require_resolved(compiled)?;
     export.plan = PlanConfig::new(rate).with_instruments(instruments.table);
@@ -184,6 +185,7 @@ fn settings(
     Ok(Settings {
         options: export,
         instruments: instruments.files,
+        warnings: instruments.diagnostics,
     })
 }
 
@@ -262,8 +264,7 @@ impl Sonarithm {
     /// [`Error::Render`] when the path has no supported extension or a file cannot be
     /// written; [`Error::Instruments`] when an instrument's path is relative and neither the
     /// spec nor the options give a folder to read it from; [`Error::UnknownInstruments`] when
-    /// a track names an instrument that does not exist; [`Error::InstrumentGlides`] when a
-    /// track played by a `SoundFont` has glides. Nothing is written then.
+    /// a track names an instrument that does not exist. Nothing is written then.
     pub fn render_to_file(
         &self,
         compiled: &Compiled,
@@ -300,13 +301,15 @@ impl Sonarithm {
             .iter()
             .map(|stem| directory.join(&stem.file))
             .collect();
+        let mut diagnostics = settings.warnings;
+        diagnostics.extend(exported.diagnostics);
         Ok(Rendered {
             stems,
             audio: directory.join(&exported.manifest.output.file),
             manifest_path: directory.join(format!("{stem}.render.json")),
             cues,
             manifest: exported.manifest,
-            diagnostics: exported.diagnostics,
+            diagnostics,
         })
     }
 
@@ -317,8 +320,8 @@ impl Sonarithm {
     /// # Errors
     ///
     /// [`Error::Render`] when the Score cannot be planned or measured, and
-    /// [`Error::Instruments`], [`Error::UnknownInstruments`] and
-    /// [`Error::InstrumentGlides`] as [`Sonarithm::render_to_file`].
+    /// [`Error::Instruments`] and [`Error::UnknownInstruments`] as
+    /// [`Sonarithm::render_to_file`].
     pub fn render_wav(
         &self,
         compiled: &Compiled,

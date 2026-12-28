@@ -160,6 +160,12 @@ pub(crate) fn json_value(value: &impl Serialize) {
     }
 }
 
+/// A one-line warning on standard error, for one found after the spec's diagnostics are out.
+pub(crate) fn warning(message: &str) {
+    let mut stderr = std::io::stderr().lock();
+    let _ = writeln!(stderr, "warning: {message}");
+}
+
 /// A one-line error on standard error, for problems that are not spec diagnostics.
 pub(crate) fn error(message: &str) {
     let mut stderr = std::io::stderr().lock();

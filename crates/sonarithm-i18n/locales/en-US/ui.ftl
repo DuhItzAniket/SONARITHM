@@ -1142,6 +1142,15 @@ ui-export-started = Exporting { $name }.
 # integrated loudness with its unit or the word for silence.
 ui-export-done = Exported { $name }: { $duration }, { $rate }, { $loudness }.
 ui-export-done-cues = Cues in { $cues }.
+# What the render warned about, after the result: the first is said and each one is shown.
+# $message is a sentence of its own, with its full stop.
+ui-export-warning = Warning: { $message }
+# Said after the first warning. $count is how many there are besides it.
+ui-export-more-warnings =
+    { $count ->
+        [one] { $count } more warning is listed in the dialog.
+       *[other] { $count } more warnings are listed in the dialog.
+    }
 ui-export-silent = silent
 ui-export-failed = Export failed: { $cause }
 ui-export-refused = Export not started: { $cause }

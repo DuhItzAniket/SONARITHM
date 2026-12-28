@@ -1954,7 +1954,12 @@ integratedLufs: number | null,
 /**
  * True peak in dBTP.
  */
-truePeakDbtp: number, };
+truePeakDbtp: number, 
+/**
+ * What the render warned about, in the order reported; empty when nothing. Not what the
+ * compile said already (C04-T11).
+ */
+diagnostics: Array<DiagnosticInfo>, };
 
 /**
  * What kind of work a job does.

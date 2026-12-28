@@ -9,6 +9,7 @@ import concurrent.futures
 import importlib.resources
 import importlib.util
 import json
+import warnings
 from pathlib import Path
 
 import pytest
@@ -300,6 +301,44 @@ def test_a_base_dir_plays_the_soundfont_as_from_file_does(tmp_path):
     with pytest.raises(snr.SonarithmError) as caught:
         snr.compile(snr.Spec.from_dict(SOUNDFONT, base_dir=tmp_path / "elsewhere")).wav()
     assert "sine.sf2" in str(caught.value) and "elsewhere" not in str(caught.value)
+
+
+def fading_sf2():
+    """The sine SoundFont with its sample played once instead of looped (sampleModes 0), so
+    a held note ends by itself."""
+    data = bytearray(SINE_SF2.read_bytes())
+    at = data.index(bytes([54, 0, 1, 0]), data.index(b"igen"))
+    data[at + 2] = 0
+    return bytes(data)
+
+
+def test_a_glide_that_can_fall_silent_warns_whoever_makes_the_sound(tmp_path):
+    """C04-T11: only the file tells that a SoundFont fades out by itself, so the render says
+    it, and Python hands it on: for a file, for the bytes and in a notebook."""
+    (tmp_path / "sounds").mkdir()
+    font = tmp_path / "sounds" / "sine.sf2"
+    font.write_bytes(fading_sf2())
+    line = dict(SOUNDFONT["tracks"][0], mark="glide")
+    compiled = snr.compile(snr.Spec.from_dict(dict(SOUNDFONT, tracks=[line]), base_dir=tmp_path))
+    assert "SNR-ENG-525" not in codes(compiled.diagnostics), "the compile reads no file"
+    sounds = (lambda: compiled.render(tmp_path / "line.wav"), compiled.wav, compiled._repr_html_)
+    for sound in sounds:
+        with pytest.warns(UserWarning, match="`v`.*`sine`.*fall silent.*SNR-ENG-525") as caught:
+            sound()
+        assert len(caught) == 1
+        assert str(tmp_path) not in str(caught[0].message)
+    assert (tmp_path / "line.wav").exists(), "a warning, not an error"
+    # Once for each render, at the line of the caller and not of this package.
+    with pytest.warns(UserWarning) as caught:
+        for _ in range(2):
+            compiled.render(tmp_path / "line.wav")
+    assert [found.filename for found in caught] == [__file__] * 2
+    # Nothing to warn about: notes on it, and a glide on one that holds.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        snr.compile(snr.Spec.from_dict(SOUNDFONT, base_dir=tmp_path)).render(tmp_path / "notes.wav")
+        font.write_bytes(SINE_SF2.read_bytes())
+        compiled.render(tmp_path / "line.wav")
 
 
 def test_play_needs_ipython():

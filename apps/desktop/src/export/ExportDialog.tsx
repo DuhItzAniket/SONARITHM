@@ -18,7 +18,7 @@ import { flushSync } from "react-dom";
 import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
 import styles from "./export.module.css";
-import { resultSpeech } from "./speech.ts";
+import { doneSpeech, resultSpeech } from "./speech.ts";
 import { suggestedStem, useExport } from "./useExport.ts";
 
 /** The sample rates offered besides the spec's, in hertz. */
@@ -33,7 +33,8 @@ const FROM_SPEC = "spec";
  *
  * The `export` machine mirrors the job: the dialog says the start once, shows progress as a
  * bar with its percentage in text (read on demand, never spoken step by step: A11Y-17),
- * and says the result once with its length, sample rate and loudness (T-11). A failure is
+ * and says the result once with its length, sample rate and loudness (T-11). What the render
+ * warned about is listed under the result, and the first of it is said with it. A failure is
  * said assertively, with its cause. Closing the dialog leaves a running export to finish;
  * its result is still said.
  *
@@ -89,7 +90,7 @@ export function ExportDialog({
       });
     } else if (state === "finished" && context.result !== null) {
       announcer.announce({
-        text: resultSpeech(t, context.result),
+        text: doneSpeech(t, context.result),
         assertive: false,
       });
     } else if (state === "failed" && context.error !== null) {
@@ -220,7 +221,21 @@ export function ExportDialog({
             />
           )}
           {state === "finished" && context?.result != null && (
-            <p className={styles.result}>{resultSpeech(t, context.result)}</p>
+            <>
+              <p className={styles.result}>{resultSpeech(t, context.result)}</p>
+              {context.result.diagnostics.length > 0 && (
+                <ul className={styles.warnings}>
+                  {context.result.diagnostics.map((warning, index) => (
+                    // The list never changes, and two warnings can have the same code.
+                    <li key={index}>
+                      {t.format("ui-export-warning", {
+                        message: warning.message,
+                      })}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
           {state === "failed" && context?.error != null && (
             // Not an alert: the announcer already says it, once (assertive).

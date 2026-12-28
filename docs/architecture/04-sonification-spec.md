@@ -252,7 +252,7 @@ A section written in the spec replaces the template's section of the same name, 
 "instruments": { "piano": { "kind": "soundfont", "path": "sounds/piano.sf2", "bank": 0, "program": 0 } }   // a track's "instrument": "piano" plays it
 ```
 
-`path` is relative to the spec; `bank` is 0 … 16383 and `program` 0 … 127 (both default 0). A defined name that equals a built-in preset hides it, with an `Info`. Instruments are allowed in every mode; the default instrument stays mallet (SDR-29). A name that is neither a preset nor defined here still compiles, but a render refuses it (`SNR-RENDER-001`). A SoundFont plays notes only for now: a render refuses a SoundFont track with glides (`SNR-ENG-523`).
+`path` is relative to the spec; `bank` is 0 … 16383 and `program` 0 … 127 (both default 0). A defined name that equals a built-in preset hides it, with an `Info`. Instruments are allowed in every mode; the default instrument stays mallet (SDR-29). A name that is neither a preset nor defined here still compiles, but a render refuses it (`SNR-RENDER-001`). A SoundFont plays notes and glides. One that fades out by itself, such as a piano, can fall silent before a long glide ends, which a render and the app warn about (`SNR-ENG-525`).
 
 ### 5.11 `lint` (v0.2)
 

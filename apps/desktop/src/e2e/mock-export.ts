@@ -11,6 +11,7 @@ import { IpcFailure } from "@sonarithm/ipc";
  * - `__SONARITHM_MOCK_SAVE__`: the path the save dialog returns, or unset for a cancel;
  * - `__SONARITHM_MOCK_EXPORT__`: `"hold"` keeps the job running until cancelled, `"fail"`
  *   ends it with an error;
+ * - `__SONARITHM_MOCK_EXPORT_WARNINGS__`: the messages the render warns with, none when unset;
  * - `__SONARITHM_MOCK_EXISTING__`: file names that exist, which an export with
  *   `overwrite: false` may not replace (`SNR-APP-023`, as the app core).
  */
@@ -31,6 +32,14 @@ export function mockExport(
   const cancelled = new Set<number>();
   const mode = (): unknown => Reflect.get(window, "__SONARITHM_MOCK_EXPORT__");
 
+  const warned = (): string[] => {
+    const messages: unknown = Reflect.get(
+      window,
+      "__SONARITHM_MOCK_EXPORT_WARNINGS__",
+    );
+    return Array.isArray(messages) ? messages.map(String) : [];
+  };
+
   const info = (id: number, state: JobInfo["state"], path: string): JobInfo => {
     const name = fileName(path);
     const stem = name.replace(/\.(wav|flac)$/i, "");
@@ -49,6 +58,13 @@ export function mockExport(
               sampleRate: 48000,
               integratedLufs: -16.1,
               truePeakDbtp: -1.2,
+              diagnostics: warned().map((message) => ({
+                severity: "warning",
+                code: "SNR-ENG-525",
+                rules: [],
+                message,
+                pointer: "/instruments/piano",
+              })),
             }
           : null,
       error:

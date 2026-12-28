@@ -1,0 +1,37 @@
+{
+  "description": "SoundFont glides (C04-T11, SDR-10, FR-071): glides played by the looped-sine SoundFont itself, each as one held note. From 0 s one inside ±2 semitones; from 1.75 s one up two octaves at 1,600 cents a second, held, and down 18 semitones, so the channel's bend range widens to 24 semitones without a new onset; from 4.5 s one with its gain rising 18 dB and its pan from left to right; at 6 s a plain note after them. Audio from SoundFont voices is platform-dependent in its low bits (ADR-0013 amendment 2026-12-07): other platforms compare within the tolerances. Nobody has listened to it yet (HP-21).",
+  "source": {
+    "kind": "score"
+  },
+  "sampleRate": 48000,
+  "blockSize": 256,
+  "tolerances": {
+    "nullResidualDbfs": -90.0,
+    "lufsDelta": 0.1,
+    "centroidRelative": 0.01
+  },
+  "reference": {
+    "platform": "windows-x86_64",
+    "sha256": "sha256:6b648b83e276cafdb84cc94685d6cc74a10abbcb868f3e73f39935259a80cd5a",
+    "frames": 336000,
+    "integratedLufs": -38.654,
+    "truePeakDbtp": -31.563,
+    "peakDbfs": -31.571,
+    "rmsDbfs": -41.528,
+    "centroidHz": [
+      456.7,
+      384.6,
+      469.8,
+      818.4,
+      456.1,
+      639.3,
+      454.7
+    ]
+  },
+  "reason": "C04-T11: first reference; a SoundFont plays its glides itself",
+  "sineSoundfont": {
+    "name": "fixture",
+    "frequencyHz": 440.0,
+    "periods": 11
+  }
+}

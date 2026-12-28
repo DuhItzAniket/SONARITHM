@@ -20,8 +20,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use sonarithm_axonote::codes;
-use sonarithm_axonote::sf2::sine_sf2;
-use sonarithm_axonote::soundfont::{Budgets, POLYPHONY, glide_refusal};
+use sonarithm_axonote::sf2::{sine_sf2, sine_sf2_with};
+use sonarithm_axonote::soundfont::{Budgets, POLYPHONY, fading_glides};
 use sonarithm_axonote::{Axonote, SoundFontProvider};
 use sonarithm_compiler::{Compiled, Compiler, Failure, Platform};
 use sonarithm_core::engine::{
@@ -246,6 +246,17 @@ fn the_voices_never_allocate_after_construction() {
         }
         voices.render(&mut left, &mut right);
     });
+    // C04-T11: a glide widens its bend range on the way up and moves its gain and pan.
+    assert_no_allocation("wide glides with gain and pan", || {
+        for step in 0..100_u8 {
+            let x = f64::from(step) / 100.0;
+            for slot in 0..POLYPHONY {
+                voices.set_frequency(slot, 100.0 * math::exp2(4.0 * x));
+                voices.set_level(slot, 0.1 + 0.005 * f32::from(step), 0.01 * f32::from(step));
+            }
+            voices.render(&mut left[..64], &mut right[..64]);
+        }
+    });
     assert_no_allocation("note_off and the release", || {
         for slot in 0..POLYPHONY {
             voices.note_off(slot);
@@ -256,6 +267,7 @@ fn the_voices_never_allocate_after_construction() {
         voices.note_on(POLYPHONY, 440.0, 1.0, 0.0);
         voices.note_on(0, f64::NAN, f32::NAN, f32::NAN);
         voices.set_frequency(99, 440.0);
+        voices.set_level(99, 1.0, 0.0);
         voices.note_off(99);
         voices.render(&mut left[..7], &mut right[..7]);
     });
@@ -264,6 +276,32 @@ fn the_voices_never_allocate_after_construction() {
         voices.reset();
         voices.render(&mut left, &mut right);
     });
+}
+
+/// F-284, C04-T11, AGENTS rule 2: a font whose loop is only just long enough for notes. Every
+/// glide past ±2 semitones starts the note again, all over the keyboard, and neither reads
+/// outside the samples nor allocates.
+#[test]
+fn f_284_wide_glides_over_a_very_short_loop_stay_inside_it() {
+    let mut voices = SoundFontProvider::new()
+        .prepare(&info(), &with_loop(100, 171))
+        .unwrap()
+        .voices(sonarithm_axonote::soundfont::MIN_OUTPUT_RATE);
+    let mut left = vec![0.0; 64];
+    let mut right = vec![0.0; 64];
+    voices.note_on(0, 8.0, 1.0, 0.0);
+    assert_no_allocation("glides that start again", || {
+        for step in 0..2_000_u32 {
+            // Up and down over ten octaves and past both ends of the keyboard.
+            let x = f64::from(step % 400) / 200.0;
+            let x = if x > 1.0 { 2.0 - x } else { x };
+            voices.set_frequency(0, 8.0 * math::exp2(11.0 * x));
+            voices.set_frequency(0, 8.0 * math::exp2(11.0 * (1.0 - x)));
+            voices.set_frequency(0, 8.0 * math::exp2(11.0 * x));
+            voices.render(&mut left, &mut right);
+        }
+    });
+    assert!(left.iter().all(|s| s.is_finite()));
 }
 
 fn track(notes: usize, glide: bool) -> ScoreTrack {
@@ -316,41 +354,120 @@ fn sdr_10_sixteen_overlapping_notes_are_a_compile_error() {
     }
 }
 
+/// C04-T11: a glide takes a channel as a note does, so it counts towards the 15.
 #[test]
-fn sdr_29_glides_on_a_soundfont_track_warn() {
+fn sdr_10_a_glide_counts_as_a_sounding_note() {
     let provider = SoundFontProvider::new();
     let mut cx = context();
-    provider
-        .check_track(&info(), &track(2, true), 0, &mut cx)
-        .unwrap();
-    let found: Vec<_> = cx
-        .diagnostics()
-        .iter()
-        .map(|d| d.code.as_str().to_owned())
-        .collect();
-    assert_eq!(found, [codes::SOUNDFONT_GLIDES.code]);
+    // The notes begin within 0.15 s and last 1 s; the glide sounds beside them.
+    let with_glide = |notes: usize| {
+        let mut track = track(notes, false);
+        track.events.push(ScoreEvent::Glide(Glide::new(
+            Seconds(0.0),
+            Seconds(1.0),
+            vec![Breakpoint::new(Seconds(0.0), Cents(0.0))],
+        )));
+        track
+    };
+    let most = with_glide(POLYPHONY - 1);
+    assert!(provider.check_track(&info(), &most, 0, &mut cx).is_ok());
+    match provider.check_track(&info(), &with_glide(POLYPHONY), 0, &mut cx) {
+        Err(CompileError::Diagnostic(diagnostic)) => {
+            assert_eq!(diagnostic.code.as_str(), codes::SOUNDFONT_POLYPHONY.code);
+        }
+        other => panic!("expected SNR-ENG-520, got {other:?}"),
+    }
+    assert!(
+        cx.diagnostics().is_empty(),
+        "a glide is nothing to warn about"
+    );
 }
 
-/// ADR-0014 amendment (2026-12-26): what a file render reports for the same track is an
-/// error that names the track and says what to do; a track of notes has none.
+/// C04-T11: glides on a preset that fades out by itself warn, naming the track and the
+/// instrument; notes on it do not, nor do glides on one that holds.
 #[test]
-fn sdr_29_glides_on_a_soundfont_track_are_refused_in_a_file() {
+fn c04_t11_glides_on_a_fading_soundfont_warn() {
+    let fading = SoundFontProvider::new()
+        .prepare(&info(), &sine_sf2_with(RATE, 440.0, 11, &[]))
+        .unwrap();
+    assert!(!fading.holds());
     let glides = track(2, true);
-    let refusal = glide_refusal(&info(), &glides).unwrap();
-    assert_eq!(refusal.code.as_str(), codes::SOUNDFONT_GLIDES.code);
-    assert!(refusal.is_error());
-    for part in [
-        format!("`{}`", glides.id).as_str(),
-        "notes",
-        "built-in preset",
-    ] {
+    let warning = fading_glides(&info(), &glides, fading.as_ref()).unwrap();
+    assert_eq!(warning.code.as_str(), "SNR-ENG-525");
+    assert!(!warning.is_error());
+    for part in ["`v`", "`piano`", "fades out by itself"] {
         assert!(
-            refusal.message.contains(part),
+            warning.message.contains(part),
             "{part}: {}",
-            refusal.message
+            warning.message
         );
     }
-    assert!(glide_refusal(&info(), &track(2, false)).is_none());
+    assert!(fading_glides(&info(), &track(2, false), fading.as_ref()).is_none());
+    let holding = prepared();
+    assert!(holding.holds());
+    assert!(fading_glides(&info(), &glides, holding.as_ref()).is_none());
+}
+
+/// C04-T11: the gain and pan of a sounding note move, without a new onset and without a step
+/// in the output; a slot with no note is left alone.
+#[test]
+fn c04_t11_set_level_moves_gain_and_pan_without_a_click() {
+    let mut voices = voices();
+    voices.set_level(2, 1.0, 1.0);
+    assert!(render(voices.as_mut(), 640, 64).iter().all(|s| *s == 0.0));
+    let both = |voices: &mut dyn InstrumentVoices, frames: usize| {
+        let (mut left, mut right) = (vec![0.0; frames], vec![0.0; frames]);
+        voices.render(&mut left, &mut right);
+        (left, right)
+    };
+    voices.note_on(2, 440.0, 0.25, 0.0);
+    let (mut signal, centre) = both(voices.as_mut(), 4_800);
+    assert!((peak(&signal[2_400..]) / peak(&centre[2_400..]) - 1.0).abs() < 0.01);
+    let quiet = peak(&signal[2_400..]);
+    voices.set_level(2, 1.0, -1.0);
+    let (left, right) = both(voices.as_mut(), 4_800);
+    // Hard left from the centre is another 3 dB, on top of the 12 dB of the gain.
+    let ratio = peak(&left[2_400..]) / quiet;
+    assert!(
+        (ratio - 4.0 * std::f32::consts::SQRT_2).abs() < 0.1,
+        "{ratio}"
+    );
+    assert!(peak(&right[2_400..]) < 1e-3 * quiet, "nothing on the right");
+    // The steepest step of a 440 Hz sine at the louder level, with 5 % for the ramp.
+    let steepest = 1.05 * peak(&left[2_400..]) * std::f32::consts::TAU * 440.0 / 48_000.0;
+    signal.extend(left);
+    let step = signal
+        .windows(2)
+        .fold(0.0_f32, |most, pair| most.max((pair[1] - pair[0]).abs()));
+    assert!(step <= steepest, "{step} against {steepest}");
+}
+
+/// C04-T11: past the bend range the note goes on sounding, however far it moves inside the
+/// safe range: its phase is continuous, so no step is steeper than the sine itself.
+#[test]
+fn sdr_10_a_wide_move_has_no_new_onset() {
+    let mut voices = voices();
+    voices.note_on(0, 220.0, 1.0, 0.0);
+    let mut signal = render(voices.as_mut(), 4_800, 256);
+    let top = 220.0 * math::exp2(2.0);
+    for step in 1..=200 {
+        voices.set_frequency(0, 220.0 * math::exp2(f64::from(step) / 100.0));
+        signal.extend(render(voices.as_mut(), 64, 64));
+    }
+    let level = f64::from(peak(&signal[2_400..]));
+    let steepest = 1.05 * level * std::f64::consts::TAU * top / f64::from(RATE);
+    let most = signal.windows(2).fold(0.0_f64, |most, pair| {
+        most.max(f64::from((pair[1] - pair[0]).abs()))
+    });
+    assert!(most <= steepest, "{most} against {steepest}");
+    // Never silent on the way, as it would be at a release.
+    let least = signal[2_400..]
+        .as_chunks::<480>()
+        .0
+        .iter()
+        .map(|part| peak(part))
+        .fold(f32::MAX, f32::min);
+    assert!(f64::from(least) > 0.95 * level, "{least} of {level}");
 }
 
 #[test]

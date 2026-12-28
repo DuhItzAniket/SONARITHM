@@ -8,7 +8,11 @@ import { test } from "node:test";
 
 import { SOURCE_LOCALE, createLocalizer } from "@sonarithm/i18n";
 
-import { durationText, resultSpeech } from "../src/export/speech.ts";
+import {
+  doneSpeech,
+  durationText,
+  resultSpeech,
+} from "../src/export/speech.ts";
 
 const dir = new URL(
   "../../../crates/sonarithm-i18n/locales/en-US/",
@@ -30,7 +34,16 @@ const RESULT = {
   sampleRate: 48000,
   integratedLufs: -16.1,
   truePeakDbtp: -1.2,
+  diagnostics: [],
 };
+
+const warning = (message: string) => ({
+  severity: "warning",
+  code: "SNR-ENG-525",
+  rules: [],
+  message,
+  pointer: null,
+});
 
 test("t_11 the export result says length, sample rate, loudness and cues (snapshot)", () => {
   assert.equal(
@@ -46,6 +59,25 @@ test("t_11 the export result says length, sample rate, loudness and cues (snapsh
       durationS: 4,
     }),
     "Exported temps.flac: 4 seconds, 44.1 kilohertz, silent.",
+  );
+});
+
+test("c04_t11 a render's warnings are said after the result: one in full, of more the first", () => {
+  const result = resultSpeech(t, RESULT);
+  assert.equal(doneSpeech(t, RESULT), result);
+  const said = (...messages: string[]) =>
+    doneSpeech(t, { ...RESULT, diagnostics: messages.map(warning) });
+  assert.equal(
+    said("Track `line` can fall silent."),
+    `${result} Warning: Track \`line\` can fall silent.`,
+  );
+  assert.equal(
+    said("First.", "Second."),
+    `${result} Warning: First. 1 more warning is listed in the dialog.`,
+  );
+  assert.equal(
+    said("First.", "Second.", "Third."),
+    `${result} Warning: First. 2 more warnings are listed in the dialog.`,
   );
 });
 

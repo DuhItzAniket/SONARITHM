@@ -102,18 +102,16 @@ pub const SOUNDFONT_BUDGET: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
-/// A `SoundFont` track has glides, which `SoundFont` voices do not play yet (C04-T04). A
-/// compile warns; a file render refuses it as an error (ADR-0014 amendment 2026-12-26).
+/// Retired (C04-T11): `SoundFont` voices play their glides themselves. Until then a compile
+/// warned with this code and a file render was refused with it (ADR-0014 amendments
+/// 2026-12-26 and 2026-12-27).
 pub const SOUNDFONT_GLIDES: CodeInfo = CodeInfo {
     code: "SNR-ENG-523",
     severity: Severity::Warning,
-    summary: "A SoundFont track has glides, which a SoundFont cannot play yet",
-    help: "SoundFont voices play notes only. Live playback plays the track's glides with the \
-           mallet preset. A render to a file is refused with this code as an error, because \
-           a file never holds another instrument than the spec names. Use notes on this \
-           track (`\"mark\": \"tone\"`), or a built-in preset.",
+    summary: "A SoundFont track has glides (no longer reported)",
+    help: "Retired: SoundFont instruments play their glides themselves.",
     rules: &["SDR-29"],
-    status: CodeStatus::Active,
+    status: CodeStatus::Retired,
 };
 
 /// The `SoundFont` file has no preset at the instrument's bank and program (C04-T04).
@@ -125,6 +123,22 @@ pub const SOUNDFONT_NO_PRESET: CodeInfo = CodeInfo {
     summary: "The SoundFont has no preset at this bank and program",
     help: "Set the instrument's `bank` and `program` to a preset the file has; the message \
            lists the first few. Both default to 0.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// A track with glides plays a `SoundFont` preset that fades out by itself (C04-T11): it
+/// decays to silence like a piano, or its sample has no loop. A glide is one held note, so
+/// the rest of a long one is silent, and that part of the data is not heard. Known only once
+/// the file is read, so hosts report it when they prepare the instrument, and renders carry it
+/// in their diagnostics.
+pub const SOUNDFONT_GLIDE_FADES: CodeInfo = CodeInfo {
+    code: "SNR-ENG-525",
+    severity: Severity::Warning,
+    summary: "A glide can fall silent on this SoundFont instrument",
+    help: "The instrument fades out while a note is held, as a piano does, and a glide is one \
+           held note. Choose a preset that keeps sounding, such as strings or an organ, use \
+           notes on this track (`\"mark\": \"tone\"`), or use a built-in preset.",
     rules: &[],
     status: CodeStatus::Active,
 };
@@ -157,6 +171,7 @@ pub const CODES: CodeTable = CodeTable {
         SOUNDFONT_BUDGET,
         SOUNDFONT_GLIDES,
         SOUNDFONT_NO_PRESET,
+        SOUNDFONT_GLIDE_FADES,
         LIVE_MIDI_STOLE,
     ],
 };

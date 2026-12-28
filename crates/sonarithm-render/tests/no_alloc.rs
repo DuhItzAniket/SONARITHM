@@ -347,7 +347,9 @@ fn rt_external_instruments_never_allocate_on_the_audio_thread() {
     use std::collections::BTreeMap;
 
     use sonarithm_core::engine::{InstrumentVoices, PreparedInstrument};
-    use sonarithm_core::score::{Note, Score, ScoreEvent, ScoreHeader, ScoreTrack};
+    use sonarithm_core::score::{
+        Breakpoint, Glide, Note, Score, ScoreEvent, ScoreHeader, ScoreTrack,
+    };
     use sonarithm_core::{Cents, EngineId, InstrumentRef, Mode, SpecVersion, TrackId, TrackRole};
 
     /// A sine per slot: phase, step and gain, preallocated.
@@ -370,6 +372,11 @@ fn rt_external_instruments_never_allocate_on_the_audio_thread() {
         fn set_frequency(&mut self, slot: usize, frequency: f64) {
             if let Some(entry) = self.slots.get_mut(slot) {
                 entry.2 = std::f64::consts::TAU * frequency / self.rate;
+            }
+        }
+        fn set_level(&mut self, slot: usize, gain: f32, _pan: f32) {
+            if let Some(entry) = self.slots.get_mut(slot) {
+                entry.3 = gain;
             }
         }
         fn note_off(&mut self, slot: usize) {
@@ -433,6 +440,16 @@ fn rt_external_instruments_never_allocate_on_the_audio_thread() {
         let note = Note::new(t, Seconds(0.2), Cents(f64::from(k % 12) * 100.0));
         track.events.push(ScoreEvent::Note(note));
     }
+    // C04-T11: a glide over the whole Score, with many breakpoints, sounds in every step
+    // below: it is moved, resumed after each seek, loop wrap and pause, and follows the speed.
+    let curve = (0..=400_u32)
+        .map(|k| {
+            let cents = Cents(f64::from(k % 7) * 400.0);
+            Breakpoint::new(Seconds(0.01 * f64::from(k)), cents)
+        })
+        .collect();
+    let line = Glide::new(Seconds(0.0), Seconds(4.0), curve);
+    track.events.insert(0, ScoreEvent::Glide(line));
     score.tracks.push(track);
     let instruments: BTreeMap<String, Arc<dyn PreparedInstrument>> = BTreeMap::from([(
         "fake".to_owned(),

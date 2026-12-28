@@ -2503,6 +2503,7 @@ mod tests {
     impl sonarithm_core::engine::InstrumentVoices for Quiet {
         fn note_on(&mut self, _slot: usize, _frequency: f64, _gain: f32, _pan: f32) {}
         fn set_frequency(&mut self, _slot: usize, _frequency: f64) {}
+        fn set_level(&mut self, _slot: usize, _gain: f32, _pan: f32) {}
         fn note_off(&mut self, _slot: usize) {}
         fn render(&mut self, _left: &mut [f32], _right: &mut [f32]) {}
         fn reset(&mut self) {}

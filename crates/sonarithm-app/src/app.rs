@@ -1123,15 +1123,7 @@ impl App {
                 let series = self.nav_series_track();
                 let (instruments, notices) = self.prepare_instruments(&compiled);
                 self.instruments = instruments;
-                // Glides on a SoundFont track also play the mallet live (`SNR-ENG-523`). The
-                // compile's own warning is in the report already, so it is only said.
-                let glides = report
-                    .diagnostics
-                    .iter()
-                    .filter(|d| d.code == sonarithm::SOUNDFONT_GLIDES.code)
-                    .cloned();
-                let said: Vec<DiagnosticInfo> = notices.iter().cloned().chain(glides).collect();
-                self.say_instrument_notices(&said);
+                self.say_instrument_notices(&notices);
                 report.diagnostics.extend(notices);
                 report.counts = count(&report.diagnostics);
                 self.compiled = Some(compiled);
@@ -1211,7 +1203,8 @@ impl App {
     /// The instruments `compiled` names, prepared for live playback (C04-T04), on this
     /// thread as the compile itself runs, never on the audio thread; and a warning for each
     /// one not prepared, naming its tracks (never a folder), and for each name that does not
-    /// exist. Their tracks play the mallet.
+    /// exist. Their tracks play the mallet. Also a warning for each track whose glides can fall
+    /// silent, because its `SoundFont` fades out by itself (C04-T11).
     fn prepare_instruments(
         &self,
         compiled: &Compiled,
@@ -1245,6 +1238,8 @@ impl App {
         let (table, mut notices) = match sonarithm::prepare_instruments_in(compiled, dir.as_deref())
         {
             Ok(prepared) => {
+                // Glides on a SoundFont that fades out by itself (`SNR-ENG-525`).
+                let fading = prepared.diagnostics.iter().map(DiagnosticInfo::from);
                 let notices = prepared
                     .unresolved
                     .iter()
@@ -1259,6 +1254,7 @@ impl App {
                             ),
                         )
                     })
+                    .chain(fading)
                     .collect();
                 (prepared.table, notices)
             }
@@ -1359,11 +1355,7 @@ impl App {
                         "Save the project, then export: its SoundFonts are read from the \
                          project's folder. Nothing was written."
                             .to_owned()
-                    } else if matches!(
-                        err,
-                        sonarithm::Error::UnknownInstruments(_)
-                            | sonarithm::Error::InstrumentGlides(_)
-                    ) {
+                    } else if matches!(err, sonarithm::Error::UnknownInstruments(_)) {
                         let reasons: Vec<String> = err
                             .diagnostics()
                             .iter()
@@ -1394,6 +1386,13 @@ impl App {
                 sample_rate: rendered.manifest.render.sample_rate,
                 integrated_lufs: output.integrated_lufs,
                 true_peak_dbtp: output.true_peak_dbtp,
+                // The render's own; the compile's are in its report.
+                diagnostics: rendered
+                    .diagnostics
+                    .iter()
+                    .filter(|found| found.severity == sonarithm_core::Severity::Warning)
+                    .map(DiagnosticInfo::from)
+                    .collect(),
             }))
         });
         let reply = self.jobs.submit(JobKind::Export, work).map(Reply::Job)?;

@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use sonarithm_axonote::soundfont::{KIND, SoundFontProvider, glide_refusal};
+use sonarithm_axonote::soundfont::{KIND, SoundFontProvider, fading_glides};
 use sonarithm_core::engine::{PreparedInstrument, VoiceProvider};
 use sonarithm_core::{Diagnostic, Diagnostics, Sha256Digest, SpecPointer};
 use sonarithm_export::InstrumentFile;
@@ -34,6 +34,10 @@ pub struct PreparedInstruments {
     /// ([`PreparedInstruments::require_resolved`]), as every render here does, or tells the
     /// listener, as the app's live playback does (`SNR-APP-099`).
     pub unresolved: Vec<String>,
+    /// Warnings that only the files can tell: `SNR-ENG-525` for each track with glides whose
+    /// `SoundFont` fades out by itself, so a long glide can fall silent before it ends
+    /// (C04-T11). A render reports them in its diagnostics; a host that plays live says them.
+    pub diagnostics: Diagnostics,
 }
 
 impl PreparedInstruments {
@@ -79,32 +83,6 @@ impl PreparedInstruments {
             }
         }
         Err(Error::Instruments(diagnostics))
-    }
-}
-
-/// Refuses glides on the tracks a `SoundFont` plays: it cannot play them yet, and a plan
-/// plays them with the mallet. For renders only; live playback plays them that way, with
-/// the compile's warning (ADR-0014 amendment 2026-12-26).
-///
-/// # Errors
-///
-/// [`Error::InstrumentGlides`] with one `SNR-ENG-523` diagnostic per track.
-pub(crate) fn refuse_glides(compiled: &Compiled) -> Result<(), Error> {
-    let mut diagnostics = Diagnostics::new();
-    for track in &compiled.score().tracks {
-        let refusal = compiled
-            .instruments()
-            .iter()
-            .find(|info| info.kind == KIND && info.name == track.instrument.0)
-            .and_then(|info| glide_refusal(info, track));
-        if let Some(refusal) = refusal {
-            diagnostics.push(refusal);
-        }
-    }
-    if diagnostics.is_empty() {
-        Ok(())
-    } else {
-        Err(Error::InstrumentGlides(diagnostics))
     }
 }
 
@@ -172,6 +150,13 @@ pub fn prepare_instruments_in(
         let instrument = provider
             .prepare(info, &bytes)
             .map_err(|err| Error::Render(format!("{} ({})", err, err.code)))?;
+        for track in &compiled.score().tracks {
+            if track.instrument.0 == info.name
+                && let Some(warning) = fading_glides(info, track, instrument.as_ref())
+            {
+                prepared.diagnostics.push(warning);
+            }
+        }
         prepared.table.insert(info.name.clone(), instrument);
         prepared
             .files

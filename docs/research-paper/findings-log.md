@@ -2581,6 +2581,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** 03 §7, 08 §4, ADR-0017, A11Y-08, A11Y-10, FR-046
 - **Papers:** none
 
+### F-331 · Live MIDI output keeps the loudness and position of a glide where they began
+
+- **Date:** 2026-12-28 · **Phase:** C04 (affects C04-T06) · **Type:** engineering (live output) · **Status:** open
+- **Statement:** `sonarithm play --midi-out` sends the gain and pan of a glide only when it starts a note. At a glide's further points inside ±2 semitones it sends the pitch bend alone. A change of loudness or position along the glide is therefore not sent, until the glide moves past ±2 semitones and its note starts again: then both jump to where the data are.
+- **Who meets it:** a glide track with loudness or pan mapped to data, on live MIDI. A steady gain is touched too: the player adds the equal-loudness compensation in its render plan, not in the Score, so it never reaches MIDI at all.
+- **Not touched:** OSC, which sends pitch, gain, pan and brightness at every point; the built-in presets; SoundFont glides (C04-T11).
+- **Proposal:** send channel volume (CC 7 and 39) and pan (CC 10 and 42) with the bend, when they changed.
+- **Evidence:** read from `midi_schedule` in `crates/engines/sonarithm-axonote/src/live.rs` (`Step::Move`) at becfb2c1; no test and no measurement yet
+- **Evidence level / confidence:** EV-C / Moderate (read, not run)
+- **Affects:** 07 AXONOTE, C04-T06, SDR-10
+- **Papers:** none
+
 ### F-322 · Two repairs of `changepoints` for spikes each lost real steps in exact data, so PELT stays as it is
 
 - **Date:** 2026-12-27 · **Phase:** C05 (affects C05-T03) · **Type:** engineering (detector design, negative result) · **Status:** open: the detector is unchanged and F-264 remains
@@ -2980,3 +2992,27 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Moderate (as F-081: the documentation leaves defaults open)
 - **Affects:** SDR-05, FR-024, 04 §9, F-081; candidates for the spec: the missing transforms, categories in a domain, speech at a note
 - **Papers:** none yet (P01 quotes F-081's numbers for its own commit)
+### F-333 · A SoundFont glide stays within about one cent of its curve, over four octaves too
+
+- **Date:** 2026-12-28 · **Phase:** C04 · **Type:** engineering · **Status:** new
+- **Statement:** In eight glides on a generated sine SoundFont, up to 4 octaves and up to 2,400 cents per second, the pitch of each period was at most 1.05 cents from the curve. The bound derived from rustysynth's 64-frame block and from half a bend step is 0.95 to 3.49 cents for the same glides.
+- **What was measured:** distances in cents, at 48 kHz.
+
+| Glide | Steepest slope | Bend range | Largest distance | Bound | The method's own error |
+|---|---|---|---|---|---|
+| Inside ±2 semitones, up and down 180 cents | 1,200 cents/s | ±2 | 0.44 | 1.61 | 0.02 |
+| 2 octaves up | 1,200 cents/s | ±24 | 0.23 | 1.75 | 0.03 |
+| 4 octaves up | 1,200 cents/s | ±48 | 0.69 | 1.89 | 0.10 |
+| 4 octaves up | 2,400 cents/s | ±48 | 1.05 | 3.49 | 0.10 |
+| 4 octaves down | 2,400 cents/s | ±48 | 0.82 | 3.49 | 0.10 |
+| 2 octaves up, at half speed | 600 cents/s heard | ±24 | 0.18 | 0.95 | 0.03 |
+| 2 octaves up, at double speed | 2,400 cents/s heard | ±24 | 0.31 | 3.35 | 0.03 |
+| 2 octaves up, a loop so short that the note starts again twice | 1,200 cents/s | ±9 | 0.59 | 1.66 | 0.46 |
+
+- **The bound:** `slope × 64 / rate + range / 16,384 × 100` cents, with the slope as it is heard, in cents per second, and the bend range in semitones. rustysynth reads the bend once per block, and one bend step is `range / 8,192` semitones. The test allows the bound plus the method's own error, but every distance was within the bound alone.
+- **The method:** the time between two rising zero crossings, interpolated linearly, compared with the curve at the middle of the period. Its own error is the largest distance on held notes over the same pitches.
+- **What it does not show:** only a sine was measured, because a period is not found this way in a real instrument. In the last row the periods around the two new starts (35 ms each) are left out: there the old note rings out over the new one. Nobody has listened to a glide on a real instrument (HP-21), and it plays the sample of its first key throughout.
+- **Evidence:** `crates/sonarithm/tests/soundfont_glides.rs`, which prints these numbers with `--no-capture`; Windows, rustysynth 1.3.8, debug build
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** C04-T11, SDR-10, FR-071, ADR-0014, F-284, F-287
+- **Papers:** none
