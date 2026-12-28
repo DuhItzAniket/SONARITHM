@@ -333,6 +333,42 @@ fn b07_t01_a_round_of_practice_can_be_replayed_and_is_nobodys_work() {
     assert!(is_tutorial(&app.project()));
 }
 
+/// The steps in the chart explorer (B07-T01 part 3) are done by these replies: the level and
+/// the row of the cursor, and the ends of the months.
+#[test]
+fn b07_t01_the_explorer_answers_what_the_steps_wait_for() {
+    let dir = TempDir::new("tutorial-explorer");
+    let mut app = Running::start(dir.path());
+    app.tutorial();
+    assert_eq!(app.ok("compile", Value::Null)["ok"], true);
+    let level = |reply: &Value| {
+        let path = reply["cursor"]["path"].as_array().unwrap();
+        path.last().unwrap()["level"].clone()
+    };
+    // Down goes from the dataset to a series, a segment and one month.
+    for reached in ["series", "segment", "point"] {
+        let reply = app.ok("nav_move", json!({ "verb": { "verb": "into" } }));
+        assert_eq!(reply["outcome"], "moved", "{reply}");
+        assert_eq!(level(&reply), reached, "{reply}");
+    }
+    app.ok("nav_move", json!({ "verb": { "verb": "last" } }));
+    let end = app.ok("nav_move", json!({ "verb": { "verb": "next" } }));
+    assert_eq!(end["outcome"], "boundary", "{end}");
+    assert_eq!(end["edge"], "last");
+    assert_eq!(end["cursor"]["row"], 11);
+    assert_eq!(level(&end), "point");
+    // The warmest month is month 7, and "Go to an x value" finds month 3.
+    for (verb, row) in [
+        (json!({ "verb": "maximum" }), 6),
+        (json!({ "verb": "goTo", "x": { "number": 3.0 } }), 2),
+    ] {
+        let reply = app.ok("nav_move", json!({ "verb": verb }));
+        assert_eq!(reply["outcome"], "moved", "{reply}");
+        assert_eq!(reply["cursor"]["row"], row, "{reply}");
+        assert_eq!(level(&reply), "point");
+    }
+}
+
 /// HS-03: whoever sets the volume knows that it can be set.
 #[test]
 fn hs_03_a_change_of_the_volume_ends_the_first_level() {

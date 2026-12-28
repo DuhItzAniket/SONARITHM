@@ -7,22 +7,43 @@ import type { TutorialStep } from "@sonarithm/ipc";
 import type { CommandRegistry } from "../commands/registry.ts";
 import { keyOf } from "../commands/keys.ts";
 import type { TutorialSpeech } from "./flow.ts";
-import { placeOf, STEPS } from "./flow.ts";
+import { GO_TO_MONTH, placeOf, STEPS } from "./flow.ts";
 import type { Practice, PracticeStep } from "./practice.ts";
 import { isPractice, monthOf, ROUNDS, truth, warmest } from "./practice.ts";
 
 /** The warmest month of the year in the first steps (`tutorial/year.json` in the app core). */
 export const YEAR_WARMEST = 7;
 
-/** The messages of the steps this version has. */
-const MESSAGES: Readonly<Partial<Record<TutorialStep, string>>> = {
+const MESSAGES: Readonly<Record<TutorialStep, string>> = {
   level: "tutorial-level",
   startStop: "tutorial-start-stop",
   highIsMore: "tutorial-high-is-more",
   readValue: "tutorial-read-value",
+  move: "tutorial-move",
+  ask: "tutorial-ask",
   yourData: "tutorial-your-data",
 };
-const messageOf = (step: TutorialStep) => MESSAGES[step] ?? "tutorial-title";
+const messageOf = (step: TutorialStep) => MESSAGES[step];
+
+/** The command that each part of a step in the chart explorer is about. */
+const PART_COMMANDS: Readonly<
+  Partial<Record<TutorialStep, readonly string[]>>
+> = {
+  move: ["nav.into", "nav.next"],
+  ask: ["nav.maximum", "nav.whereAmI", "nav.goTo"],
+};
+
+/** The person's own key for a command, with an arrow in words: "Ctrl+Up arrow". */
+function spokenKey(
+  t: Localizer,
+  registry: CommandRegistry,
+  id: string,
+): string {
+  const key = keyOf(registry, id) ?? "none";
+  return key.replace(/Arrow(?:Up|Down|Left|Right)$/u, (arrow) =>
+    t.format("tutorial-arrow", { key: arrow }),
+  );
+}
 
 /** "Step 1 of 3: A comfortable level". */
 export function stepTitle(t: Localizer, step: TutorialStep): string {
@@ -89,13 +110,30 @@ export function soundInWords(
   });
 }
 
-/** What to do in the step, with the person's own keys. */
+/** What to do in the step, or in a part of it, with the person's own keys. */
 export function stepTask(
   t: Localizer,
   registry: CommandRegistry,
   step: TutorialStep,
+  part = 0,
 ): string {
-  const key = (id: string) => keyOf(registry, id) ?? "none";
+  const key = (id: string) => spokenKey(t, registry, id);
+  const command = PART_COMMANDS[step]?.[part];
+  if (command !== undefined) {
+    const own = key(command);
+    const explorer = key("view.focusExplorer");
+    const first = step === "move" && part === 0;
+    return t.format(
+      `${messageOf(step)}-say${part === 0 ? "" : `-${String(part)}`}`,
+      {
+        key: own,
+        explorer,
+        keys:
+          own === "none" || (first && explorer === "none") ? "none" : "both",
+        month: { number: GO_TO_MONTH },
+      },
+    );
+  }
   const play = key("transport.playPause");
   const stop = key("transport.stopAll");
   return t.format(`${messageOf(step)}-say`, {
@@ -115,7 +153,10 @@ export function stepText(
   return [
     t.format(`${messageOf(step)}-text`, {
       rounds: { number: ROUNDS.readValue },
+      explorer: spokenKey(t, registry, "view.focusExplorer"),
     }),
+    // Without its focus mode a screen reader keeps the arrow keys (keyboard §2).
+    ...(step === "move" ? [t.format("ui-help-reading-mode")] : []),
     ...(step === "yourData"
       ? [
           t.format("tutorial-your-data-help", {
@@ -147,8 +188,10 @@ export function speechText(
         ...(isPractice(speech.step) && speech.practice !== null
           ? [question(t, speech.step, speech.practice)]
           : []),
-        stepTask(t, registry, speech.step),
+        stepTask(t, registry, speech.step, speech.part),
       ].join(" ");
+    case "part":
+      return stepTask(t, registry, speech.step, speech.part);
     case "round":
       return [
         t.format("tutorial-other-data"),

@@ -13,8 +13,8 @@ import type { TutorialData, TutorialSettings } from "@sonarithm/ipc";
 import { DEFAULT_KEYMAP } from "../src/commands/keymap.ts";
 import { CommandRegistry } from "../src/commands/registry.ts";
 import { stepVolume } from "../src/transport/volume.ts";
-import type { TutorialSpeech } from "../src/tutorial/flow.ts";
-import { stepFrom, STEPS, TutorialFlow } from "../src/tutorial/flow.ts";
+import type { Moved, TutorialSpeech } from "../src/tutorial/flow.ts";
+import { GO_TO_MONTH, STEPS, TutorialFlow } from "../src/tutorial/flow.ts";
 import type { Practice } from "../src/tutorial/practice.ts";
 import { monthOf, readDegrees, truth } from "../src/tutorial/practice.ts";
 import {
@@ -171,10 +171,107 @@ test("b07_t01_end_for_now_keeps_the_step_and_only_the_step", async () => {
   assert.equal(flow.snapshot().step, "startStop");
 });
 
-test("b07_t01_a_step_of_another_version_leads_to_the_next_one_there_is", () => {
-  assert.equal(stepFrom(null), "level");
-  assert.equal(stepFrom("startStop"), "startStop");
-  assert.equal(stepFrom("move"), "yourData");
+/** What the explorer replies: at `level`, on `month`. */
+const at = (
+  month: number | null,
+  outcome: Moved["outcome"] = "moved",
+  edge: string | null = null,
+  level = "point",
+): Moved => ({
+  outcome,
+  edge,
+  cursor: {
+    row: month === null ? null : month - 1,
+    path: [
+      { level: "dataset", label: "Year" },
+      { level, label: "" },
+    ],
+  } as Moved["cursor"],
+});
+
+test("b07_t01_the_end_of_the_chart_ends_the_step_about_moving", async () => {
+  const { flow, opened, kinds, said } = setup(true, "move");
+  await flow.resume();
+  // Not an end of the months: the levels above, and the way further down.
+  flow.moved(at(null, "boundary", "last", "series"));
+  flow.moved(at(1, "moved", null, "segment"));
+  assert.deepEqual(kinds(), ["step move"]);
+  flow.moved(at(1));
+  flow.moved(at(2));
+  flow.moved(at(2, "boundary", "bottom"));
+  flow.moved(at(2, "invalid"));
+  // What comes next is said once, on the first month.
+  assert.deepEqual(kinds(), ["step move", "part"]);
+  flow.repeat();
+  assert.deepEqual(said.at(-1), {
+    kind: "step",
+    step: "move",
+    after: null,
+    practice: null,
+    part: 1,
+  });
+  flow.moved(at(12, "boundary", "last"));
+  assert.equal(flow.snapshot().step, "ask");
+  assert.equal(flow.snapshot().part, 0);
+  // Both steps read the same year.
+  assert.deepEqual(opened, ["year"]);
+});
+
+test("b07_t01_asking_goes_from_the_warmest_month_to_another_one", async () => {
+  const { flow, kinds } = setup(true, "ask");
+  await flow.resume();
+  // LATE is warmest in month 10. Nothing counts before its turn.
+  flow.asked();
+  flow.moved(at(GO_TO_MONTH));
+  flow.moved(at(9));
+  assert.deepEqual(kinds(), ["step ask"]);
+  flow.moved(at(10));
+  flow.moved(at(GO_TO_MONTH));
+  assert.equal(flow.snapshot().part, 1);
+  flow.asked();
+  flow.asked();
+  assert.deepEqual(kinds(), ["step ask", "part", "part"]);
+  // Other data is explored: that does no step.
+  flow.data(false, false);
+  flow.moved(at(GO_TO_MONTH));
+  assert.equal(flow.snapshot().step, "ask");
+  await flow.resume();
+  assert.equal(flow.snapshot().part, 0);
+  flow.moved(at(10));
+  flow.asked();
+  flow.moved(at(GO_TO_MONTH));
+  assert.equal(flow.snapshot().step, "yourData");
+});
+
+test("b07_t01_the_steps_in_the_explorer_name_the_persons_own_keys", () => {
+  const say = (keymap: Record<string, string>, platform: "windows" | "mac") => {
+    const registry = new CommandRegistry(DEFAULT_KEYMAP, platform);
+    registry.configure(keymap, true);
+    return (["move", "move", "ask", "ask", "ask"] as const).map((step, i) =>
+      speechText(
+        t,
+        registry,
+        { kind: "part", step, part: step === "move" ? i : i - 2 },
+        false,
+      ),
+    );
+  };
+  assert.deepEqual(say({}, "windows"), [
+    "Press Ctrl+Shift+C to go to the chart explorer. Then press Down arrow until you hear one month.",
+    "This is one month. Press Right arrow to hear the next ones, until you hear Last.",
+    "In the chart explorer, press Ctrl+Up arrow to go to the warmest month.",
+    "This is the warmest month. Press W to hear where you are.",
+    "You can ask that at any time. To go to month 3, press G, type 3 and press Enter.",
+  ]);
+  assert.match(say({}, "mac")[2] ?? "", /press Option\+Up arrow/);
+  const none = Object.fromEntries(
+    ["nav.into", "nav.next", "nav.maximum", "nav.whereAmI", "nav.goTo"].map(
+      (id) => [id, ""],
+    ),
+  );
+  for (const text of say(none, "windows")) {
+    assert.match(text, /in the command palette/);
+  }
 });
 
 test("b07_t01_every_step_has_its_words_and_the_persons_own_keys", () => {
@@ -186,16 +283,18 @@ test("b07_t01_every_step_has_its_words_and_the_persons_own_keys", () => {
   const say = words({});
   assert.equal(
     say({ kind: "step", step: "level", after: null, practice: null }),
-    "Step 1 of 5: A comfortable level. To hear the data, press Ctrl+Shift+Space.",
+    "Step 1 of 7: A comfortable level. To hear the data, press Ctrl+Shift+Space.",
   );
   assert.equal(
     say({ kind: "step", step: "yourData", after: "startStop", practice: null }),
-    "All sound is stopped. Step 5 of 5: Your own data. To open a file of your own, press Ctrl+O.",
+    "All sound is stopped. Step 7 of 7: Your own data. To open a file of your own, press Ctrl+O.",
   );
   const without = words({
     "transport.playPause": "",
     "file.open": "",
     "transport.stopAll": "",
+    "nav.into": "",
+    "nav.maximum": "",
   });
   for (const step of STEPS) {
     assert.match(
@@ -308,10 +407,11 @@ test("b07_t01_practice_asks_hears_and_says_what_it_was", async () => {
   // What was answered is stored nowhere.
   assert.deepEqual(saved, [{ state: "running", step: "readValue" }]);
   flow.skip();
-  assert.equal(flow.snapshot().step, "yourData");
+  await settled();
+  assert.equal(flow.snapshot().step, "move");
   assert.equal(flow.snapshot().practice, null);
-  // The last step needs no data of its own.
-  assert.equal(opened.length, 2);
+  // The steps in the explorer have the year of the first steps again.
+  assert.deepEqual(opened.slice(2), ["year"]);
   assert.equal(said.length, 6);
 });
 
@@ -405,7 +505,7 @@ test("b07_t01_the_question_comes_before_the_sound_and_the_key", () => {
       after: null,
       practice: ROUND,
     }),
-    "Step 4 of 5: Read a value. About how many degrees is it in month 3? To hear the data, press Ctrl+Shift+Space.",
+    "Step 4 of 7: Read a value. About how many degrees is it in month 3? To hear the data, press Ctrl+Shift+Space.",
   );
   assert.equal(
     say({ kind: "round", step: "readValue", practice: ROUND }),

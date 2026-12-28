@@ -764,7 +764,15 @@ function moveCursor(
     row,
     x: null,
     node: null,
-    path: dataset === null ? [] : [{ level: "dataset", label: dataset.name }],
+    path:
+      dataset === null
+        ? []
+        : [
+            { level: "dataset", label: dataset.name },
+            ...TUTORIAL_LEVELS.slice(0, practiceData.depth ?? 0).map(
+              (level) => ({ level, label: "" }),
+            ),
+          ],
     excluded: [],
     origin,
     braille: brailleOf(row),
@@ -844,9 +852,11 @@ function playheadMap(id: string): ArrayBuffer {
  */
 function navMove(verb: string): {
   row: number;
-  outcome: "moved" | "boundary";
+  outcome: NavOutcome;
   edge: string | null;
 } {
+  if (practiceData.depth !== null)
+    return tutorialMove(verb, practiceData.depth);
   const total = explored().rows;
   const at = cursor.row ?? 0;
   const jump = Math.max(1, Math.round(total / 10));
@@ -868,6 +878,57 @@ function navMove(verb: string): {
   }
   return { row: target, outcome: "moved", edge: null };
 }
+
+/**
+ * A verb in the tutorial's data, which has the app core's levels: the dataset, its series,
+ * the one segment and the months. The other data of this host is only its rows.
+ */
+function tutorialMove(
+  verb: string,
+  depth: number,
+): { row: number; outcome: NavOutcome; edge: string | null } {
+  const { id, rows: total } = explored();
+  const at = cursor.row ?? 0;
+  const stay = (outcome: NavOutcome, edge: string | null) => ({
+    row: at,
+    outcome,
+    edge,
+  });
+  if (verb === "into" || verb === "out") {
+    const next = depth + (verb === "into" ? 1 : -1);
+    if (next < 0) return stay("boundary", "top");
+    if (next > 3) return stay("boundary", "bottom");
+    practiceData.depth = next;
+    return stay("moved", null);
+  }
+  if (verb === "maximum") {
+    if (depth === 0) return stay("invalid", null);
+    const values = Array.from({ length: total }, (_, i) =>
+      valueOn(id ?? "", i),
+    );
+    practiceData.depth = 3;
+    return {
+      row: values.indexOf(Math.max(...values)),
+      outcome: "moved",
+      edge: null,
+    };
+  }
+  if (depth < 3) return stay("boundary", "last");
+  practiceData.depth = null;
+  const step = navMove(verb);
+  practiceData.depth = depth;
+  return step;
+}
+
+/** "Go to an x value" in the tutorial's data: the nearest month. */
+function tutorialMonth(x: number) {
+  practiceData.depth = 3;
+  const month = Math.min(12, Math.max(1, Math.round(x)));
+  return { row: month - 1, outcome: "moved" as const, edge: null };
+}
+
+/** The explorer's levels in the tutorial's data, below the dataset. */
+const TUTORIAL_LEVELS = ["series", "segment", "point"] as const;
 
 /**
  * N and Shift+N on a function (C03-T08c, T-18), as the app core answers them once a
@@ -1724,7 +1785,13 @@ const handlers: MockHandlers = {
     if (verb === "nextInsight" || verb === "previousInsight") {
       return insightMove(verb === "nextInsight" ? 1 : -1);
     }
-    const step = navMove(verb);
+    const { verb: asked } = request.args;
+    const step =
+      asked.verb === "goTo" &&
+      "number" in asked.x &&
+      practiceData.depth !== null
+        ? tutorialMonth(asked.x.number)
+        : navMove(verb);
     return {
       reply: "nav" as const,
       cursor: moveCursor(step.row, "nav", id),

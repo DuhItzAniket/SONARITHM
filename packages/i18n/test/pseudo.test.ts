@@ -138,6 +138,7 @@ function sampleArgs(style: string): MessageArgs {
     said: { number: 18 },
     round: { number: 2 },
     rounds: { number: 5 },
+    explorer: "43",
     of: { number: 5 },
     project: "yes",
     rule: "reserved",

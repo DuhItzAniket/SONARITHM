@@ -2,16 +2,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type {
+  CursorState,
+  NavResult,
   TutorialData,
   TutorialSettings,
   TutorialStep,
 } from "@sonarithm/ipc";
 
 import type { Answer, Practice, PracticeStep } from "./practice.ts";
-import { isPractice, nextSeed } from "./practice.ts";
+import { isPractice, nextSeed, warmest } from "./practice.ts";
 
-/** Every step a settings file can name, in the order of the tutorial. */
-const ORDER: readonly TutorialStep[] = [
+/** The steps, in the order of the tutorial. */
+export const STEPS: readonly TutorialStep[] = [
   "level",
   "startStop",
   "highIsMore",
@@ -21,20 +23,13 @@ const ORDER: readonly TutorialStep[] = [
   "yourData",
 ];
 
-/** The steps this version has. The others are built in later parts of B07-T01. */
-export const STEPS: readonly TutorialStep[] = [
-  "level",
-  "startStop",
-  "highIsMore",
-  "readValue",
-  "yourData",
-];
+/** The month to go to in the step about asking: neither an end nor the warmest one. */
+export const GO_TO_MONTH = 3;
 
-/** The step to go on with: the one that was stored, or the next one this version has. */
-export function stepFrom(stored: TutorialStep | null): TutorialStep {
-  const from = stored === null ? 0 : ORDER.indexOf(stored);
-  return ORDER.slice(from).find((step) => STEPS.includes(step)) ?? "yourData";
-}
+/** What the chart explorer replies to a verb, as far as a step looks at it. */
+export type Moved = Pick<NavResult, "outcome" | "edge"> & {
+  readonly cursor: Pick<CursorState, "row" | "path">;
+};
 
 /** A step's place, from 1. */
 export const placeOf = (step: TutorialStep): number => STEPS.indexOf(step) + 1;
@@ -48,6 +43,14 @@ export type TutorialSpeech =
       readonly after: TutorialStep | null;
       /** The round that begins with a step of practice; `null` while its data is away. */
       readonly practice: Practice | null;
+      /** How far the person is in the step, when it is said again. */
+      readonly part?: number;
+    }
+  /** The next part of a step in the chart explorer. */
+  | {
+      readonly kind: "part";
+      readonly step: TutorialStep;
+      readonly part: number;
     }
   /** Another round of the step begins, with other data. */
   | {
@@ -82,6 +85,11 @@ export interface TutorialSnapshot {
   readonly saved: TutorialSettings | null;
   /** The step the person is at in this session; `null` when the tutorial does not run. */
   readonly step: TutorialStep | null;
+  /**
+   * How far the person is in a step that is done in the chart explorer, from 0: in "move",
+   * a month was reached; in "ask", the warmest month was found, then the place was asked for.
+   */
+  readonly part: number;
   /** The session holds something else than the tutorial's data. */
   readonly waiting: boolean;
   /** The round of a step of practice; `null` in the others and while its data is away. */
@@ -97,6 +105,7 @@ export class TutorialFlow {
   private state: TutorialSnapshot = {
     saved: null,
     step: null,
+    part: 0,
     waiting: false,
     practice: null,
   };
@@ -105,6 +114,8 @@ export class TutorialFlow {
   private opening = false;
   /** Whether the tutorial's data that is open is the year of the first steps. */
   private year = false;
+  /** The temperatures that are open, from month 1. */
+  private values: readonly number[] = [];
   /** Whether the data was played in this step. */
   private played = false;
   private playing = false;
@@ -138,13 +149,13 @@ export class TutorialFlow {
 
   /** Starts at the first step. */
   start(): Promise<boolean> {
-    return this.open(stepFrom(null), null);
+    return this.open("level", null);
   }
 
   /** Goes on with the step the person was at, from its start. */
   resume(): Promise<boolean> {
     return this.open(
-      this.state.step ?? stepFrom(this.state.saved?.step ?? null),
+      this.state.step ?? this.state.saved?.step ?? "level",
       null,
     );
   }
@@ -211,7 +222,7 @@ export class TutorialFlow {
 
   /** Says the step again. */
   repeat(): void {
-    const { step, waiting, practice } = this.state;
+    const { step, waiting, practice, part } = this.state;
     if (step === null) return;
     if (waiting) {
       this.port.say({ kind: "waiting" });
@@ -222,7 +233,7 @@ export class TutorialFlow {
     ) {
       this.port.say({ kind: "feedback", step, practice });
     } else {
-      this.port.say({ kind: "step", step, after: null, practice });
+      this.port.say({ kind: "step", step, after: null, practice, part });
     }
   }
 
@@ -274,6 +285,37 @@ export class TutorialFlow {
   silenced(): void {
     const { step, waiting } = this.state;
     if (step === "startStop" && !waiting && this.played) this.next(true);
+  }
+
+  /** The chart explorer has answered a verb, from its keys, the palette or a dialog. */
+  moved({ outcome, edge, cursor }: Moved): void {
+    const { step, part, waiting } = this.state;
+    if (waiting || this.opening) return;
+    if (cursor.path.at(-1)?.level !== "point") return;
+    if (step === "move") {
+      if (outcome === "boundary" && (edge === "first" || edge === "last")) {
+        this.next(true);
+      } else if (outcome === "moved" && part === 0) {
+        this.reach(step, 1);
+      }
+    } else if (step === "ask" && outcome === "moved") {
+      const month = (cursor.row ?? -1) + 1;
+      if (part === 0 && month === warmest(this.values)) this.reach(step, 1);
+      if (part === 2 && month === GO_TO_MONTH) this.next(true);
+    }
+  }
+
+  /** "Where am I" was answered. */
+  asked(): void {
+    const { step, part, waiting } = this.state;
+    if (step === "ask" && part === 1 && !waiting && !this.opening) {
+      this.reach(step, 2);
+    }
+  }
+
+  private reach(step: TutorialStep, part: number): void {
+    this.update({ part });
+    this.port.say({ kind: "part", step, part });
   }
 
   private next(done: boolean): void {
@@ -337,7 +379,10 @@ export class TutorialFlow {
     this.opening = true;
     try {
       const values = await this.port.open(data);
-      if (values !== null) this.year = data === "year";
+      if (values !== null) {
+        this.year = data === "year";
+        this.values = values;
+      }
       return values;
     } finally {
       this.opening = false;
@@ -352,7 +397,7 @@ export class TutorialFlow {
     this.played = this.playing;
     this.hinted = false;
     this.store({ state: "running", step });
-    this.update({ step, practice });
+    this.update({ step, part: 0, practice });
     this.port.say({ kind: "step", step, after, practice });
   }
 

@@ -7,7 +7,7 @@ import { useId } from "react";
 
 import { useCommand, useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
-import { placeOf, stepFrom, STEPS } from "./flow.ts";
+import { placeOf, STEPS } from "./flow.ts";
 import { PracticeForm } from "./PracticeForm.tsx";
 import { isPractice } from "./practice.ts";
 import { soundInWords, stepTask, stepText, stepTitle } from "./texts.ts";
@@ -40,7 +40,7 @@ function StartButtons({
           }}
         >
           {t.format("tutorial-continue", {
-            step: { number: placeOf(stepFrom(saved?.step ?? null)) },
+            step: { number: placeOf(saved?.step ?? "level") },
             total: { number: STEPS.length },
           })}
         </Button>
@@ -111,7 +111,7 @@ export function TutorialPanel({
 }) {
   const t = useLocalizer();
   const registry = useCommands();
-  const { step, waiting, flow, practice } = tutorial;
+  const { step, part, waiting, flow, practice } = tutorial;
   const place = step === null ? 0 : placeOf(step);
   return (
     <div className={styles.panel}>
@@ -132,7 +132,7 @@ export function TutorialPanel({
           {waiting && (
             <p className={styles.text}>{t.format("tutorial-waiting")}</p>
           )}
-          <p className={styles.text}>{stepTask(t, registry, step)}</p>
+          <p className={styles.text}>{stepTask(t, registry, step, part)}</p>
           {stepText(t, registry, step).map((text) => (
             <p key={text} className={styles.text}>
               {text}

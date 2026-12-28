@@ -128,10 +128,15 @@ const UNAVAILABLE = {
   unchanged: "The linked data `sensor.csv` is missing, so it is unavailable.",
 } as const satisfies Record<RelinkReason, string>;
 
-/** The temperatures of the round of practice that is open; `null` for any other data. */
-export const practiceData: { values: readonly number[] | null } = {
-  values: null,
-};
+/**
+ * The tutorial's data that is open. `values` are the temperatures of a round of practice.
+ * `depth` is how far down the explorer is, from the dataset (0) to a month (3): only the
+ * tutorial's data has levels here. Both are `null` for any other data.
+ */
+export const practiceData: {
+  values: readonly number[] | null;
+  depth: number | null;
+} = { values: null, depth: null };
 
 /**
  * A round of the tutorial's practice: warmest in month 10 for an even seed and in month 3 for
@@ -249,6 +254,7 @@ export function mockProject(session: MockSession): MockProject {
     unsaved = false;
     tutorial = false;
     practiceData.values = null;
+    practiceData.depth = null;
     diagnostics = [];
     unavailable = null;
     stored.clear();
@@ -357,6 +363,7 @@ export function mockProject(session: MockSession): MockProject {
       if (args.data !== "year") {
         practiceData.values = practiceYear(args.data.practice.seed);
       }
+      practiceData.depth = 0;
       tutorial = true;
       return reply();
     },

@@ -26,6 +26,7 @@ import { speechText } from "./texts.ts";
 const NOTHING: TutorialSnapshot = {
   saved: null,
   step: null,
+  part: 0,
   waiting: false,
   practice: null,
 };

@@ -147,6 +147,54 @@ tutorial-read-value-same =
 # Leave out the names of other units, such as Fahrenheit.
 tutorial-read-value-words = about around roughly approximately circa ca degree degrees deg celsius centigrade c
 
+## Step: move through the chart. $explorer goes to the chart explorer, and $key is the key for
+## the next thing to do there. A part is said as soon as the one before it is done.
+
+# The name of an arrow key, as it is said and shown: "press Down arrow", "press Ctrl+Up arrow".
+tutorial-arrow =
+    { $key ->
+        [ArrowUp] Up arrow
+        [ArrowDown] Down arrow
+        [ArrowLeft] Left arrow
+       *[ArrowRight] Right arrow
+    }
+tutorial-move = Move through the chart
+tutorial-move-say =
+    { $keys ->
+        [none] Choose Go to the chart explorer in the command palette, and then Into the next level, until you hear one month.
+       *[other] Press { $explorer } to go to the chart explorer. Then press { $key } until you hear one month.
+    }
+tutorial-move-say-1 =
+    { $keys ->
+        [none] This is one month. Choose Next at this level in the command palette, until you hear Last.
+       *[other] This is one month. Press { $key } to hear the next ones, until you hear Last.
+    }
+tutorial-move-text = The chart explorer is in the Plot tab. Down goes from all the data to a series, a segment and one month. Left and right go from month to month: you hear the sound of the month, and then its value. When there is nothing further, you hear a short sound and First or Last.
+
+## Step: ask the chart. Its keys work in the chart explorer.
+
+tutorial-ask = Ask the chart
+tutorial-ask-say =
+    { $keys ->
+        [none] To go to the warmest month, choose Go to the maximum in the command palette.
+       *[other] In the chart explorer, press { $key } to go to the warmest month.
+    }
+tutorial-ask-say-1 =
+    { $keys ->
+        [none] This is the warmest month. To hear where you are, choose Where am I in the command palette.
+       *[other] This is the warmest month. Press { $key } to hear where you are.
+    }
+tutorial-ask-say-2 =
+    { $keys ->
+        [none] You can ask that at any time. To go to month { $month }, choose Go to an x value in the command palette, type { $month } and press Enter.
+       *[other] You can ask that at any time. To go to month { $month }, press { $key }, type { $month } and press Enter.
+    }
+tutorial-ask-text =
+    { $explorer ->
+        [none] These keys work in the chart explorer. Go to the chart explorer is in the command palette.
+       *[other] These keys work in the chart explorer. Press { $explorer } to go there.
+    } Beside it is the Ask button: it answers more questions about the data, such as its lowest value or its mean.
+
 ## Step: your own data.
 
 tutorial-your-data = Your own data

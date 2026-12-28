@@ -173,6 +173,7 @@ fn sample_args(style: UnitStyle) -> Args {
         .number("said", 18.0)
         .number("round", 2.0)
         .number("rounds", 5.0)
+        .text("explorer", "43")
         .number("of", 5.0)
         .text("rule", "reserved")
         .text("other", "21")

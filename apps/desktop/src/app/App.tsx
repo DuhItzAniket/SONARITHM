@@ -1166,6 +1166,12 @@ export function App({
         onEffective={showEffective}
         onQueryMenu={openQueryMenu}
         onRefused={exploreRefused}
+        onMoved={(result) => {
+          tutorialFlow?.moved(result);
+        }}
+        onWhere={() => {
+          tutorialFlow?.asked();
+        }}
         refusal={
           client === null
             ? t.format("ui-find-refused", { place: "not-started" })

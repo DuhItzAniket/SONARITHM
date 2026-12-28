@@ -99,37 +99,43 @@ test("b07_t01_the_tutorial_is_done_from_the_offer_to_the_end_by_keyboard", async
   await expect(offer(page)).toBeHidden();
   const title = (text: string) =>
     panel(page).getByRole("heading", { name: text });
-  await expect(title("Step 1 of 5: A comfortable level")).toBeFocused();
+  await expect(title("Step 1 of 7: A comfortable level")).toBeFocused();
   await expect(project(page).getByRole("heading", { level: 3 })).toHaveText(
     "Tutorial",
   );
   expect(await stored(page)).toEqual({ state: "running", step: "level" });
   await page.getByRole("tab", { name: "Announcements" }).click();
-  await expect(log(page, "Step 1 of 5: A comfortable level.")).toHaveCount(1);
+  await expect(log(page, "Step 1 of 7: A comfortable level.")).toHaveCount(1);
   await run(page, "Go to the tutorial");
-  await expect(title("Step 1 of 5: A comfortable level")).toBeFocused();
+  await expect(title("Step 1 of 7: A comfortable level")).toBeFocused();
 
   await press(page, "Softer");
   await expect(
     panel(page).getByRole("button", { name: "Softer" }),
   ).toBeFocused();
   await press(page, "This level is right");
-  await expect(title("Step 2 of 5: Start and stop")).toBeFocused();
+  await expect(title("Step 2 of 7: Start and stop")).toBeFocused();
 
   // The step is done with the app's own keys, from anywhere, and the focus stays.
   await primary(page, "Shift+Space");
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
   await primary(page, ".");
-  await expect(title("Step 3 of 5: High is more")).toBeVisible();
+  await expect(title("Step 3 of 7: High is more")).toBeVisible();
   // Practice has tests of its own.
   await press(page, "Skip this step");
-  await expect(title("Step 4 of 5: Read a value")).toBeVisible();
+  await expect(title("Step 4 of 7: Read a value")).toBeVisible();
   // The button is there in this step too, so it keeps the focus.
   await expect(
     panel(page).getByRole("button", { name: "Skip this step" }),
   ).toBeFocused();
-  await press(page, "Skip this step");
-  await expect(title("Step 5 of 5: Your own data")).toBeVisible();
+  for (const next of [
+    "Step 5 of 7: Move through the chart",
+    "Step 6 of 7: Ask the chart",
+    "Step 7 of 7: Your own data",
+  ]) {
+    await press(page, "Skip this step");
+    await expect(title(next)).toBeVisible();
+  }
   expect(await stored(page)).toEqual({ state: "running", step: "yourData" });
 
   await press(page, "Finish");
@@ -146,7 +152,7 @@ test("b07_t01_end_for_now_is_kept_and_continue_begins_the_same_step", async ({
   await expect(panel(page)).toBeVisible();
   await run(page, "Go to the tutorial");
   await expect(
-    panel(page).getByRole("heading", { name: "Step 1 of 5" }),
+    panel(page).getByRole("heading", { name: "Step 1 of 7" }),
   ).toBeFocused();
   await press(page, "This level is right");
   await press(page, "End for now");
@@ -157,7 +163,7 @@ test("b07_t01_end_for_now_is_kept_and_continue_begins_the_same_step", async ({
   ).toBeFocused();
   await run(page, "Continue the tutorial");
   await expect(
-    panel(page).getByRole("heading", { name: "Step 2 of 5: Start and stop" }),
+    panel(page).getByRole("heading", { name: "Step 2 of 7: Start and stop" }),
   ).toBeVisible();
   await page.getByRole("tab", { name: "Announcements" }).click();
   await expect(log(page, "The tutorial has ended for now.")).toHaveCount(1);
@@ -171,7 +177,7 @@ test("b07_t01_a_window_closed_in_a_step_offers_to_continue", async ({
   await expect(log(page, "Step")).toHaveCount(0);
   await expect(
     offer(page).getByRole("button", {
-      name: "Continue the tutorial, step 2 of 5",
+      name: "Continue the tutorial, step 2 of 7",
     }),
   ).toBeFocused();
   await page.keyboard.press("Tab");
@@ -239,7 +245,7 @@ test("b07_t01_a_file_opened_in_a_step_makes_the_tutorial_wait", async ({
   await expect(project(page).getByText("own.csv").first()).toBeVisible();
   await expect(project(page).getByText("Made-up temperatures")).toHaveCount(0);
   await panel(page)
-    .getByRole("button", { name: "Continue the tutorial, step 1 of 5" })
+    .getByRole("button", { name: "Continue the tutorial, step 1 of 7" })
     .click();
   await expect(panel(page).getByText("The tutorial is waiting.")).toBeHidden();
 });
@@ -292,7 +298,7 @@ test("b07_t01_a_value_is_answered_and_told_by_keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   const tab = panel(page);
   await expect(
-    tab.getByRole("heading", { name: "Step 4 of 5: Read a value" }),
+    tab.getByRole("heading", { name: "Step 4 of 7: Read a value" }),
   ).toBeFocused();
   await expect(tab.getByText("Round 1 of 5")).toBeVisible();
   const question = "About how many degrees is it in month 10?";
@@ -341,7 +347,7 @@ test("b07_t01_a_value_is_answered_and_told_by_keyboard", async ({ page }) => {
   expect(await stored(page)).toEqual({ state: "running", step: "readValue" });
   await press(page, "Go on");
   await expect(
-    tab.getByRole("heading", { name: "Step 5 of 5: Your own data" }),
+    tab.getByRole("heading", { name: "Step 5 of 7: Move through the chart" }),
   ).toBeFocused();
   await page.getByRole("tab", { name: "Announcements" }).click();
   await expect(log(page, told)).toHaveCount(1);
@@ -358,7 +364,7 @@ test("b07_t01_the_shape_is_answered_by_keyboard_and_is_there_in_words", async ({
   await page.keyboard.press("Enter");
   const tab = panel(page);
   await expect(
-    tab.getByRole("heading", { name: "Step 3 of 5: High is more" }),
+    tab.getByRole("heading", { name: "Step 3 of 7: High is more" }),
   ).toBeFocused();
   const choice = tab.getByRole("radiogroup", {
     name: "Where is it warmest: at the start, in the middle or at the end?",
@@ -403,12 +409,106 @@ test("b07_t01_a_file_opened_in_practice_is_not_replaced_by_the_next_step", async
   await expect(tab.getByRole("radiogroup")).toBeHidden();
   await press(page, "Skip this step");
   await expect(
-    tab.getByRole("heading", { name: "Step 4 of 5: Read a value" }),
+    tab.getByRole("heading", { name: "Step 4 of 7: Read a value" }),
   ).toBeVisible();
   await expect(tab.getByRole("textbox")).toBeHidden();
   await expect(project(page).getByRole("heading", { level: 3 })).not.toHaveText(
     "Tutorial",
   );
+});
+
+test("b07_t01_a_held_enter_skips_one_step_and_each_step_is_said", async ({
+  page,
+}) => {
+  await start(page, { state: "running", step: "startStop" });
+  await page.keyboard.press("Enter");
+  const title = (text: string) =>
+    panel(page).getByRole("heading", { name: text });
+  await expect(title("Step 2 of 7: Start and stop")).toBeFocused();
+  const skip = panel(page).getByRole("button", { name: "Skip this step" });
+  await skip.focus();
+  // The key repeats while it is held down.
+  for (let i = 0; i < 20; i += 1) {
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Enter");
+  await expect(title("Step 3 of 7: High is more")).toBeVisible();
+  // Space, too, and the next step is there only after a key press of its own.
+  for (let i = 0; i < 20; i += 1) {
+    await page.keyboard.down("Space");
+    await page.waitForTimeout(30);
+  }
+  await page.keyboard.up("Space");
+  await expect(title("Step 4 of 7: Read a value")).toBeVisible();
+  await expect(skip).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(title("Step 5 of 7: Move through the chart")).toBeVisible();
+  expect(await stored(page)).toEqual({ state: "running", step: "move" });
+  await page.getByRole("tab", { name: "Announcements" }).click();
+  for (const step of [
+    "Step 2 of 7: Start and stop.",
+    "Step 3 of 7: High is more.",
+    "Step 4 of 7: Read a value.",
+    "Step 5 of 7: Move through the chart.",
+  ]) {
+    await expect(log(page, step)).toHaveCount(1);
+  }
+  await expect(log(page, "Step 6 of 7")).toHaveCount(0);
+});
+
+test("b07_t01_the_explorer_is_learned_in_the_explorer_by_keyboard", async ({
+  page,
+}) => {
+  await start(page, { state: "running", step: "move" });
+  await page.keyboard.press("Enter");
+  const title = (text: string) =>
+    panel(page).getByRole("heading", { name: text });
+  await expect(title("Step 5 of 7: Move through the chart")).toBeFocused();
+  // How a screen reader lets the arrow keys through is in the tab.
+  await expect(panel(page).getByText(/focus mode in NVDA/)).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+
+  await primary(page, "Shift+C");
+  const explorer = page.getByRole("application", {
+    name: "Chart explorer, Made-up temperatures",
+  });
+  await expect(explorer).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  const month =
+    "This is one month. Press Right arrow to hear the next ones, until you hear Last.";
+  await expect(panel(page).getByText(month)).toBeHidden();
+  await page.keyboard.press("ArrowDown");
+  await expect(panel(page).getByText(month)).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("End");
+  await expect(title("Step 5 of 7: Move through the chart")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(title("Step 6 of 7: Ask the chart")).toBeVisible();
+
+  // The next step goes on where the person is.
+  await expect(explorer).toBeFocused();
+  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
+  await page.keyboard.press(`${mac ? "Alt" : "Control"}+ArrowUp`);
+  const found = "This is the warmest month. Press W to hear where you are.";
+  await expect(panel(page).getByText(found)).toBeVisible();
+  await page.keyboard.press("w");
+  const go = "To go to month 3, press G, type 3 and press Enter.";
+  await expect(panel(page).getByText(go)).toBeVisible();
+  await page.keyboard.press("g");
+  await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
+  await page.keyboard.type("3");
+  await page.keyboard.press("Enter");
+  await expect(title("Step 7 of 7: Your own data")).toBeVisible();
+  await expect(explorer).toBeFocused();
+  expect(await stored(page)).toEqual({ state: "running", step: "yourData" });
+
+  // Each part was said once.
+  await page.getByRole("tab", { name: "Announcements" }).click();
+  for (const text of [month, found, go]) {
+    await expect(log(page, text)).toHaveCount(1);
+  }
 });
 
 test("b07_t01_the_offer_and_the_tab_have_no_serious_violations", async ({
