@@ -24,7 +24,8 @@ import ts from "typescript";
 
 interface Unreached {
   /**
-   * `gap`: a user is missing something, and the owner's work ends the entry.
+   * `gap`: a user is missing something, and the owner's work ends the entry. There is none
+   * now (the profiles were the last, B05-T10).
    * `deliberate`: nobody is missing anything.
    */
   readonly kind: "gap" | "deliberate";
@@ -33,11 +34,6 @@ interface Unreached {
   readonly owner: string;
 }
 
-const gap = (owner: string, reason: string): Unreached => ({
-  kind: "gap",
-  owner,
-  reason,
-});
 const deliberate = (owner: string, reason: string): Unreached => ({
   kind: "deliberate",
   owner,
@@ -46,31 +42,6 @@ const deliberate = (owner: string, reason: string): Unreached => ({
 
 /** Commands that no code of the UI sends. */
 const NO_SENDER: Readonly<Record<string, Unreached>> = {
-  profile_flip_polarity: gap(
-    "B05-T10",
-    "SDR-15: a polarity flip is not remembered for the next spec or project.",
-  ),
-  profile_list: gap(
-    "B05-T10",
-    "SDR-38: the presets and the user's profiles are nowhere to be seen.",
-  ),
-  profile_activate: gap(
-    "B05-T10",
-    "SDR-38: no profile or preset can be chosen.",
-  ),
-  profile_save: gap(
-    "B05-T10",
-    "SDR-38, A11Y-12: preferred timbre, range, rate, marks and the order of the parts of an announcement cannot be set.",
-  ),
-  profile_get: gap("B05-T10", "A profile's contents cannot be read."),
-  profile_import: gap(
-    "B05-T10",
-    "A profile from another computer or a teacher cannot be used.",
-  ),
-  profile_export: gap(
-    "B05-T10",
-    "A profile cannot be taken to another computer.",
-  ),
   job_list: deliberate(
     "B01-T01",
     "The export dialog follows its job by job_progress and job_done.",

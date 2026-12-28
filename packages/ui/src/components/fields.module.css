@@ -112,6 +112,17 @@
   cursor: default;
 }
 
+.twoLines {
+  display: flex;
+  flex-direction: column;
+  padding-block: var(--space-1);
+}
+
+/* The closed select shows the option's name alone. */
+.trigger .description {
+  display: none;
+}
+
 .option[data-hovered],
 .option[data-focused],
 .option[data-focus-visible] {

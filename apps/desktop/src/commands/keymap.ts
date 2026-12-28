@@ -27,7 +27,7 @@ export interface CommandSpec {
  * scoped to the explorer: its single keys work only there (KB-02, WCAG 2.1.4), Jump is Ctrl
  * on Windows and Linux and Option on macOS, and no binding takes a screen reader's keys
  * (§12: never Insert, CapsLock, the numpad or Ctrl+Option). Compare (C), selection
- * (Shift+arrows), polarity (P), the legend (L) and zoom to the node (Z, Shift+Z) join
+ * (Shift+arrows), the legend (L) and zoom to the node (Z, Shift+Z) join
  * with their features; A, J, K, M, O and U stay free and E reserved. The modality and
  * verbosity toggles (T, S, B, V, Shift+T) flip the effective value in the app core
  * (`modality_toggle`), which saves and announces it. Shift+B switches the braille line
@@ -154,6 +154,13 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     scope: "global",
     keys: ["Ctrl+Comma"],
     macKeys: ["Meta+Comma"],
+  },
+  {
+    // B05-T10: from the palette and from Preferences.
+    id: "app.profiles",
+    name: "command-app-profiles",
+    scope: "global",
+    keys: [],
   },
   {
     // KB-09, keyboard §5.17: also in a dialog. The explorer has its own command for F1.
@@ -490,6 +497,13 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     name: "command-nav-where-am-i",
     scope: "explorer",
     keys: ["W"],
+  },
+  {
+    // SDR-15: P again flips back. The profile keeps it, so undo does not reach it.
+    id: "map.flipPolarity",
+    name: "command-map-flip-polarity",
+    scope: "explorer",
+    keys: ["P"],
   },
   {
     id: "nav.repeat",

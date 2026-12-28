@@ -71,7 +71,8 @@ export interface MockSession {
 
 /**
  * The spec `spec_quick` makes: NUMISONA's `line-overview` template over an open dataset
- * (crates/sonarithm/src/quick.rs), with the critical-point analysis for a function.
+ * (crates/sonarithm/src/quick.rs) without its rate, which the app core leaves to the listener's
+ * profile, and with the critical-point analysis for a function.
  */
 export function quickText(
   dataset: string,
@@ -85,7 +86,7 @@ export function quickText(
       name: "quick",
       description: "A line chart overview: time along x, pitch for y.",
       data: { source: { kind: "dataset", id: dataset } },
-      substrate: { time: { field: x, pace: { pointsPerSecond: 3 } } },
+      substrate: { time: { field: x } },
       // A track ID has rules that a column's name need not follow, such as "Temp (°C)".
       tracks: [
         {
@@ -427,13 +428,20 @@ function audifiedAt(text: string): number | null | undefined {
   return typeof k === "number" ? k : null;
 }
 
-/** Why notes at the spec's pace, one for each of `rows`, are too long, as the app core says it. */
+/**
+ * Why notes at the spec's pace, or the default 3 a second (SDR-19), one for each of `rows`,
+ * are too long, as the app core says it.
+ */
 function tooLong(text: string, rows: number): DiagnosticInfo | null {
   const pace = at(
     JSON.parse(text) as Json,
     "/substrate/time/pace/pointsPerSecond",
   );
-  const seconds = typeof pace === "number" ? rows / pace : 0;
+  // Another kind of pace, a length or seconds per unit, is not looked at here.
+  const other = at(JSON.parse(text) as Json, "/substrate/time/pace");
+  const rate =
+    typeof pace === "number" ? pace : other === undefined ? 3 : Infinity;
+  const seconds = rows / rate;
   return seconds <= LONGEST_S
     ? null
     : diagnostic(

@@ -1060,7 +1060,11 @@ source: KeySource,
 /**
  * The commands' IDs.
  */
-commands: Array<string>, } | { "kind": "project_keys" } | { "kind": "not_saved" };
+commands: Array<string>, } | { "kind": "project_keys" } | { "kind": "speech_kept", 
+/**
+ * Whether it is the project that does so, not the user's own settings.
+ */
+project: boolean, } | { "kind": "not_saved" };
 
 /**
  * Where refused keys were set.

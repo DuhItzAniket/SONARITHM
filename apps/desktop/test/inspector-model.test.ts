@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import type { EffectiveSetting } from "@sonarithm/ipc";
+
 import type { EffectiveInput, Json } from "../src/inspector/model.ts";
 import {
   MARKS,
@@ -22,6 +24,7 @@ import {
   resetPatch,
   setPatch,
 } from "../src/inspector/model.ts";
+import { withProfile } from "../src/inspector/profiled.ts";
 
 /** A session spec that writes little, as an author would. */
 const SESSION: Json = {
@@ -134,6 +137,47 @@ test("sdr_17_sdr_19_a_reset_leaves_no_empty_pace_or_reference_behind", () => {
     assert.equal(at(reset, whole), undefined);
     assert.notEqual(of(model(reset))?.defaultRules, null);
   }
+});
+
+test("sdr_38_a_value_that_a_profile_fills_in_is_shown_as_the_profiles", () => {
+  const effective: EffectiveSetting[] = [
+    { key: "sound.pace", value: { pointsPerSecond: 2 }, layer: "profile" },
+    {
+      key: "sound.pitchRange.t",
+      value: { hz: [300, 1200] },
+      layer: "project",
+    },
+    { key: "sound.context.ticks", value: false, layer: "profile" },
+    { key: "sound.context.referenceTone", value: "none", layer: "profile" },
+  ];
+  const shown = withProfile(model(SESSION), effective);
+  const range = shown.tracks[0]?.channels[0]?.range;
+  assert.ok(range !== undefined && range !== null);
+  assert.deepEqual(range.value, { unit: "hz", low: 300, high: 1200 });
+  assert.equal(range.profile, "project");
+  for (const [setting, value] of [
+    [shown.pointsPerSecond, 2],
+    [shown.ticks, "off"],
+    [shown.reference, "none"],
+  ] as const) {
+    assert.equal(setting?.value, value);
+    assert.equal(setting.profile, "you");
+  }
+  // What the spec writes wins, and is not called the profile's.
+  const path = "/substrate/time/pace/pointsPerSecond";
+  const own = withProfile(
+    model(applyPatch(SESSION, setPatch(SESSION, path, 5))),
+    effective,
+  ).pointsPerSecond;
+  assert.equal(own?.value, 5);
+  assert.equal(own.profile, undefined);
+  // Without a profile it is the default.
+  const none = withProfile(model(SESSION), [
+    { key: "sound.pace", value: null, layer: "default" },
+  ]).pointsPerSecond;
+  assert.equal(none?.value, 3);
+  assert.equal(none.profile, undefined);
+  assert.deepEqual(none.defaultRules, ["SDR-19"]);
 });
 
 test("b05_t02 inspector to spec to inspector loses nothing (property)", () => {

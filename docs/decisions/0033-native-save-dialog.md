@@ -87,6 +87,7 @@ Opening a data or chart file needs its path, as exporting does, and the user sho
 
 ## More information
 
+* 2026-12-27 (B05-T10): the open dialog also offers profiles (`.json`), and the save dialog writes them, under the permissions above; no permission is added. `profile_import` and `profile_export` check the path in the app core, and only the file's name is shown. The UI adds no ending to a profile's file name: `profile_export` replaces a file without asking, because the system's dialog has asked about the name as it was typed. Approved by the coordinator under the owner's delegation.
 * 2026-12-26 (B05-T09): the capability also grants `allow-close-window`, for the host's own command `close_window` ([ADR-0017](0017-ipc-protocol-v1.md) "Project state, saving and closing"). It is no plugin and no dialog, so the rule above is unchanged. Approved by the coordinator under the owner's delegation. Projects use the two dialogs already allowed.
 * B05-T05 design note and the coordinator's approval (2026-11-26); MIDI export joins the same dialog when C04 adds it to `ExportRequest`.
 * [09 §4](../architecture/09-desktop-app.md#4-security-model) has a dated row that points here.

@@ -36,6 +36,9 @@ import { HelpDialog } from "../help/HelpDialog.tsx";
 import { helpTopic } from "../help/topics.ts";
 import { useLocalizer } from "../i18n.ts";
 import { Preferences } from "../preferences/Preferences.tsx";
+import { flipTarget } from "../profiles/polarity.ts";
+import { ProfilesDialog } from "../profiles/ProfilesDialog.tsx";
+import { useFlip } from "../profiles/useFlip.ts";
 import { ChartImageDialog } from "../calibrate/ChartImageDialog.tsx";
 import { LevelCommand, OutputLevel } from "../transport/OutputLevel.tsx";
 import { TransportBar } from "../transport/TransportBar.tsx";
@@ -290,6 +293,10 @@ export function App({
   const [speech, setSpeech] = useState(true);
   // Sonification (S): the level meter says when it is off.
   const [sonification, setSonification] = useState(true);
+  // The settings in effect as last read: what a profile makes of them can have changed.
+  const [inEffect, setInEffect] = useState<readonly EffectiveSetting[] | null>(
+    null,
+  );
   // The toggles as the app core has them, at the start and after each change. The UI's own
   // announcements follow speech (T) as the app core's do.
   const showEffective = useCallback(
@@ -300,6 +307,7 @@ export function App({
       const speaks = speechOn(settings);
       setSpeech(speaks);
       announcer.setSpeech(speaks);
+      setInEffect(settings);
     },
     [announcer],
   );
@@ -417,6 +425,29 @@ export function App({
   }, [monitoring]);
   // What stands between the data shown and its sound: Play and the explorer say it.
   const specText = useSpecText(spec?.store ?? null);
+  // The polarity flip that the listener's profile keeps (SDR-15, B05-T10).
+  const flip = useFlip({
+    client,
+    store: spec?.store ?? null,
+    announcer,
+    text: specText,
+    stamp: inEffect,
+    listening: monitoring,
+    onEffective: showEffective,
+  });
+  const flipCurrent = () => {
+    const target = flipTarget(specText, cursor);
+    if ("field" in target) {
+      flip.flip(target.field);
+      return;
+    }
+    announcer.announce({
+      text: t.format(`ui-flip-${target.none}`),
+      assertive: false,
+      error: true,
+      passing: true,
+    });
+  };
   // What is heard, by name: when it changes, the plot's playhead asks again which x value
   // plays when (B04-T04).
   const scores = useScores(spec?.store ?? null);
@@ -486,6 +517,10 @@ export function App({
   const [exportOpen, setExportOpen] = useState(false);
   useCommand("file.export", () => {
     setExportOpen(true);
+  });
+  const [profilesOpen, setProfilesOpen] = useState(false);
+  useCommand("app.profiles", () => {
+    setProfilesOpen(true);
   });
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   useCommand("app.preferences", () => {
@@ -1064,7 +1099,11 @@ export function App({
             <>
               {/* The spec's settings (B05-T02), then the shown dataset's sections: the
                   function and the audification calculator (C03-T08b). */}
-              <Inspector announcer={announcer} dataFields={dataFields} />
+              <Inspector
+                announcer={announcer}
+                dataFields={dataFields}
+                flip={flip}
+              />
               {dataset !== null && (
                 <FunctionInspector
                   client={client}
@@ -1165,6 +1204,7 @@ export function App({
         announcer={announcer}
         onEffective={showEffective}
         onQueryMenu={openQueryMenu}
+        onFlip={flipCurrent}
         onRefused={exploreRefused}
         onMoved={(result) => {
           tutorialFlow?.moved(result);
@@ -1333,6 +1373,23 @@ export function App({
         }}
         braille={braille}
         onEffective={showEffective}
+        onProfiles={() => {
+          setProfilesOpen(true);
+        }}
+        // The name beside the button follows a choice in the dialog over this one.
+        profilesOpen={profilesOpen}
+      />
+      {/* After Preferences, so that it opens over it. */}
+      <ProfilesDialog
+        client={client}
+        announcer={announcer}
+        isOpen={profilesOpen}
+        onOpenChange={setProfilesOpen}
+        onEffective={showEffective}
+        onKeysChange={reloadKeys}
+        onSoundChange={() => {
+          recompiler.current?.request("change");
+        }}
       />
       {client !== null && (
         <ChartImageDialog

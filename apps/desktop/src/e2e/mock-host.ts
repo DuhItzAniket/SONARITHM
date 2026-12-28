@@ -13,6 +13,7 @@ import type {
   MeterFrame,
   MockHandlers,
   NavOutcome,
+  Profile,
   Request,
   RequestFor,
   Settings,
@@ -32,6 +33,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { mockExport } from "./mock-export.ts";
 import { mockLive } from "./mock-live.ts";
 import { METER_CHANNEL, meterBytes } from "./mock-meter.ts";
+import { mockProfiles } from "./mock-profiles.ts";
 import { mockProject, practiceData } from "./mock-project.ts";
 import { COMPILED_S, datasetOf, mockSpec, quickText } from "./mock-spec.ts";
 
@@ -146,37 +148,15 @@ let settings: Settings = {
     Settings["tutorial"] | undefined) ?? { state: "ended", step: null },
 };
 
-const MODALITIES = ["sonification", "speech", "braille", "visual"] as const;
 let announced = 0;
 /** The `announce_native` calls, as JSON. */
 const natives: string[] = [];
 
-/** The effective modalities and verbosity: the toggles' choices over the settings. */
-function effective(): EffectiveSetting[] {
-  const { choices } = settings;
-  const layer = (chosen: unknown) =>
-    chosen === undefined || chosen === null
-      ? ("settings" as const)
-      : ("session" as const);
-  return [
-    {
-      key: "interaction.verbosity",
-      value: choices.verbosity ?? settings.verbosity,
-      layer: layer(choices.verbosity),
-    },
-    ...MODALITIES.map((modality) => ({
-      key: `interaction.modalities.${modality}`,
-      value: choices[modality] ?? settings.modalities[modality],
-      layer: layer(choices[modality]),
-    })),
-    // The user's key bindings; the mock host has no profiles to add more.
-    ...Object.entries(settings.keymap).map(([command, keys]) => ({
-      key: `interaction.keymap.${command}`,
-      value: keys,
-      layer: "settings" as const,
-    })),
-  ];
-}
+/** The effective settings: the toggles' choices over the project, the profile and the settings. */
+const effective = (): EffectiveSetting[] => profiles.effective();
+const modalityOn = (name: string): boolean =>
+  effective().find((s) => s.key === `interaction.modalities.${name}`)?.value ===
+  true;
 
 /** The UI's texts that wait until nothing sounds. */
 let afterSound: (() => void)[] = [];
@@ -227,9 +207,18 @@ function toggle(target: ToggleTarget) {
     return { reply: "effective" as const, settings: effective() };
   }
   const on = now(`modalities.${target}`) !== true;
-  const after = { ...settings.choices, [target]: on };
+  // Speech that is on only because all else was off stays on when another output comes back.
+  const kept =
+    effective().find((s) => s.key === "interaction.modalities.speech")
+      ?.layer === "default" &&
+    (target === "sonification" || target === "braille");
+  const after = {
+    ...settings.choices,
+    ...(kept ? { speech: true } : {}),
+    [target]: on,
+  };
   const audible = (["speech", "sonification", "braille"] as const).some(
-    (m) => after[m] ?? settings.modalities[m],
+    (m) => after[m] ?? modalityOn(m),
   );
   if (!audible) {
     say(
@@ -1071,6 +1060,24 @@ function loadTransport(durationS: number | null, sameData = false): void {
   };
   sendClock();
 }
+/** The profiles: presets, the user's, the project's, and the layers (B05-T10). */
+const profiles = mockProfiles({
+  settings: () => settings,
+  setSettings: (next) => {
+    settings = next;
+  },
+  spec: () => spec.text(),
+  say,
+  changed: () => {
+    transport = { ...transport, muted: !modalityOn("sonification") };
+    if (cursor.row !== null) moveCursor(cursor.row, cursor.origin ?? "nav");
+  },
+  compile: () => {
+    const { compile } = spec.handlers;
+    if (compile === undefined) throw new Error("the mock has no compile");
+    return compile({ command: "compile" });
+  },
+});
 /** The live streams, and listening to one ("Listen live"). */
 const live = mockLive({
   transport: () => transport,
@@ -1765,6 +1772,7 @@ const handlers: MockHandlers = {
   ...exporting.handlers,
   ...project.handlers,
   ...live.handlers,
+  ...profiles.handlers,
   nav_move: (request) => {
     const verb = request.args.verb.verb;
     if (saysNotWhileLive()) {
@@ -1812,8 +1820,9 @@ const handlers: MockHandlers = {
   },
   modality_toggle: (request) => toggle(request.args.modality),
   choices_reset: () => {
+    profiles.refuseSilence({ ...settings, choices: {} }, "reset");
     settings = { ...settings, choices: {} };
-    transport = { ...transport, muted: false };
+    transport = { ...transport, muted: !modalityOn("sonification") };
     say("Toggles reset to your profile's defaults.");
     return { reply: "effective" as const, settings: effective() };
   },
@@ -1924,6 +1933,7 @@ const handlers: MockHandlers = {
     return { reply: "settings_notices" as const, notices };
   },
   settings_set: (request) => {
+    profiles.refuseSilence(request.args.settings, "settings");
     // A change of the volume ends the first level, as in the app core (HS-03).
     const { audio } = request.args.settings;
     settings = {
@@ -2320,6 +2330,14 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     return host.requests.flatMap((request) =>
       request.command === "modality_toggle" ? [request.args.modality] : [],
     );
+  },
+  /** The user's profile `id`, a preset, or the project's; `null` if there is none. */
+  profile(id: string): Profile | null {
+    return profiles.get(id);
+  },
+  /** What was exported to `path`; `null` if nothing was. */
+  exportedProfile(path: string): Profile | null {
+    return profiles.exported.get(path) ?? null;
   },
   /** The transport as the mock host holds it. */
   transport(): TransportState {

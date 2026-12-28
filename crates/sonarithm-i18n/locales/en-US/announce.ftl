@@ -313,6 +313,16 @@ announce-verbosity-changed =
     }
 # A toggle refused because nothing but the screen would be left (SNR-APP-094).
 announce-modality-lockout = Speech, sonification and braille cannot all be off. Turn another one on first.
+# A profile, a reset or a setting that would leave nothing to hear or feel (SNR-APP-094).
+# $way is what the listener can do: sound (their own choice turned it off, S turns it on),
+# profile (the profile itself turns all three off), reset or settings.
+announce-outputs-refused =
+    Nothing was changed: speech, sound and braille would all be off. { $way ->
+        [sound] Turn the sound on first.
+        [reset] Choose another profile first.
+        [settings] Leave one of them on.
+       *[profile] Choose a profile that leaves one of them on.
+    }
 announce-choices-reset = Toggles reset to your profile's defaults.
 
 ## Mode changes (B05-T06; SDR-36, sound-design §2): said with E-MODE whenever an edit

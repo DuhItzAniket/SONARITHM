@@ -1361,6 +1361,12 @@ pub enum SettingsNotice {
     },
     /// A project's profile sets keys, which are never applied (keyboard §13).
     ProjectKeys,
+    /// A project, or the settings and the profile, turn speech, sonification and braille all
+    /// off, so speech stays on (`SNR-APP-094`).
+    SpeechKept {
+        /// Whether it is the project that does so, not the user's own settings.
+        project: bool,
+    },
     /// The settings could not be written. Changes last until the app closes.
     NotSaved,
 }
@@ -1371,7 +1377,7 @@ impl SettingsNotice {
         match self {
             Self::Restored { kept, .. } | Self::Reset { kept, .. } => !kept,
             Self::Newer | Self::Unreadable | Self::NotSaved => true,
-            Self::KeysRefused { .. } | Self::ProjectKeys => false,
+            Self::KeysRefused { .. } | Self::ProjectKeys | Self::SpeechKept { .. } => false,
         }
     }
 }

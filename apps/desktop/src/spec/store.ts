@@ -219,13 +219,35 @@ export class SpecStore {
   }
 
   /**
+   * Flips `field` in the listener's profile (`profile_flip_polarity`, SDR-15), which
+   * compiles the session's spec again. `null` without a spec; rejects when it was refused.
+   */
+  async flipPolarity(field: string): Promise<CompileReport | null> {
+    const { text } = this.state;
+    return text === null
+      ? null
+      : this.compile(text, {
+          command: "profile_flip_polarity",
+          args: { field },
+        });
+  }
+
+  /**
    * Compiles the session's spec, which is `text`; its diagnostics are the latest, unless a
    * newer compile has started or the spec has changed since.
    */
-  private async compile(text: string): Promise<CompileReport> {
+  private async compile(
+    text: string,
+    request:
+      | { readonly command: "compile" }
+      | {
+          readonly command: "profile_flip_polarity";
+          readonly args: { field: string };
+        } = { command: "compile" },
+  ): Promise<CompileReport> {
     const ticket = ++this.compileTicket;
     const { revision } = this.state;
-    const report = await this.client.call({ command: "compile" });
+    const report = await this.client.call(request);
     if (report.ok) this.update({ scores: this.state.scores + 1 });
     if (ticket !== this.compileTicket) return report;
     if (report.ok) this.made = report;

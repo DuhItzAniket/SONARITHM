@@ -195,7 +195,7 @@ Movement keys are in section 4.2. The remaining explorer commands:
 | `nav.repeat` | Repeat the last announcement | R |
 | `nav.compare` | Compare: read every series at the current x | C |
 | `query.menu` | Open the query menu (section 7) | Q |
-| `map.flipPolarity` | Flip polarity of the current series (undoable; SDR-15) | P |
+| `map.flipPolarity` | Flip polarity of the current series; P again flips it back (SDR-15). The profile keeps it (§5.19), so Undo does not reach it | P |
 | `plot.zoomToNode` / `plot.zoomOut` | Zoom the plot to the current node or selection / zoom out one step (keyboard alternative to drag zoom; A11Y-26) | Z / Shift+Z |
 | `help.explorer` | Explorer help, the same as F1 here (§5.17) | H |
 | — | Leave the explorer (reserved; not remappable) | Tab / Shift+Tab |
@@ -281,6 +281,8 @@ Slider announcements always include value, unit and range ("Pitch range maximum,
 **As built (B05-T02).** The inspector's ranges and pace are number fields, not sliders (a slider over 20 Hz to 20 kHz is coarse by keyboard and chatty in speech; coordinator, 2026-11-26). Each is a spin button that says its name, its value with the unit in words ("Pitch range high, spin button, 1,400 hertz"), then its description: the limits and any default ("20 Hz to 20,000 Hz. Default (SDR-08)."). Up and Down step, PageUp and PageDown take ten steps, Home and End move the caret; typing takes the unit and SI prefixes ("1.2 kHz" is heard as "1,200 hertz" once committed), and the words the field shows or says, so that only the number need be changed (F-391); Enter or leaving the field commits. An entry that is not a number keeps the last valid value and says why. Polarity is a toggle group: arrows move between Automatic, Positive and Negative, and Space or Enter picks one. Primary+Z in a number field undoes its typing; elsewhere in the inspector it undoes the last spec change, by name.
 
 **Leaving Presentation mode (F-341).** A scale and the other musical settings are allowed only there (SDR-10). Another mode, chosen in the Inspector, by its reset or from the palette, removes them with the same edit. After "Analysis mode." this is said: "The scale was removed, because only Presentation mode has one. Undo brings it back."
+
+**Where a value comes from (B05-T10, F-340).** The description ends with "Default (SDR-19)." for a value that the spec leaves open, "From your profile." or "From this project's profile." for one that a profile fills in there (pitch range, pace, ticks, reference tone), and nothing for one that the spec has. Only the last can be reset. A change in the Inspector goes into the spec, which wins over every profile.
 
 **The mark "Audification" (F-324)** takes no channel but loudness. Choosing it removes the others with the same edit and says which: "Removed, because the new mark does not take it: Pitch." Choosing another mark for an audification removes its speed-up in the same way.
 
@@ -511,6 +513,19 @@ A refusal keeps the focus, is polite, and is spoken with speech off too, since i
 - **One search at a time:** a press while one is running does nothing; opening the dialog drops a search by F3. Sorting the table, or showing other data, drops it too, since its answer is a place in the old order. After a second the dialog says "Searching…" (INFER). An answer that comes after the person has left the table moves nothing.
 
 [CHECK] in B07: that the old cell is not read before the found one, since the closing dialog gives the focus back to it for a moment, and that no screen reader takes F3.
+
+### 5.19 Profiles (B05-T10)
+
+`app.profiles` ("Profiles", palette, no default key) and the button **Profiles…** in Preferences open one dialog. From Preferences it opens over it, and the focus returns to the button. Designed by the Lane U session and approved by the coordinator, 2026-12-27.
+
+- **Profile** is a select, with the focus at the start: "None", the presets with "(preset)", then the listener's own. A choice counts on Enter, not while the arrows move, since it changes the sound and may turn speech off. An option that does so has the description "Turns speech off". The spec is compiled once after a choice that changes the sound; while a live stream is heard, that waits.
+- **What it sets** has one line for each value. Where the listener's own toggle, the project or its spec holds instead, the line says so, and **Use the profile's choices** (`mod.reset`) takes the toggles back.
+- **Make my own copy** is there for a preset and for "None". The copy is in use at once, with the focus on its name.
+- **Its settings**, for a profile of one's own: name, instrument, marks, pitch range, rate, the order of the announcement parts (Move up and Move down, or the drag handle), and the fields it always flips, each with a button to stop that. Each change is saved at once and said once, with the profile's name.
+- **Import…** and **Export…** use the system's dialogs. An imported profile is not used until it is chosen. A file name without ".json" is refused: an ending added by the app could name a file that the system did not ask about.
+- **Never silent (`SNR-APP-094`; INFER, OD-30).** A profile, or the reset to its choices, that would leave speech, sound and braille all off is refused, and the refusal says what to do first. A project cannot be refused: speech stays on, and a notice says so.
+
+**The flip (SDR-15).** The Inspector's Automatic, Positive and Negative are for one spec, and Undo works on them. The switch below them, "Always flip “temp” for me", is kept in the listener's profile, for every field with that name in every project; the text beside it says so. P in the chart explorer and "Flip polarity of the current series" in the palette do the same for the current series. A profile's flip also reverses a direction that the spec states, so the text under the choice says what sounds, and why. The first flip without a profile of one's own makes one and uses it; one sentence says both. A flip compiles the spec, which would end live listening, so it is refused while a stream is heard.
 
 ## 6. Where am I
 
@@ -768,5 +783,6 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-27 | §5.3: `transport.level`, without a default key. §9.2 item 4: its answer is said over the sound (INFER). Approved by the coordinator. | PLOTSONA lane |
 | 2026-12-27 | §5.18 and §5.6: "Find in the table", with F3 and Shift+F3 (macOS also Cmd+G and Shift+Cmd+G) as new default keys, [CHECK] with every screen reader. Approved by the coordinator. | Lane U session |
 | 2026-12-27 | §5.8: "Make an audification", Apply is heard, and the mark "Audification" removes what it cannot take; §5.15: what is said of a sound that is too long (F-324). Approved by the coordinator. | CURVASONA session |
+| 2026-12-27 | §5.19 added: the profiles, and the polarity flip that a profile keeps. §5.4: P flips back too and is not undoable, since a profile is not part of the project's history. Approved by the coordinator. | Lane U session |
 | 2026-12-28 | §5.8: leaving Presentation mode removes the musical settings, and says so (F-341). Approved by the coordinator. | Lane U session |
 | 2026-12-28 | §2: a dialog's field has the focus as the dialog opens (F-342). Asked for by the coordinator. | Lane U session |

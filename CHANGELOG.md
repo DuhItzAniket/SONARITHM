@@ -16,6 +16,9 @@ The desktop app is released for the first time. Its parts that are listed under 
 
 ### Added
 
+- Profiles (B05-T10): your own preferences, in a dialog of their own ("Profiles" in the command palette, or the button in Preferences). Choose one of five presets, or make a copy and set the instrument, the marks, the pitch range, the rate and the order of what is said. Import and export profiles as files. The presets are proposals until blind and low-vision people have tested them.
+- "Always flip … for me" in the Inspector, and P in the chart explorer: higher values of that field sound the other way round, for every field with that name in every project (SDR-15). Your profile keeps it.
+- SONARITHM never goes fully silent because of a profile, a project or a settings file: if speech, sound and braille would all be off, the change is refused, or speech stays on and that is said (`SNR-APP-094`).
 - Find in the table: Ctrl+F (Cmd+F) in the Table tab finds text, numbers, dates and missing values in the whole table, in one field or in all, and says which match it is and how many there are. F3 and Shift+F3 go to the next and the previous one.
 - Help on F1 in the whole window: it says what the place you are in is for and which keys it has, as they are bound now. In a dialog it explains dialogs in general; it does not open over a menu or a list. In the chart explorer, H does the same, and the help says what to switch in your screen reader when the arrow keys do not move through the chart.
 - The output level in the Status region: whether sound goes out, how loud it is, and whether it is being limited, in words, a number and a bar. "Say whether sound goes out, and its level" in the command palette says it, and gives a reason for silence when the app knows one, such as sonification that is off. It cannot see the system volume.

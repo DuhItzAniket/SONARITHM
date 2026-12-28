@@ -438,6 +438,13 @@ ui-settings-keys-refused =
        *[other] These commands lost their own keys, because the keys are reserved: { $commands }. Set new keys in Preferences, Keyboard.
     }
 ui-settings-project-keys = This project sets its own keys. They are not used, because a project cannot change your keyboard. Set keys in Preferences, Keyboard.
+# A project, or the user's own settings and profile, turn speech, sound and braille all off
+# (SNR-APP-094). $project is yes or no.
+ui-settings-speech-kept =
+    { $project ->
+        [yes] This project turns speech, sound and braille all off.
+       *[no] Your settings and your profile turn speech, sound and braille all off.
+    } Speech stays on, so that the app can still tell you what it does. Turn the sound on to hear the data.
 ui-settings-not-saved = Your settings could not be saved. Changes you make to settings last only until SONARITHM closes.
 
 ## Functions (C03-T08b; ADR-0017 "Functions"). Expressions and numbers are data, shown as
@@ -960,6 +967,12 @@ ui-inspector-adjusted = Set to { $value }, the nearest allowed value.
 # A value that came from a default; $detail lists the design rules, such as SDR-08.
 ui-inspector-default = Default ({ $detail }).
 ui-inspector-default-plain = Default.
+# A value that the spec leaves open and a profile fills in: the listener's own, or the project's.
+ui-inspector-from-profile =
+    { $by ->
+        [project] From this project's profile.
+       *[you] From your profile.
+    }
 ui-inspector-reset = Reset { $name } to default
 ui-inspector-reset-done = Reset to default: { $name }.
 # The name of an edit in the undo history; $name is the setting.
@@ -1607,3 +1620,163 @@ ui-recovery-discard-now = Discard
 ui-recovery-recovered = The work is recovered. Save it to keep it.
 ui-recovery-discarded = The recovered work is deleted.
 ui-recovery-failed = The work could not be recovered. { $cause }
+
+## Profiles (B05-T10; ADR-0020, SDR-15, SDR-38, A11Y-12): the listener's own preferences.
+## $name is a profile's name, which is data, and so is $field.
+
+command-app-profiles = Profiles
+ui-profiles = Profiles
+ui-profiles-open = Profiles…
+ui-profile = Profile
+ui-profile-none = None
+ui-profile-preset = { $name } (preset)
+ui-profile-now = Profile: { $name }
+ui-profile-now-none = No profile is in use.
+ui-profile-presets-note = The presets are proposals. They will change once blind and low-vision people have tested them.
+ui-profile-none-note = Without a profile, everything is as the project and your settings have it.
+ui-profile-speech-off-hint = Turns speech off
+ui-profile-speech-off-note = This profile turns speech off: SONARITHM then says problems only.
+ui-profile-sets = What it sets
+ui-profile-sets-nothing = It sets nothing yet.
+ui-profile-line = { $setting }: { $value }
+# A value that something above the profile overrides. $by is you, project or spec, and
+# $actual is what holds.
+ui-profile-line-overridden =
+    { $setting }: { $value }. { $by ->
+        [you] Not in effect: you chose { $actual } yourself.
+        [project] Not in effect: this project sets { $actual }.
+       *[spec] Not in effect: the project's spec sets its own.
+    }
+ui-profile-use-its-choices = Use the profile's choices
+ui-profile-copy = Make my own copy
+ui-profile-copy-name = { $name } (mine)
+ui-profile-first-name = My profile
+ui-profile-settings = Its settings
+ui-profile-saved-at-once = Each change is saved at once.
+ui-profile-name = Name
+ui-profile-as-spec = As the spec has it
+ui-profile-instrument = Instrument
+ui-profile-instrument-mallet = Mallet
+ui-profile-instrument-clarinet-like = Clarinet-like
+ui-profile-instrument-sine = Sine
+ui-profile-instrument-square = Square
+ui-profile-instrument-soft-pad = Soft pad
+ui-profile-marks = Marks
+ui-profile-marks-note = For new sounds, where the spec leaves the choice.
+ui-profile-marks-discrete = Single notes
+ui-profile-marks-continuous = One continuous sound
+ui-profile-range = Pitch range
+ui-profile-range-own = My own pitch range
+ui-profile-range-low = Lowest pitch
+ui-profile-range-high = Highest pitch
+ui-profile-range-value = { $low } to { $high }
+ui-profile-rate = Rate
+ui-profile-rate-own = My own rate
+ui-profile-rate-field = Points per second
+ui-profile-order-terse = Order in short announcements
+ui-profile-order-verbose = Order in long announcements
+ui-profile-order-usual = Use the usual order
+ui-part-level = Level
+ui-part-x = Position on the x axis
+ui-part-tags = Markers, such as "maximum"
+ui-part-provenance = Where the value comes from
+ui-part-hint = Key hint
+ui-profile-flipped = Always flipped
+ui-profile-flipped-note = Higher values of every field with one of these names sound the other way round, in every project.
+ui-profile-flipped-remove = No longer flip { $field }
+ui-profile-unflipped = “{ $field }” is no longer flipped. Saved in “{ $name }”.
+ui-profile-verbosity = Announcements
+ui-profile-verbosity-terse = short
+ui-profile-verbosity-verbose = long
+ui-profile-sound = Sound
+ui-profile-speech = Speech
+ui-profile-braille = Braille
+ui-profile-visual = Visual highlight
+ui-profile-on = on
+ui-profile-off = off
+ui-profile-ticks = Tick marks
+ui-profile-reference = Reference tone
+ui-profile-legend = Spoken legend before playback
+ui-profile-voice = Spoken by
+ui-profile-voice-screenReader = the screen reader
+ui-profile-voice-selfVoicing = SONARITHM's own voice
+ui-profile-duck = During speech
+ui-profile-duck-yes = the sound gets quieter
+ui-profile-duck-no = the sound pauses
+ui-profile-voice-rate = Speaking rate
+ui-profile-voice-rate-value = { $count } words per minute
+ui-profile-keys = Own keys
+ui-profile-keys-value =
+    { $count ->
+        [one] for one command
+       *[other] for { $count } commands
+    }
+ui-profile-concept = Values of the concept { $name }
+ui-profile-concept-positive = higher values sound higher
+ui-profile-concept-negative = higher values sound lower
+# Said once for each change. $speech is off when speech goes off with it, on when it comes
+# back, and same when it stays.
+ui-profile-in-use =
+    { $speech ->
+        [off] “{ $name }” is in use. Speech off.
+        [on] “{ $name }” is in use. Speech on.
+       *[same] “{ $name }” is in use.
+    }
+ui-profile-out-of-use =
+    { $speech ->
+        [off] No profile is in use. Speech off.
+        [on] No profile is in use. Speech on.
+       *[same] No profile is in use.
+    }
+ui-profile-copied = “{ $name }” is made and in use. Change it as you like.
+ui-profile-saved = { $setting }: { $value }. Saved in “{ $name }”.
+ui-profile-renamed = The profile is now called “{ $name }”.
+ui-profile-part-moved = { $setting } is now { $position } of { $count }. Saved in “{ $name }”.
+# Import and export through the system's dialogs: $file is a file's name, never its folder.
+ui-profile-files = SONARITHM profiles
+ui-profile-import = Import…
+ui-profile-export = Export…
+ui-profile-import-title = Import a profile
+ui-profile-export-title = Export “{ $name }”
+ui-profile-imported = “{ $name }” is imported. Choose it under Profile to use it.
+ui-profile-exported = “{ $name }” is exported to { $file }.
+# The flip that a profile keeps (SDR-15), beside the Inspector's choice for one spec. It goes
+# by the field's name alone, so the text always says "every field named". $sounds and $says
+# are higher or lower: what higher values sound like, and what the spec asks for.
+command-map-flip-polarity = Flip polarity of the current series
+ui-flip = Always flip “{ $field }” for me
+ui-flip-note = For every field named “{ $field }”, in every project. Kept in your profile.
+ui-flip-project = This project flips “{ $field }”. This switch cannot turn that off.
+ui-flip-effect =
+    Higher values sound { $sounds ->
+        [higher] higher
+       *[lower] lower
+    }. The spec says { $says ->
+        [higher] higher
+       *[lower] lower
+    }, and { $by ->
+        [project] this project flips
+       *[you] your profile flips
+    } “{ $field }”.
+ui-flip-concept =
+    Higher values sound { $sounds ->
+        [higher] higher
+       *[lower] lower
+    }, as { $by ->
+        [project] this project
+       *[you] your profile
+    } sets it for the field's concept.
+ui-flip-on =
+    “{ $field }” is flipped: higher values sound { $sounds ->
+        [higher] higher
+       *[lower] lower
+    }. { $copied ->
+        [yes] This is kept in the new profile “{ $name }”, which is now in use, for every field named “{ $field }”.
+       *[no] Kept in “{ $name }” for every field named “{ $field }”.
+    }
+ui-flip-off = “{ $field }” is no longer flipped. Saved in “{ $name }”.
+ui-flip-live = You are listening to a live stream. Stop listening, then flip.
+ui-flip-which = More than one series plays. Move to one of them first, or use the switch in the Inspector.
+ui-flip-nothing = There is no pitch to flip yet.
+ui-profile-failed = Nothing was changed. { $cause }
+ui-profile-unread = The profiles could not be read. { $cause }
