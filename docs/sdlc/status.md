@@ -383,7 +383,7 @@ Lane R, one PR per task in plan order. C03-T08 waits for Gate U; C03-T09 (teache
 | C05-T05 L1 and L2 descriptions | Not started | |
 | C05-T06 Query engine | **Done** (app core merged in #543; the CLI in the next batch) | `sonarithm query`, with the rows each answer cites; the app core and the CLI share one implementation in the facade |
 | C05-T07 Perceptual lint | **Done** (#543) | |
-| C05-T08 Experimental lint rules | Not started | |
+| C05-T08 Experimental lint rules | **Done** (in the next batch) | SDR-26, SDR-28 and SDR-39, off unless the spec asks, information only (ADR-0032 amendment) |
 | C05-T09 Mapping suggester | Not started | |
 | C05-T10 Broader Erie importer | Not started | |
 | C05-T11 Insights, queries, lint and suggestions in the desktop app | Not started | After T06 and T09 |
