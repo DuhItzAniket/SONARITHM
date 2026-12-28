@@ -207,6 +207,10 @@ export function mockProfiles(session: ProfileSession): MockProfiles {
         };
       }[];
       readonly substrate?: { readonly time?: { readonly pace?: unknown } };
+      readonly context?: {
+        readonly ticks?: { readonly enabled?: unknown };
+        readonly reference?: { readonly kind?: unknown };
+      };
     };
     try {
       spec = JSON.parse(text) as typeof spec;
@@ -266,7 +270,26 @@ export function mockProfiles(session: ProfileSession): MockProfiles {
               : "spec",
       });
     }
-    view.push(fill("sound.pace", spec.substrate?.time?.pace, (s) => s.pace));
+    view.push(
+      fill("sound.pace", spec.substrate?.time?.pace, (s) => s.pace),
+      fill(
+        "sound.context.ticks",
+        spec.context?.ticks?.enabled,
+        (s) => s.context?.ticks,
+      ),
+      fill(
+        "sound.context.referenceTone",
+        spec.context?.reference?.kind,
+        (s) => {
+          const on = s.context?.referenceTone;
+          return typeof on === "boolean"
+            ? on
+              ? "dynamic-extreme"
+              : "none"
+            : null;
+        },
+      ),
+    );
     return view.filter((s) => s.layer !== "default" || s.value !== null);
   }
 

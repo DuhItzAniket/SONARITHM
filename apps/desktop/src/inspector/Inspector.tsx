@@ -58,6 +58,7 @@ import {
   setPatch,
   toggleJson,
 } from "./model.ts";
+import { withProfile } from "./profiled.ts";
 
 /**
  * The unit messages for the spec's unit keys, in symbol form for the eye and verbose form for
@@ -102,11 +103,17 @@ function ipcPatch(patch: readonly PatchOp[]): IpcPatchOp[] {
   return patch.map((op) => ({ ...op }) as IpcPatchOp);
 }
 
-/** "Default (SDR-08)." for a value that came from a default, else nothing. */
+/**
+ * "Default (SDR-08)." for a value that came from a default, "From your profile." for one that
+ * a profile fills in, else nothing: the spec has it.
+ */
 function defaultNote(
   t: Localizer,
   setting: Setting<unknown> | null,
 ): string | undefined {
+  if (setting?.profile !== undefined) {
+    return t.format("ui-inspector-from-profile", { by: setting.profile });
+  }
   const rules = setting?.defaultRules;
   if (rules === null || rules === undefined) return undefined;
   return rules.length === 0
@@ -154,8 +161,9 @@ function joined(...parts: readonly (string | undefined)[]): string | undefined {
  * The Inspector region (B05-T02; keyboard-and-navigation §5.8, design-language §11): the
  * spec's settings grouped by engine in disclosure sections, each title saying what it holds
  * first and the engine second ("Mapping, NUMISONA"; engine-identity §7). Every value shows and
- * says its unit and range; a value that came from a default says so with its rule, and can be
- * reset to it. Each change is one labelled, undoable `spec_apply` patch, so Undo names it.
+ * says its unit and range; a value that came from a default says so with its rule, one that a
+ * profile fills in says that, and one of the spec can be reset. Each change is one labelled,
+ * undoable `spec_apply` patch, so Undo names it.
  *
  * What it shows is the spec as the compiler reads it (`spec_effective`), so it matches what
  * will sound; the controls speak for themselves, and the inspector adds speech only for a
@@ -176,10 +184,13 @@ export function Inspector({
   const context = useSpecContext();
   const snapshot = useSpecSnapshot(context?.store ?? null);
   const effective = snapshot.effective;
-  const model = useMemo(
-    () => (effective === null ? null : inspectorModel(effective, dataFields)),
-    [effective, dataFields],
-  );
+  const model = useMemo(() => {
+    const spec =
+      effective === null ? null : inspectorModel(effective, dataFields);
+    return spec === null
+      ? null
+      : withProfile(spec, flip.inUse?.effective ?? []);
+  }, [effective, dataFields, flip.inUse]);
   const session = useMemo((): Json => {
     try {
       return snapshot.text === null

@@ -955,6 +955,12 @@ ui-inspector-adjusted = Set to { $value }, the nearest allowed value.
 # A value that came from a default; $detail lists the design rules, such as SDR-08.
 ui-inspector-default = Default ({ $detail }).
 ui-inspector-default-plain = Default.
+# A value that the spec leaves open and a profile fills in: the listener's own, or the project's.
+ui-inspector-from-profile =
+    { $by ->
+        [project] From this project's profile.
+       *[you] From your profile.
+    }
 ui-inspector-reset = Reset { $name } to default
 ui-inspector-reset-done = Reset to default: { $name }.
 # The name of an edit in the undo history; $name is the setting.

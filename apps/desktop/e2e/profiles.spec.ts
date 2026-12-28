@@ -274,6 +274,42 @@ test("sdr_38_instrument_marks_range_and_rate_are_set_and_said_once", async ({
   expect(await seriousViolations(page)).toEqual([]);
 });
 
+test("sdr_38_the_inspector_says_that_the_rate_is_the_profiles", async ({
+  page,
+}) => {
+  await start(page);
+  const inspector = page.getByRole("complementary", { name: "Inspector" });
+  await inspector.getByRole("button", { name: /^Context cues/ }).press("Enter");
+  const pace = inspector.getByRole("spinbutton", { name: "Pace" });
+  await expect(pace).toHaveAccessibleDescription(/Default \(SDR-19\)\.$/);
+  await own(page);
+  await dialog(page)
+    .getByRole("switch", { name: "My own rate" })
+    .press("Space");
+  const rate = dialog(page).getByRole("spinbutton", {
+    name: "Points per second",
+  });
+  await rate.fill("2");
+  await page.keyboard.press("Enter");
+  await saidOnce(page, "Rate: 2 points per second. Saved in “My profile”.");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  // What sounds, and whose it is; the spec has no rate, so there is nothing to reset.
+  await expect(pace).toHaveAttribute("aria-valuenow", "2");
+  await expect(pace).toHaveAccessibleDescription(/From your profile\.$/);
+  await expect(pace).not.toHaveAccessibleDescription(/Default/);
+  const reset = inspector.getByRole("button", {
+    name: "Reset Pace to default",
+  });
+  await expect(reset).toHaveCount(0);
+  // A change here is the spec's, which wins.
+  await pace.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(pace).toHaveAttribute("aria-valuenow", "2.5");
+  await expect(pace).not.toHaveAccessibleDescription(/profile/);
+  await expect(reset).toBeVisible();
+});
+
 test("a11y_12_the_order_of_what_is_said_is_changed_and_the_focus_stays", async ({
   page,
 }) => {

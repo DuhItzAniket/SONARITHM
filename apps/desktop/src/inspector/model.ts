@@ -46,6 +46,8 @@ export interface Setting<T> {
    * itself, or a whole object, such as the pace, which the spec does not take empty.
    */
   readonly whole: string;
+  /** The profile that fills the value in, over the default (see `withProfile`). */
+  readonly profile?: "you" | "project";
 }
 
 /** A channel range: the unit key (`hz`) or `null` for a plain `[low, high]`. */
@@ -178,7 +180,7 @@ export function at(document: Json, path: string): Json | undefined {
   return current;
 }
 
-function rangeOf(value: Json | undefined): RangeValue | null {
+export function rangeOf(value: Json | undefined): RangeValue | null {
   const pair = (v: Json | undefined): [number, number] | null =>
     Array.isArray(v) &&
     v.length === 2 &&
