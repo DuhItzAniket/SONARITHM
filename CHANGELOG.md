@@ -8,7 +8,11 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ## [Unreleased]
 
-The desktop app is released for the first time, as a preview. Its parts that are listed under 0.1.0-alpha, which had no desktop app, ship now. Where an entry says what the desktop app did "before", it means test builds and not a release.
+## [0.4.0] - 2026-12-28
+
+There was no 0.2.0 and no 0.3.0. **Only the desktop app is released with this version**, as a preview for Windows and for Macs with Apple silicon. The command line tool, the Python package and the Rust crates stay at 0.1.0-alpha on GitHub, PyPI and crates.io. What is listed for them here is in the repository, and comes with their next release.
+
+The desktop app is released for the first time. Its parts that are listed under 0.1.0-alpha, which had no desktop app, ship now. Where an entry says what the desktop app did "before", it means test builds and not a release.
 
 ### Added
 
@@ -313,5 +317,6 @@ The first public alpha. It contains everything merged up to 2026-10-30 and is re
 
 - Hostile chart and Parquet files fail fast instead of crashing, exhausting memory or running for seconds (#374): a `Date.UTC` call with an enormous argument in an HTML chart page, SVG arcs with huge radii or far end points, and a Parquet page header with a mistyped field. Fuzzing found them before any release, so no published version is affected and no advisory is needed. Each input is a regression seed replayed on every test run.
 
-[Unreleased]: https://github.com/DuhItzAniket/SONARITHM/compare/v0.1.0-alpha...HEAD
+[Unreleased]: https://github.com/DuhItzAniket/SONARITHM/compare/desktop-v0.4.0...HEAD
+[0.4.0]: https://github.com/DuhItzAniket/SONARITHM/releases/tag/desktop-v0.4.0
 [0.1.0-alpha]: https://github.com/DuhItzAniket/SONARITHM/releases/tag/v0.1.0-alpha

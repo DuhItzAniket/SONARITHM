@@ -7,7 +7,7 @@ The package lets a reader regenerate every number, figure and sound in the paper
 
 | Item | Where | State |
 |---|---|---|
-| Release and DOI | `v0.2.0-alpha` and its Zenodo DOI | TODO: the owner tags the release (A08-T06); the DOI comes from the Zenodo integration (A07-T06) |
+| Release and DOI | `v0.1.0-alpha`, [10.5281/zenodo.23816603](https://doi.org/10.5281/zenodo.23816603), unless the owner chooses a later one | `v0.2.0-alpha` is skipped (2026-12-28). The generators, the gallery and the study runner are in `v0.1.0-alpha`. The draft and the outline still name `v0.2.0-alpha` |
 | Stimulus generators | `sonarithm_echometric::harness::generators` (GEN-001 to GEN-004), generator version 1 | Merged (#163). Pinned manifests: `crates/engines/sonarithm-echometric/tests/snapshots/` |
 | Replication gallery | Specifications, data, manifests and deviation notes per item | TODO: A08-T02 |
 | Benchmark scripts and results | Criterion benches, the latency tool, the golden-audio harness, benchmarks-log rows with method notes | Partly merged (A04, A06); A05 in review; A08-T04 report |

@@ -17,6 +17,10 @@ No workflow took the desktop app from `main` to a release. The plan says what is
 
 The tests of the CI scripts (64, 10 of them new) with Python 3.11 and 3.14; the notices from the real npm report (38 packages); the release text from the notes draft; the two workflow files as YAML (keys, pinned actions, references between jobs and steps, the syntax of the scripts). Not run: any workflow, cargo-about on the desktop app, a bundle with the notices.
 
+**On GitHub (#566):** cargo-about accepts every crate of the desktop app. The installed app holds the notices and both licence files on Windows, macOS and Linux, and passes the smoke test and the network check. The first push failed the REUSE check: the text of BSD-3-Clause was missing in `LICENSES/`.
+
+**With the version 0.4.0** (Windows, branch `release-v040`): 1,581 tests of the 13 crates that read or show the version and of `xtask` passed, 6 skipped; codegen changes no file; the replication gallery's 129 files match; `cargo xtask citation` passes, and its command for the release day changes only the date. Not run there: the desktop host and the Python module.
+
 ## Next steps
 
 - [ ] The owner's go, and the question of the Linux file ([plan](../releases/v0.4.0-plan.md#linux)).

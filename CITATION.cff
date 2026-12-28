@@ -44,6 +44,6 @@ keywords:
 license:
   - MIT
   - Apache-2.0
-version: "0.1.0-alpha"
-date-released: "2026-10-30"
+version: "0.4.0"
+date-released: "2026-12-28"
 # doi: add the Zenodo concept DOI after the first release is archived (phase A07).

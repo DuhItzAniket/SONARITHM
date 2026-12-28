@@ -2311,7 +2311,7 @@ checksum = "199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886"
 
 [[package]]
 name = "sonarithm"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2335,7 +2335,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-app"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "arrow-array",
  "schemars",
@@ -2369,7 +2369,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-audaxis"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -2384,7 +2384,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-audio"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "audio_thread_priority",
  "cpal",
@@ -2398,7 +2398,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-axonote"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "rosc",
  "rustysynth",
@@ -2409,7 +2409,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-compiler"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2420,7 +2420,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-core"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "libm",
  "rand_chacha",
@@ -2432,7 +2432,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-curvasona"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -2446,7 +2446,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-data"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "arrow-array",
  "arrow-data",
@@ -2471,7 +2471,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-dsp"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "ebur128",
  "libm",
@@ -2481,7 +2481,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-echometric"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -2495,7 +2495,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-export"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "flacenc",
  "hound",
@@ -2511,7 +2511,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-i18n"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "fixed_decimal",
  "fluent-bundle",
@@ -2527,7 +2527,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-numisona"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -2542,7 +2542,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-plotsona"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -2562,7 +2562,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-render"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "basedrop",
  "rtrb",
@@ -2574,7 +2574,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-sonotrace"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "sonarithm-core",
  "sonarithm-data",
@@ -2583,7 +2583,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-spec"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "miette",
  "ryu",
@@ -2597,7 +2597,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-speech"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "sonarithm-core",
  "thiserror 2.0.21",
@@ -2605,7 +2605,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-stream"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",

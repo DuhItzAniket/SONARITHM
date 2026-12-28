@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status:** Baseline v1 (2026-10-18); Stage B re-estimated 2026-10-21; Stage C re-estimated 2026-10-26; progress updated 2026-12-27. **Owner:** Project lead.
+> **Status:** Baseline v1 (2026-10-18); Stage B re-estimated 2026-10-21; Stage C re-estimated 2026-10-26; progress updated 2026-12-28. **Owner:** Project lead.
 > **Live progress:** [docs/sdlc/status.md](../sdlc/status.md). **Task-level plan:** [implementation-plan.md](implementation-plan.md). **Risks:** [risk-register.md](risk-register.md).
 
 ## 1. Shape of the plan
@@ -9,7 +9,7 @@ The roadmap has **four stages (A–D)**, each made of **numbered phases (A01, A0
 
 | Stage | Name | Promise to users | Engines delivered | Release at gate | Indicative window* |
 |---|---|---|---|---|---|
-| **A** | Foundation | "Hear a CSV": spec → sound from CLI and Python, reproducibly | NUMISONA; ECHOMETRIC harness v0 | `v0.1.0-alpha`, `v0.2.0-alpha` | Nov 2026 – Feb 2027 |
+| **A** | Foundation | "Hear a CSV": spec → sound from CLI and Python, reproducibly | NUMISONA; ECHOMETRIC harness v0 | `v0.1.0-alpha` | Nov 2026 – Feb 2027 |
 | **B** | Accessible desktop | "Explore by ear": a desktop app a screen-reader user can drive end to end | AUDAXIS, SONOTRACE | `v0.5.0-beta` | Mar – Jun 2027 |
 | **C** | Bring any chart | "Any chart, any function, musically": general availability | PLOTSONA, CURVASONA, AXONOTE, ECHOMETRIC v1 | `v1.0.0` | Jul – Oct 2027 |
 | **D** | Discover | Research engines, spatial audio, AI assist, plugins, web | TONALENS, RESONUM, PLOTSONA-ML | `v1.x` → `v2.0.0` | Nov 2027 – 2028 |
@@ -60,13 +60,13 @@ The chart is the baseline v1 and is re-baselined at Gate A. Stage A's code was c
 
 ### Where we are (2026-12-28)
 
-162 of the 223 planned tasks of stages A to C are done, about 73 %. This is a count of tasks, which differ in size. A task that is built and tested counts as done; checks by a person are listed apart ([how it is counted](../sdlc/status.md#2-phase-board)).
+162 of the 221 planned tasks of stages A to C are done, about 73 %. This is a count of tasks, which differ in size. A task that is built and tested counts as done; checks by a person are listed apart ([how it is counted](../sdlc/status.md#2-phase-board)).
 
 | Stage | Baseline window | What happened | Tasks done | Gate |
 |---|---|---|---|---|
-| **A** | Nov 2026 – Feb 2027 | Code complete on 2026-10-21; `v0.1.0-alpha` on 2026-10-31 | 72 of 78 | Open: owner steps only |
-| **B** | Mar – Jun 2027 | Started on 2026-10-21, months ahead | 47 of 73 | Open: v0.4.0 is next, then B07 with co-design |
-| **C** | Jul – Oct 2027 | Started on 2026-10-25, in parallel with B | 43 of 72 | Open: C06 is not started |
+| **A** | Nov 2026 – Feb 2027 | Code complete on 2026-10-21; `v0.1.0-alpha` on 2026-10-31 | 72 of 77 | Open: owner steps only |
+| **B** | Mar – Jun 2027 | Started on 2026-10-21, months ahead | 47 of 72 | Open: v0.4.0 is next, then B07 with co-design |
+| **C** | Jul – Oct 2027 | Started on 2026-10-25, in parallel with B | 43 of 72 | Open: C06 is started, nothing of it is merged |
 | **D** | Nov 2027 – 2028 | Not started | — | — |
 
 | Phase | Done | State |
@@ -74,19 +74,27 @@ The chart is the baseline v1 and is re-baselined at Gate A. Stage A's code was c
 | A01, A03, A04, A06, A07 | 51 of 51 | **Done** |
 | A05 | 12 of 13 | Done but for the owner's cable test |
 | A02 | 5 of 8 | Waiting on the owner: the Narrator walkthrough and a Linux session |
-| A08 | 4 of 6 | Waiting on the owner: paper P01 and the go for v0.2.0-alpha |
+| A08 | 4 of 5 | Waiting on the owner: paper P01. v0.2.0-alpha is skipped |
 | B01 | 9 of 10 | Built; Tauri 2.13 follows after v0.4.0 |
 | B02 | 9 of 12 | Built; component checks by a person open |
-| B03 | 10 of 14 | Built but for the last checks of the explorer (T09); task suite and v0.3.0 open |
+| B03 | 10 of 13 | Built but for the last checks of the explorer (T09); task suite open. v0.3.0 is skipped |
 | B04 | 7 of 9 | Built; plot performance (PB-08) open |
-| B05 | 6 of 10 | v0.4.0 in preparation; projects are built; profiles open |
+| B05 | 6 of 10 | v0.4.0 in preparation, with the owner's go of 2026-12-28; projects are built. Profiles are built and not merged |
 | B06 | 6 of 7 | Live listening is built; checks open |
-| B07 | 0 of 11 | Only the help on F1 is built |
+| B07 | 0 of 11 | The help on F1 is merged. The tutorial has all its steps and is not merged |
 | C01, C02 | 24 of 24 | Built; checks by a person open (HP-22) |
 | C03 | 8 of 9 | Functions and audification work in the app, with variables and the step; the screen-reader checks (HP-22) and the teacher pilot are open |
-| C04 | 5 of 11 | Scales, instruments, SoundFonts, stems and live MIDI/OSC built; MIDI files wait for a licence decision |
-| C05 | 6 of 15 | Detectors, insights and lint built; descriptions, suggestions and their screens open |
-| C06 | 0 of 13 | Not started |
+| C04 | 5 of 11 | Scales, instruments, SoundFonts, stems and live MIDI/OSC built. SoundFont glides are built and not merged; the music settings in the app are started. MIDI files wait for a licence decision |
+| C05 | 6 of 15 | Detectors, insights and lint built. Seven more tasks are built and not merged, among them descriptions and suggestions. Their screens in the app are started |
+| C06 | 0 of 13 | Started: provenance of the builds and the documentation site, neither merged |
+
+**Built, joining after v0.4.0 (not counted as done).** Until the preview is out, nothing else is merged. These tasks are on branches of their own:
+
+| What is missing | Tasks |
+|---|---|
+| Only the merge | Descriptions of the data (C05-T05), the query menu's questions on the command line (C05-T06), experimental lint rules (C05-T08), suggestions for what to hear (C05-T09), more of Erie's format (C05-T10), marks in audifications that skip rows (C05-T13), stream fields in the order they are sent (C05-T15), glides on a SoundFont (C04-T11) |
+| A last check, then the merge | Profiles in the app (B05-T10): one full run of the browser tests. The tutorial (B07-T01), which has all seven steps: the last of its browser tests; the owner's timed run through it stays open too |
+| Started, not finished | Music settings in the app (C04-T09); insights, queries, lint and suggestions in the app (C05-T11); SBOM and provenance of the builds (C06-T04); the documentation site (C06-T05) |
 
 The building runs months ahead of the baseline. That does not move the gates by itself: what is left at each gate depends mostly on people (screen-reader checks, co-design participants, signing) and on fixed dates for the papers. So no gate date is given here.
 
@@ -175,7 +183,7 @@ The building runs months ahead of the baseline. That does not move the gates by 
 | | |
 |---|---|
 | **Goal** | Make SONARITHM a research instrument, and submit the toolkit paper to ICAD 2027. |
-| **Deliverables** | ECHOMETRIC harness v0: stimulus generators (trend reversals × density per Nees & Walker 2008; Smith & Walker 2005 price series; SNR-controlled transit series per Tucker Brown et al. 2022; correlation triplets); a **replication gallery** that re-creates classic designs from specs (Smith & Walker context cues, Dombois audification, Erie examples); an experiment-runner CLI (`sonarithm study run`) with structured logs; technical benchmarks (latency, real-time factor, determinism). **Release `v0.2.0-alpha`.** Paper P01 drafted and submitted. |
+| **Deliverables** | ECHOMETRIC harness v0: stimulus generators (trend reversals × density per Nees & Walker 2008; Smith & Walker 2005 price series; SNR-controlled transit series per Tucker Brown et al. 2022; correlation triplets); a **replication gallery** that re-creates classic designs from specs (Smith & Walker context cues, Dombois audification, Erie examples); an experiment-runner CLI (`sonarithm study run`) with structured logs; technical benchmarks (latency, real-time factor, determinism). **Release `v0.2.0-alpha`** (skipped, [§6](#6-release-and-version-mapping)). Paper P01 drafted and submitted. |
 | **Exit criteria** | Every gallery item renders reproducibly from a committed spec with its manifest. P01 is submitted (or consciously deferred at the gate with a recorded reason). |
 | **Depends on** | A07 |
 | **Research hooks** | Papers P01 (ICAD 2027) and P03 (benchmark). Hypotheses H-01, H-02 prepared. The owner works alone without institutional ethics review (OD-04), so P01 relies on demonstration, the replication gallery and technical benchmarks, with no participant studies. |
@@ -378,13 +386,16 @@ Code signing (Windows Artifact Signing or alternative; Apple Developer ID + nota
 | Version | Gate / phase | Channel | Contents |
 |---|---|---|---|
 | `0.1.0-alpha` | A07 | crates.io, PyPI, GitHub | Core, NUMISONA, CLI, Python; as released, also ECHOMETRIC and four experimental crates (note below) |
-| `0.2.0-alpha` | A08 | same | + ECHOMETRIC harness v0, replication gallery |
-| `0.3.0`–`0.4.0` | B03, B05 | + desktop nightly | Desktop app preview |
+| `0.2.0-alpha` | A08 | **Not released** | ECHOMETRIC harness v0 and the replication gallery came with `0.1.0-alpha` |
+| `0.3.0` | B03 | **Not released** | The first desktop preview is `0.4.0` |
+| `0.4.0` | B05 | GitHub only, tag `desktop-v0.4.0` | Desktop app preview for Windows and macOS, unsigned |
 | `0.5.0-beta` | Gate B | + desktop beta (signed only if certificates are ready by B07; signing is a C06 deliverable) | AUDAXIS, SONOTRACE, tutorial, ACR v0 |
 | `1.0.0` | Gate C | stable | PLOTSONA, CURVASONA, AXONOTE, ECHOMETRIC v1 |
 | `1.x` / `2.0.0` | Stage D | stable | Research engines, plugins (2.0 if the plugin API forces breaking changes) |
 
 **Note (2026-10-30): `0.1.0-alpha` carries more than planned.** The owner chose to release `v0.1.0-alpha` from main of 2026-10-30 instead of a Stage A snapshot. That way the release includes the fixes merged since Stage A, among them the fuzzing fixes for untrusted chart and Parquet input (#374). By then the facade `sonarithm` depended on `sonarithm-audaxis`, `sonarithm-sonotrace`, `sonarithm-plotsona` and `sonarithm-i18n`, and crates.io refuses a crate whose dependencies are not published. So those four are published too, as experimental crates: their APIs can change in any release before 1.0. `sonarithm-echometric` is also published, because the CLI's `study` commands need it (A08-T03). The desktop app, `sonarithm-app`, `sonarithm-speech` and `sonarithm-stream` are not published. The later rows still mark when each engine is declared ready: AUDAXIS and SONOTRACE at Gate B, PLOTSONA at Gate C. Record: [A07 phase review](../sdlc/reviews/A07-phase-review.md), [release process](../engineering/release-process.md).
+
+**Note (2026-12-28): two versions are skipped.** `v0.2.0-alpha` has nothing left to bring, because `0.1.0-alpha` was released from a later state of main. `v0.3.0` was to be the first desktop preview, and `0.4.0` is that now. Only the desktop app is released as `0.4.0`; the crates, the command line tool and the Python package follow under a higher number. Record: [plan for v0.4.0](../sdlc/releases/v0.4.0-plan.md).
 
 ## 7. How to change this roadmap
 

@@ -375,6 +375,32 @@ The release workflows run these tools as CI binaries; none is a dependency of a 
 - **Dependabot security alerts** cover cargo, npm, pip and github-actions.
 - **cargo-vet: assess.** cargo-vet records human audits of dependencies and imports audits from other organisations. The cost and benefit for a small team is assessed during C06 hardening and recorded in an ADR.
 
+### Unsound crates that cargo-deny does not report
+
+RustSec marks some advisories `unsound`: a safe function can break memory safety if it is used in a certain way. By default cargo-deny reports these only for crates that we name in a `Cargo.toml` ourselves. The Scorecard's "Vulnerabilities" alert on GitHub lists all of them. To see them here, run cargo-deny with a copy of `deny.toml` that has `unsound = "all"` under `[advisories]`.
+
+**heapless 0.8.0** (checked on 2026-12-28, advisories of 2026-12-27). It comes only through the FLAC encoder, `flacenc` 0.5.1 in `sonarithm-export`, so it is in the desktop app, the command line tool and the Python package. `flacenc` uses one of its types, `heapless::Vec`, and puts only plain numbers in it (`f64`, `f32`, `i32`, `u8`). **None of the nine advisories reaches us:**
+
+| Advisory | What is affected | Why it does not reach us |
+|---|---|---|
+| RUSTSEC-2026-0574 | `SortedLinkedList`, `FindMutView::pop` | Type not used |
+| RUSTSEC-2026-0575 | `Spsc::peek` | Type not used |
+| RUSTSEC-2026-0576 | `IndexMap::truncate` | Type not used |
+| RUSTSEC-2026-0577 | A panic while values are dropped, in `Deque`, `HistoryBuf`, `IndexMap` and the iterator that takes over a `Vec` | Only the last could concern us, and dropping a number runs no code that could panic |
+| RUSTSEC-2026-0578 | `SortedLinkedList::zeroize` | Type not used |
+| RUSTSEC-2026-0579 | `Deque::try_from`, from 0.9.2 on | Type not used, and 0.8.0 does not have it |
+| RUSTSEC-2026-0580 | The memory pools | Not used |
+| RUSTSEC-2026-0581 | `Deque::make_contiguous` | Type not used |
+| RUSTSEC-2026-0582 | `IndexMap::insert` with 65,535 elements | Type not used |
+
+Read in the source of `flacenc` 0.5.1, not tested. Read it again when `flacenc` changes its version or RustSec adds an advisory on heapless.
+
+| Update to make | Waits for | Then |
+|---|---|---|
+| heapless to 0.9.4, where all nine are repaired | A `flacenc` that takes it: 0.5.1, the newest (2025-12-18), asks for `^0.8.0`, so Dependabot cannot do it. Look before v0.5.0-beta. If there is none, propose it to `flacenc`; opening an issue or a pull request there is the owner's decision | Remove this part |
+
+The others are not in the desktop app for Windows and macOS: `glib` 0.18 is in Linux builds only, through Tauri's GTK bindings (RUSTSEC-2024-0429, [#514](https://github.com/DuhItzAniket/SONARITHM/issues/514)), and `rustix` 1.1.5 (RUSTSEC-2026-0486) on Linux and macOS, through crossterm (the command line tool) and tempfile. Neither calls the functions for extended attributes that the advisory names. `tao` (RUSTSEC-2026-0717) is repaired in the version we ship; only a spike has the older one.
+
 ## Dependency updates: Dependabot or Renovate
 
 The roadmap leaves the choice open for A01. Both satisfy the Scorecard Dependency-Update-Tool check.
