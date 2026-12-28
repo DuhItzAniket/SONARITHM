@@ -42,7 +42,12 @@ const play = (page: Page) =>
 interface Mock {
   specText(): string | null;
   commands(): string[];
-  transport(): { durationS: number };
+  transport(): {
+    durationS: number;
+    positionS: number;
+    status: string;
+    loopRange: { startS: number; endS: number } | null;
+  };
 }
 const specText = (page: Page) =>
   page.evaluate(() =>
@@ -72,6 +77,11 @@ async function open(page: Page, path: string): Promise<void> {
       .locator('[data-state="ready"]', { hasText: "No dataset is open." }),
   ).toBeVisible();
   await expect(page.locator("*:focus")).toHaveCount(1);
+  await openAnother(page, path);
+}
+
+/** Opens the file at `path` with the keyboard, from wherever the focus is. */
+async function openAnother(page: Page, path: string): Promise<void> {
   const before = await page.evaluateHandle(() => document.activeElement);
   await page.keyboard.press(`${await primary(page)}+O`);
   const dialog = page.getByRole("dialog", {
@@ -315,4 +325,58 @@ test("f_324_while_a_live_stream_is_heard_the_button_says_that_it_ends_it", async
   await expect(makeButton(page)).toHaveAccessibleDescription(
     `${DOES} ${REPLACES} You will stop hearing the live stream. This also changes the mode from Monitoring to Analysis.`,
   );
+});
+
+const HINT = "How many times faster than the data's own rate the series plays.";
+const TYPED = `${HINT} You set this one, for this data only. Empty the field to use the app's own.`;
+
+test("f_326_a_typed_speed_up_belongs_to_the_data_that_it_was_typed_for", async ({
+  page,
+}) => {
+  await open(page, "C:/data/hours.csv");
+  await section(page).focus();
+  await page.keyboard.press("Enter");
+  const k = inspector(page).getByRole("textbox", { name: "Speed-up k" });
+  const lasts = inspector(page).getByRole("definition").first();
+  await expect(k).toHaveValue("28,800,000");
+  await expect(k).toHaveAccessibleDescription(HINT);
+  await k.fill("7200000");
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toContainText("k 7,200,000: 43.836 s");
+  await expect(lasts).toHaveText("43.836 s");
+  // It is known to whoever is in the field; a changed description could be read out again.
+  await expect(k).toBeFocused();
+  await expect(k).toHaveAccessibleDescription(HINT);
+
+  // Another file starts with its own, and nothing is said of the first one's.
+  await openAnother(page, "C:/data/temps.csv");
+  await expect(k).toHaveValue("400");
+  await expect(k).toHaveAccessibleDescription(HINT);
+  await expect(lasts).toHaveText(/^0\.025 s/);
+  await expect(log(page).getByText(/^k /)).toHaveCount(1);
+  await expect(makeButton(page)).toHaveAccessibleDescription(
+    "Plays y as one sound at speed-up k 400.",
+  );
+  // What is made is the one that is shown.
+  await tabTo(page, MAKE);
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toContainText(
+    "Ready to play: y as an audification, 0.025 seconds.",
+  );
+  expect(JSON.parse((await specText(page)) ?? "null")).toMatchObject({
+    tracks: [{ mark: "audify", audify: { k: 400 } }],
+  });
+
+  // Back at the first file, its k is there again, and the field says that it was typed.
+  await page.getByRole("button", { name: "Show hours.csv" }).press("Enter");
+  await expect(k).toHaveValue("7,200,000");
+  await expect(lasts).toHaveText("43.836 s");
+  await expect(k).toHaveAccessibleDescription(TYPED);
+  expect(await seriousViolations(page)).toEqual([]);
+  // The empty field goes back to the app's own.
+  await k.fill("");
+  await k.press("Enter");
+  await expect(k).toHaveValue("28,800,000");
+  await section(page).focus();
+  await expect(k).toHaveAccessibleDescription(HINT);
 });

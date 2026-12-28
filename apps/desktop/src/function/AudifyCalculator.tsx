@@ -31,6 +31,15 @@ import {
 
 type Readout = ReplyFor<"audify_calculate">;
 
+/** What the app core answered for the dataset `of`: one of the three. */
+interface Answer {
+  readonly of: string;
+  readonly readout?: Readout;
+  /** The rows of the data do not fit an audification at any k of the app's own (F-258). */
+  readonly unfit?: string;
+  readonly failure?: string;
+}
+
 /** Dombois's seismic speed-up (SDR-31): CURVASONA's `SEISMIC_K`. */
 export const SEISMIC_K = 2200;
 
@@ -78,10 +87,16 @@ export function AudifyCalculator({
   readonly onMade: () => void;
 }) {
   const t = useLocalizer();
-  const [k, setK] = useState(Number.NaN);
-  const [readout, setReadout] = useState<Readout | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [unfit, setUnfit] = useState<string | null>(null);
+  // The k that was typed or chosen for each dataset. It belongs to that series: another one
+  // has its own k, and this one is there again with its data (F-326).
+  const [typed, setTyped] = useState<Readonly<Record<string, number>>>({});
+  const k = typed[dataset] ?? Number.NaN;
+  // What the app core said, and of which dataset: of another one it says nothing.
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  const said = answer?.of === dataset ? answer : null;
+  const readout = said?.readout ?? null;
+  const failure = said?.failure ?? null;
+  const unfit = said?.unfit ?? null;
 
   useEffect(() => {
     let live = true;
@@ -98,17 +113,15 @@ export function AudifyCalculator({
       .then(
         (reply) => {
           if (!live) return;
-          setReadout(reply);
-          setFailure(null);
-          setUnfit(null);
+          setAnswer({ of: dataset, readout: reply });
         },
         (error: unknown) => {
           if (!live) return;
-          setReadout(null);
           const text = error instanceof Error ? error.message : String(error);
-          const rows = rowsDoNotFit(error, k);
-          setUnfit(rows ? text : null);
-          setFailure(rows ? null : text);
+          setAnswer({
+            of: dataset,
+            ...(rowsDoNotFit(error, k) ? { unfit: text } : { failure: text }),
+          });
         },
       );
     return () => {
@@ -119,26 +132,32 @@ export function AudifyCalculator({
   // Set when the listener commits a k (the field commits on Enter or leaving it, not per
   // keystroke, and the seismic button commits at once), so the readout that k produces is
   // summarised once, politely; the first readout, for the default k, is not (#498 review).
-  const summarise = useRef(false);
+  const summarise = useRef<string | null>(null);
   const commit = (next: number) => {
-    summarise.current = true;
-    setK(next);
+    summarise.current = dataset;
+    setTyped((all) => ({ ...all, [dataset]: next }));
   };
+  // The field says that its k was typed. Not while the focus is in it: some screen readers
+  // read a focused field's description again when it changes, over the summary of the k.
+  const isTyped = Number.isFinite(k);
+  const [entered, setEntered] = useState<{ readonly typed: boolean } | null>(
+    null,
+  );
   useEffect(() => {
-    if (readout === null || !summarise.current) return;
-    summarise.current = false;
+    if (readout === null || summarise.current !== dataset) return;
+    summarise.current = null;
     const summary = audifySummary(readout);
     announcer.announce({
       text: t.format(summary.id, summary.args),
       assertive: false,
     });
-  }, [readout, announcer, t]);
+  }, [readout, dataset, announcer, t]);
 
   useEffect(() => {
-    if (unfit === null || !summarise.current) return;
-    summarise.current = false;
+    if (unfit === null || summarise.current !== dataset) return;
+    summarise.current = null;
     announcer.announce({ text: unfit, assertive: false });
-  }, [unfit, announcer]);
+  }, [unfit, dataset, announcer]);
 
   const state = readout === null ? null : bandState(readout.codes);
   // Said once each time the readout becomes "will not compile", not on every change.
@@ -305,11 +324,21 @@ export function AudifyCalculator({
       <div className={styles.row}>
         <NumberField
           label={t.format("ui-audify-k")}
-          description={t.format("ui-audify-k-hint")}
-          value={Number.isFinite(k) ? k : (readout?.k ?? Number.NaN)}
+          description={t.format(
+            (entered?.typed ?? isTyped)
+              ? "ui-audify-k-hint-typed"
+              : "ui-audify-k-hint",
+          )}
+          value={isTyped ? k : (readout?.k ?? Number.NaN)}
           minValue={K_RANGE.min}
           maxValue={K_RANGE.max}
           onChange={commit}
+          onFocus={() => {
+            setEntered({ typed: isTyped });
+          }}
+          onBlur={() => {
+            setEntered(null);
+          }}
         />
         <Button
           onPress={() => {

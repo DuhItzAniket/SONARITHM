@@ -2599,6 +2599,18 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C03-T08, NFR-12
 
+### F-326 · A typed speed-up k was used for the next file too
+
+- **Date:** 2026-12-28 · **Phase:** C03 (C03-T08c) · **Type:** engineering (wrong setting, usability) · **Status:** fixed; not yet tried in the real app
+- **Statement:** The audification calculator kept one k for everything it showed. With k typed for ten years of hours, the file of ten years of days got it instead of its own 691,200,000: its audification lasted 11 s instead of 0.457 s and reached only 167 Hz.
+- **How it was found:** B05's walk in the real app.
+- **Why no test saw it:** each test opened one file.
+- **The fix:** each dataset has its own k, and a readout is shown only for the dataset it is of. A typed k is there again when its data is shown again, until the project is closed. The field then says that the listener set it. There is no field for a highest frequency or a time field.
+- **Evidence:** `apps/desktop/src/function/AudifyCalculator.tsx`; `f_326_a_typed_speed_up_belongs_to_the_data_that_it_was_typed_for` in `apps/desktop/e2e/audify.spec.ts`, in Chromium and WebKit on the mock host. With the old calculator it fails: the second file shows 7,200,000 in place of its own 400
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** C03-T08c, SDR-31, F-324
+- **Papers:** none
+
 ### F-351 · Number fields rounded what was typed to three decimals, and wrote the rounded number into the data
 
 - **Date:** 2026-12-28 · **Phase:** C02-T10, C02-T11, B03, B05, B06, C03 (screens) · **Type:** engineering (data integrity, accessibility) · **Status:** fixed in the UI; not yet tried in the real app
