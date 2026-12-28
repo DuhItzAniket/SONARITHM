@@ -901,7 +901,9 @@ mod tests {
         let mut heard: Vec<Instant> = Vec::new();
         let mut end = u32::MAX;
         while written < end {
-            assert!(start.elapsed() < Duration::from_secs(40), "{:?}", said());
+            // About 36 s when nothing is late. A macOS machine of CI's needed more than 40 s,
+            // with both alarms said.
+            assert!(start.elapsed() < Duration::from_secs(120), "{:?}", said());
             while f64::from(written) / 5.0 < until {
                 let row = written;
                 written += 1;
