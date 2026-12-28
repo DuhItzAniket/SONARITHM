@@ -3,7 +3,7 @@
 
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fireEvent, userEvent, within } from "storybook/test";
+import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 
 import { storyLocalizer } from "../../.storybook/localizer.ts";
 import type { ReorderableItem } from "./ReorderableList.tsx";
@@ -77,6 +77,16 @@ export const Parts: StoryObj<typeof meta> = {
       expect.stringContaining(value),
       expect.stringContaining(t.format("ui-part-series")),
     ]);
+    // At the end "Move down" goes away; "Move up" of the same item takes the focus.
+    await expect(moveDown).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("button", {
+          name: t.format("ui-move-up", { name: value }),
+        }),
+      ).toHaveFocus(),
+    );
     // Not left to the browser, which would scroll as well (F-295).
     const row = canvas.getAllByRole("row")[0];
     await expect(row && fireEvent.keyDown(row, { key: "End" })).toBe(false);

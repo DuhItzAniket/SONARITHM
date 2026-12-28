@@ -266,17 +266,28 @@ export interface OptionProps extends Omit<
   "className" | "style" | "children"
 > {
   readonly children: string;
+  /** A second line that a screen reader says after the name, such as an effect to expect. */
+  readonly description?: string;
 }
 
 /** One option of a {@link Select}, {@link ComboBox} or {@link ListBox}. */
-export function Option({ children, ...props }: OptionProps) {
+export function Option({ children, description, ...props }: OptionProps) {
   return (
     <AriaListBoxItem
       {...props}
       textValue={children}
       className={cx(styles.option)}
     >
-      {children}
+      {description === undefined ? (
+        children
+      ) : (
+        <span className={cx(styles.twoLines)}>
+          <Text slot="label">{children}</Text>
+          <Text slot="description" className={cx(styles.description)}>
+            {description}
+          </Text>
+        </span>
+      )}
     </AriaListBoxItem>
   );
 }
