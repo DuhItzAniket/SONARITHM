@@ -12,6 +12,13 @@ precedence = "closest"
 SPDX-FileCopyrightText = "2026 SONARITHM contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
 
+# The licence text of Microsoft's WebView2 loader, which the Windows app links; for the notices.
+[[annotations]]
+path = ["apps/desktop/src-tauri/notices/webview2-loader.txt"]
+precedence = "closest"
+SPDX-FileCopyrightText = "Microsoft Corporation"
+SPDX-License-Identifier = "BSD-3-Clause"
+
 # Generated JSON Schemas (`cargo xtask codegen`): generated from the code, same licence.
 [[annotations]]
 path = ["schemas/**"]

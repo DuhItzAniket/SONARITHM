@@ -339,7 +339,8 @@ Adopted in A01-T13, following the [REUSE specification](https://reuse.software/s
 - **Rust:** generated with `cargo-about` from the dependency graph.
 - **npm:** generated from the pnpm licence report (B01 onward).
 - **Fonts and icons:** the OFL texts and the Lucide ISC and Feather MIT notices. The font notices are generated into `@sonarithm/ui/licenses.json` (B02-T02).
-- The combined notices ship in the desktop app (About → Licenses), in Python wheels and with CLI binaries, and are attached to each release. They are regenerated in every release (see the [release checklist](release-process.md#release-checklist)).
+- **Desktop bundles:** `desktop-nightly.yml` makes one page of the Rust crates, the shipped npm packages, the fonts and the WebView2 loader (`desktop_release.py notices`), and each bundle installs it beside the app. A view in the app (About → Licenses) and notices in the Python wheels are planned, not built.
+- The notices ship with the desktop bundles and the CLI binaries, and are attached to each desktop release. They are regenerated in every release (see the [release checklist](release-process.md#release-checklist)).
 
 ## Release tools
 

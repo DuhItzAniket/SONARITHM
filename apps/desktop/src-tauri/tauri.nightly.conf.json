@@ -3,6 +3,11 @@
   "bundle": {
     "active": true,
     "createUpdaterArtifacts": false,
+    "resources": {
+      "../../../LICENSE-APACHE": "LICENSE-APACHE",
+      "../../../LICENSE-MIT": "LICENSE-MIT",
+      "../../../target/notices/THIRD-PARTY-NOTICES.html": "THIRD-PARTY-NOTICES.html"
+    },
     "macOS": {
       "signingIdentity": "-"
     }

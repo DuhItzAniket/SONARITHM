@@ -66,6 +66,7 @@ The desktop app is released for the first time, as a preview. Its parts that are
 - Audio preferences and stop all audio (B01-T08): Ctrl+Comma (Cmd+Comma) opens Preferences, where you pick the output device and set SONARITHM's own volume in decibels, which never changes the system volume. Ctrl+Period (Cmd+Period) stops all sound and speech from anywhere, even inside a dialog. When the audio device changes or fails, SONARITHM says so in words, and also when choosing another output pauses what plays.
 - Start-up (B01-T07): the app opens with the keyboard focus in the Project region, and never waits for the audio device, which opens on the first play.
 - Plots (B04-T01): `@sonarithm/viz` draws line charts whose eight series colours are tuned per theme to stay visible and distinguishable for colour-blind viewers, each with its own dash pattern; a plot is one named, described image for screen readers. Spectrogram colormaps viridis and magma are included.
+- The desktop app's installers hold the licences of everything they ship: `THIRD-PARTY-NOTICES.html`, beside the installed app.
 
 ### Changed
 
