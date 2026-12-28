@@ -123,6 +123,11 @@ pub fn typescript() -> String {
     declare::<crate::ipc::InstrumentInfo>(&mut out, &cfg);
     declare::<crate::ipc::ScaleInfo>(&mut out, &cfg);
     declare::<crate::ipc::PreviewRefusal>(&mut out, &cfg);
+    declare::<crate::ipc::LiveOutputKind>(&mut out, &cfg);
+    declare::<crate::ipc::LiveOutputTarget>(&mut out, &cfg);
+    declare::<crate::ipc::LiveOutputInfo>(&mut out, &cfg);
+    declare::<crate::ipc::LiveOutputOfferInfo>(&mut out, &cfg);
+    declare::<crate::ipc::LiveOutputEnd>(&mut out, &cfg);
     declare::<crate::patch::PatchOp>(&mut out, &cfg);
     declare::<serde_json::Value>(&mut out, &cfg);
     declare::<CompileReport>(&mut out, &cfg);

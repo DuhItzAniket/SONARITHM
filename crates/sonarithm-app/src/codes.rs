@@ -675,6 +675,31 @@ pub const FIXES_ENDED: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// An address for live output that is no address of one computer (`live_output_offer`,
+/// C04-T09).
+pub const LIVE_OUTPUT_TARGET: CodeInfo = CodeInfo {
+    code: "SNR-APP-110",
+    severity: Severity::Error,
+    summary: "The address to send to is not valid",
+    help: "Type the IP address of one computer and a port, such as 127.0.0.1:57120, or \
+           localhost:57120. Names are not looked up, and addresses that reach many computers \
+           are not taken.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// Live output could not be opened, or ended (`live_output_open`, `live_output_closed`,
+/// C04-T09).
+pub const LIVE_OUTPUT: CodeInfo = CodeInfo {
+    code: "SNR-APP-111",
+    severity: Severity::Error,
+    summary: "Live output is not open",
+    help: "Choose the MIDI port or type the address again, and start sending. The sound of \
+           SONARITHM itself does not need it.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every `SNR-APP` code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::App,
@@ -741,6 +766,8 @@ pub const CODES: CodeTable = CodeTable {
         ANNOUNCE_TEXT,
         UNKNOWN_SERIES,
         FIXES_ENDED,
+        LIVE_OUTPUT_TARGET,
+        LIVE_OUTPUT,
     ],
 };
 

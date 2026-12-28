@@ -41,6 +41,9 @@ import { ProfilesDialog } from "../profiles/ProfilesDialog.tsx";
 import { useFlip } from "../profiles/useFlip.ts";
 import { ChartImageDialog } from "../calibrate/ChartImageDialog.tsx";
 import { LevelCommand, OutputLevel } from "../transport/OutputLevel.tsx";
+import { OutputStatus } from "../outputs/OutputStatus.tsx";
+import { SendDialog } from "../outputs/SendDialog.tsx";
+import { useOutputs } from "../outputs/useOutputs.ts";
 import { TransportBar } from "../transport/TransportBar.tsx";
 import { CursorReadout } from "../cursor/CursorReadout.tsx";
 import { BrailleField } from "../braille/BrailleField.tsx";
@@ -77,6 +80,7 @@ import {
   useScores,
   useSpecPatches,
   useSpecText,
+  useInstruments,
 } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
@@ -877,6 +881,15 @@ export function App({
   });
   const listenButton = (id: string) => () =>
     document.getElementById(listenButtonId(id));
+  const instruments = useInstruments(spec?.store ?? null);
+  const outputs = useOutputs(client, announcer);
+  const [sendOpen, setSendOpen] = useState(false);
+  useCommand("output.send", () => {
+    setSendOpen(true);
+  });
+  useCommand("output.stop", () => {
+    outputs.stop(null);
+  });
   const [connectOpen, setConnectOpen] = useState(false);
   useCommand("stream.connect", () => {
     setConnectOpen(true);
@@ -1132,6 +1145,7 @@ export function App({
                 <ModeStatus className={styles.status ?? ""} />
               </div>
               <OutputLevel clock={level} />
+              <OutputStatus outputs={outputs} listening={monitoring} />
             </div>
             <CursorReadout cursor={cursor} />
             <SettingsNoticeList
@@ -1304,6 +1318,14 @@ export function App({
         onOpenChange={setExportOpen}
         suggestedName={dataset?.name ?? t.format("ui-export-default-name")}
       />
+      <SendDialog
+        client={client}
+        announcer={announcer}
+        outputs={outputs}
+        silent={transportView.state?.loaded !== true}
+        isOpen={sendOpen}
+        onOpenChange={setSendOpen}
+      />
       <StreamConnectDialog
         client={client}
         isOpen={connectOpen}
@@ -1415,6 +1437,9 @@ export function App({
         announcer={announcer}
         isOpen={profilesOpen}
         onOpenChange={setProfilesOpen}
+        instruments={instruments
+          .filter(({ kind }) => kind === "library")
+          .map(({ name }) => name)}
         onEffective={showEffective}
         onKeysChange={reloadKeys}
         onSoundChange={() => {

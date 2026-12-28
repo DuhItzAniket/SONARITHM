@@ -20,14 +20,15 @@ use sonarithm_speech::WordsPerMinute;
 use crate::codes;
 use crate::events::EventSink;
 use crate::history::History;
-use crate::ipc::StreamOfferInfo;
 use crate::ipc::{
     ChannelLimitsInfo, CompileReport, ConceptInfo, Counts, DatasetSummary, DefaultInfo,
     DeviceSummary, DiagnosticInfo, Event, ExportRequest, ExportResult, FieldSummary, HistoryState,
     IpcError, JobKind, PROTOCOL_VERSION, PlaybackStatus, ProjectSummary, Reply, Request, ScoreInfo,
     SettingsNotice, SettingsNoticeInfo, SpecEffective, SpecPatchResult, SpecState, TrackInfo,
 };
+use crate::ipc::{LiveOutputInfo, LiveOutputOfferInfo, StreamOfferInfo};
 use crate::jobs::{Failure, JobQueue, Output, Work};
+use crate::outputs::Opener;
 use crate::settings::{Settings, SettingsStore};
 use crate::speech::{SequencerConfig, SpeakerSource};
 use crate::streams::StreamConnector;
@@ -75,6 +76,9 @@ pub struct AppConfig {
     pub speaker: Option<SpeakerSource>,
     /// Opens approved live streams (ADR-0012): `sonarithm_stream::connect` by default.
     pub streams: StreamConnector,
+    /// Opens the live outputs that a person chose (ADR-0012): the system's MIDI ports and a
+    /// UDP socket by default.
+    pub outputs: Opener,
     /// The shortest gap between two autosaves: 30 s (RFC-0002 §8), shorter in tests.
     #[doc(hidden)]
     pub autosave_gap: Duration,
@@ -90,6 +94,7 @@ impl AppConfig {
             data_dir: None,
             speaker: None,
             streams: StreamConnector::default(),
+            outputs: Opener::default(),
             autosave_gap: crate::autosave::AUTOSAVE_GAP,
         }
     }
@@ -107,6 +112,14 @@ impl AppConfig {
     #[must_use]
     pub fn with_stream_connector(mut self, streams: StreamConnector) -> Self {
         self.streams = streams;
+        self
+    }
+
+    /// The same configuration with another opener of live outputs, such as a recording one in
+    /// a test of the consent (C04-T09).
+    #[must_use]
+    pub fn with_output_opener(mut self, outputs: Opener) -> Self {
+        self.outputs = outputs;
         self
     }
 
@@ -184,6 +197,12 @@ pub struct App {
     snr: Sonarithm,
     /// Opens approved streams (`stream_connect` only; ADR-0012).
     connector: StreamConnector,
+    /// Opens live outputs (`live_output_open` only; ADR-0012).
+    opener: Opener,
+    /// The live output described last and not yet chosen, with its token.
+    output_offer: Option<(u64, LiveOutputInfo)>,
+    /// The data that a person agreed to send over the network.
+    output_data: OutputData,
     /// Formats announcements; `None` only if the embedded catalogue is broken.
     localizer: Option<Localizer>,
     /// Interaction choices made in this session: the explicit-UI-action layer (12 §3).
@@ -266,6 +285,7 @@ impl App {
             data_dir,
             speaker,
             streams: connector,
+            outputs: opener,
             autosave_gap,
         } = config;
         let data_dir = data_dir.unwrap_or_else(|| config_dir.clone());
@@ -289,6 +309,9 @@ impl App {
         let mut app = Self {
             snr,
             connector,
+            opener,
+            output_offer: None,
+            output_data: OutputData::Any,
             localizer: Localizer::new(LOCALE).ok(),
             session_prefs,
             told_kept_speech: false,
@@ -492,6 +515,10 @@ impl App {
             request @ (Request::MusicScales { .. } | Request::InstrumentPreview { .. }) => {
                 self.music_request(request)
             }
+            request @ (Request::LiveOutputs { .. }
+            | Request::LiveOutputOffer { .. }
+            | Request::LiveOutputOpen { .. }
+            | Request::LiveOutputClose { .. }) => self.outputs_request(request),
         }
     }
 
@@ -604,6 +631,88 @@ impl App {
         self.next_stream += 1;
         self.transport.stream_open(id, endpoint, connection);
         Ok(self.streams_reply(self.transport.stream_list()?))
+    }
+
+    /// The commands of live output to other programs (C04-T09; ADR-0017 "Live output").
+    fn outputs_request(&mut self, request: Request) -> Result<Reply, IpcError> {
+        let (outputs, ports) = match request {
+            Request::LiveOutputOffer { target } => {
+                let output = crate::outputs::describe(target)?;
+                let token = self.next_offer;
+                self.next_offer += 1;
+                // One question at a time: an older one cannot be answered any more.
+                let offer = LiveOutputOfferInfo {
+                    token,
+                    target: output.target.clone(),
+                    network: output.network,
+                };
+                self.output_offer = Some((token, output));
+                return Ok(Reply::LiveOutputOffer(offer));
+            }
+            // The person's choice, and the only way to an open output (ADR-0012). The token
+            // is used up, whether it opens or not.
+            Request::LiveOutputOpen { token } => {
+                let output = self
+                    .output_offer
+                    .take_if(|(offered, _)| *offered == token)
+                    .map(|(_, output)| output)
+                    .ok_or_else(|| {
+                        IpcError::new(
+                            &codes::LIVE_OUTPUT,
+                            "This choice was used already, or there is a newer one.",
+                        )
+                    })?;
+                let network = output.network;
+                let opened = self.transport.output_open(self.opener.clone(), output)?;
+                if network {
+                    self.output_data = match (&self.compiled, &self.sounding) {
+                        (Some(_), Some(data)) => OutputData::Agreed(data.clone()),
+                        // Nothing plays yet, and the question said so.
+                        _ => OutputData::Next,
+                    };
+                }
+                (opened, None)
+            }
+            Request::LiveOutputClose { kind } => (self.transport.output_close(kind)?, None),
+            Request::LiveOutputs { ports } => (
+                self.transport.output_list()?,
+                ports.then(|| self.opener.ports()),
+            ),
+            other => {
+                return Err(IpcError::new(
+                    &codes::BAD_REQUEST,
+                    format!("{} is not a command of live output.", other.name()),
+                ));
+            }
+        };
+        let (ports, ports_error) = match ports {
+            None => (None, None),
+            Some(Ok(ports)) => (Some(ports), None),
+            Some(Err(error)) => (None, Some(error)),
+        };
+        Ok(Reply::LiveOutputs {
+            outputs,
+            ports,
+            ports_error,
+        })
+    }
+
+    /// A Score of `data` is about to be loaded: what is sent over the network ends first if a
+    /// person agreed to send other data (ADR-0012, C04-T09b).
+    fn end_output_of_other_data(&mut self, data: Option<&Source>) {
+        let agreed = match (&self.output_data, data) {
+            (OutputData::Any, _) => return,
+            (OutputData::Next, Some(data)) => {
+                self.output_data = OutputData::Agreed(data.clone());
+                return;
+            }
+            (OutputData::Agreed(before), Some(now)) => same_data(before, now),
+            (_, None) => false,
+        };
+        if !agreed {
+            self.output_data = OutputData::Any;
+            self.transport.outputs_end(false);
+        }
     }
 
     /// Plays stream `stream` live through the session's spec (B06-T07): a worker compiles
@@ -1007,6 +1116,12 @@ impl App {
             self.tiles
                 .retain_generation(table.id(), sonarithm_core::Generation(u64::MAX));
         }
+        // Its notes are not sent on over the network once somebody has closed it.
+        if matches!(&self.output_data, OutputData::Agreed(Source::Dataset { id: sent }) if sent == id)
+        {
+            self.output_data = OutputData::Any;
+            self.transport.outputs_end(false);
+        }
         self.project.reserved.remove(&corrections::member(id));
         self.history.forget(
             |state| matches!(state, Snapshot::Corrections { dataset, .. } if *dataset == number),
@@ -1146,6 +1261,7 @@ impl App {
                     (Some(before), Some(now)) if same_data(before, now) => Place::Keep,
                     _ => Place::Start,
                 };
+                self.end_output_of_other_data(source.as_ref());
                 self.sounding = source;
                 // The filters' excluded series carry over by label (B03-T09), so the
                 // transport plays the new Score without them. Not to other data, whose track
@@ -1747,6 +1863,16 @@ fn output(settings: &Settings) -> OutputConfig {
 
 /// The locale announcements are composed in until the UI language is a setting (12 §5).
 const LOCALE: &str = "en-US";
+
+/// The data that may be sent over the network (C04-T09b): the consent was given for it.
+enum OutputData {
+    /// Nothing is sent over the network, so there is nothing to compare.
+    Any,
+    /// Nothing was compiled when the person agreed: the next Score's.
+    Next,
+    /// This one.
+    Agreed(Source),
+}
 
 /// Whether two specs read the same data, whatever else they say of it: the same open dataset,
 /// the same file or chart, or the same function over the same range. How a file is read, how a

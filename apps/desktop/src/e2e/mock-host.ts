@@ -33,6 +33,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { mockExport } from "./mock-export.ts";
 import { mockLive } from "./mock-live.ts";
 import { METER_CHANNEL, meterBytes } from "./mock-meter.ts";
+import { mockOutputs } from "./mock-outputs.ts";
 import { mockProfiles } from "./mock-profiles.ts";
 import { mockProject, practiceData } from "./mock-project.ts";
 import { COMPILED_S, datasetOf, mockSpec, quickText } from "./mock-spec.ts";
@@ -1078,6 +1079,8 @@ const profiles = mockProfiles({
     return compile({ command: "compile" });
   },
 });
+/** The outputs to other programs (C04-T09). */
+const outputs = mockOutputs(emit);
 /** The live streams, and listening to one ("Listen live"). */
 const live = mockLive({
   transport: () => transport,
@@ -1772,6 +1775,7 @@ const handlers: MockHandlers = {
   ...exporting.handlers,
   ...project.handlers,
   ...live.handlers,
+  ...outputs.handlers,
   ...profiles.handlers,
   nav_move: (request) => {
     const verb = request.args.verb.verb;
@@ -2228,6 +2232,11 @@ Reflect.set(window, "__SONARITHM_MOCK__", {
     sendClock();
   },
   emit,
+  /** What was opened of the outputs to other programs, which nothing else could reach. */
+  sentTo: () => outputs.opened,
+  plugMidi: outputs.plug,
+  blockOutput: outputs.block,
+  endOutput: outputs.end,
   /** Sends a meter frame to the channel's subscribers, as the host does while it plays. */
   meter(frame: Partial<MeterFrame>) {
     const bytes = meterBytes(frame);

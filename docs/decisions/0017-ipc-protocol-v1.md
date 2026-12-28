@@ -140,6 +140,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-28 | "The tutorial": data for practice from a seed, `TutorialData::Practice` (B07-T01 part 4). Approved by the coordinator under the owner's delegation. Additive |
 | 2026-12-28 | "Checks" (C05-T11): `lint_list`, `lint_fixes`, `suggest_mappings` and `insight_list` added, with the replies `lint`, `lint_fixes`, `suggestions` and `insights`; a host runs `lint_fixes` outside its lock on the app core (`App::lint_fixes`), and `SNR-APP-109` says that it ended early; `spec_apply` gains the optional `generation`; `nav_query` gains the optional `series`, with `SNR-APP-108`. The `test` operation of `spec_apply` compares numbers by value, as RFC 6902 §4.6 says. Approved by the coordinator under the owner's delegation, 2026-12-28; additive, so `PROTOCOL_VERSION` stays 1 |
 | 2026-12-28 | "Musical settings" (C04-T09): `music_scales` and `instrument_preview` added, with their replies, `ScaleInfo` and `PreviewRefusal`; `SpecEffective` gains `instruments`. One call answers for all 14 scales, because every option in the list says how many pitches it leaves. The costs count the ends of the pitch range, where a pitch can move further than half a step, because it never leaves its range. Approved by the coordinator under the owner's delegation, 2026-12-28; additive |
+| 2026-12-28 | "Live output" (C04-T09b): `live_outputs`, `live_output_offer`, `live_output_open` and `live_output_close` added, with the replies `live_outputs` and `live_output_offer`, `LiveOutputTarget`, `LiveOutputInfo`, the event `live_output_closed`, `SNR-APP-110` and `SNR-APP-111`. MIDI ports and OSC sockets open only with a token that a person's choice uses up (ADR-0012). Approved by the coordinator under the owner's delegation, 2026-12-28; additive |
 
 #### Cursor
 
@@ -270,7 +271,49 @@ No event is added. A `cursor` event follows only under the rules above (Cursor).
 * The range is the compiler's, with the profile's value where the spec has none. A tuning in the spec counts.
 * `instrument_preview { track }` plays three notes as the track will play them: its instrument, its pitch range and its scale. It replies `instrument_preview { played, reason, diagnostics }`, where `reason` is `playing`, `live`, `sonification_off` or `no_output`. `diagnostics` has what differs from the spec, such as a SoundFont that could not be read. The phrase is compiled from a spec of three values, so its sound comes from a Score like any other. A UI sends the command only when somebody asks for the sound (A11Y-15).
 * The transport stays as it is, in its place. A second preview takes the place of the first, Pause, Stop and `stop_all` fade it out, and any other sound ends it. Speech waits for its end, as after a point cue (A11Y-20).
-* The three notes, low, middle and high at two a second, are a proposal (INFER) until HP-21.
+* The three notes, low, middle and high at four a second, take less than the 1 s of HS-04 ([sound-design §12](../design/sound-design.md)). They are a proposal (INFER) until HP-21.
+
+#### Live output
+
+> Amended 2026-12-28, C04-T09b, approved by the coordinator under the owner's delegation, additive. `PROTOCOL_VERSION` stays 1 (§5).
+
+The desktop app can send the notes of a compiled Score to other programs while it plays: as MIDI to a port of this computer, or as OSC over UDP to an address. `sonarithm-axonote-live` does the sending.
+
+**Nothing is opened without a person's explicit choice (AGENTS rule 9, [ADR-0012](0012-privacy-and-telemetry.md)).**
+
+* A port or a socket is opened in one place only, `live_output_open`, and only with the token of the newest `live_output_offer`. The token works once. A newer offer makes an older one void.
+* `live_output_offer` reads only the text it is given. It opens nothing, sends nothing and looks up no host name.
+* No spec, project, profile or setting names an output, and none is remembered. After a restart nothing is sent.
+* `live_output_open` sends no note by itself. MIDI gets the bend range of its channels then; notes go out only while the sound plays.
+* Opening another project, or a new one, closes every output.
+* The consent to send over the network is for the data that sounds when it is given. A Score of other data ends it, however that data came, before a note of it goes out; so does "Close data" for the data that sounds. What counts as the same data is what keeps the playhead's place (F-327): another mapping or filter of it does. If nothing was compiled yet, the first Score counts, and the question says so. A file that is only opened changes nothing that is sent. Loopback and MIDI stay open in these cases.
+* While an output is open, the Status region shows it in words, with a button that ends it, also when sonification is off.
+
+**Commands**
+
+* `live_outputs { ports }` replies `live_outputs { outputs, ports, portsError }`. `outputs` are the open ones. With `ports: true` it also lists the names of the MIDI ports, which asks the system's MIDI service and opens no port. Without it, `ports` is `null` and the MIDI service is not touched; the UI asks for them only while the dialog is open. If the service cannot be reached, `ports` is `null` and `portsError` says why.
+* `live_output_offer { target }` replies `live_output_offer { token, target, network }`. `target` is one of:
+  * `{ kind: "midi", port, name }`: the port's place in the list and its name;
+  * `{ kind: "osc", address }`: an IP address and a port, such as `127.0.0.1:57120`, or `localhost:57120`, which is taken as 127.0.0.1.
+
+  The reply has the address as it was understood. `network` is `false` only for this computer's own loopback addresses (127.0.0.0/8, `::1`, and the first written as IPv6), so that the question can say "over the network" for every other one. Anything else as an address, port 0, and an address that reaches no computer or many (0.0.0.0, multicast, 255.255.255.255, and their IPv6 counterparts) is refused with `SNR-APP-110`. The broadcast address of a single network cannot be told from its text; the socket never gets the option to broadcast, so the system refuses it, and the refusal says so in plain words.
+* `live_output_open { token }` opens it and replies `live_outputs`. For OSC the UI sends it only from the question's "Start sending"; for MIDI from the button with the chosen port. Refused with `SNR-APP-111` when the token was used or is void, when an output of that kind is open already, or when it cannot be opened. If the port at that place no longer has that name, it is not opened: the list has changed. A Score with more than 15 notes at once is refused for MIDI with `SNR-ENG-520` before the port is opened.
+* `live_output_close { kind }` closes the MIDI or the OSC output, or both with `null`, after ending the notes that sound. It replies `live_outputs`. Closing what is not open is no error.
+
+**Event** `live_output_closed { kind, reason, error }`, on the `app` channel, when an output closes without that command. The app core says each of them once. `error` has a code and a message. `reason` is:
+
+* `failed`: it broke off, such as a device that was unplugged. The sound here goes on.
+* `too_many_notes`: the Score that was just compiled has more than 15 notes at once, which MIDI cannot play (`SNR-ENG-520`). An OSC output stays.
+* `other_data`: another project was opened, or for an address on the network, the data is no longer the data that the person agreed to send.
+
+**What is sent**
+
+* The notes and glides that play here, without the series that a filter took out. The ticks and the reference tone are among them, as tracks of their own. They follow the transport: play, pause, seek, loop and speed. Pause, stop, "Stop all audio" and closing the window end the notes that sound.
+* The volume and "Sonification off" do not change it, so that somebody can listen in the other program alone. The dialog says that the volume does not reach the other program.
+* Not sent: speech, point cues, an instrument preview, and a live stream while it is listened to (C04-T12).
+* The transport's control thread sends, never the audio thread.
+
+**Privacy.** The name of a port and an address are in replies to the dialog only. They are in no event, error, announcement, log, project or setting: "MIDI output started."
 
 #### Mode changes
 

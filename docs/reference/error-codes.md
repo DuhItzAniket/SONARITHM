@@ -72,6 +72,8 @@ Owner: `sonarithm-app`.
 | `SNR-APP-107` | error | The text to announce is too long | Announce at most 2,000 characters. The user interface says a longer text itself. | — |
 | `SNR-APP-108` | error | There is no such series to ask about | Name the track of a series of the compiled Score that no filter has taken out, or leave the series out to ask about the one the explorer is in. | — |
 | `SNR-APP-109` | info | The fixes are being worked out for something newer | Fixes are for one spec and its last compile. A change of the spec, a compile or a newer call ends the work on them. Ask again when the spec is compiled. | — |
+| `SNR-APP-110` | error | The address to send to is not valid | Type the IP address of one computer and a port, such as 127.0.0.1:57120, or localhost:57120. Names are not looked up, and addresses that reach many computers are not taken. | — |
+| `SNR-APP-111` | error | Live output is not open | Choose the MIDI port or type the address again, and start sending. The sound of SONARITHM itself does not need it. | — |
 
 ## SNR-COMP
 

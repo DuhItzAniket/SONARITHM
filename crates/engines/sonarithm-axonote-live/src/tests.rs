@@ -48,6 +48,10 @@ fn score(notes: &[(f64, f64)]) -> Score {
     score
 }
 
+fn contains(packet: &[u8], part: &[u8]) -> bool {
+    packet.windows(part.len()).any(|window| window == part)
+}
+
 fn note_ons(midi: &[[u8; 3]]) -> usize {
     midi.iter().filter(|m| m[0] & 0xF0 == 0x90).count()
 }
@@ -88,6 +92,14 @@ fn sdr_10_too_many_notes_are_refused_or_warned_once() {
         panic!("16 notes at once must be refused");
     };
     assert_eq!(refused.code.as_str(), "SNR-ENG-520");
+    // OSC has no such limit: every note goes out, and nothing over MIDI.
+    let mut out = Recorder::default();
+    LivePlayer::for_osc(&score(&crowd))
+        .advance(Seconds(0.4), true, Seconds(0.5), &mut out)
+        .unwrap();
+    let notes = out.osc.iter().filter(|p| contains(p, b"/t/note"));
+    assert_eq!(notes.count(), 16);
+    assert_eq!(note_ons(&out.midi), 0);
     let mut stream = LivePlayer::for_stream(&score(&crowd));
     let first = stream.warnings();
     assert_eq!(first.len(), 1);
@@ -148,4 +160,76 @@ fn c04_t06_osc_reaches_a_loopback_receiver_after_consent() {
         addresses,
         ["/sonarithm/v1/transport", "/sonarithm/v1/t/note"]
     );
+}
+
+/// ADR-0012 (C04-T09): what a host needs for its question is read from the text alone: whether
+/// it is this computer, and whether it is one computer at all.
+#[cfg(feature = "osc")]
+#[test]
+fn adr_0012_a_destination_says_whom_it_reaches_before_anything_opens() {
+    for (text, here, one) in [
+        ("127.0.0.1:57120", true, true),
+        ("127.9.9.9:57120", true, true),
+        ("localhost:57120", true, true),
+        ("[::1]:57120", true, true),
+        ("[::ffff:127.0.0.1]:57120", true, true),
+        ("[::ffff:127.1.2.3]:57120", true, true),
+        // Not this computer, however alike they look.
+        ("128.0.0.1:57120", false, true),
+        ("10.127.0.1:57120", false, true),
+        ("[::2]:57120", false, true),
+        ("[::ffff:192.168.1.20]:57120", false, true),
+        ("192.168.1.20:9000", false, true),
+        ("[fe80::1]:9000", false, true),
+        // Port 0, no address, and many computers.
+        ("127.0.0.1:0", true, false),
+        ("0.0.0.0:9000", false, false),
+        ("[::]:9000", false, false),
+        ("224.0.0.1:9000", false, false),
+        ("[ff02::1]:9000", false, false),
+        ("[::ffff:224.0.0.1]:9000", false, false),
+        ("[::ffff:0.0.0.0]:9000", false, false),
+        ("255.255.255.255:9000", false, false),
+        ("[::ffff:255.255.255.255]:9000", false, false),
+    ] {
+        let destination = Destination::parse(text).unwrap();
+        assert_eq!(destination.is_loopback(), here, "{text}");
+        assert_eq!(destination.is_one_receiver(), one, "{text}");
+    }
+    let shown = Destination::parse("localhost:57120").unwrap();
+    assert_eq!(shown.to_string(), "127.0.0.1:57120");
+}
+
+/// C04-T09: the sound here can start before the other program does. Packets to a port where
+/// nobody listens are no error, and a program that comes later gets the next ones.
+#[cfg(feature = "osc")]
+#[test]
+fn c04_t09_osc_goes_on_while_nobody_listens_yet() {
+    let taken = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let destination = taken.local_addr().unwrap();
+    drop(taken);
+    let sink = OscSink::open(&destination.to_string(), Consent::from_user_action()).unwrap();
+    for _ in 0..5 {
+        sink.send(b"/nobody\0").unwrap();
+        // The system's answer to a packet needs a moment.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let receiver = UdpSocket::bind(destination).unwrap();
+    receiver
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    sink.send(b"/late\0\0\0").unwrap();
+    let mut buffer = [0_u8; 64];
+    let (n, _) = receiver.recv_from(&mut buffer).unwrap();
+    assert!(contains(&buffer[..n], b"/late"));
+}
+
+/// ADR-0012 (C04-T09): an address that stands for a whole network cannot always be told from
+/// its text. The option to send there is never set, so the system refuses it. Loopback's own
+/// broadcast address shows it on Linux; Windows takes that one like any other of loopback.
+#[cfg(all(feature = "osc", target_os = "linux"))]
+#[test]
+fn adr_0012_the_system_refuses_the_broadcast_address_of_a_network() {
+    let refused = OscSink::open("127.255.255.255:9000", Consent::from_user_action());
+    assert!(matches!(refused, Err(LiveError::NotAllowed)));
 }

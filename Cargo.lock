@@ -5251,6 +5251,7 @@ dependencies = [
  "sonarithm-audaxis",
  "sonarithm-audio",
  "sonarithm-axonote",
+ "sonarithm-axonote-live",
  "sonarithm-core",
  "sonarithm-data",
  "sonarithm-export",

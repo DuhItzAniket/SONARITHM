@@ -105,6 +105,10 @@ export const REPLY_KINDS = {
   announce: "announce",
   music_scales: "music_scales",
   instrument_preview: "instrument_preview",
+  live_outputs: "live_outputs",
+  live_output_offer: "live_output_offer",
+  live_output_open: "live_outputs",
+  live_output_close: "live_outputs",
 } as const;
 
 /** The channel that carries each event. */
@@ -123,6 +127,7 @@ export const EVENT_CHANNELS = {
   files_dropped: "app",
   project_changed: "app",
   close_requested: "app",
+  live_output_closed: "app",
 } as const;
 
 /** The commands whose reply is a binary view (ADR-0017 §6). */
@@ -693,7 +698,24 @@ tonic: string, } } | { "command": "instrument_preview", "args": {
 /**
  * The track's ID.
  */
-track: string, } } | { "command": "view_get", "args": { 
+track: string, } } | { "command": "live_outputs", "args": { 
+/**
+ * Also list the names of the MIDI ports. It asks the system's MIDI service and opens
+ * no port; a UI does it only when somebody is choosing one.
+ */
+ports: boolean, } } | { "command": "live_output_offer", "args": { 
+/**
+ * Where the notes would go.
+ */
+target: LiveOutputTarget, } } | { "command": "live_output_open", "args": { 
+/**
+ * The offer's token.
+ */
+token: number, } } | { "command": "live_output_close", "args": { 
+/**
+ * Which one; `null` for both.
+ */
+kind: LiveOutputKind | null, } } | { "command": "view_get", "args": { 
 /**
  * The dataset's ID.
  */
@@ -1038,7 +1060,19 @@ reason: PreviewRefusal | null,
  * What is different from what the spec says, such as a `SoundFont` that could not be
  * read, for which the mallet plays.
  */
-diagnostics: Array<DiagnosticInfo>, };
+diagnostics: Array<DiagnosticInfo>, } | { "reply": "live_outputs", 
+/**
+ * The open ones, at most one of each kind.
+ */
+outputs: Array<LiveOutputInfo>, 
+/**
+ * The names of the MIDI ports in the system's order, if they were asked for.
+ */
+ports: Array<string> | null, 
+/**
+ * Why they are not there, if they were asked for.
+ */
+portsError: IpcError | null, } | { "reply": "live_output_offer" } & LiveOutputOfferInfo;
 
 /**
  * A command that could not run (ADR-0017 §3, 12 §1). Spec and data problems are not
@@ -1109,7 +1143,19 @@ paths: Array<string>, } | { "event": "project_changed",
 /**
  * The project now.
  */
-project: ProjectSummary, } | { "event": "close_requested" };
+project: ProjectSummary, } | { "event": "close_requested" } | { "event": "live_output_closed", 
+/**
+ * Which one.
+ */
+kind: LiveOutputKind, 
+/**
+ * Why.
+ */
+reason: LiveOutputEnd, 
+/**
+ * The reason with its code.
+ */
+error: IpcError, };
 
 /**
  * One notice about the settings, as in the `settings_notice` event.
@@ -1559,6 +1605,64 @@ sameWithin: number | null, };
  * Why an instrument was not played.
  */
 export type PreviewRefusal = "playing" | "live" | "sonification_off" | "no_output";
+
+/**
+ * The kind of an output to other programs.
+ */
+export type LiveOutputKind = "midi" | "osc";
+
+/**
+ * Where an output sends. Shown in the dialog alone: never in an event, an announcement, a
+ * log, a project or the settings.
+ */
+export type LiveOutputTarget = { "kind": "midi", 
+/**
+ * Its place in the list, from 0.
+ */
+port: number, 
+/**
+ * Its name there. A port that has another name by now is not opened.
+ */
+name: string, } | { "kind": "osc", 
+/**
+ * An IP address and a port, such as `127.0.0.1:57120`, or `localhost:57120`.
+ */
+address: string, };
+
+/**
+ * An output to other programs.
+ */
+export type LiveOutputInfo = { 
+/**
+ * Where it sends.
+ */
+target: LiveOutputTarget, 
+/**
+ * Whether that is another computer, so that the question says "over the network".
+ */
+network: boolean, };
+
+/**
+ * An output described for the question, before anything is opened.
+ */
+export type LiveOutputOfferInfo = { 
+/**
+ * The one-time token for `live_output_open`.
+ */
+token: number, 
+/**
+ * Where it would send, as it was understood.
+ */
+target: LiveOutputTarget, 
+/**
+ * Whether that is another computer.
+ */
+network: boolean, };
+
+/**
+ * Why an output closed without `live_output_close`.
+ */
+export type LiveOutputEnd = "failed" | "too_many_notes" | "other_data";
 
 /**
  * One JSON Patch operation (RFC 6902 §4). Paths are JSON pointers (RFC 6901), the same

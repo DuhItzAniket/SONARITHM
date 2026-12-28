@@ -44,11 +44,13 @@ use crate::codes;
 use crate::events::EventSink;
 use crate::ipc::meters::MeterFrame;
 use crate::ipc::{
-    ClockAnchor, Event, IpcError, LiveBand, LoopSpan, OutputMode, PlaybackStatus, PreviewRefusal,
-    Reply as IpcReply, Request, TextKind, TransportState,
+    ClockAnchor, Event, IpcError, LiveBand, LiveOutputEnd, LiveOutputInfo, LiveOutputKind,
+    LoopSpan, OutputMode, PlaybackStatus, PreviewRefusal, Reply as IpcReply, Request, TextKind,
+    TransportState,
 };
 use crate::listen::Arrivals;
 use crate::live::{LAG, OutOfRange};
+use crate::outputs::{Ended, Follow, LiveOutputs, Opener};
 use crate::speech::{Output, Sequencer, SequencerConfig, SpeakerSource, SpeechRoute};
 use crate::streams::{LiveStreams, StreamAction};
 
@@ -253,6 +255,12 @@ enum Message {
     /// A short Score of its own beside the one that is loaded; the reply says why it does not
     /// play, if it does not.
     Preview(Arc<Score>, Instruments, Reply<Option<PreviewRefusal>>),
+    OutputOpen(Opener, LiveOutputInfo, Reply<Vec<LiveOutputInfo>>),
+    OutputClose(Option<LiveOutputKind>, Reply<Vec<LiveOutputInfo>>),
+    OutputList(Reply<Vec<LiveOutputInfo>>),
+    /// The data is other than the data a person agreed to send: the live outputs over the
+    /// network close, or with `true` all of them.
+    OutputsEnd(bool),
     Repeat(Reply<bool>),
     StreamOpen(
         Box<(
@@ -390,6 +398,35 @@ impl Transport {
         instruments: Instruments,
     ) -> Result<Option<PreviewRefusal>, IpcError> {
         self.ask(|reply| Message::Preview(score, instruments, reply))
+    }
+
+    /// Opens a live output that a person has just chosen (ADR-0012), on the control thread,
+    /// which feeds it. Returns the open ones.
+    pub(crate) fn output_open(
+        &self,
+        opener: Opener,
+        output: LiveOutputInfo,
+    ) -> Result<Vec<LiveOutputInfo>, IpcError> {
+        self.ask(|reply| Message::OutputOpen(opener, output, reply))
+    }
+
+    /// Closes the live output of `kind`, or both; the open ones afterwards.
+    pub(crate) fn output_close(
+        &self,
+        kind: Option<LiveOutputKind>,
+    ) -> Result<Vec<LiveOutputInfo>, IpcError> {
+        self.ask(|reply| Message::OutputClose(kind, reply))
+    }
+
+    /// The open live outputs.
+    pub(crate) fn output_list(&self) -> Result<Vec<LiveOutputInfo>, IpcError> {
+        self.ask(Message::OutputList)
+    }
+
+    /// Closes the live outputs over the network, or `all`, because other data comes, and says
+    /// so. Sent before the Score of that data, so that no note of it goes out.
+    pub(crate) fn outputs_end(&self, all: bool) {
+        let _ = self.sender.send(Message::OutputsEnd(all));
     }
 
     /// Queues the last announcement again; `false` when there is none.
@@ -758,6 +795,8 @@ struct Control<B: AudioBackend, F: Fn() -> B> {
     metering: bool,
     sequencer: Sequencer,
     streams: LiveStreams,
+    /// The outputs to other programs (C04-T09).
+    outputs: LiveOutputs,
     /// The live windows' alarms, until they have sounded.
     alarms: Alarms,
     speaker_source: Option<SpeakerSource>,
@@ -780,6 +819,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         Self {
             sequencer: Sequencer::new(config.speech),
             streams: LiveStreams::new(),
+            outputs: LiveOutputs::default(),
             alarms: Alarms::default(),
             speaker_source,
             speaker: None,
@@ -820,7 +860,10 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             self.service();
             self.meter_tick();
             self.speak();
+            self.send_outputs();
         }
+        // Another program must not go on with a note that nobody ends.
+        self.outputs.close(None);
         // Dropping the player closes the audio stream; live streams stop too.
         self.player = None;
         self.streams.stop_all();
@@ -919,6 +962,10 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
             | Message::StreamList(..)
             | Message::StreamReader(..)
             | Message::StreamRows(..)) => self.handle_stream(message),
+            message @ (Message::OutputOpen(..)
+            | Message::OutputClose(..)
+            | Message::OutputList(..)
+            | Message::OutputsEnd(..)) => self.handle_output(message),
             Message::Live(start, reply) => {
                 match start {
                     Some(start) => self.start_listening(start),
@@ -976,6 +1023,72 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         }
     }
 
+    /// The messages about the outputs to other programs (C04-T09).
+    fn handle_output(&mut self, message: Message) {
+        match message {
+            Message::OutputOpen(opener, output, reply) => {
+                // The windows of a live stream are not sent.
+                let score = self.score.as_deref().filter(|_| self.model.live.is_none());
+                let result = self.outputs.open(&opener, output, score);
+                let _ = reply.send(result.map(|()| self.outputs.list()));
+            }
+            Message::OutputClose(kind, reply) => {
+                self.outputs.close(kind);
+                let _ = reply.send(Ok(self.outputs.list()));
+            }
+            Message::OutputList(reply) => {
+                let _ = reply.send(Ok(self.outputs.list()));
+            }
+            Message::OutputsEnd(all) => {
+                let ended = self.outputs.end_other_data(all);
+                self.say_ended(ended);
+            }
+            _ => {}
+        }
+    }
+
+    /// Hands the outputs to other programs the transport's place, so that they send what is
+    /// due. The volume and sonification off do not change it: somebody may listen there alone.
+    fn send_outputs(&mut self) {
+        let position = self.model.position_s;
+        let now = match self.model.status {
+            PlaybackStatus::Playing => Follow::Playing {
+                position,
+                speed: self.model.speed,
+            },
+            PlaybackStatus::Paused => Follow::Paused { position },
+            PlaybackStatus::Stopped => Follow::Stopped,
+        };
+        let ended = self.outputs.follow(now);
+        self.say_ended(ended);
+    }
+
+    /// Reports and says the outputs that closed by themselves, without where they sent to.
+    fn say_ended(&mut self, ended: Vec<Ended>) {
+        for Ended {
+            kind,
+            reason,
+            error,
+        } in ended
+        {
+            let name = match kind {
+                LiveOutputKind::Midi => "midi",
+                LiveOutputKind::Osc => "osc",
+            };
+            let key = match reason {
+                LiveOutputEnd::Failed => "announce-live-output-failed",
+                LiveOutputEnd::TooManyNotes => "announce-live-output-too-many",
+                LiveOutputEnd::OtherData => "announce-live-output-other-data",
+            };
+            self.sink.emit(Event::LiveOutputClosed {
+                kind,
+                reason,
+                error,
+            });
+            self.announce_audio(key, &Args::new().text("kind", name));
+        }
+    }
+
     /// Drops the player (closing the device) and pauses a playing transport.
     fn close(&mut self) {
         self.refresh();
@@ -993,6 +1106,8 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         let whole = |range: LoopSpan| range.start_s <= 0.0 && range.end_s >= before;
         let loops_whole = self.model.loop_range.is_some_and(whole);
         self.score = score;
+        let ended = self.outputs.load(self.score.as_deref());
+        self.say_ended(ended);
         let duration = self.duration();
         if loops_whole && self.score.is_some() {
             self.model.loop_range = Some(LoopSpan {
@@ -1035,6 +1150,7 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
     fn unload(&mut self) {
         self.close();
         self.score = None;
+        self.outputs.load(None);
         self.refused = None;
         #[cfg(test)]
         {
@@ -1767,6 +1883,8 @@ impl<B: AudioBackend, F: Fn() -> B> Control<B, F> {
         let duration = self.duration();
         let live = self.model.live.is_some();
         if !live && self.model.loop_range.is_none() && self.model.position_s >= duration {
+            // What is due up to the very end, before the transport is back at the start.
+            self.send_outputs();
             self.send(Command::Stop);
             self.model.status = PlaybackStatus::Stopped;
             self.model.position_s = 0.0;

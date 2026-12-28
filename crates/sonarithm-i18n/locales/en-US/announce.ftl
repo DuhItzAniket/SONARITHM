@@ -363,6 +363,21 @@ announce-audio-lost =
        *[no] Audio output stopped: { $detail }.
     }
 
+## Notes sent to other programs (C04-T09): said once when it ends by itself. Where they went to
+## is never said.
+
+announce-live-output-failed =
+    { $kind ->
+        [osc] OSC output stopped, because the notes could not be sent.
+       *[midi] MIDI output stopped, because its device does not answer.
+    }
+announce-live-output-other-data =
+    { $kind ->
+        [osc] OSC output stopped, because this is other data than before.
+       *[midi] MIDI output stopped, because this is other data than before.
+    }
+announce-live-output-too-many = MIDI output stopped: this sound has more than 15 notes at once, which MIDI cannot send.
+
 ## Data files (F-254): numbers such as 1,234 that could be 1234 or 1.234 were kept as text.
 ## $name is the file's name alone, $field the first such column and $more how many others
 ## there are. The app has no setting for it, so the message says what to do with the file.

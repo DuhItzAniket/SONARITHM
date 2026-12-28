@@ -20,8 +20,13 @@ use super::{App, first_error};
 use crate::codes;
 use crate::ipc::{InstrumentInfo, IpcError, PreviewRefusal, Reply, Request, ScaleInfo};
 
-/// The rate of the preview's three notes, in notes per second (INFER, HP-21).
-const PREVIEW_RATE: f64 = 2.0;
+/// The rate of the preview's three notes, in notes per second, so that all of them take less
+/// than the 1 s that a preview may last (HS-04). Both are proposals (INFER, HP-21).
+const PREVIEW_RATE: f64 = 4.0;
+
+/// How long each of them is, in seconds: shorter than the time to the next one, so that they do
+/// not run into each other with an instrument that ends slowly (INFER, HP-21).
+const PREVIEW_NOTE_S: f64 = 0.2;
 
 /// The kind of a library preset, beside the kinds of the spec's `instruments`.
 const LIBRARY: &str = "library";
@@ -177,7 +182,9 @@ fn preview_spec(spec: &Value, track: &Value, scale: bool) -> Value {
         ] } },
         "substrate": { "time": { "field": "at", "pace": { "pointsPerSecond": PREVIEW_RATE } } },
         "context": { "ticks": { "enabled": false }, "reference": { "kind": "none" } },
-        "tracks": [{ "id": track["id"], "mark": "tone", "channels": { "pitch": pitch } }]
+        "tracks": [{ "id": track["id"], "mark": "tone", "channels": {
+            "pitch": pitch, "duration": { "value": { "s": PREVIEW_NOTE_S } }
+        } }]
     });
     if let Some(name) = track["instrument"].as_str() {
         preview["tracks"][0]["instrument"] = json!(name);
@@ -243,4 +250,58 @@ pub(super) fn instruments(spec: Option<&Value>) -> Vec<InstrumentInfo> {
                 }),
         )
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use sonarithm::{Sonarithm, Spec};
+    use sonarithm_core::ScoreEvent;
+
+    use super::preview_spec;
+
+    /// HS-04 (sound-design §12): an instrument preview lasts at most 1 s, with each preset, and
+    /// in Presentation mode with a scale.
+    #[test]
+    fn hs_04_an_instrument_preview_lasts_at_most_a_second() {
+        let snr = Sonarithm::builder()
+            .with_default_engines()
+            .with_navigation()
+            .build()
+            .unwrap();
+        for preset in sonarithm::music::library() {
+            let track = json!({ "id": "t", "instrument": preset.name,
+                "channels": { "pitch": { "field": "y" } } });
+            for scale in [false, true] {
+                let spec = json!({ "specVersion": "0.4", "mode": "presentation",
+                    "music": { "quantize": { "scale": "C major" } } });
+                let phrase = preview_spec(&spec, &track, scale);
+                let compiled = snr
+                    .compile(&Spec::from_json_str(phrase.to_string()).unwrap())
+                    .unwrap();
+                let score = compiled.score();
+                assert_eq!(score.tracks[0].events.len(), 3);
+                assert!(
+                    score.header.duration.0 <= 1.0,
+                    "{:?}",
+                    score.header.duration
+                );
+                // A note's release lies inside its length, so notes that do not touch in the
+                // Score do not run into each other, whatever the instrument.
+                let notes: Vec<(f64, f64)> = score.tracks[0]
+                    .events
+                    .iter()
+                    .filter_map(|event| match event {
+                        ScoreEvent::Note(note) => Some((note.t.0, note.t.0 + note.dur.0)),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(notes.len(), 3);
+                for pair in notes.windows(2) {
+                    let gap = pair[1].0 - pair[0].1;
+                    assert!(gap > 0.0, "{}: {gap}", preset.name);
+                }
+            }
+        }
+    }
 }

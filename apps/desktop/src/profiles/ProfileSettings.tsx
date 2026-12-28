@@ -17,7 +17,6 @@ import { useLocalizer } from "../i18n.ts";
 import {
   DEFAULT_PACE,
   DEFAULT_RANGE,
-  INSTRUMENTS,
   MAX_PACE,
   MIN_PACE,
   RANGE_LIMITS,
@@ -43,10 +42,13 @@ const AS_SPEC = "as-spec";
  */
 export function ProfileSettings({
   profile,
+  instruments,
   onSave,
   onSay,
 }: {
   readonly profile: Profile;
+  /** The names of the library's instruments. */
+  readonly instruments: readonly string[];
   /** Saves `next` and says `said`; resolves with whether it was saved. */
   readonly onSave: (next: Profile, said: string) => Promise<boolean>;
   readonly onSay: (text: string) => void;
@@ -169,7 +171,7 @@ export function ProfileSettings({
         <Option id={AS_SPEC}>{asSpec}</Option>
         {[
           ...new Set([
-            ...INSTRUMENTS,
+            ...instruments,
             // One from elsewhere stays to be seen, though the mallet plays for it.
             ...(sound.timbre ? [sound.timbre] : []),
           ]),

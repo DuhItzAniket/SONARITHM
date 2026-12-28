@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use sonarithm_data::bundle::SourceKind;
 use sonarithm_data::{BundleId, DataBundle, Format, SourceDescriptor};
 
-use super::{App, Open, Stored, file_name, summarize};
+use super::{App, Open, OutputData, Stored, file_name, summarize};
 use crate::codes;
 use crate::history::History;
 use crate::ipc::{
@@ -310,6 +310,10 @@ impl App {
         // The user has answered for the session's own work by now, and a crash must not offer
         // the project that was replaced. An earlier session's work stays (RFC-0002 §15).
         self.autosaves.discard();
+        // Other programs were to get the notes of the data that was open, not of this (C04-T09).
+        self.output_offer = None;
+        self.output_data = OutputData::Any;
+        self.transport.outputs_end(true);
         // Live playback ends with the project it played; its worker holds the old data.
         self.live = None;
         self.live_heard = false;
