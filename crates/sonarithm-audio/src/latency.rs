@@ -343,7 +343,7 @@ fn open_capture(source: &CaptureSource) -> Result<Opened, AudioError> {
     let _ = wasapi::initialize_mta();
     let enumerator = DeviceEnumerator::new().map_err(backend)?;
     let device = match source {
-        CaptureSource::Loopback => enumerator.get_default_device(&Direction::Render),
+        CaptureSource::Loopback => enumerator.get_default_device(Direction::Render),
         CaptureSource::Device(id) => enumerator.get_device(id),
     }
     .map_err(|_| AudioError::DeviceNotFound)?;
@@ -362,11 +362,12 @@ fn open_capture(source: &CaptureSource) -> Result<Opened, AudioError> {
     client
         .initialize_client(
             &format,
-            &Direction::Capture,
-            &StreamMode::PollingShared {
+            Direction::Capture,
+            StreamMode::PollingShared {
                 autoconvert: true,
                 buffer_duration_hns: 1_000_000,
             },
+            None,
         )
         .map_err(backend)?;
     let capture = client.get_audiocaptureclient().map_err(backend)?;
