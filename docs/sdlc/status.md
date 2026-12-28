@@ -370,7 +370,7 @@ Lane R, one PR per task in plan order. C03-T08 waits for Gate U; C03-T09 (teache
 | C04-T08 DAW and VCV Rack recipes | **In progress** | The [OSC recipes](../how-to/live-osc.md) are drafted, nobody has followed one; the MIDI-file recipes wait for T05 |
 | C04-T09 Music settings in the desktop app | Not started | |
 | C04-T10 DAW round-trip check | **Waiting on owner** | HP-20, after T05 |
-| C04-T11 SoundFont glides | Not started | |
+| C04-T11 SoundFont glides | **Built, not merged** | On the local branch `c04-t11-soundfont-glides`, after v0.4.0 ([worklog](worklog/2026-12-28-c04-soundfont-glides.md)); a listening check is open (HP-21). F-331 (live MIDI) is not part of it |
 
 ### C05 tasks
 

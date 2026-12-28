@@ -148,8 +148,8 @@ fn resolve(name: &InstrumentRef, track: &TrackId, diagnostics: &mut Diagnostics)
 
 /// A track's instrument (C04-T04): a prepared external instrument of `instruments` first,
 /// so a defined instrument hides a preset of the same name (the compiler reports
-/// `SNR-COMP-035`); otherwise [`resolve`]. An external track's fallback preset, which its
-/// glides play, is the mallet.
+/// `SNR-COMP-035`); otherwise [`resolve`]. An external track's own preset is the mallet, which
+/// plays nothing.
 fn resolve_track(
     track: &ScoreTrack,
     instruments: &ExternalInstruments,
@@ -232,7 +232,8 @@ fn plan_track(
                 }
                 let start = frame(glide.t0, rate)?;
                 let ramp = ramp_frames(note_ramp(glide.t1 - glide.t0), rate);
-                let end = frame(glide.t1, rate)?.max(start + 2 * u64::from(ramp));
+                let external = external.is_some();
+                let end = frame(glide.t1, rate)?.max(start + least(ramp, external));
                 let first = u32::try_from(breakpoints.len()).map_err(|_| too_many())?;
                 for point in &glide.curve {
                     breakpoints.push(PlannedBreakpoint {
@@ -254,6 +255,7 @@ fn plan_track(
                         count,
                         instrument,
                         ramp,
+                        external,
                     }),
                 });
             }
@@ -358,12 +360,7 @@ fn plan_note(
         let t0 = note.t + Seconds(note.dur.0 * f64::from(k) / f64::from(taps));
         let t1 = note.t + Seconds(note.dur.0 * f64::from(k + 1) / f64::from(taps));
         let start = frame(t0, rate)?;
-        // A built-in tone lasts at least its two ramps (SDR-22). An external instrument's
-        // envelopes are the file's own, and stretching its notes would let more of them
-        // overlap than the compiler counted (C04-T04: the polyphony check counts the
-        // Score's notes), so an external tone keeps its length.
-        let floor = if external { 1 } else { 2 * u64::from(ramp) };
-        let end = frame(t1, rate)?.max(start + floor);
+        let end = frame(t1, rate)?.max(start + least(ramp, external));
         events.push(PlannedEvent {
             start,
             length: end - start,
@@ -372,6 +369,14 @@ fn plan_note(
         });
     }
     Ok(())
+}
+
+/// The fewest frames a tone or glide with the ramp `ramp` lasts. A built-in one lasts at least
+/// its two ramps (SDR-22). An external instrument's envelopes are the file's own, and
+/// stretching its events would let more of them overlap than the compiler counted (C04-T04:
+/// the polyphony check counts the Score's events), so an external one keeps its length.
+fn least(ramp: u32, external: bool) -> u64 {
+    if external { 1 } else { 2 * u64::from(ramp) }
 }
 
 /// The most voices a track's polyphony may ask for, so its pool holds at most twice this

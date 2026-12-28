@@ -198,60 +198,77 @@ fn a_missing_soundfont_is_an_error_before_audio() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// ADR-0014 amendment (2026-12-26), SDR-29: a `SoundFont` cannot play glides yet, so no
-/// render plays the mallet in their place: a file, its stems and the in-memory WAV all fail
-/// with `SNR-ENG-523` as an error, and write nothing. The compile only warns, and live
-/// playback still prepares the instrument and plays. Notes render.
+/// C04-T11, SDR-29: a file, its stems and the in-memory WAV hold a `SoundFont` track's
+/// glides, played by the `SoundFont` and with nothing to warn about.
 #[test]
-fn sdr_29_glides_on_a_soundfont_are_refused_in_a_file() {
+fn sdr_29_glides_on_a_soundfont_render() {
     let dir = project("glides");
     let snr = Sonarithm::new();
     let glide = SPEC.replace(r#""mark": "tone""#, r#""mark": "glide""#);
-    let spec = Spec::from_json_str(glide).unwrap().with_base_dir(&dir);
+    let spec = Spec::from_json_str(&glide).unwrap().with_base_dir(&dir);
     let compiled = snr.compile(&spec).unwrap();
-    let warned = compiled
-        .diagnostics()
-        .iter()
-        .any(|d| d.code.as_str() == "SNR-ENG-523" && !d.is_error());
-    assert!(warned, "the compile warns");
-    let out = dir.join("out.wav");
-    let plain = RenderOptions::default();
-    let stems = RenderOptions::default().with_stems();
-    for error in [
-        snr.render_to_file(&compiled, &out, &plain).err(),
-        snr.render_to_file(&compiled, &out, &stems).err(),
-        snr.render_wav(&compiled, &plain).err(),
-    ] {
-        let error = error.unwrap_or_else(|| panic!("the mallet must not play the glides"));
-        assert!(
-            matches!(error, sonarithm::Error::InstrumentGlides(_)),
-            "{error}"
-        );
-        let text = error.to_string();
-        for part in ["`v`", "`sine`", "notes", "built-in preset"] {
-            assert!(text.contains(part), "{part}: {text}");
-        }
-        let codes: Vec<(String, bool)> = error
+    assert!(
+        !compiled
             .diagnostics()
             .iter()
-            .map(|d| (d.code.as_str().to_owned(), d.is_error()))
-            .collect();
-        assert_eq!(codes, [("SNR-ENG-523".to_owned(), true)]);
-    }
-    let written = std::fs::read_dir(&dir)
-        .unwrap()
-        .filter(|entry| {
-            let name = entry.as_ref().unwrap().file_name();
-            name.to_string_lossy().starts_with("out")
-        })
-        .count();
-    assert_eq!(written, 0, "nothing is written");
-    // Live playback: prepared, and planned with the mallet.
-    let prepared = prepare_instruments(&compiled)
-        .and_then(|prepared| prepared.require_resolved(&compiled))
+            .any(|d| d.code.as_str().starts_with("SNR-ENG-52")),
+        "{:?}",
+        compiled.diagnostics()
+    );
+    let stems = RenderOptions::default().with_stems();
+    let rendered = snr
+        .render_to_file(&compiled, dir.join("out.wav"), &stems)
         .unwrap();
-    let config =
-        PlanConfig::new(sonarithm_core::SampleRate::HZ_48000).with_instruments(prepared.table);
-    assert!(RenderPlan::build(compiled.score(), &config).is_ok());
+    assert!(
+        rendered.diagnostics.is_empty(),
+        "{:?}",
+        rendered.diagnostics
+    );
+    assert_ne!(rendered.stems.len(), 0);
+    assert_eq!(rendered.manifest.instruments.len(), 1);
+    let (bytes, _) = snr
+        .render_wav(&compiled, &RenderOptions::default())
+        .unwrap();
+    assert_eq!(bytes, std::fs::read(&rendered.audio).unwrap());
+    // The mallet would sound different.
+    let without = glide.replace(r#""instrument": "sine", "#, "");
+    assert_ne!(without, glide);
+    let mallet = Spec::from_json_str(without).unwrap().with_base_dir(&dir);
+    let (other, _) = snr
+        .render_wav(&snr.compile(&mallet).unwrap(), &RenderOptions::default())
+        .unwrap();
+    assert_ne!(bytes, other);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// C04-T11: glides on a `SoundFont` that fades out by itself render, and the render says that
+/// the rest of a long one can be silent (`SNR-ENG-525`). Notes on it do not warn.
+#[test]
+fn c04_t11_a_render_warns_when_a_glide_can_fade_out() {
+    let dir = project("fading");
+    std::fs::write(
+        dir.join("sounds/sine.sf2"),
+        sonarithm_axonote::sf2::sine_sf2_with(48_000, 440.0, 11, &[]),
+    )
+    .unwrap();
+    let snr = Sonarithm::new();
+    for (mark, warnings) in [("glide", 1), ("tone", 0)] {
+        let text = SPEC.replace(r#""mark": "tone""#, &format!(r#""mark": "{mark}""#));
+        let spec = Spec::from_json_str(text).unwrap().with_base_dir(&dir);
+        let compiled = snr.compile(&spec).unwrap();
+        let prepared = prepare_instruments(&compiled).unwrap();
+        assert_eq!(prepared.diagnostics.iter().count(), warnings, "{mark}");
+        let rendered = snr
+            .render_to_file(&compiled, dir.join("out.wav"), &RenderOptions::default())
+            .unwrap();
+        let found: Vec<&sonarithm::Diagnostic> = rendered.diagnostics.iter().collect();
+        assert_eq!(found.len(), warnings, "{mark}: {found:?}");
+        for warning in found {
+            assert_eq!(warning.code.as_str(), "SNR-ENG-525");
+            assert!(!warning.is_error());
+            assert!(warning.message.contains("`v`"), "{}", warning.message);
+            assert!(warning.message.contains("`sine`"), "{}", warning.message);
+        }
+    }
     let _ = std::fs::remove_dir_all(dir);
 }

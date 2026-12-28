@@ -16,6 +16,14 @@ use crate::soundfont::POLYPHONY;
 /// a note that moves further is retriggered at its new key.
 pub const BEND_RANGE_SEMITONES: f64 = 2.0;
 
+/// The widest pitch-bend range a `SoundFont` glide sets on its channel, in semitones each way
+/// (C04-T11). **An engineering limit, not a research value:** it reaches four octaves each way
+/// from the glide's first key, and keeps a bend step at 0.6 cents or less. Only the
+/// `SoundFont` voices widen the range, and only as far as the font's samples allow
+/// (`soundfont/regions.rs`). Live MIDI keeps [`BEND_RANGE_SEMITONES`], because the synthesizer
+/// at the other end is unknown.
+pub const MAX_GLIDE_BEND_SEMITONES: i32 = 48;
+
 /// The fixed MIDI velocity of every note (SDR-23: loudness follows the note's gain, not
 /// velocity layers). TODO(verify): a provisional value; the level match against the
 /// built-in presets is checked with the golden case.
@@ -63,11 +71,19 @@ pub fn key_for(note: f64) -> i32 {
     to_i32(note.round().clamp(0.0, 127.0))
 }
 
-/// The 14-bit pitch-bend value for `offset` semitones (8192 is none), clamped.
+/// The 14-bit pitch-bend value for `offset` semitones (8192 is none), clamped, on a channel
+/// with the range [`BEND_RANGE_SEMITONES`].
 #[must_use]
 pub fn bend_value(offset: f64) -> i32 {
+    bend_value_in(offset, BEND_RANGE_SEMITONES)
+}
+
+/// The 14-bit pitch-bend value for `offset` semitones (8192 is none), clamped, on a channel
+/// whose bend range is `range` semitones each way.
+#[must_use]
+pub fn bend_value_in(offset: f64, range: f64) -> i32 {
     to_i32(
-        (offset / BEND_RANGE_SEMITONES * 8192.0 + 8192.0)
+        (offset / range * 8192.0 + 8192.0)
             .round()
             .clamp(0.0, 16_383.0),
     )

@@ -26,7 +26,7 @@ use sonarithm_dsp::{
 };
 
 use crate::earcon::{Earcon, EarconSound};
-use crate::plan::{EventKind, Instrument, PlannedBreakpoint, PlannedEvent, TrackPlan};
+use crate::plan::{EventKind, GlideRef, Instrument, PlannedBreakpoint, PlannedEvent, TrackPlan};
 
 /// Frames between glide parameter updates (0.67 ms at 48 kHz).
 pub(crate) const CONTROL_PERIOD: u32 = 32;
@@ -330,20 +330,78 @@ fn to_f32(x: f64) -> f32 {
 
 /// A glide's position in its breakpoint list.
 #[derive(Clone, Copy, Debug)]
-struct GlideState {
+pub(crate) struct GlideState {
     first: u32,
     count: u32,
     /// The breakpoint at or before the current frame, relative to `first`.
     segment: u32,
 }
 
+/// A glide's parameters at one score frame.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct GlidePoint {
+    pub(crate) cents: f64,
+    pub(crate) gain_db: f64,
+    /// The stereo position, track pan included.
+    pub(crate) pan: f64,
+    brightness: f64,
+}
+
 impl GlideState {
+    /// `glide` at its first breakpoint.
+    pub(crate) fn new(glide: GlideRef) -> Self {
+        Self {
+            first: glide.first,
+            count: glide.count,
+            segment: 0,
+        }
+    }
+
     /// The glide's breakpoints in `track`.
     fn points(self, track: &TrackPlan) -> &[PlannedBreakpoint] {
         track
             .breakpoints
             .get(self.first as usize..(self.first + self.count) as usize)
             .unwrap_or_default()
+    }
+
+    /// Goes to the breakpoint at or before the score `frame`, forwards or back. RT-safe: a
+    /// binary search.
+    pub(crate) fn place(&mut self, track: &TrackPlan, frame: u64) {
+        let passed = self
+            .points(track)
+            .partition_point(|point| point.frame <= frame);
+        self.segment = u32::try_from(passed.saturating_sub(1)).unwrap_or(u32::MAX);
+    }
+
+    /// The parameters at the score `frame`, which is not before the last one asked for:
+    /// linear between breakpoints, and the first or last breakpoint's outside them. `None`
+    /// without breakpoints.
+    pub(crate) fn at(&mut self, track: &TrackPlan, frame: u64) -> Option<GlidePoint> {
+        let points = self.points(track);
+        while (self.segment as usize + 1) < points.len()
+            && points
+                .get(self.segment as usize + 1)
+                .is_some_and(|p| p.frame <= frame)
+        {
+            self.segment += 1;
+        }
+        let &a = points.get(self.segment as usize)?;
+        let b = points.get(self.segment as usize + 1).copied().unwrap_or(a);
+        let w = if b.frame > a.frame && frame > a.frame {
+            #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
+            let w = ((frame - a.frame) as f64 / (b.frame - a.frame) as f64).min(1.0);
+            w
+        } else {
+            0.0
+        };
+        let mix = |x: f64, y: f64| x + (y - x) * w;
+        Some(GlidePoint {
+            cents: mix(a.cents, b.cents),
+            gain_db: mix(a.gain_db, b.gain_db),
+            pan: mix(a.pan, b.pan),
+            brightness: mix(a.brightness, b.brightness),
+        })
     }
 }
 
@@ -578,11 +636,7 @@ impl Voice {
             source,
             filter: None,
             glide: match event.kind {
-                EventKind::Glide(glide) => Some(GlideState {
-                    first: glide.first,
-                    count: glide.count,
-                    segment: 0,
-                }),
+                EventKind::Glide(glide) => Some(GlideState::new(glide)),
                 _ => None,
             },
             instrument,
@@ -687,10 +741,7 @@ impl Voice {
             // the levels the voice has; the breakpoint is looked up again, because a slower
             // glide may not reach the one it was heading for yet.
             self.countdown = 0;
-            let passed = glide
-                .points(track)
-                .partition_point(|point| point.frame <= frame);
-            glide.segment = u32::try_from(passed.saturating_sub(1)).unwrap_or(u32::MAX);
+            glide.place(track, frame);
         }
     }
 
@@ -983,36 +1034,19 @@ impl Voice {
     fn control(&mut self, track: &TrackPlan, rate: SampleRate) {
         self.countdown = CONTROL_PERIOD;
         let Some(glide) = &mut self.glide else { return };
-        let points = glide.points(track);
         // The score frame of the next control point.
         let frame = self.clock.at(self.pos + u64::from(CONTROL_PERIOD));
-        while (glide.segment as usize + 1) < points.len()
-            && points
-                .get(glide.segment as usize + 1)
-                .is_some_and(|p| p.frame <= frame)
-        {
-            glide.segment += 1;
-        }
-        let Some(&a) = points.get(glide.segment as usize) else {
+        let Some(point) = glide.at(track, frame) else {
             return;
         };
-        let b = points.get(glide.segment as usize + 1).copied().unwrap_or(a);
-        let w = if b.frame > a.frame && frame > a.frame {
-            #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
-            let w = ((frame - a.frame) as f64 / (b.frame - a.frame) as f64).min(1.0);
-            w
-        } else {
-            0.0
-        };
-        let mix = |x: f64, y: f64| x + (y - x) * w;
-        let frequency = Cents(mix(a.cents, b.cents)).to_hz();
+        let frequency = Cents(point.cents).to_hz();
         self.source.set_frequency(frequency, rate);
-        let gain = to_f32(Db(mix(a.gain_db, b.gain_db)).to_gain()) * track.gain;
-        let pan = PanGains::constant_power(Pan(mix(a.pan, b.pan)));
+        let gain = to_f32(Db(point.gain_db).to_gain()) * track.gain;
+        let pan = PanGains::constant_power(Pan(point.pan));
         let period = f32::from(u16::try_from(CONTROL_PERIOD).unwrap_or(u16::MAX));
         self.step_left = (gain * pan.left - self.left) / period;
         self.step_right = (gain * pan.right - self.right) / period;
-        let brightness = mix(a.brightness, b.brightness);
+        let brightness = point.brightness;
         self.source.set_brightness(brightness);
         if let Some(filter) = &mut self.filter {
             let cutoff = brightness_cutoff(frequency.0, brightness, self.instrument, rate);

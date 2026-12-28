@@ -154,6 +154,7 @@ function sampleArgs(style: string): MessageArgs {
     rate: "23",
     loudness: "24",
     cues: "25",
+    message: "33",
     // Live streams (B06-T06): the target and topic are data.
     transport: "websocket",
     target: "28",

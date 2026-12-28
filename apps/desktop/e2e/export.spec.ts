@@ -37,6 +37,7 @@ async function start(
     save?: string;
     mode?: string;
     existing?: string[];
+    warnings?: string[];
     compiled?: boolean;
   },
 ) {
@@ -49,6 +50,8 @@ async function start(
       Reflect.set(window, "__SONARITHM_MOCK_EXPORT__", o.mode);
     if (o.existing !== undefined)
       Reflect.set(window, "__SONARITHM_MOCK_EXISTING__", o.existing);
+    if (o.warnings !== undefined)
+      Reflect.set(window, "__SONARITHM_MOCK_EXPORT_WARNINGS__", o.warnings);
   }, options);
   await page.goto("/e2e.html");
   await expect(
@@ -98,6 +101,30 @@ test("t_11_export_audio_with_its_cue_sidecar_by_keyboard", async ({ page }) => {
   // Escape closes the dialog.
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
+});
+
+test("c04_t11_the_renders_warnings_are_listed_and_the_first_is_said", async ({
+  page,
+}) => {
+  const fades = (track: string) =>
+    `Track \`${track}\` has glides, and its SoundFont instrument \`piano\` fades out by itself, so a long glide can fall silent before it ends.`;
+  const first = fades("a");
+  const warnings = [first, fades("b"), fades("c")];
+  await start(page, { save: SAVED, warnings });
+  await openAndChoose(page);
+  await dialog(page)
+    .getByRole("button", { name: "Export", exact: true })
+    .focus();
+  await page.keyboard.press("Enter");
+  // Said with the result, in one message: the first, and how many more there are.
+  await expect(polite(page)).toContainText(
+    `Cues in temps.cues.vtt. Warning: ${first} 2 more warnings are listed in the dialog.`,
+  );
+  await expect(polite(page)).not.toContainText("Track `b`");
+  await expect(dialog(page).getByRole("listitem")).toHaveText(
+    warnings.map((message) => `Warning: ${message}`),
+  );
+  expect(await seriousViolations(page)).toEqual([]);
 });
 
 test("a_cancelled_save_dialog_changes_nothing_and_says_nothing_alarming", async ({

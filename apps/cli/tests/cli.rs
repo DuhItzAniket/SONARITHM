@@ -571,6 +571,70 @@ fn render_writes_audio_manifest_and_cues() {
     );
 }
 
+/// C04-T11: only the file tells that a `SoundFont` fades out by itself, so `render` and `play`
+/// say after the compile that a long glide can fall silent: on standard error, and in the
+/// JSON of a render.
+#[test]
+fn a_glide_that_can_fall_silent_is_said_by_render_and_play() {
+    let dir = render_dir("fading");
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/engines/sonarithm-axonote/fuzz/corpus/sf2_prepare/seed-sine.sf2");
+    let mut font = std::fs::read(fixture).unwrap();
+    // sampleModes (generator 54) from 1 to 0: the sample plays once instead of looping.
+    let zone = font.windows(4).position(|w| w == b"igen").unwrap();
+    let modes = font[zone..]
+        .windows(4)
+        .position(|w| w == [54, 0, 1, 0])
+        .unwrap();
+    font[zone + modes + 2] = 0;
+    std::fs::write(dir.join("fading.sf2"), font).unwrap();
+    let spec = serde_json::json!({
+        "specVersion": "0.2",
+        "mode": "presentation",
+        "data": { "source": { "kind": "inline", "values": [
+            { "t": 0, "v": 1.0 }, { "t": 0.2, "v": 2.0 }
+        ] } },
+        "substrate": { "time": { "field": "t" } },
+        "instruments": { "fading": { "kind": "soundfont", "path": "fading.sf2" } },
+        "tracks": [ { "id": "line", "mark": "glide", "instrument": "fading",
+            "channels": { "pitch": { "field": "v" } } } ]
+    });
+    std::fs::write(dir.join("line.spec.json"), spec.to_string()).unwrap();
+
+    let render = ["--plain", "render", "line.spec.json", "-o", "line.wav"];
+    let rendered = run_in(&dir, &render, None);
+    assert_eq!(rendered.code, 0, "{}", rendered.transcript());
+    assert!(dir.join("line.wav").is_file());
+    for part in ["SNR-ENG-525", "`line`", "`fading`", "can fall silent"] {
+        assert!(
+            rendered.stderr.contains(part),
+            "{part}: {}",
+            rendered.transcript()
+        );
+    }
+    let json = run_in(
+        &dir,
+        &["--json", "render", "line.spec.json", "-o", "line.wav"],
+        None,
+    );
+    let json: serde_json::Value = serde_json::from_str(&json.stdout).unwrap();
+    assert!(
+        json["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "SNR-ENG-525"),
+        "{json}"
+    );
+    let played = run_in(&dir, &["--plain", "play", "line.spec.json"], None);
+    assert_eq!(played.code, 0, "{}", played.transcript());
+    assert!(
+        played.stderr.contains("warning: ") && played.stderr.contains("(SNR-ENG-525)"),
+        "{}",
+        played.transcript()
+    );
+}
+
 /// C04-T07, 11 §2: `--stems` also writes one file per bus that has tracks, names them on
 /// standard output, and the manifest lists them (version 4) without paths.
 #[test]

@@ -2804,6 +2804,9 @@ pub struct ExportResult {
     pub integrated_lufs: Option<f64>,
     /// True peak in dBTP.
     pub true_peak_dbtp: f64,
+    /// What the render warned about, in the order reported; empty when nothing. Not what the
+    /// compile said already (C04-T11).
+    pub diagnostics: Vec<DiagnosticInfo>,
 }
 
 /// What kind of work a job does.

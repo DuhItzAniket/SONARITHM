@@ -210,6 +210,9 @@ fn open<B: AudioBackend>(
     let instruments = sonarithm::prepare_instruments(compiled)
         .and_then(|prepared| prepared.require_resolved(compiled))
         .map_err(|err| err.to_string())?;
+    for warning in &instruments.diagnostics {
+        crate::output::warning(&format!("{} ({})", warning.message, warning.code));
+    }
     let plan = PlanConfig::new(SampleRate::HZ_48000).with_instruments(instruments.table);
     let player = Player::open(backend, compiled.score().clone(), plan, config, 256)
         .map_err(|err| err.to_string())?;

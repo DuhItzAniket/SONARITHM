@@ -5,7 +5,7 @@ Checked-in expectations that more than one test suite reads.
 | Directory | What | Checked by | Regenerate |
 |---|---|---|---|
 | `parity/` | A spec, its CSV, the Score the facade compiles for it (engine versions written as `*`, since they change with every release) and the SHA-256 of its default WAV render | `crates/sonarithm/tests/parity.rs` (Rust facade) and `bindings/python/tests/test_parity.py` (Python package): both front ends must produce this Score, value for value | `UPDATE_PARITY=1 cargo test -p sonarithm --test parity`, with the reason in the PR |
-| `audify-slow/`, `benchmark-10s/`, `compensation-sweep/`, `context-cues/`, `earcons/`, `function-cues/`, `glide-sweeps/`, `insight-cues/`, `limiter-stress/`, `low-confidence-timbre/`, `monitoring-soundscape/`, `stereo-placement/`, `taps-and-short-notes/`, `instrument-*/` (six) | Golden-audio cases of the render engine: a `case.json` manifest (hashes and metrics, no audio) and, for handcrafted Scores, a `score.json` | `cargo xtask golden` and the `golden` and `golden-compare` CI jobs (A05-T11, below) | `cargo xtask golden --update --reason "<why>"`, in its own PR |
+| `audify-slow/`, `benchmark-10s/`, `compensation-sweep/`, `context-cues/`, `earcons/`, `function-cues/`, `glide-sweeps/`, `insight-cues/`, `limiter-stress/`, `low-confidence-timbre/`, `monitoring-soundscape/`, `soundfont-glide/`, `stereo-placement/`, `taps-and-short-notes/`, `instrument-*/` (six) | Golden-audio cases of the render engine: a `case.json` manifest (hashes and metrics, no audio) and, for handcrafted Scores, a `score.json` | `cargo xtask golden` and the `golden` and `golden-compare` CI jobs (A05-T11, below) | `cargo xtask golden --update --reason "<why>"`, in its own PR |
 
 ## Golden-audio cases (A05-T11)
 
@@ -30,6 +30,7 @@ Each directory is one case: `case.json` (the manifest) and, for handcrafted Scor
 | `taps-and-short-notes` | Tap counts 1–8 (A11Y-13) and notes from 2 ms to 40 ms (SDR-22) |
 | `instrument-mallet`, `instrument-sine`, `instrument-square`, `instrument-clarinet-like`, `instrument-soft-pad` | The instrument library (C04-T03, FR-071, SDR-29): one phrase per preset, with a note at the SDR-22 ramp floor, two brightness values and a held note. The clarinet-like and soft-pad sounds are proposals until the listening check (HP-21) |
 | `instrument-soundfont-fixture` | SoundFont playback (C04-T04): a looped-sine SoundFont written by the case (`sineSoundfont`, nothing committed), with a note 37 cents off a key (continuous pitch through pitch bend, SDR-10) and a chord. SoundFont audio is platform-dependent in its low bits (ADR-0013 amendment 2026-12-07), so other platforms compare it within the tolerances only |
+| `soundfont-glide` | SoundFont glides (C04-T11, SDR-10) on the same made sine: one inside ±2 semitones, one over two octaves that widens the bend range, one with moving gain and pan, and a plain note after them. A new onset in the wide glide moves the hash, but may stay within the tolerances: `crates/sonarithm/tests/soundfont_glides.rs` measures the pitch against the curve, and `crates/engines/sonarithm-axonote/tests/soundfont.rs` checks that there is no onset. Compared within the tolerances on other platforms, as above. Not listened to yet (HP-21) |
 
 ### Commands
 
