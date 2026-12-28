@@ -10,12 +10,14 @@ import type {
 import { IpcFailure } from "@sonarithm/ipc";
 import type { NumberArg } from "@sonarithm/i18n";
 import { Button, NumberField, Option, Select } from "@sonarithm/ui";
+import type { RefObject } from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { Announcer } from "../announcer/announcer.ts";
 import { useLocalizer } from "../i18n.ts";
 import type { Json } from "../inspector/model.ts";
 import { shownNumber } from "../number-text.ts";
+import { focusIfLost } from "../project/focus.ts";
 import { lengthText } from "../quick/speech.ts";
 import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
 import { modeOf } from "../spec/mode.tsx";
@@ -76,6 +78,7 @@ export function AudifyCalculator({
   dataset: { id: dataset, name },
   announcer,
   listening,
+  heading,
   onMade,
 }: {
   readonly client: Client;
@@ -83,6 +86,8 @@ export function AudifyCalculator({
   readonly announcer: Announcer;
   /** Whether a live stream is heard now. */
   readonly listening: boolean;
+  /** The heading of the calculator: it has the focus when a button that had it is gone. */
+  readonly heading: RefObject<HTMLElement | null>;
   /** An audification was made: its button goes away. */
   readonly onMade: () => void;
 }) {
@@ -201,6 +206,25 @@ export function AudifyCalculator({
     readonly text: string;
   } | null>(null);
   const makeSummary = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  // Whether the focus was here last, but for dialogs: one that opens another file gives the
+  // focus back to where it was.
+  const here = useRef(false);
+  useEffect(() => {
+    const follow = ({ target }: FocusEvent) => {
+      if (
+        target instanceof Element &&
+        target.closest('[role="dialog"], [role="alertdialog"]') === null
+      ) {
+        here.current = root.current?.contains(target) === true;
+      }
+    };
+    document.addEventListener("focusin", follow);
+    return () => {
+      document.removeEventListener("focusin", follow);
+    };
+  }, []);
   // While the audification is tried, its spec is the session's already. The button stays with
   // what it said until that is settled, so it keeps the focus when the edit is taken back.
   const [trying, setTrying] = useState<{ readonly over: string | null } | null>(
@@ -208,6 +232,28 @@ export function AudifyCalculator({
   );
   const replaced = trying === null ? snapshot.text : trying.over;
   const mode = modeOf(replaced);
+  // One button at most: it makes an audification, or applies k to one that is there.
+  const does =
+    readout === null || state === "blocked"
+      ? "nothing"
+      : track === null || trying !== null
+        ? "make"
+        : "apply";
+  // With other data, or after an undo, the button that has the focus can go away. The focus
+  // goes on to the one in its place, or to the heading, never to the page (F-329). After an
+  // audification was made it goes to Play instead, which is `onMade`'s business.
+  const offered = useRef({ dataset, does });
+  const made = useRef<string | null>(null);
+  useEffect(() => {
+    const before = offered.current;
+    offered.current = { dataset, does };
+    if (before.dataset === dataset && before.does === does) return;
+    const toPlay = made.current === dataset && does === "apply";
+    made.current = null;
+    if (here.current && !toPlay) {
+      focusIfLost(() => button.current ?? heading.current);
+    }
+  }, [dataset, does, heading]);
   const make = async () => {
     if (spec === null || readout === null || busy.current) return;
     busy.current = true;
@@ -236,6 +282,7 @@ export function AudifyCalculator({
       announcer.announce({ text, assertive: false, error: true });
       return;
     }
+    made.current = dataset;
     onMade();
     const ready = t.format("ui-audify-made", {
       field: readout.series,
@@ -320,7 +367,7 @@ export function AudifyCalculator({
     });
 
   return (
-    <div className={styles.calculator}>
+    <div ref={root} className={styles.calculator}>
       <div className={styles.row}>
         <NumberField
           label={t.format("ui-audify-k")}
@@ -396,9 +443,9 @@ export function AudifyCalculator({
               {t.format("ui-audify-will-not-compile")}
             </p>
           )}
-          {state === "blocked" ? (
+          {does === "nothing" ? (
             <p className={styles.note}>{t.format("ui-audify-apply-blocked")}</p>
-          ) : track === null || trying !== null ? (
+          ) : does === "make" || track === null ? (
             <>
               <p id={makeSummary} className={styles.note}>
                 {t.format("ui-audify-make-summary", {
@@ -418,6 +465,7 @@ export function AudifyCalculator({
               )}
               <div className={styles.row}>
                 <Button
+                  ref={button}
                   aria-describedby={makeSummary}
                   onPress={() => {
                     void make();
@@ -444,7 +492,7 @@ export function AudifyCalculator({
                   ))}
                 </Select>
               )}
-              <Button onPress={apply}>
+              <Button ref={button} onPress={apply}>
                 {tracks.length > 1
                   ? t.format("ui-audify-apply")
                   : t.format("ui-audify-apply-to", { track: track.id })}

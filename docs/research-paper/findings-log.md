@@ -2634,6 +2634,21 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** B03-T09, ADR-0017 "Filters and playback", NFR-12
 - **Papers:** none
 
+### F-329 · The focus went to the main region or to the page when the button that had it went away
+
+- **Date:** 2026-12-28 · **Phase:** B05, C03 (C03-T08c) · **Type:** accessibility (keyboard, screen reader) · **Status:** fixed; not yet tried with a screen reader
+- **Statement:** Two ways to lose the place in the audification calculator, one of them in "Choose what to hear" too:
+  - **After "Make an audification" or "Make the sound"** the focus belongs on Play. When another button of the transport toolbar had been used before, it went to the main region. React Aria's toolbar gives a focus from outside to the control that had it last, so Play passed it on; the app then took Play for unavailable.
+  - **"Apply k" goes away** when another file is opened or the audification is undone. The focus fell to the page.
+- **How it was found:** the browser test of F-327 opened a second file from "Apply k", and used the toolbar before.
+- **Why no test saw it:** the tests of F-324 and of "Choose what to hear" made one sound in a fresh window.
+- **The fix:** the app focuses Play a second time, which the toolbar leaves alone. When the calculator's button goes away, the focus goes to the one in its place, or to the calculator's heading when there is none. A focus that is elsewhere is left alone.
+- **Beside it:** the repair of F-326 takes the button away for the moment until the new file's readout is there, so the focus would have been lost from "Make an audification" too. The same fix covers it.
+- **Evidence:** `apps/desktop/src/project/focus.ts` (`focusOn`), `AudifyCalculator.tsx`; the tests `f_329_…` in `e2e/audify.spec.ts` and `e2e/quick.spec.ts`, in Chromium and WebKit on the mock host. Without the second try the two tests about Play fail; without the watch in the calculator the two about its button do
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** KB-05, A11Y-05, F-291, F-324, F-326
+- **Papers:** none
+
 ### F-351 · Number fields rounded what was typed to three decimals, and wrote the rounded number into the data
 
 - **Date:** 2026-12-28 · **Phase:** C02-T10, C02-T11, B03, B05, B06, C03 (screens) · **Type:** engineering (data integrity, accessibility) · **Status:** fixed in the UI; not yet tried in the real app

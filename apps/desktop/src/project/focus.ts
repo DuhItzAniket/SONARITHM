@@ -29,6 +29,16 @@ function focusLost(): boolean {
   );
 }
 
+/**
+ * Focuses `target`, also in a toolbar that was used before. Such a toolbar gives a focus that
+ * comes from outside to the control that had it last (React Aria), once, and so the second
+ * try stays (F-329).
+ */
+function focusOn(target: HTMLElement): void {
+  target.focus();
+  if (document.activeElement !== target) target.focus();
+}
+
 /** Ends the watch of the last {@link focusIfLost}: one loss of the focus has one answer. */
 let endWatch: () => void = () => undefined;
 
@@ -63,7 +73,7 @@ export function focusIfLost(find: () => HTMLElement | null): void {
     if (since !== null && now - since >= LOST_MS) {
       done.abort();
       const target = find();
-      target?.focus();
+      if (target !== null) focusOn(target);
       // The Project region may be collapsed or, in a narrow window, not shown.
       if (target === null || document.activeElement !== target) {
         document.querySelector("main")?.focus();
@@ -118,7 +128,7 @@ export function focusAfterDialog(find: () => HTMLElement | null): void {
       const target = settled ? find() : null;
       if (target !== null || now - goneAt > DIALOG_GONE_MS) {
         done.abort();
-        target?.focus();
+        if (target !== null) focusOn(target);
       }
     }
     requestAnimationFrame(look);

@@ -1,4 +1,4 @@
-# 2026-12-28: What stays when another file is heard (F-326, F-327, F-328)
+# 2026-12-28: What stays when another file is heard (F-326 to F-329)
 
 > **Date(s):** 2026-12-28. **Phase:** C03, B03, B05. **Author:** CURVASONA session, written by an AI agent, not yet reviewed.
 > **Related:** [ADR-0017](../../decisions/0017-ipc-protocol-v1.md) (transport, filters), [keyboard and navigation §5.8](../../design/keyboard-and-navigation.md)
@@ -12,6 +12,7 @@
 - The calculator has one k for each dataset, and the field says when the listener set it.
 - The app core knows which data its Score is of. The sound of other data starts at 0, without the loop and the filters of the last one.
 - A loop over the whole sound covers the whole sound after an edit too.
+- On a branch on top, `focus-after-a-sound`: the focus goes to Play, or to what takes the place of a button that has gone (F-329).
 
 ## Decisions
 
@@ -24,11 +25,9 @@
 
 ## Findings to log
 
-- F-326, F-327 and F-328.
+- F-326, F-327, F-328 and F-329.
 
 ## Next steps
 
 - [ ] Decide what "the same place" is after a change of the speed-up or the pace (F-327, open).
-- [ ] The focus after "Make an audification" lands on the main region, not on Play, when another button of the transport toolbar was used before: the toolbar passes the focus on to that button. Seen here, older than this change.
-- [ ] The focus falls to the page when another file is opened from "Apply k", which goes away with the first file. Older too, by the code.
-- [ ] B05: two files after each other in the real app.
+- [ ] B05: two files after each other in the real app, and with NVDA where the focus goes.
