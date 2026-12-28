@@ -8,6 +8,9 @@
 ### $qualifier as describe-qualifier. $qualified is yes when the values behind a line are
 ### estimates or computed: such a line never stands without its qualifier (03 §4 rule 3).
 
+# In place of a line whose text could not be made, for whatever reason.
+describe-not-worded = One line of this description could not be put into words.
+
 ## L1: what is encoded, and how
 
 describe-title =

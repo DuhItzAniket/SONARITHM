@@ -27,7 +27,6 @@ use sonarithm_core::nav::{
 use sonarithm_core::provenance::Provenance;
 use sonarithm_i18n::{
     Args, DateLength, DatePattern, I18nError, Localizer, Number, NumberOptions, UnitRef, UnitStyle,
-    civil_from_days,
 };
 use sonarithm_spec::sections::LegendPart;
 
@@ -505,6 +504,59 @@ impl<'l> Composer<'l> {
         announcement.display = paused(self.localizer, &announcement.display)?;
         announcement.class = Class::Response;
         Ok(announcement)
+    }
+
+    /// Said where a node's own text could not be made: a point is never met with silence
+    /// (F-330, A11Y-08). It replaces a text that waits, as the node's own would.
+    ///
+    /// # Errors
+    ///
+    /// As [`Composer::outcome`]; only a broken catalogue has them.
+    pub fn not_worded(&self, node: Option<NavNodeId>) -> Result<Announcement, I18nError> {
+        let text = self.message("announce-not-worded", &Args::new())?;
+        Ok(Announcement {
+            class: Class::Navigation,
+            node,
+            ..Announcement::status(text.clone(), text)
+        })
+    }
+
+    /// The same for the answer to a question ([`Composer::query`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Composer::not_worded`].
+    pub fn answer_not_worded(&self) -> Result<Announcement, I18nError> {
+        let text = self.message("announce-answer-not-worded", &Args::new())?;
+        Ok(Announcement {
+            class: Class::Response,
+            ..Announcement::status(text.clone(), text)
+        })
+    }
+
+    /// The same for a line of a list of insights ([`Composer::insight_line`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Composer::not_worded`].
+    pub fn insight_not_worded(&self) -> Result<InsightLine, I18nError> {
+        Ok(InsightLine {
+            text: self.message("announce-insight-not-worded", &Args::new())?,
+            qualifier: None,
+        })
+    }
+
+    /// The same for an alarm ([`Composer::alarm`]), which is never dropped.
+    ///
+    /// # Errors
+    ///
+    /// As [`Composer::not_worded`].
+    pub fn alarm_not_worded(&self) -> Result<Announcement, I18nError> {
+        let text = self.message("announce-alarm-not-worded", &Args::new())?;
+        Ok(Announcement {
+            earcon: Some(EarconId::Alarm),
+            ..Announcement::error(text.clone(), text)
+        })
     }
 
     /// The text of a configured alarm (`E-ALARM`; keyboard §11, 08 §4): "Alarm: outlier,
@@ -1866,8 +1918,7 @@ impl<'l> Composer<'l> {
         pattern: DatePattern,
         length: DateLength,
     ) -> Result<String, I18nError> {
-        let (year, month, day) = civil_from_days(days);
-        self.localizer.date((year, month, day), pattern, length)
+        self.localizer.day(days, pattern, length)
     }
 
     /// Where a point or a segment is, when x is a date or an instant: the text "where am I"

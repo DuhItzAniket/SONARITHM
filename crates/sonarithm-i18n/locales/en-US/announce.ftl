@@ -53,6 +53,16 @@ announce-level =
 # A point without a value (03 §5).
 announce-missing = no value
 
+# There is something here, but its text could not be made, for whatever reason. Said instead
+# of silence, and shown on the braille line.
+announce-not-worded = This place cannot be put into words.
+# The same for the answer to a question about the data.
+announce-answer-not-worded = The answer cannot be put into words.
+# The same for an insight in a list.
+announce-insight-not-worded = This insight cannot be put into words.
+# The same for an alarm of a live stream: it is never dropped.
+announce-alarm-not-worded = Alarm. It cannot be put into words.
+
 # The lateral or go-to move landed on the nearest x, not the same x.
 announce-nearest = nearest
 

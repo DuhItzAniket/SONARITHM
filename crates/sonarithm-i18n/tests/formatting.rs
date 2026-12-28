@@ -92,6 +92,58 @@ fn nfr_09_dates_follow_the_locale() {
     );
 }
 
+/// F-330: every day that a column can hold has a text, and none is another day's.
+#[test]
+fn f_330_a_day_of_any_year_is_written() {
+    let en = localizer("en-US");
+    let day = |days, pattern, length| {
+        en.day(days, pattern, length)
+            .unwrap_or_else(|e| panic!("{days}: {e}"))
+    };
+    let long = |days| day(days, DatePattern::YearMonthDay, DateLength::Long);
+    for (days, text) in [
+        (20_648, "July 14, 2026"),
+        (2_932_896, "December 31, 9999"),
+        (2_932_897, "January 1, 10000"),
+        (-719_529, "December 31, 2 BC"),
+        (-4_371_953, "January 1, 10001 BC"),
+        // The last day of ICU's calendar, and the one after it.
+        (364_522_971, "December 31, 999999"),
+        (364_522_972, "January 1, year 1,000,000"),
+        // The ends of a column of 32-bit days.
+        (i64::from(i32::MAX), "July 11, year 5,881,580"),
+        (i64::from(i32::MIN), "June 23, year 5,877,642 BC"),
+    ] {
+        assert_eq!(long(days), text, "{days}");
+    }
+    assert_eq!(
+        localizer("en-GB")
+            .day(2_932_897, DatePattern::YearMonthDay, DateLength::Long)
+            .unwrap_or_else(|e| panic!("{e}")),
+        "1 January 10000"
+    );
+    // A short date has its year where the year is what is odd about it (INFER).
+    let short = |days| day(days, DatePattern::MonthDay, DateLength::Medium);
+    assert_eq!(short(20_648), "Jul 14");
+    assert_eq!(short(2_932_896), "Dec 31");
+    assert_eq!(short(2_932_897), "Jan 1, 10000");
+    assert_eq!(short(i64::from(i32::MAX)), "Jul 11, year 5,881,580");
+    assert_eq!(
+        day(
+            i64::from(i32::MAX),
+            DatePattern::YearMonth,
+            DateLength::Long
+        ),
+        "July, year 5,881,580"
+    );
+    // A leap day keeps its place in a far leap year.
+    assert_eq!(long(364_522_972 + 59), "February 29, year 1,000,000");
+    // Seconds reach much further than days do.
+    for days in [i64::MIN, i64::MIN / 86_400, i64::MAX / 86_400, i64::MAX] {
+        assert!(long(days).contains(", year "), "{days}");
+    }
+}
+
 #[test]
 fn a11y_12_quantities_speak_unit_names_and_show_symbols() {
     let en = localizer("en-US");

@@ -102,6 +102,8 @@ fn sample_args(style: UnitStyle) -> Args {
         .number("minutes", 2.0)
         .number("seconds", 11.0)
         .text("date", "6")
+        .number("year", 5_881_580.0)
+        .text("era", "bc")
         .text("time", "7")
         .text("field", "8")
         // Columns whose numbers could be read two ways (F-254).

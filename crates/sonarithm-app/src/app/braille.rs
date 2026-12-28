@@ -12,8 +12,8 @@
 //! nothing (keyboard §14). The cell count and the mode are app settings: they belong to
 //! the user's device, not to a profile.
 
-use sonarithm_audaxis::announce::Composer;
-use sonarithm_audaxis::braille::{review_line, route, sparkline};
+use sonarithm_audaxis::announce::{Composer, Part};
+use sonarithm_audaxis::braille::{ReviewField, review_line, route, sparkline};
 use sonarithm_core::nav::{NavKind, NavNodeId};
 
 use super::App;
@@ -45,12 +45,20 @@ impl App {
             });
         }
         let localizer = self.localizer.as_ref()?;
-        let fields = Composer::new(localizer, self.composer_settings())
-            .review_fields(tree, node)
-            .ok()?;
+        let composer = Composer::new(localizer, self.composer_settings());
+        let fields = composer.review_fields(tree, node).or_else(|_| {
+            // The line is never empty where the cursor is on something (F-330).
+            composer.not_worded(Some(node)).map(|said| {
+                vec![ReviewField {
+                    part: Part::Value,
+                    text: said.display,
+                }]
+            })
+        });
+        let text = review_line(&fields.ok()?, fit);
         Some(BrailleState {
             mode: BrailleMode::Review,
-            text: review_line(&fields, fit),
+            text,
             caret: 0,
             cells,
         })

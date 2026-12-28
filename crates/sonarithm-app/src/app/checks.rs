@@ -397,9 +397,12 @@ impl App {
         let NavKind::Insight(insight) = &tree.node(id)?.kind else {
             return None;
         };
-        let line = Composer::new(self.localizer.as_ref()?, self.composer_settings())
-            .insight_line(tree, id)
-            .ok()??;
+        let composer = Composer::new(self.localizer.as_ref()?, self.composer_settings());
+        let line = match composer.insight_line(tree, id) {
+            Ok(line) => line?,
+            // An insight that was found is never left out of the list without a word.
+            Err(_) => composer.insight_not_worded().ok()?,
+        };
         let at = target.and_then(|target| match &tree.node(target)?.kind {
             NavKind::Point(point) => Some(point.row),
             _ => None,

@@ -2563,7 +2563,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-330 · A value beyond the calendar or beyond 64 signed bits is shown as missing, and such a date stops the sound or the speech
 
-- **Date:** 2026-12-27 · **Phase:** Maintenance (affects A04, B03, B04) · **Type:** engineering (data, accessibility) · **Status:** open, planned after v0.4.0 (B04-T09)
+- **Date:** 2026-12-27 · **Phase:** Maintenance (affects A04, B03, B04) · **Type:** engineering (data, accessibility) · **Status:** in repair (B04-T09): the dates in sound and speech are done, the table is open
 - **Statement:** The data layer has no text for a date or a timestamp outside the years -9999 to 9999, and no value in a page for an unsigned integer above 9,223,372,036,854,775,807. Both are there, and both are shown as missing. AUDAXIS has no words for a date after the year 9999 either. What happens then depends on where the value is used:
 
 | Where | What happens |
@@ -2577,6 +2577,9 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Why it matters:** "no value" for a value that is there is a wrong statement about the data. A point without any speech is worse for a blind user than an error, because nothing says that something is wrong.
 - **Proposal:** never "missing" and never silence for a value that is there. Beyond the calendar, show and say the number with its unit since 1970, or the year alone; for large integers, carry them to the page as text. An announcement that cannot be composed says so. The IPC has no unsigned 64-bit column (ADR-0017 §6), so the integers may need an addition there.
 - **Evidence:** a Parquet file with values on both sides of each limit, opened in the app core at ff7761f0 (Windows): `table_page`, `compile`, `cursor_set`, `nav_move` and `nav_where`. The search was read from the code. Not tried in the desktop window or with a screen reader. Dates before the year -9999 were not tried in sound or speech.
+- **Wider than first seen (2026-12-28):** in the table, decimals, times of day, categories stored as numbers or dates, lists, nested records and raw bytes are "no value" in every row. Decimals of up to 38 digits are the serious case: they are common in files from databases, and they can be heard and are said right in the explorer. For lengths of time and infinite values the table is right, and the explorer says "no value". In a probe file, the search for "no value" found 66 cells, and 18 of them have none. The same in v0.4.0 (1de1ff1a) and in the branches joined after it (d0d789d5): one Parquet file written by our own code, in the app core.
+- **Descriptions (2026-12-28):** since C05-T05, one date outside the years -9999 to 9999 replaced the whole text of `describe` with the error message. Never released: v0.4.0 has the older descriptions, which name no dates.
+- **The repair of dates and speech:** one function in `sonarithm-i18n` writes every day a column can hold; ICU's own check stops at the year 9999, but its calendar goes to 999,999, and beyond that the year is written apart. What still has no text says so: `nav_move`, `nav_where`, `nav_query`, `cursor_set`, the pause, the braille line, the list of insights and a live alarm dropped the error before.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** 03 §7, 08 §4, ADR-0017, A11Y-08, A11Y-10, FR-046
 - **Papers:** none

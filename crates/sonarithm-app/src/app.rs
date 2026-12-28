@@ -758,8 +758,10 @@ impl App {
         let tree = self.compiled.as_ref()?.nav()?;
         let localizer = self.localizer.as_ref()?;
         let node = point_at(tree, position_s)?;
-        Composer::new(localizer, self.composer_settings())
+        let mut composer = Composer::new(localizer, self.composer_settings());
+        composer
             .paused(tree, node)
+            .or_else(|_| composer.not_worded(Some(node)))
             .ok()
     }
 

@@ -14,6 +14,14 @@ common-number = { $value }
 # A position among siblings: "195 of 365".
 common-position = { $index } of { $total }
 
+# A date further away than the calendar data reach, beyond the year 999,999: "July 11, year
+# 5,881,580". $date is the day and month, or the month alone, and $year has no sign.
+common-date-far =
+    { $era ->
+        [bc] { $date }, year { $year } BC
+       *[ad] { $date }, year { $year }
+    }
+
 # A count of data points.
 common-point-count =
     { $count ->

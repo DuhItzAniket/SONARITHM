@@ -85,6 +85,8 @@ function sampleArgs(style: string): MessageArgs {
     minutes: { number: 2 },
     seconds: { number: 11 },
     date: "6",
+    year: { number: 5_881_580 },
+    era: "bc",
     time: "7",
     field: "8",
     // Columns whose numbers could be read two ways (F-254).

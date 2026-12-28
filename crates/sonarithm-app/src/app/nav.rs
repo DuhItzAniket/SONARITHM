@@ -95,7 +95,10 @@ impl App {
         let mut memory = self.cursor.memory.clone();
         let announcement = self.localizer.as_ref().and_then(|localizer| {
             let mut composer = Composer::with_memory(localizer, settings, memory.clone());
-            let announcement = composer.outcome(tree, &cursor, &outcome).ok();
+            let announcement = composer
+                .outcome(tree, &cursor, &outcome)
+                .or_else(|_| composer.not_worded(Some(cursor.node())))
+                .ok();
             memory = composer.memory();
             announcement
         });
@@ -234,8 +237,11 @@ impl App {
             cursor.where_am_i(tree)
         };
         let announcement = self.localizer.as_ref().and_then(|localizer| {
-            Composer::with_memory(localizer, settings, self.cursor.memory.clone())
+            let mut composer =
+                Composer::with_memory(localizer, settings, self.cursor.memory.clone());
+            composer
                 .where_am_i(tree, &report)
+                .or_else(|_| composer.not_worded(None))
                 .ok()
         });
         let queued = announcement.is_some();
@@ -354,8 +360,11 @@ impl App {
             NavQuery::Count => statistic(Statistic::Count),
         };
         let announcement = self.localizer.as_ref().and_then(|localizer| {
-            Composer::with_memory(localizer, settings, self.cursor.memory.clone())
+            let mut composer =
+                Composer::with_memory(localizer, settings, self.cursor.memory.clone());
+            composer
                 .query(tree, &cursor, &query)
+                .or_else(|_| composer.answer_not_worded())
                 .ok()
         });
         let queued = announcement.is_some();

@@ -12,7 +12,7 @@ use unic_langid::LanguageIdentifier;
 
 use crate::args::{Args, Number};
 use crate::catalogue::{CATALOGUE_LOCALES, SOURCE_LOCALE, catalogue_files};
-use crate::date::{self, DateLength, DatePattern};
+use crate::date::{self, DateLength, DatePattern, Day};
 use crate::error::I18nError;
 use crate::number;
 use crate::pseudo::{self, PSEUDO_LOCALE};
@@ -188,6 +188,46 @@ impl Localizer {
         length: DateLength,
     ) -> Result<String, I18nError> {
         date::format(&self.locale, ymd, pattern, length)
+    }
+
+    /// Formats the day `days` after 1970-01-01, whatever its year is: "July 14, 2026",
+    /// "January 1, 10000", and beyond the year 999,999 "July 11, year 5,881,580". Outside
+    /// the years -9999 to 9999 the year is there for every `pattern` (F-330).
+    ///
+    /// # Errors
+    ///
+    /// As [`Localizer::format`], when the catalogue has no text for a far year, and
+    /// [`I18nError::UnwrittenDay`] when the locale has no date formats.
+    pub fn day(
+        &self,
+        days: i64,
+        pattern: DatePattern,
+        length: DateLength,
+    ) -> Result<String, I18nError> {
+        let invalid = || I18nError::UnwrittenDay { days };
+        match date::format_day(&self.locale, days, pattern, length).ok_or_else(invalid)? {
+            Day::Whole(text) => Ok(text),
+            Day::Far { rest, year } => {
+                // There is no year 0: it is 1 BC.
+                let (era, year) = if year > 0 {
+                    ("ad", year)
+                } else {
+                    ("bc", 1 - year)
+                };
+                #[expect(
+                    clippy::cast_precision_loss,
+                    reason = "years beyond 2^53 have no f64 of their own; no column holds one"
+                )]
+                let year = year as f64;
+                self.format(
+                    "common-date-far",
+                    &Args::new()
+                        .text("date", rest)
+                        .number("year", year)
+                        .text("era", era),
+                )
+            }
+        }
     }
 
     /// Formats a value with its unit, in `style`: "28.7 °C", "28.7 degrees C" or
