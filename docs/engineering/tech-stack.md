@@ -35,7 +35,7 @@
 | File formats | csv; encoding_rs + chardetng; calamine; jiff (+ chrono interop) | 1.4; 0.8.42 + 1.0.0; 0.40.0; 1.1.1 | Adopt | MIT/Unlicense; MIT/Apache (+ BSD-3-Clause data tables) | A04 | encoding_rs and chardetng (both by H. Sivonen) decode and guess non-UTF-8 CSV. calamine sits behind the default `xlsx` feature. jiff without default features: civil date-time parsing only, no time-zone database and no clock |
 | DataFrame adapter | polars | 0.55.2 | Trial (feature) | MIT | A04 | Rust API breaks without deprecation |
 | Streaming | tokio; tokio-tungstenite; serialport; rumqttc | 1.53; 0.30; 4.10.1; 0.25.1 | Adopt (rumqttc Trial) | MIT/Apache (serialport MPL-2.0) | B06 | |
-| Expressions | exmex (behind a facade) | 0.21 | Trial | MIT/Apache | C03 | Symbolic derivatives. Single maintainer, hence the facade |
+| Expressions | exmex (behind a facade) | 0.22 | Trial | MIT/Apache | C03 | Symbolic derivatives. Single maintainer, hence the facade |
 | Scripting | rhai | 1.26.1 | Adopt | MIT/Apache | A04 | Sandboxed spec expressions (`filter`, `derive`): a raw engine without default features (no runtime RNG, no time package), user functions, modules, closures and custom syntax compiled out, fuel-limited per row. Its dependency `smartstring` is unmaintained (RUSTSEC-2026-0249, ignored in `deny.toml`, tracked in #115) |
 | Analytics | statrs; ndarray; augurs | 0.19.1; 0.17.2; 0.10.2 | Adopt / Trial (augurs) | MIT/Apache | C05 | linfa 0.8, changepoint Assess |
 | Chart ML | tract-onnx (default); ort (opt-in) | 0.23.9; 2.0.0-rc.14 | Trial | MIT/Apache | D04 | ort is still RC; use `load-dynamic` |
