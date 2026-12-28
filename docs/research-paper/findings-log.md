@@ -2912,6 +2912,8 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **What it does not say:** one run on one machine, with no data open, no sound and no screen reader. When a screen reader speaks the text was not measured. The first way is a timer and not a whole announcement, so the difference is an upper bound of what the queue adds, within the timer's own variation
 - **Evidence level / confidence:** EV-C / Moderate
 - **Affects:** ADR-0017 "Announcements from the UI", B07-T01, B07-T11, A11Y-17
+- **Papers:** none
+
 ### F-370 · A cargo target folder shared by worktrees can test another branch's code
 
 - **Date:** 2026-12-28 · **Phase:** C05 · **Type:** engineering · **Status:** new
@@ -2926,6 +2928,10 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Date:** 2026-12-28 · **Phase:** C05 · **Type:** engineering · **Status:** new
 - **Statement:** Inline or file JSON whose `__snr_conf` is null in every row fails to compile with `SNR-DATA-041` ("must be Float32 or Float64, not Utf8"), although null means "not applicable" (03 §4): the JSON reader gives a column of nulls the type text.
 - **Evidence:** the property test of C05-T05 (`crates/engines/sonarithm-echometric/tests/describe.rs`) with two `exact` rows; its data now leaves the key out. Not repaired: it belongs to the data layer
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 03 §4
+- **Papers:** none
+
 ### F-372 · Reserved provenance columns without a value load in every format
 
 - **Date:** 2026-12-28 · **Phase:** maintenance · **Type:** engineering · **Status:** new
@@ -2934,6 +2940,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** 03 §4
 - **Papers:** none
+
 ### F-373 · Practice with feedback, not training as such, lowered the error in reading values by ear
 
 - **Date:** 2026-12-28 · **Phase:** B07 · **Type:** literature · **Status:** new
@@ -2942,6 +2949,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-L / Moderate (two studies of one laboratory, sighted students)
 - **Affects:** SDR-37, A11Y-30; H-10; B07-T01. Corrects F-013, which quoted a handbook's summary
 - **Papers:** P05
+
 ### F-360 · Whole numbers written in a spec are read as decimals, so the rules for years, identifiers and small scales do not reach them
 
 - **Date:** 2026-12-28 · **Phase:** C05 (affects A04) · **Type:** engineering (data typing) · **Status:** open; found while building C05-T09 and not part of it
@@ -2965,6 +2973,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** 03 §3.1, FR-132, C05-T09, A04
 - **Papers:** none
+
 ### F-350 · With the same spec language the Erie importer reaches 10 of 15 channels; most of what is left needs new transforms or speech for single notes
 
 - **Date:** 2026-12-28 · **Phase:** C05-T10 · **Type:** engineering · **Status:** new
@@ -2992,6 +3001,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Moderate (as F-081: the documentation leaves defaults open)
 - **Affects:** SDR-05, FR-024, 04 §9, F-081; candidates for the spec: the missing transforms, categories in a domain, speech at a note
 - **Papers:** none yet (P01 quotes F-081's numbers for its own commit)
+
 ### F-333 · A SoundFont glide stays within about one cent of its curve, over four octaves too
 
 - **Date:** 2026-12-28 · **Phase:** C04 · **Type:** engineering · **Status:** new
