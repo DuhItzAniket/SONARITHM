@@ -123,6 +123,22 @@ def vega_areas():
     OUT = svg
 
 
+def vega_line_at_zero():
+    """A line that stays at zero but for one small hill, beside one that sets the scale (F-357).
+    Drawn from DS-002's weekly prices, for the raster part only."""
+    global OUT
+    svg, OUT = OUT, OUT.parent / "svg-raster"
+    above = [(w, round(max(0.0, p - 63), 2)) for w, p in PRICES]
+    title = "Price, and what is above 63"
+    values = [{"week": w, "value": v, "series": n} for n, ps in (("Price", PRICES), ("Above 63", above)) for w, v in ps]
+    write("vl-line-zero", render_vl({
+        "$schema": VL, "width": 800, "height": 480, "title": title, "data": {"values": values}, "mark": "line",
+        "encoding": {"x": {"field": "week", "type": "quantitative"}, "y": {"field": "value", "type": "quantitative"},
+                     "color": {"field": "series", "type": "nominal"}},
+    }), truth("line", title, "number", [(n, [w for w, _ in ps], [v for _, v in ps]) for n, ps in (("Above 63", above), ("Price", PRICES))]))
+    OUT = svg
+
+
 def plotly_svgs():
     layout = {"width": 1000, "height": 640}
 
@@ -173,6 +189,7 @@ def main():
     vega_lite()
     if FORMAT == "svg":
         vega_areas()
+        vega_line_at_zero()
     plotly_svgs()
     if FORMAT == "svg" and len(sys.argv) > 1:
         d3_svgs(sys.argv[1])

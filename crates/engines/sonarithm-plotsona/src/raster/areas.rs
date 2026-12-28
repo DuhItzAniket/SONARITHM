@@ -22,6 +22,9 @@ const LEVEL_SHARE: f64 = 0.75;
 /// The share of a shape's columns that must stand on the baseline, or lie on another series.
 const STANDING: f64 = 0.8;
 
+/// The share of its width in which a curve or a band has columns: more gaps, and it is bars.
+const UNBROKEN: f64 = 0.9;
+
 /// The narrowest area, as a share of the plot's width: anything narrower is a mark.
 pub(crate) const MIN_WIDTH: f64 = 0.1;
 
@@ -71,6 +74,81 @@ fn share(part: usize, of: usize) -> f64 {
     part as f64 / of.max(1) as f64
 }
 
+/// Everything one colour draws, column by column, without specks under 4 pixels.
+struct Colour {
+    columns: Vec<Column>,
+    pixels: u64,
+    closeness: f64,
+}
+
+fn colour_columns(labels: &Labels) -> Colour {
+    let mut by_column: BTreeMap<u32, Column> = BTreeMap::new();
+    let (mut pixels, mut weight) = (0_u64, 0.0_f64);
+    for (index, c) in labels.components.iter().enumerate() {
+        if c.pixels < 4 {
+            continue;
+        }
+        pixels += u64::from(c.pixels);
+        weight += c.closeness() * f64::from(c.pixels);
+        for x in c.min[0]..=c.max[0] {
+            for y in c.min[1]..=c.max[1] {
+                if labels.at(x, y) != Some(index) {
+                    continue;
+                }
+                let new = Column {
+                    x,
+                    top: y,
+                    bottom: y,
+                };
+                let column = by_column.entry(x).or_insert(new);
+                column.top = column.top.min(y);
+                column.bottom = column.bottom.max(y);
+            }
+        }
+    }
+    #[expect(clippy::cast_precision_loss, reason = "pixel counts")]
+    let closeness = weight / pixels.max(1) as f64;
+    Colour {
+        columns: by_column.into_values().collect(),
+        pixels,
+        closeness,
+    }
+}
+
+/// Whether what a colour draws on the row of value 0 is a curve and not bars (F-357). A curve
+/// near zero is level and stands on the baseline as low bars do. It runs across at least
+/// `min_width` pixels without gaps (in 90 % of its columns), which low bars do only where they
+/// touch. And the two part where something rises: bars go up from the baseline, a curve leaves
+/// it. So of the columns that are higher than `thinnest`, or that do not stand on the baseline
+/// (within 3 pixels), fewer than half stand on it in a curve. Touching bars that are all as low
+/// as a curve cannot be told from one and are read as one.
+pub(crate) fn curve_at_zero(labels: &Labels, baseline: f64, min_width: f64, thinnest: f64) -> bool {
+    let columns = colour_columns(labels).columns;
+    #[expect(clippy::cast_precision_loss, reason = "column counts")]
+    let wide = columns.len() as f64 >= min_width;
+    if !wide || share(columns.len(), width(&columns)) < UNBROKEN {
+        return false;
+    }
+    let (mut rising, mut standing) = (0_usize, 0_usize);
+    for c in &columns {
+        let (top, bottom) = (f64::from(c.top), f64::from(c.bottom) + 1.0);
+        let stands = (top - baseline).abs().min((bottom - baseline).abs()) <= LEVEL;
+        if !stands || bottom - top > thinnest {
+            rising += 1;
+            standing += usize::from(stands);
+        }
+    }
+    rising == 0 || share(standing, rising) < 0.5
+}
+
+/// The columns from the first to the last, with any that are missing.
+fn width(columns: &[Column]) -> usize {
+    match (columns.first(), columns.last()) {
+        (Some(first), Some(last)) => (last.x - first.x + 1) as usize,
+        _ => 0,
+    }
+}
+
 /// What a colour's solid, wide shape is.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Shape {
@@ -101,38 +179,16 @@ pub(crate) fn shape(
     min_width: f64,
     thinnest: f64,
 ) -> Option<Shape> {
-    let mut by_column: BTreeMap<u32, (Column, u32)> = BTreeMap::new();
-    let (mut pixels, mut weight) = (0_u64, 0.0_f64);
-    for (index, c) in labels.components.iter().enumerate() {
-        if c.pixels < 4 {
-            continue;
-        }
-        pixels += u64::from(c.pixels);
-        weight += c.closeness() * f64::from(c.pixels);
-        for x in c.min[0]..=c.max[0] {
-            for y in c.min[1]..=c.max[1] {
-                if labels.at(x, y) != Some(index) {
-                    continue;
-                }
-                let new = Column {
-                    x,
-                    top: y,
-                    bottom: y,
-                };
-                let (column, count) = by_column.entry(x).or_insert((new, 0));
-                column.top = column.top.min(y);
-                column.bottom = column.bottom.max(y);
-                *count += 1;
-            }
-        }
-    }
-    let found: Vec<Column> = by_column.values().map(|(column, _)| *column).collect();
+    let Colour {
+        columns: found,
+        pixels,
+        closeness,
+    } = colour_columns(labels);
     let spans: u64 = found.iter().map(|c| u64::from(c.bottom - c.top + 1)).sum();
     #[expect(clippy::cast_precision_loss, reason = "pixel and column counts")]
-    let (solid, wide, closeness) = (
+    let (solid, wide) = (
         pixels as f64 >= 0.9 * spans as f64,
         found.len() as f64 >= min_width,
-        weight / pixels.max(1) as f64,
     );
     if found.is_empty() || !solid || !wide {
         return None;
@@ -191,11 +247,7 @@ pub(crate) fn lies_on(columns: &[Column], thinnest: f64, other: impl Fn(u32, u32
             .count();
         share(count, columns.len()) >= STANDING
     };
-    let width = match (columns.first(), columns.last()) {
-        (Some(first), Some(last)) => (last.x - first.x + 1) as usize,
-        _ => 0,
-    };
-    let unbroken = share(columns.len(), width) >= 0.9;
+    let unbroken = share(columns.len(), width(columns)) >= UNBROKEN;
     high && unbroken
         && (touching(&|c, d| c.bottom.checked_add(d)) || touching(&|c, d| c.top.checked_sub(d)))
 }

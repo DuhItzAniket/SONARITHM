@@ -88,10 +88,18 @@ enum Kind {
 }
 
 /// Classifies what a colour draws (our design): bars when the bars found in it that stand
-/// on (or hang from) the baseline, within 3 pixels, cover at least 80 % of its pixels;
+/// on (or hang from) the baseline, within 3 pixels, cover at least 80 % of its pixels, and are
+/// not a curve that runs along the baseline (F-357);
 /// points when at least three components are marker-sized (2 pixels to `max_marker`) and
 /// hold at least half its pixels; otherwise a line. Specks under 4 pixels are ignored.
-fn classify(labels: &Labels, found: &[Bar], baseline: f64, max_marker: u32) -> Kind {
+fn classify(labels: &Labels, found: &[Bar], sizes: &Sizes) -> Kind {
+    let Sizes {
+        thickness,
+        max_marker,
+        baseline,
+        min_curve,
+        ..
+    } = *sizes;
     let shapes: Vec<&Component> = labels.components.iter().filter(|c| c.pixels >= 4).collect();
     let total: u64 = shapes.iter().map(|c| u64::from(c.pixels)).sum();
     if total == 0 {
@@ -104,7 +112,9 @@ fn classify(labels: &Labels, found: &[Bar], baseline: f64, max_marker: u32) -> K
         .filter(|b| (b.base - baseline).abs() <= 3.0)
         .map(Bar::area)
         .sum();
-    if standing >= 0.8 * total {
+    if standing >= 0.8 * total
+        && !areas::curve_at_zero(labels, baseline, min_curve, 2.0 * thickness)
+    {
         return Kind::Bars;
     }
     let markers: Vec<&&Component> = shapes
@@ -356,12 +366,13 @@ fn sanity_checks(
 }
 
 /// The sizes the reading of a colour goes by, in pixels: a curve's width, the largest single
-/// marker, the row of value 0 and the narrowest area.
+/// marker, the row of value 0, the narrowest area, and the shortest curve along that row.
 struct Sizes {
     thickness: f64,
     max_marker: u32,
     baseline: f64,
     min_area: f64,
+    min_curve: f64,
 }
 
 /// Reads each series colour, and says whether areas that lie on each other were left out.
@@ -378,6 +389,7 @@ fn read_colours(
         max_marker,
         baseline,
         min_area,
+        ..
     } = *sizes;
     let mask = Mask::default();
     let mut read: Vec<Read> = Vec::new();
@@ -407,7 +419,7 @@ fn read_colours(
         }
         let found_bars = bars(&labels, baseline, 1.5);
         let mut drawn = Drawn {
-            kind: classify(&labels, &found_bars, baseline, max_marker),
+            kind: classify(&labels, &found_bars, sizes),
             bars: found_bars,
             edge: Vec::new(),
         };
@@ -491,6 +503,7 @@ pub(crate) fn read_raster(
         max_marker,
         baseline,
         min_area: width * areas::MIN_WIDTH,
+        min_curve: width / 2.0,
     };
     let (mut read, stacked) = read_colours(raster, &colours, area, &axes, &sizes, work)?;
     if stacked {

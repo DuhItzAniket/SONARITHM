@@ -21,7 +21,7 @@ Area charts gave one value, or values half as high as they are (F-242). The coor
 | Steep areas missed the bar | A mean over 4 columns cuts the tips off | A steep window gives its turning point |
 | The half transparent chart had a second series | The axis line shows through the fill | A straight line whose colour is the fill's, darker by the same amount in every channel, is no series |
 | An area that is mostly level read at half its height | The first rule asked for a drifting edge | The rule asks where the high columns stand |
-| Two new charts missed the vector reader's bar | Half a pixel between Vega's axes and marks (F-356) | The drawings are in a folder of their own; the vector reader is unchanged |
+| Two new charts missed the vector reader's bar | Up to a pixel between Vega's axes and marks (F-356) | The drawings are in a folder of their own; the vector reader is unchanged |
 
 ## Verification
 

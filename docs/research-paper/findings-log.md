@@ -3048,7 +3048,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-355 · Area charts in an image are read along their edge within 1.5 % median error; before, half their values were missing or half as high
 
-- **Date:** 2026-12-28 · **Phase:** C02 (maintenance, #519) · **Type:** benchmark (accuracy) · **Status:** recorded
+- **Date:** 2026-12-28 · **Phase:** C02 (maintenance, #519) · **Type:** benchmark (accuracy) · **Status:** recorded; v0.4.0 has the old reader
 - **Statement:** an area's fill is one solid shape on the zero line, and the raster reader took it for a wide bar, or for a curve through the middle of the fill. It now reads the edge. Median error per clean render, relative to the largest value, over 1x, 1.5x, 2x and 1x without anti-aliasing:
 
 | Chart (20 weekly values) | Before | Now | Worst single value now |
@@ -3068,13 +3068,43 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** C02-T04, C02-T08, C02-T12, DS-007, F-242, FR-007
 - **Papers:** none
 
-### F-356 · On steep curves the vector reader misses its 0.5 % curve bar, because Vega draws its axes half a pixel beside the marks
+### F-356 · On steep curves the vector reader misses its 0.5 % curve bar, because Vega draws its axes up to a pixel beside the marks
 
-- **Date:** 2026-12-28 · **Phase:** C01 (affects C01-T07) · **Type:** engineering (accuracy) · **Status:** open; no change made
+- **Date:** 2026-12-28 · **Phase:** C01 (affects C01-T07) · **Type:** engineering (accuracy) · **Status:** closed, left as it is
 - **Statement:** two of the area charts drawn for F-355 were also scored as SVG. Every value was within 0.25 %, but the error along the curve was 0.76 % (values of both signs) and 1.22 % (steep), against a bar of 0.5 %. The plain and the pale chart had 0.21 %.
-- **Reading:** Vega moves its axis groups by half a pixel (`translate(0.5,480.5)`) and not its marks, so ticks and data differ by half a pixel in x and y. On a curve that climbs 10 pixels per pixel, that is 5 pixels, or 1 % of a plot 480 pixels high. That this is the whole cause is inferred from the drawing and the size of the error, not tested.
-- **What was done:** the three new drawings are in `tests/corpus/svg-raster`, which only the raster part reads, so the C01 report and its snapshots are unchanged. The raster figures of F-355 contain the same half pixel.
+- **Where the axes are:** a tick's position minus that of a data point of the same value, measured in the corpus drawings. The first version of this finding said half a pixel for Vega; its ticks are rounded as well.
+
+| Tool | Tick minus data, in pixels | Why |
+|---|---|---|
+| Vega-Lite 6 (vl-convert 1.9.0) | 0.04 to 0.96, half a pixel on average | It moves the axis by half a pixel and rounds each tick to a whole one, both by default |
+| D3 7.9.0 (jsdom) | 0.5 | `axis.offset`; by its documentation 0 on a high-resolution display |
+| Plotly (Kaleido 1.5.0) | 0, within 0.006 | No offset |
+
+- **Reading:** on a curve that climbs 10 pixels per pixel, half a pixel is 5 pixels, or 1 % of a plot 480 pixels high. That this is the whole error is inferred from its size, not tested.
+- **Why it is left:** the tools differ, so one correction for all would make Plotly's charts worse. An SVG mostly shows which tool drew it, but a PDF and an image do not, and a value must not depend on whether the same chart comes as SVG or as PDF. Every value is well within the bar; the error shows only between the points of steep curves.
+- **What was done:** the three new drawings are in `tests/corpus/svg-raster`, which only the raster part reads, so the C01 report and its snapshots are unchanged. The raster figures of F-355 contain the same offset.
 - **Evidence:** a run with the drawings in `tests/corpus/svg`, not committed
 - **Evidence level / confidence:** EV-C / Strong for the error, Moderate for the cause
 - **Affects:** C01-T07, C01-T08, DS-007, F-167
+- **Papers:** none
+
+### F-357 · In a chart image, a line that stays at zero beside a larger one was read as one bar
+
+- **Date:** 2026-12-28 · **Phase:** C02 (affects C02-T04) · **Type:** engineering (accuracy) · **Status:** fixed after v0.4.0; **v0.4.0 has it**
+- **Statement:** the raster reader takes a colour for bars when level pieces that stand on the zero line hold at least 80 % of its pixels. A line that stays at zero, but for a small hill, meets that: it lies on the row where bars stand. In a drawn chart of two lines with 20 values each, v0.4.0's reader gave one single point for the line at zero (0.18 at week 9.5) and lost its hill of 1.2, without a warning. The larger line was read rightly.
+- **Who meets it:** a chart image in which one line stays near zero while another sets the scale, such as a rare event beside a frequent one. A line alone in its chart is hardly concerned: one steep peak over the height of the plot holds more than 20 % of the pixels.
+- **How it was found:** a unit test for the area charts (F-355) drew such a line and got a histogram.
+- **The fix:** a colour is a line at zero, not bars, when it runs across at least half the plot without gaps and leaves the zero line where it rises; bars rise from it. Bars that all touch and are all as low as a line is thick cannot be told from one, and are now read as a line.
+- **Measured** on that chart, rendered by Vega-Lite at 1x, 1.5x, 2x and 1x without anti-aliasing:
+
+| Reader | Points compared, of 40 | Median error | RMS-F1 |
+|---|---|---|---|
+| v0.4.0, and before the fix | 20 | missing | 0.67 |
+| Fixed | 40 | 0.08 % | 0.999 |
+
+- **Nothing else moved:** the 100 other rows of the accuracy report are the same.
+- **What stays:** as JPEG the smaller line is still lost in 4 of 6 renders, as other lines are (F-183).
+- **Evidence:** `f_357_a_line_at_zero_is_a_line` and `f_357_low_bars_stay_bars` in `crates/engines/sonarithm-plotsona/src/raster/extract/tests.rs`; `vl-line-zero` in DS-007's raster part; the first test and the corpus chart fail with the reader of v0.4.0 (1de1ff1a)
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** C02-T04, C02-T08, DS-007, F-183, F-355, FR-007
 - **Papers:** none

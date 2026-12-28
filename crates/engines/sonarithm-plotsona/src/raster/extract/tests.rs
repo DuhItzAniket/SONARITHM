@@ -657,3 +657,97 @@ fn raster_provenance_survives_transforms() {
             .any(|p| (p.confidence.unwrap().get() - lowest).abs() < 1e-6)
     );
 }
+
+type Colour = [u8; 3];
+type Height<'a> = &'a dyn Fn(u32) -> u32;
+
+/// A white image of 400 by 200 pixels with one curve of 3 pixels per colour, through a height in
+/// pixels above row 180 for every column.
+fn curves(of: &[(Colour, Height<'_>)]) -> Raster {
+    let mut pixels = vec![[255_u8; 3]; 400 * 200];
+    for (colour, height) in of {
+        for x in 0..400 {
+            let (a, b) = (180 - height(x), 180 - height((x + 1).min(399)));
+            for y in a.min(b) - 1..=a.max(b) + 1 {
+                pixels[(y * 400 + x) as usize] = *colour;
+            }
+        }
+    }
+    Raster::from_rgb(400, 200, pixels).unwrap()
+}
+
+/// Reads [`curves`]: x from 0 to 400 and y from 0 to 180, a pixel a unit.
+fn read_curves(raster: &Raster) -> crate::ChartData {
+    let calibration = serde_json::from_value(json!({
+        "plotArea": { "min": [0, 0], "max": [400, 200] },
+        "axes": {
+            "x": { "kind": "linear", "anchors": [ { "at": [0, 180], "value": 0 }, { "at": [400, 180], "value": 400 } ] },
+            "y": { "kind": "linear", "anchors": [ { "at": [0, 180], "value": 0 }, { "at": [0, 0], "value": 180 } ] }
+        }
+    }))
+    .unwrap();
+    super::read_raster(
+        raster,
+        &calibration,
+        None,
+        &mut Work::new(1_000_000_000),
+        &mut Vec::new(),
+    )
+    .unwrap()
+}
+
+const BLUE: [u8; 3] = [76, 120, 168];
+
+/// F-357: a line that stays at zero, beside one that sets the scale, lies on the row where bars
+/// stand. It was read as one bar per level piece, without its hill.
+#[test]
+fn f_357_a_line_at_zero_is_a_line() {
+    let large = |x: u32| 60 + x / 5;
+    let hill = |x: u32| 20_u32.saturating_sub(x.abs_diff(200));
+    let zero = |_: u32| 0;
+    for (what, small, top) in [
+        ("one hill", &hill as Height<'_>, 20.0),
+        ("zero throughout", &zero, 0.0),
+    ] {
+        let chart = read_curves(&curves(&[(RED, &large), (BLUE, small)]));
+        assert_eq!(chart.chart_type, Some(crate::ChartType::Line), "{what}");
+        let ys: Vec<f64> = chart
+            .series
+            .iter()
+            .map(|s| s.points.iter().filter_map(|p| p.y).collect::<Vec<f64>>())
+            .find(|ys| ys.iter().all(|y| *y < 40.0))
+            .unwrap();
+        assert!(ys.len() >= 100, "{what}: {} points", ys.len());
+        let highest = ys.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        assert!((highest - top).abs() <= 2.0, "{what}: {highest}");
+        let at_zero = ys.iter().filter(|y| y.abs() <= 1.0).count();
+        assert!(at_zero * 10 >= ys.len() * 8, "{what}: {ys:?}");
+    }
+}
+
+/// F-357: charts with little but low bars stay bar charts.
+#[test]
+fn f_357_low_bars_stay_bars() {
+    let bars = |heights: &dyn Fn(u32) -> u32| {
+        let mut pixels = vec![[255_u8; 3]; 400 * 200];
+        for x in 0..400 {
+            for y in 180 - heights(x)..180 {
+                pixels[(y * 400 + x) as usize] = BLUE;
+            }
+        }
+        read_curves(&Raster::from_rgb(400, 200, pixels).unwrap())
+    };
+    // Every bar 2 or 3 pixels high, with gaps between them.
+    let low = bars(&|x| if x % 20 < 14 { 2 + (x / 20) % 2 } else { 0 });
+    assert_eq!(low.chart_type, Some(crate::ChartType::Histogram));
+    assert_eq!(low.series[0].points.len(), 20);
+    // A single one, where the others are 0.
+    let single = bars(&|x| if (40..80).contains(&x) { 3 } else { 0 });
+    assert_eq!(single.chart_type, Some(crate::ChartType::Histogram));
+    assert_eq!(single.series[0].points.len(), 1);
+    // One high bin of 4 pixels, then a tail of bins that touch, 1 to 3 pixels high.
+    let tail = bars(&|x| if x < 4 { 170 } else { 3 - x / 150 });
+    assert_eq!(tail.chart_type, Some(crate::ChartType::Histogram));
+    let first = tail.series[0].points[0].y.unwrap();
+    assert!((first - 170.0).abs() < 1.0, "{first}");
+}
