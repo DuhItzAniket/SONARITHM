@@ -24,6 +24,62 @@ use crate::view::axis_values;
 /// The column that carries each row's index through the filter.
 const ROW_COLUMN: &str = "__snr_play_row";
 
+/// The rows of `table` that an audification plays, in play order, each with the place where it
+/// sounds, counted in samples: 0 is the first and one less than their number the last
+/// (RFC-0007 §3, RFC-0009 §2). CURVASONA puts the series on an even grid over time, so a row
+/// sounds at its share of the time between the first and the last row, and not at its number:
+/// in hourly rows with a month missing, that month has its place too. Without a time field
+/// that is numeric or temporal, or with no time between the rows, they are evenly spread.
+///
+/// The compiler times the insights of an audification with it, because the `Audify` event
+/// names its first and last rows only (C05-T13). A test in the facade compares it with where
+/// the encoder really puts a spike.
+///
+/// # Errors
+///
+/// As [`play_rows`].
+pub fn play_positions(
+    table: &Table,
+    filter: Option<&str>,
+    time: Option<&str>,
+) -> Result<Vec<(u64, f64)>, DataError> {
+    let rows = play_rows(table, filter, time)?;
+    let values = time
+        .map(str::to_owned)
+        .or_else(|| x_field(table))
+        .and_then(|field| axis_values(table, &field).ok());
+    let at = |row: u64| {
+        let values = values.as_ref()?;
+        let row = usize::try_from(row).ok()?;
+        (row < values.len() && values.is_valid(row)).then(|| values.value(row))
+    };
+    let ends = rows
+        .first()
+        .zip(rows.last())
+        .and_then(|(&first, &last)| Some((at(first)?, at(last)?)))
+        .filter(|(first, last)| last - first > 0.0 && (last - first).is_finite());
+    #[expect(clippy::cast_precision_loss, reason = "row counts stay far below 2^53")]
+    let count = |rows: usize| rows as f64;
+    let last_place = count(rows.len().saturating_sub(1));
+    Ok(rows
+        .iter()
+        .enumerate()
+        .map(|(i, &row)| {
+            let even = count(i);
+            let place = ends.zip(at(row)).map_or(even, |((first, last), x)| {
+                (x - first) / (last - first) * last_place
+            });
+            // Evenly spaced rows are at whole samples, whatever the division leaves over.
+            let place = if (place - even).abs() < 1e-6 {
+                even
+            } else {
+                place
+            };
+            (row, place)
+        })
+        .collect())
+}
+
 /// The rows of `table` a track plays, in play order: those `filter` (the data layer's
 /// expression language) keeps, in table order; then, when `time` names a field or the table
 /// has a field with role `x`, without the rows whose time value is missing, ordered by it

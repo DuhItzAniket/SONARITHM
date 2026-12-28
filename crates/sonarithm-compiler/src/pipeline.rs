@@ -80,6 +80,18 @@ pub trait CompilerData {
         None
     }
 
+    /// The rows an audification plays, in play order, each with its place in samples
+    /// from the first (RFC-0009 §2): `sonarithm_data::play_positions` for a data bundle.
+    /// `None` when this data type cannot tell; the insights of an audification then have no
+    /// time of their own.
+    fn play_positions(
+        &self,
+        _filter: Option<&str>,
+        _time: Option<&str>,
+    ) -> Option<Vec<(u64, f64)>> {
+        None
+    }
+
     /// The field a track with no field channel plays (an `audify` track), with `time` the
     /// time field: `sonarithm_data::default_series` for a data bundle. `None` when this data
     /// type cannot tell; such a track is then not analyzed.
