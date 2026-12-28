@@ -65,9 +65,11 @@ const NO_SENDER: Readonly<Record<string, Unreached>> = {
     "C02-T11",
     "The Points tab edits with chart_point_edit, which writes the correction itself.",
   ),
-  lint_list: gap("C05-T11", "The Checks tab that shows them is part 2."),
-  suggest_mappings: gap("C05-T11", "As lint_list."),
-  insight_list: gap("C05-T11", "As lint_list."),
+  suggest_mappings: gap(
+    "C05-T11",
+    "The list of suggestions in the Checks tab is part 3.",
+  ),
+  insight_list: gap("C05-T11", "As suggest_mappings."),
 };
 
 /** Events, and the meter frames, that no code of the UI reads. */

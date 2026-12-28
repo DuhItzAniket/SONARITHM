@@ -373,6 +373,7 @@ ui-resize-region = Resize { $name }
 ui-width-pixels = { $value } pixels
 ui-tab-announcements = Announcements
 ui-tab-diagnostics = Diagnostics
+ui-tab-checks = Checks
 ui-tab-streams = Streams
 ui-tab-tutorial = Tutorial
 # Two announcements spoken together, when the first ends its own sentence (announce-join
@@ -568,6 +569,7 @@ command-view-pan-left = Pan left
 command-view-pan-right = Pan right
 command-view-focus-explorer = Go to the chart explorer
 command-view-announcements = Show the announcement history
+command-view-checks = Go to the checks
 command-transport-play-pause = Play or pause
 command-transport-stop = Stop
 command-transport-loop = Loop on or off
@@ -682,12 +684,14 @@ ui-help-function-about = For a function, this lists its critical points, such as
 ui-help-splitter = Region edge
 ui-help-splitter-about = This edge sets the width of the region beside it. You can also collapse the region. A collapsed region has an Expand button.
 ui-help-status = Status
-ui-help-status-about = This region says where you are and what happened. Its tabs are Announcements, which keeps the latest things that were said, Diagnostics, which lists problems in the spec, Streams, which has the live streams, and Tutorial, which teaches how to hear a chart.
+ui-help-status-about = This region says where you are and what happened. Its tabs are Announcements, which keeps the latest things that were said, Diagnostics, which lists problems in the spec, Checks, which says what makes a sound hard to understand, Streams, which has the live streams, and Tutorial, which teaches how to hear a chart.
 ui-help-announcements = Announcements
 # $limit is how many are kept.
 ui-help-announcements-about = The last { $limit } things that SONARITHM said are written here, the newest last, also while speech is off. Read them with your screen reader's reading keys.
 ui-help-diagnostics = Diagnostics
 ui-help-diagnostics-about = These are the errors, warnings and notes about the spec. Each one says what is wrong and where.
+ui-help-checks = Checks
+ui-help-checks-about = This tab compares the sound with design rules from research and says what can make it hard to understand. A finding says what is wrong. Its buttons explain the rule, turn it off, or fix it, and Undo takes each change back. Notes about default values are in the Diagnostics tab.
 ui-help-streams = Streams
 ui-help-streams-about = Each live stream you connected to is listed here. Listen live starts and ends its sound. Pause and Hide notices keep the connection, and Stop ends it.
 ui-help-tutorial = Tutorial
@@ -700,6 +704,8 @@ ui-help-palette-about = The palette lists every command with its shortcut. Type 
 ui-help-key-arrows = Arrow keys
 ui-help-key-left-right = Left and Right
 ui-help-key-up-down = Up and Down
+ui-help-key-right = Right
+ui-help-key-left = Left
 ui-help-key-home-end = Home and End
 ui-help-key-page = Page Up and Page Down
 ui-help-key-primary-home-end = { $primary }+Home and { $primary }+End
@@ -727,6 +733,8 @@ ui-help-splitter-width = Move the edge; with Shift, in larger steps
 ui-help-splitter-ends = Narrowest or widest
 ui-help-splitter-enter = Collapse the region
 ui-help-diagnostics-enter = Go to its place in the spec
+ui-help-checks-buttons = Go to the finding's buttons
+ui-help-checks-to-row = Go back to the finding
 ui-help-dialog-tab = Next control
 ui-help-dialog-escape = Close the dialog
 ui-help-palette-enter = Run the command
@@ -1789,3 +1797,81 @@ ui-flip-which = More than one series plays. Move to one of them first, or use th
 ui-flip-nothing = There is no pitch to flip yet.
 ui-profile-failed = Nothing was changed. { $cause }
 ui-profile-unread = The profiles could not be read. { $cause }
+
+## The Checks tab (C05-T11; keyboard §5.10): what the perceptual lint found, and what can be
+## done about it. $rules is a design rule's ID and $track a track's; $kind says whether a rule
+## is turned off for the "track" or for the whole "spec". $what is the name of a fix
+## (checks.ftl).
+
+ui-checks-findings = Findings
+# $state is "ready" when there are none, and "loading" or "notCompiled" when nobody knows yet.
+ui-checks-none =
+    { $state ->
+        [loading] Checking…
+        [notCompiled] Nothing is checked yet.
+       *[ready] No findings.
+    }
+ui-checks-no-spec = There is no spec to check yet.
+ui-checks-failed = The findings could not be read: { $cause }
+ui-checks-not-compiled = The spec is checked when it is compiled.
+ui-checks-stale = The spec has changed since it was compiled. These findings are from before.
+ui-checks-check-now = Check now
+ui-checks-about-rule = About { $rules }
+ui-checks-fix = Fix: { $what }
+# While the app tries the fix on a copy of the spec, and when no single change settles it.
+ui-checks-fix-state =
+    { $state ->
+        [none] No automatic fix.
+       *[looking] Looking for a fix…
+    }
+# Said when it is done; what came of the compile follows.
+ui-checks-fixed = Fixed: { $what }.
+ui-checks-refused = Not changed: { $cause }
+
+# The button, the dialog's title, the edit's name in Undo, and what is said when it is done.
+ui-checks-turn-off =
+    { $kind ->
+        [track] Turn off { $rules } for track { $track }…
+       *[spec] Turn off { $rules } for this spec…
+    }
+ui-checks-turn-off-title =
+    { $kind ->
+        [track] Turn off { $rules } for track { $track }
+       *[spec] Turn off { $rules } for this spec
+    }
+ui-checks-turn-off-edit =
+    { $kind ->
+        [track] Turn off { $rules } for track { $track }
+       *[spec] Turn off { $rules } for this spec
+    }
+ui-checks-turned-off =
+    { $kind ->
+        [track] { $rules } is off for track { $track }.
+       *[spec] { $rules } is off for this spec.
+    }
+ui-checks-reason = Reason
+ui-checks-reason-about = The reason is written into the spec. Whoever gets the spec or the project can read it.
+# Follows the sentence before it, only for a spec of version 0.1, which has no lint settings.
+ui-checks-raises-version = This also raises the spec to version 0.2.
+ui-checks-reason-missing = Say why, in a few words.
+ui-checks-turn-off-action = Turn off
+
+ui-checks-experimental = Experimental rules
+ui-checks-experimental-about = They are inferences and were not tested with listeners.
+ui-checks-experimental-set =
+    { $on ->
+        [yes] Experimental rules are on.
+       *[no] Experimental rules are off.
+    }
+
+ui-checks-rule-title = Design rule { $rules }
+# $kind is how binding the rule is, as the project's list of rules has it.
+ui-checks-rule-strength =
+    { $kind ->
+        [MUST] Strength: must. A standard, or strong evidence from several studies.
+        [SHOULD] Strength: should. Evidence from studies.
+        [DEFAULT] Strength: default. A starting value that you can change.
+        [RETIRED] This rule is retired.
+       *[INFER] Strength: inference. It was not tested with listeners.
+    }
+ui-checks-rule-evidence = Based on:

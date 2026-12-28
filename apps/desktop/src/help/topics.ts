@@ -22,6 +22,7 @@ export type HelpTopic =
   | "status"
   | "announcements"
   | "diagnostics"
+  | "checks"
   | "streams"
   | "tutorial"
   | "dialog"
@@ -176,6 +177,15 @@ export const HELP: Readonly<Record<HelpTopic, HelpContent>> = {
       { key: "ui-help-key-up-down", does: "ui-help-list-move" },
       { key: "ui-help-key-enter", does: "ui-help-diagnostics-enter" },
     ],
+  },
+  checks: {
+    keys: [
+      { key: "ui-help-key-up-down", does: "ui-help-list-move" },
+      { key: "ui-help-key-enter", does: "ui-help-diagnostics-enter" },
+      { key: "ui-help-key-right", does: "ui-help-checks-buttons" },
+      { key: "ui-help-key-left", does: "ui-help-checks-to-row" },
+    ],
+    commands: ["view.checks"],
   },
   streams: {
     commands: ["stream.connect", "stream.listen", "stream.setUp"],

@@ -8,9 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use sonarithm::{
-    Compiled, DataBundle, Datasets, Diagnostics, Normalization, RenderOptions, Sonarithm, Spec,
-};
+use sonarithm::{Compiled, DataBundle, Datasets, Normalization, RenderOptions, Sonarithm, Spec};
 use sonarithm_audaxis::announce::{Announcement, Composer};
 use sonarithm_core::TableId;
 use sonarithm_core::nav::{NavKind, NavNodeId, NavTree};
@@ -59,6 +57,7 @@ mod raster;
 mod relink;
 mod tutorial;
 
+pub use checks::LintFixes;
 pub use find::TableSearch;
 
 /// How the app core starts.
@@ -211,9 +210,9 @@ pub struct App {
     /// The data that `compiled` is of: the sound of other data starts at its beginning
     /// (F-327).
     sounding: Option<Source>,
-    /// The lint findings of the last compile, whether it gave a Score or not (C05-T11);
-    /// `None` before the session's first one.
-    findings: Option<Diagnostics>,
+    /// The lint findings of the last compile, and what ends the work on their fixes
+    /// (C05-T11).
+    checks: checks::Checks,
     /// The compiled Score's prepared instruments (C04-T04), read once per compile and
     /// handed to the transport with every load.
     instruments: crate::transport::Instruments,
@@ -306,7 +305,7 @@ impl App {
             spec: None,
             compiled: None,
             sounding: None,
-            findings: None,
+            checks: checks::Checks::default(),
             instruments: crate::transport::Instruments::new(),
             instrument_notice: String::new(),
             history: History::default(),
@@ -388,7 +387,11 @@ impl App {
             | Request::PlayheadMap { .. }) => self.datasets_request(request),
             Request::SpecGet => Ok(self.spec_get()),
             Request::SpecSet { text } => self.edit(|app| app.spec_set(text)),
-            Request::SpecApply { patch, label } => self.edit(|app| app.spec_apply(&patch, label)),
+            Request::SpecApply {
+                patch,
+                label,
+                generation,
+            } => self.edit(|app| app.spec_apply(&patch, label, generation)),
             Request::SpecValidate { text } => Ok(validation(&text)),
             Request::SpecEffective => Ok(spec_effective(self.spec.as_deref())),
             Request::Compile => self.compile(),
@@ -480,6 +483,7 @@ impl App {
             Request::BrailleRoute { cell } => self.braille_route(cell),
             Request::NavQuery { query, series } => self.nav_query(&query, series.as_deref()),
             Request::LintList => self.lint_list(),
+            Request::LintFixes => self.lint_fixes()?.run(),
             Request::SuggestMappings => self.suggest_mappings(),
             Request::InsightList => self.insight_list(),
             request @ Request::TableFind { .. } => self.table_search(request)?.run(),
@@ -1028,7 +1032,7 @@ impl App {
                 undo_token: None,
             }));
         }
-        let before = self.spec.replace(text.clone());
+        let before = self.replace_spec(Some(text.clone()));
         let token = self.history.record(
             "Set spec",
             Snapshot::Spec(before),
@@ -1040,11 +1044,25 @@ impl App {
         }))
     }
 
+    /// Sets the session's spec, the one place that does: fixes worked out for the spec before
+    /// are not for this one. Returns the spec before.
+    fn replace_spec(&mut self, text: Option<String>) -> Option<String> {
+        self.checks.move_on();
+        std::mem::replace(&mut self.spec, text)
+    }
+
     fn spec_apply(
         &mut self,
         patch: &[crate::patch::PatchOp],
         label: Option<String>,
+        generation: Option<u64>,
     ) -> Result<Reply, IpcError> {
+        if generation.is_some_and(|generation| !self.checks.is_current(generation)) {
+            return Err(IpcError::new(
+                &codes::SPEC_PATCH,
+                "The spec or its Score has changed since this edit was worked out.",
+            ));
+        }
         let text = self
             .spec
             .clone()
@@ -1073,7 +1091,7 @@ impl App {
             Snapshot::Spec(Some(text)),
             Snapshot::Spec(Some(new_text.clone())),
         );
-        self.spec = Some(new_text.clone());
+        self.replace_spec(Some(new_text.clone()));
         let (diagnostics, counts) = diagnose(&new_text);
         Ok(Reply::SpecPatch(SpecPatchResult {
             undo_token: token,
@@ -1093,6 +1111,7 @@ impl App {
     }
 
     fn compile(&mut self) -> Result<Reply, IpcError> {
+        self.checks.move_on();
         let text = self
             .spec
             .as_deref()
@@ -1111,7 +1130,7 @@ impl App {
             .ok()
             .map(|spec| spec.data.source);
         let compiled = self.snr.compile_with(&spec, &datasets);
-        self.findings = Some(checks::findings(&compiled));
+        self.checks.compiled(Some(checks::findings(&compiled)));
         if listening && compiled.is_err() {
             self.forget_score();
             self.transport.live(None)?;
@@ -1171,7 +1190,8 @@ impl App {
         let plan = crate::live::plan(effective)?;
         let window = self.played_rows()?.map(|rows| plan.window(&rows));
         let compiled = window.map(|rows| self.snr.compile_stream(spec, datasets, &rows));
-        self.findings = compiled.as_ref().map(checks::findings);
+        self.checks
+            .compiled(compiled.as_ref().map(checks::findings));
         let mut report = match compiled {
             None => {
                 let diagnostics = spec.validate();
@@ -1424,7 +1444,9 @@ impl App {
         let (token, label) = match edit {
             Some(edit) => {
                 match if back { edit.before } else { edit.after } {
-                    Snapshot::Spec(spec) => self.spec = spec,
+                    Snapshot::Spec(spec) => {
+                        self.replace_spec(spec);
+                    }
                     Snapshot::Corrections { dataset, text } => {
                         corrections = self.restore_corrections(dataset, &text);
                     }

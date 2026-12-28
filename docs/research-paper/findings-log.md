@@ -2974,6 +2974,25 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** 03 §3.1, FR-132, C05-T09, A04
 - **Papers:** none
 
+### F-361 · Trying the lint's fixes takes a compile each: about 1.5 seconds on 100,000 rows
+
+- **Date:** 2026-12-28 · **Phase:** C05 (T11) · **Type:** engineering (performance) · **Status:** answered by the design: the list comes first, and the fixes are worked out outside the lock on the app core
+- **Statement:** the app offers a fix for a lint finding only after it has compiled the spec with it. On small data nobody notices; on 100,000 rows the work is far above the 100 ms that a list may take to appear. Listing the findings alone takes 0.1 ms at either size.
+
+| Two tracks, six edits to try | 100 rows | 100,000 rows |
+|---|---|---|
+| `lint_list` (the findings) | 0.1 ms | 0.1 ms |
+| `lint_fixes` (the fixes) | 12 to 18 ms | 1,404 to 1,543 ms |
+| one `compile` | 2 to 3 ms | 401 to 474 ms |
+
+- **How:** medians of three runs, each with 20 calls (100 rows) or 5 calls (100,000 rows) through `App::dispatch_json`; `crates/sonarithm-app/tests/checks_timing.rs`, an ignored test. The longest single `lint_fixes` was 2,072 ms.
+- **Machine and build:** HW-01 (i7-14650HX, Windows 11), nobody at it, other sessions open but no other build or browser running; release build at fb198a0a, Rust 1.99.0, no audio device.
+- **One edit of the six fails on the large data:** at the default 3 points per second 100,000 rows would play for more than nine hours, and a Score may last six. So there is no fix for a pace that is too fast there, and the row says so.
+- **Limits:** one laptop, one kind of data (numbers), and a spec made for this. `compile` here is the app's, with the navigation tree and the profiles, so it does not compare with PB-04, which is measured on the compiler alone.
+- **Evidence level / confidence:** EV-C / Strong for the order of size, Weak for the exact figures
+- **Affects:** ADR-0017 "Checks", C05-T11
+- **Papers:** none
+
 ### F-350 · With the same spec language the Erie importer reaches 10 of 15 channels; most of what is left needs new transforms or speech for single notes
 
 - **Date:** 2026-12-28 · **Phase:** C05-T10 · **Type:** engineering · **Status:** new

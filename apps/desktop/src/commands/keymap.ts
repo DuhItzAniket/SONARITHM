@@ -211,6 +211,12 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     macKeys: ["Shift+Meta+H"],
   },
   {
+    id: "view.checks",
+    name: "command-view-checks",
+    scope: "global",
+    keys: [],
+  },
+  {
     id: "transport.playPause",
     name: "command-transport-play-pause",
     scope: "global",

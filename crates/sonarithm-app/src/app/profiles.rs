@@ -192,12 +192,15 @@ impl App {
         let active = self.active_profile();
         let project = self.project_profile();
         let layers = profile::sound(active.as_ref(), project.as_ref());
-        let data = self
-            .datasets
+        profile::effective_spec(text, &layers, &self.data_by_id())
+    }
+
+    /// The open data by the dataset's ID.
+    pub(super) fn data_by_id(&self) -> std::collections::BTreeMap<String, sonarithm::DataBundle> {
+        self.datasets
             .values()
             .map(|open| (open.summary.id.clone(), open.bundle.clone()))
-            .collect();
-        profile::effective_spec(text, &layers, &data)
+            .collect()
     }
 
     /// The directions the profile layers decide, for what reads the spec as written.

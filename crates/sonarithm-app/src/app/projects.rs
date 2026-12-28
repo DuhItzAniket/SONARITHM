@@ -319,7 +319,7 @@ impl App {
         self.tiles = sonarithm_data::TileCache::new(crate::views::TILE_CACHE);
         self.compiled = None;
         self.sounding = None;
-        self.findings = None;
+        self.checks.compiled(None);
         self.instruments = crate::transport::Instruments::new();
         // Another project's instrument warnings are said even if they read the same.
         self.instrument_notice.clear();
@@ -357,7 +357,7 @@ impl App {
         }
         for (id, text) in project.specs {
             if id == state.active_spec {
-                self.spec = Some(text);
+                self.replace_spec(Some(text));
             } else {
                 state.other_specs.push((id, text));
             }
@@ -445,7 +445,7 @@ impl App {
             warnings: Vec::new(),
         };
         self.load_project(opened, None, &[]);
-        self.spec = None;
+        self.replace_spec(None);
         self.project_summary()
     }
 

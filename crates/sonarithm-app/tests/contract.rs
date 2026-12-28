@@ -124,6 +124,7 @@ fn requests(dir: &TempDir) -> Vec<Value> {
         json!({ "command": "braille_route", "args": { "cell": 0 } }),
         json!({ "command": "nav_query", "args": { "query": { "query": "maximum" } } }),
         json!({ "command": "lint_list" }),
+        json!({ "command": "lint_fixes" }),
         json!({ "command": "suggest_mappings" }),
         json!({ "command": "insight_list" }),
         json!({ "command": "table_find", "args": { "dataset": "d1",

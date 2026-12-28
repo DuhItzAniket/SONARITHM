@@ -111,6 +111,7 @@ pub fn typescript() -> String {
     declare::<DiagnosticInfo>(&mut out, &cfg);
     declare::<crate::ipc::SpecEditInfo>(&mut out, &cfg);
     declare::<crate::ipc::FindingInfo>(&mut out, &cfg);
+    declare::<crate::ipc::FixInfo>(&mut out, &cfg);
     declare::<crate::ipc::SuggestionInfo>(&mut out, &cfg);
     declare::<crate::ipc::InsightInfo>(&mut out, &cfg);
     declare::<SpecState>(&mut out, &cfg);

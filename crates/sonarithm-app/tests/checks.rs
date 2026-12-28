@@ -74,6 +74,26 @@ impl Harness {
         one.clone()
     }
 
+    /// The fix of the finding with `code`, or null: `lint_fixes` names it by its place.
+    fn fix(&mut self, code: &str) -> Value {
+        let findings = self.findings();
+        let place = findings
+            .iter()
+            .position(|f| f["diagnostic"]["code"] == code)
+            .unwrap_or_else(|| panic!("no {code}: {findings:?}"));
+        let reply = self.ok(&json!({ "command": "lint_fixes" }));
+        assert_eq!(reply["reply"], "lint_fixes");
+        let fixes = reply["fixes"].as_array().unwrap();
+        for fix in fixes {
+            let of = usize::try_from(fix["finding"].as_u64().unwrap()).unwrap();
+            assert_eq!(findings[of]["fixable"], true, "{fix}");
+        }
+        fixes
+            .iter()
+            .find(|fix| fix["finding"] == place)
+            .map_or(Value::Null, |fix| fix["edit"].clone())
+    }
+
     /// Applies `patch` as a page sends it back: JavaScript writes 400.0 as 400.
     fn apply(&mut self, patch: &Value) {
         let patch = as_a_page_writes(patch);
@@ -199,7 +219,7 @@ fn c05_t11_each_fix_settles_its_finding_and_brings_no_other() {
         h.play(&spec);
         let written = h.text();
         let before = h.findings();
-        let fix = h.finding(code)["fix"].clone();
+        let fix = h.fix(code);
         assert_ne!(fix, Value::Null, "{code} has a fix");
         assert_eq!(h.text(), written, "{code}: listing changes nothing");
 
@@ -235,24 +255,24 @@ fn c05_t11_a_fix_names_its_outcome() {
     let label = |code: &str, spec: &Value| {
         let mut h = Harness::new("checks-label");
         h.play(spec);
-        h.finding(code)["fix"]["label"].as_str().unwrap().to_owned()
+        h.fix(code)["label"].as_str().unwrap().to_owned()
     };
     assert_eq!(
         label("SNR-LINT-013", &fixed_reference()),
-        "Fix: a reference tone that follows the highest and lowest values, instead of the \
+        "a reference tone that follows the highest and lowest values, instead of the \
          fixed tone at 2.5"
     );
     assert_eq!(
         label("SNR-LINT-012", &wide()),
-        "Fix: pitch range back to the default (400 to 1,400 hertz)"
+        "pitch range back to the default (400 to 1,400 hertz)"
     );
     assert_eq!(
         label("SNR-LINT-005", &panned()),
-        "Fix: remove the pan of rain, which repeats its pitch"
+        "no pan for rain, because it repeats the pitch"
     );
     let pace = label("SNR-LINT-001", &fast(12.0));
     assert!(
-        pace.starts_with("Fix: pace back to the default (")
+        pace.starts_with("pace back to the default (")
             && pace.contains(" seconds of sound instead of "),
         "{pace}"
     );
@@ -266,8 +286,8 @@ fn c05_t11_a_fix_gives_the_profiles_value_when_there_is_one() {
     h.listen_as("Low voice", &json!({ "pitchRange": { "hz": [200, 900] } }));
     h.play(&wide());
     assert_eq!(
-        h.finding("SNR-LINT-012")["fix"]["label"],
-        "Fix: pitch range back to your profile's (200 to 900 hertz)"
+        h.fix("SNR-LINT-012")["label"],
+        "pitch range back to your profile's (200 to 900 hertz)"
     );
 }
 
@@ -282,10 +302,12 @@ fn c05_t11_a_finding_from_the_profile_says_so_and_has_no_fix() {
     );
     h.play(&spec(&json!({}), &json!({})));
     let pace = h.finding("SNR-LINT-001");
-    assert_eq!(pace["fix"], Value::Null, "{pace}");
+    assert_eq!(pace["fixable"], false, "{pace}");
     assert_eq!(pace["note"], "This pace comes from your profile, Quick.");
+    // It cites SDR-20 as well, but `lint` governs only this one.
+    assert_eq!(pace["rule"], "SDR-19");
     let range = h.finding("SNR-LINT-012");
-    assert_eq!(range["fix"], Value::Null, "{range}");
+    assert_eq!(range["fixable"], false, "{range}");
     assert_eq!(
         range["note"],
         "This pitch range comes from your profile, Quick."
@@ -295,7 +317,8 @@ fn c05_t11_a_finding_from_the_profile_says_so_and_has_no_fix() {
     // nothing, so nothing is offered. The value is the spec's, so nothing is said of a profile.
     h.play(&fast(20.0));
     let both = h.finding("SNR-LINT-001");
-    assert_eq!(both["fix"], Value::Null, "{both}");
+    assert_eq!(both["fixable"], true, "there is an edit to try: {both}");
+    assert_eq!(h.fix("SNR-LINT-001"), Value::Null, "it settles nothing");
     assert_eq!(both["note"], Value::Null, "{both}");
 }
 
@@ -309,8 +332,8 @@ fn c05_t11_the_project_profile_is_named_as_such() {
     );
     h.play(&wide());
     assert_eq!(
-        h.finding("SNR-LINT-012")["fix"]["label"],
-        "Fix: pitch range back to the project profile's (300 to 800 hertz)"
+        h.fix("SNR-LINT-012")["label"],
+        "pitch range back to the project profile's (300 to 800 hertz)"
     );
 }
 
@@ -349,7 +372,7 @@ fn c05_t11_the_list_is_what_sonarithm_lint_reports() {
 fn c05_t11_a_late_fix_is_refused() {
     let mut h = Harness::new("checks-late");
     h.play(&wide());
-    let fix = h.finding("SNR-LINT-012")["fix"]["patch"].clone();
+    let fix = h.fix("SNR-LINT-012")["patch"].clone();
     h.apply(
         &json!([{ "op": "replace", "path": "/tracks/0/channels/pitch/range",
         "value": { "hz": [50, 3000] } }]),
@@ -361,8 +384,93 @@ fn c05_t11_a_late_fix_is_refused() {
     assert_eq!(refused.code, "SNR-APP-040");
     assert_eq!(h.text(), edited);
     // The findings are the last compile's, but a fix is for the spec that is there.
-    let now = h.finding("SNR-LINT-012")["fix"]["patch"].clone();
+    let now = h.fix("SNR-LINT-012")["patch"].clone();
     h.apply(&now);
+}
+
+/// A fix is for one spec and one compile of it. The app core refuses it afterwards, also when
+/// what it changes is still the same.
+#[test]
+fn c05_t11_a_fix_of_an_older_generation_is_refused() {
+    let mut h = Harness::new("checks-generation");
+    h.play(&wide());
+    let apply = |h: &mut Harness, fixes: &Value| {
+        h.send(&json!({ "command": "spec_apply", "args": {
+            "patch": fixes["fixes"][0]["edit"]["patch"], "label": "Fix",
+            "generation": fixes["generation"] } }))
+    };
+    let old = h.ok(&json!({ "command": "lint_fixes" }));
+    // The list says which generation it is, so that the two can be put together.
+    let list = h.ok(&json!({ "command": "lint_list" }));
+    assert_eq!(list["generation"], old["generation"]);
+
+    // An edit somewhere else: the patch alone would still apply.
+    h.apply(&json!([{ "op": "add", "path": "/name", "value": "Rain" }]));
+    let edited = h.text();
+    let refused = apply(&mut h, &old).unwrap_err();
+    assert_eq!(refused.code, "SNR-APP-040");
+    assert_eq!(h.text(), edited, "nothing changed");
+
+    // A compile, which can read other data or another profile.
+    let before = h.ok(&json!({ "command": "lint_fixes" }));
+    h.compile();
+    assert_eq!(apply(&mut h, &before).unwrap_err().code, "SNR-APP-040");
+
+    let now = h.ok(&json!({ "command": "lint_fixes" }));
+    apply(&mut h, &now).unwrap();
+    // Undo is a change too.
+    h.ok(&json!({ "command": "history_undo" }));
+    assert_eq!(apply(&mut h, &now).unwrap_err().code, "SNR-APP-040");
+}
+
+/// ADR-0017 "Checks": the work on the fixes runs without the app. A newer call, an edit and a
+/// compile end it, and it then gives no fixes at all.
+#[test]
+fn c05_t11_a_newer_call_an_edit_and_a_compile_end_the_work_on_fixes() {
+    let mut h = Harness::new("checks-ended");
+    h.play(&wide());
+    let started = h.app.lint_fixes().unwrap();
+    // The app takes other commands meanwhile.
+    h.ok(&json!({ "command": "transport_state" }));
+    assert!(started.run().is_ok());
+
+    let started = h.app.lint_fixes().unwrap();
+    let newer = h.app.lint_fixes().unwrap();
+    assert_eq!(started.run().unwrap_err().code, "SNR-APP-109");
+    h.apply(&json!([{ "op": "add", "path": "/name", "value": "Rain" }]));
+    assert_eq!(newer.run().unwrap_err().code, "SNR-APP-109");
+
+    let started = h.app.lint_fixes().unwrap();
+    h.compile();
+    assert_eq!(started.run().unwrap_err().code, "SNR-APP-109");
+}
+
+/// RFC-0004 §8 and §9: `lint` came with spec version 0.2, so the Checks tab raises a spec of
+/// 0.1 in the same edit. It is one step to undo, and the spec is valid.
+#[test]
+fn c05_t11_a_rule_turned_off_in_a_first_version_spec_is_one_edit() {
+    let mut h = Harness::new("checks-version");
+    let mut old = panned();
+    old["specVersion"] = json!("0.1");
+    h.play(&old);
+    let written = h.text();
+    let rule = h.finding("SNR-LINT-005")["rule"].clone();
+    h.apply(&json!([
+        { "op": "test", "path": "/specVersion", "value": "0.1" },
+        { "op": "replace", "path": "/specVersion", "value": "0.2" },
+        { "op": "add", "path": "/lint", "value": { "suppress": [
+            { "rule": rule, "track": "rain", "reason": "Wanted." }] } },
+    ]));
+    h.compile();
+    let codes: Vec<_> = h
+        .findings()
+        .iter()
+        .map(|f| f["diagnostic"]["code"].clone())
+        .collect();
+    assert!(codes.contains(&json!("SNR-LINT-007")), "{codes:?}");
+    assert!(!codes.contains(&json!("SNR-LINT-005")), "{codes:?}");
+    h.ok(&json!({ "command": "history_undo" }));
+    assert_eq!(h.text(), written);
 }
 
 #[test]
@@ -370,6 +478,7 @@ fn c05_t11_nothing_is_listed_before_a_compile() {
     let mut h = Harness::new("checks-nothing");
     for (command, code) in [
         ("lint_list", "SNR-APP-004"),
+        ("lint_fixes", "SNR-APP-004"),
         ("suggest_mappings", "SNR-APP-003"),
         ("insight_list", "SNR-APP-090"),
     ] {

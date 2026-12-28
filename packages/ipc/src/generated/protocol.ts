@@ -98,6 +98,7 @@ export const REPLY_KINDS = {
   braille_route: "cursor",
   nav_query: "announce",
   lint_list: "lint",
+  lint_fixes: "lint_fixes",
   suggest_mappings: "suggestions",
   insight_list: "insights",
   table_find: "table_match",
@@ -240,7 +241,13 @@ patch: Array<PatchOp>,
 /**
  * A name for the edit in the history, such as `Set pitch range`.
  */
-label: string | null, } } | { "command": "spec_validate", "args": { 
+label: string | null, 
+/**
+ * The generation an edit was worked out for ([`Reply::LintFixes`]). When the spec has
+ * changed or was compiled since, it is refused with `SNR-APP-040`. Without it the
+ * patch applies to the spec there is (C05-T11, additive).
+ */
+generation?: number | null, } } | { "command": "spec_validate", "args": { 
 /**
  * The spec as JSON text.
  */
@@ -647,7 +654,7 @@ kind: TextKind,
 /**
  * A number the UI counts up, to know its texts again.
  */
-ticket: number, } } | { "command": "lint_list" } | { "command": "suggest_mappings" } | { "command": "insight_list" } | { "command": "table_find", "args": { 
+ticket: number, } } | { "command": "lint_list" } | { "command": "lint_fixes" } | { "command": "suggest_mappings" } | { "command": "insight_list" } | { "command": "table_find", "args": { 
 /**
  * The dataset's ID.
  */
@@ -758,7 +765,20 @@ findings: Array<FindingInfo>,
 /**
  * Whether the spec turns the experimental rules on (`lint.experimental`).
  */
-experimental: boolean, } | { "reply": "suggestions", 
+experimental: boolean, 
+/**
+ * The generation of the spec and its last compile, as [`Reply::LintFixes`] has it.
+ */
+generation: number, } | { "reply": "lint_fixes", 
+/**
+ * One for each finding that has a fix. A fixable finding without one has none.
+ */
+fixes: Array<FixInfo>, 
+/**
+ * The generation they are for: `spec_apply` takes it and refuses an older one. A
+ * change of the spec and a compile each begin a new one.
+ */
+generation: number, } | { "reply": "suggestions", 
 /**
  * The suggestions, in a fixed order that says nothing about importance.
  */
@@ -1213,15 +1233,33 @@ export type FindingInfo = {
  */
 diagnostic: DiagnosticInfo, 
 /**
- * The one edit that settles it, when there is one: compiled with it, the finding is gone
- * and no other has come.
+ * Whether there is an edit to try: `lint_fixes` says whether it settles the finding.
  */
-fix: SpecEditInfo | null, 
+fixable: boolean, 
+/**
+ * The rule that `lint.suppress` names to turn the finding off, one of those it cites;
+ * `null` for a note of another engine, an error, and a rule that is off already.
+ */
+rule: string | null, 
 /**
  * Where the value comes from when it is not the spec's but a profile's, so there is
  * nothing in the spec to fix (ADR-0020).
  */
 note: string | null, };
+
+/**
+ * The fix of a finding (C05-T11): compiled with it, the finding is gone and no other has
+ * come.
+ */
+export type FixInfo = { 
+/**
+ * The finding's place in the list of `lint_list` with the same generation, from 0.
+ */
+finding: number, 
+/**
+ * The edit.
+ */
+edit: SpecEditInfo, };
 
 /**
  * A mapping suggestion in words (C05-T11, FR-132).

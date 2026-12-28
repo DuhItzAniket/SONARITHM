@@ -43,6 +43,10 @@ export interface SpecSnapshot {
   readonly session: number;
   /** Counts the Scores made: a new one plays the data at other times (B04-T04). */
   readonly scores: number;
+  /** Counts the compiles that have ended, whether they made a Score or not (C05-T11). */
+  readonly compiles: number;
+  /** The text the last of them compiled; `null` before the first. */
+  readonly compiledText: string | null;
   /** The latest diagnostics: live validation, an apply or a compile. */
   readonly checked: Checked | null;
   /** Whether a newer text is being validated. */
@@ -124,6 +128,8 @@ const EMPTY: SpecSnapshot = {
   applied: null,
   session: 0,
   scores: 0,
+  compiles: 0,
+  compiledText: null,
   checked: null,
   checking: false,
   effective: null,
@@ -250,6 +256,7 @@ export class SpecStore {
     const report = await this.client.call(request);
     if (report.ok) this.update({ scores: this.state.scores + 1 });
     if (ticket !== this.compileTicket) return report;
+    this.update({ compiles: this.state.compiles + 1, compiledText: text });
     if (report.ok) this.made = report;
     if (revision !== this.state.revision) return report;
     this.validation += 1;
@@ -404,14 +411,23 @@ export class SpecStore {
     });
   }
 
-  /** A JSON Patch (`spec_apply`), as the inspector sends: one undoable edit. */
+  /**
+   * A JSON Patch (`spec_apply`), as the inspector sends: one undoable edit. With the
+   * `generation` it was worked out for, the app core refuses it once the spec has changed or
+   * was compiled again.
+   */
   async patch(
     patch: readonly PatchOp[],
     label: string | null,
+    generation?: number,
   ): Promise<SpecPatchResult> {
     const reply = await this.client.call({
       command: "spec_apply",
-      args: { patch: [...patch], label },
+      args: {
+        patch: [...patch],
+        label,
+        ...(generation === undefined ? {} : { generation }),
+      },
     });
     this.validation += 1;
     this.setText(reply.text, {

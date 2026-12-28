@@ -13,6 +13,7 @@ import { IpcFailure } from "@sonarithm/ipc";
 
 import type { Json, PatchOp } from "../inspector/model.ts";
 import { applyPatch, at, setPatch } from "../inspector/model.ts";
+import { mockFindings, mockFixes } from "./mock-checks.ts";
 import { streamSource } from "./mock-live.ts";
 
 /**
@@ -25,7 +26,8 @@ import { streamSource } from "./mock-live.ts";
  * compile, `window.__SONARITHM_MOCK_COMPILE_NOTES__` to add that many diagnostics to each
  * compile, the last a warning, `window.__SONARITHM_MOCK_COMPILE_ERROR__` to 1 to make each
  * compile fail on the data, though the spec is valid, `window.__SONARITHM_MOCK_SPEC_SET_MS__` to delay each `spec_set`, and `window.__SONARITHM_MOCK_VALIDATE_FAILURES__` to a count of `spec_validate`
- * calls that fail as a broken transport would.
+ * calls that fail as a broken transport would. `window.__SONARITHM_MOCK_FIXES_MS__` delays each
+ * `lint_fixes`, and `window.__SONARITHM_MOCK_NO_FIX__` set to 1 lets no edit settle a finding.
  */
 export interface MockSpec {
   readonly handlers: MockHandlers;
@@ -499,8 +501,25 @@ export function mockSpec({
   let instrumentNotice = "";
   const start: unknown = Reflect.get(window, "__SONARITHM_MOCK_SPEC__");
   let text: string | null = typeof start === "string" ? start : null;
+  /** Counts the changes of the spec and its compiles, as the app core does (C05-T11). */
+  let generation = 0;
+  /** The text of the last compile, whose findings `lint_list` gives. */
+  let linted: string | null = null;
+  const findings = () => {
+    if (linted === null || text === null) {
+      throw new IpcFailure({
+        code: "SNR-APP-004",
+        message:
+          "There is nothing to check yet. Compile the spec first; a live stream also needs its first rows.",
+        hint: null,
+        pointer: null,
+      });
+    }
+    return mockFindings(linted);
+  };
   /** Every change of the session's text, so a changed mode is said as the app core does. */
   const change = (next: string | null) => {
+    generation += 1;
     const before = modeName(text);
     text = next;
     const after = modeName(text);
@@ -601,6 +620,29 @@ export function mockSpec({
     },
     spec_apply: (request): SpecPatchResult & { reply: "spec_patch" } => {
       const document = JSON.parse(text ?? "{}") as Json;
+      const refuse = (message: string) =>
+        new IpcFailure({
+          code: "SNR-APP-040",
+          message,
+          hint: null,
+          pointer: null,
+        });
+      const { generation: wanted } = request.args;
+      if (typeof wanted === "number" && wanted !== generation) {
+        throw refuse(
+          "The spec or its Score has changed since this edit was worked out.",
+        );
+      }
+      for (const op of request.args.patch) {
+        if (
+          op.op === "test" &&
+          JSON.stringify(at(document, op.path)) !== JSON.stringify(op.value)
+        ) {
+          throw refuse(
+            `The patch does not apply: the value at ${op.path} is not the expected one.`,
+          );
+        }
+      }
       const ops: PatchOp[] = request.args.patch.flatMap((op): PatchOp[] =>
         op.op === "add" || op.op === "replace"
           ? [{ op: "add", path: op.path, value: op.value as Json }]
@@ -636,6 +678,8 @@ export function mockSpec({
           pointer: null,
         });
       }
+      generation += 1;
+      linted = syntaxError(text) === null ? text : null;
       const diagnostics = check(text);
       if (knob("__SONARITHM_MOCK_COMPILE_ERROR__") > 0) {
         diagnostics.push(
@@ -709,6 +753,38 @@ export function mockSpec({
             : null,
       };
     },
+    lint_list: () => ({
+      reply: "lint" as const,
+      findings: findings(),
+      experimental:
+        at(JSON.parse(text ?? "{}") as Json, "/lint/experimental") === true,
+      generation,
+    }),
+    lint_fixes: async () => {
+      const found = findings();
+      const asked = generation;
+      const delay = knob("__SONARITHM_MOCK_FIXES_MS__");
+      if (delay > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
+      if (asked !== generation) {
+        throw new IpcFailure({
+          code: "SNR-APP-109",
+          message:
+            "The spec or its Score has changed, or the fixes were asked for again.",
+          hint: null,
+          pointer: null,
+        });
+      }
+      return {
+        reply: "lint_fixes" as const,
+        fixes:
+          knob("__SONARITHM_MOCK_NO_FIX__") > 0
+            ? []
+            : mockFixes(text ?? "{}", found),
+        generation,
+      };
+    },
     history_undo: () => {
       const edit = done.pop();
       if (edit !== undefined) {
@@ -751,10 +827,13 @@ export function mockSpec({
       if (next === text) return { text, undoToken: null };
       done.push({ label: "Set spec", before: text, after: next });
       undone.length = 0;
+      generation += 1;
       text = next;
       return { text, undoToken: ++token };
     },
     load: (next) => {
+      generation += 1;
+      linted = null;
       text = next;
       done.length = 0;
       undone.length = 0;
