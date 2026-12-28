@@ -24,8 +24,7 @@ import ts from "typescript";
 
 interface Unreached {
   /**
-   * `gap`: a user is missing something, and the owner's work ends the entry. There is none
-   * now (the profiles were the last, B05-T10).
+   * `gap`: a user is missing something, and the owner's work ends the entry.
    * `deliberate`: nobody is missing anything.
    */
   readonly kind: "gap" | "deliberate";
@@ -36,6 +35,12 @@ interface Unreached {
 
 const deliberate = (owner: string, reason: string): Unreached => ({
   kind: "deliberate",
+  owner,
+  reason,
+});
+
+const gap = (owner: string, reason: string): Unreached => ({
+  kind: "gap",
   owner,
   reason,
 });
@@ -60,6 +65,9 @@ const NO_SENDER: Readonly<Record<string, Unreached>> = {
     "C02-T11",
     "The Points tab edits with chart_point_edit, which writes the correction itself.",
   ),
+  lint_list: gap("C05-T11", "The Checks tab that shows them is part 2."),
+  suggest_mappings: gap("C05-T11", "As lint_list."),
+  insight_list: gap("C05-T11", "As lint_list."),
 };
 
 /** Events, and the meter frames, that no code of the UI reads. */
