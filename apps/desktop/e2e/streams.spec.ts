@@ -7,6 +7,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { runCommand } from "./command-palette.ts";
+import { holdFrames } from "./frames.ts";
 
 const host = (page: Page) =>
   page.evaluateHandle(
@@ -16,16 +18,9 @@ const host = (page: Page) =>
 const commands = async (page: Page) =>
   (await host(page)).evaluate((mock) => mock.commands());
 
-async function primary(page: Page): Promise<"Meta" | "Control"> {
-  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-  return mac ? "Meta" : "Control";
-}
-
 /** Runs "Connect to a live stream…" from the command palette, by keyboard. */
 async function openConnect(page: Page): Promise<void> {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await page.keyboard.type("Connect to a live stream");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Connect to a live stream");
   await expect(
     page.getByRole("dialog", { name: "Connect to a live stream" }),
   ).toBeVisible();
@@ -117,6 +112,24 @@ test("adr_0012_a_network_file_names_the_computer_it_contacts", async ({
   );
   await expect(consent).not.toContainText("nothing is sent");
   expect(await commands(page)).not.toContain("stream_connect");
+});
+
+test("f_342_tab_as_the_question_opens_goes_to_connect_and_stays_there", async ({
+  page,
+}) => {
+  await openConnect(page);
+  const release = await holdFrames(page);
+  await describe(page, "ws://localhost:8080");
+  const question = page.getByRole("alertdialog", {
+    name: "Connect to this source?",
+  });
+  await expect(question.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  const connect = question.getByRole("button", { name: "Connect" });
+  await expect(connect).toBeFocused();
+  // Cancel, which takes the focus again if it was lost, leaves it there.
+  await release();
+  await expect(connect).toBeFocused();
 });
 
 test("t_14_pause_hide_and_stop_a_live_stream_by_keyboard", async ({ page }) => {

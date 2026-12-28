@@ -55,12 +55,16 @@ export function StreamConnectDialog({
   const [offer, setOffer] = useState<StreamOfferInfo | null>(null);
   // The consent step takes the form's place, so the field that had the focus is gone. Cancel
   // takes it at once, and again in the frame after if it was lost, once the focus scope around
-  // both steps has settled (in WebKit an `autoFocus` here lost to it).
+  // both steps has settled (in WebKit an `autoFocus` here lost to it). A person who has pressed
+  // Tab by then is on the next button, and stays there (F-342).
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (offer === null) return;
     const frame = requestAnimationFrame(() => {
-      if (document.activeElement !== cancel.current) cancel.current?.focus();
+      const button = cancel.current;
+      const now = document.activeElement;
+      const dialog = button?.closest("[data-modal-dialog]");
+      if (now === dialog || dialog?.contains(now) !== true) button?.focus();
     });
     return () => {
       cancelAnimationFrame(frame);

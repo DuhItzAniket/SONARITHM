@@ -2818,6 +2818,21 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** SDR-10, SDR-36, B05-T06, C04-T09
 - **Papers:** none
 
+### F-342 · What was typed as a dialog opened was lost after a press by a screen reader
+
+- **Date:** 2026-12-28 · **Phase:** B02 (affects B02-T07, B06-T06) · **Type:** accessibility · **Status:** fixed; not yet tried in the real app or with a screen reader
+- **Statement:** React Aria (3.54.0) gives the field of a new dialog its focus one frame late, and only after every CSS transition on the page, if it takes the last input for a screen reader's: a press or a focus that came from no key and no mouse. A shortcut with Ctrl or Cmd does not change that. In that time the dialog itself had the focus. Somebody who pressed the shortcut of the command palette and typed a command's name and Enter at once lost all of it, and the palette stood there empty with every command listed. The same went for a path typed right after Primary+O, and for every dialog of ours that starts in a field.
+- **Who meets it:** people who press buttons through a screen reader. After Enter or Space on a button nothing was lost, in the same test.
+- **Not affected:** the button behind the dialog. The dialog has had the focus at once since F-298, so the Enter did nothing.
+- **How it was found:** `audify.spec.ts` failed twice in WebKit on Linux (PR 565) with an empty palette. Playwright sets a focus in a way that React Aria takes for a screen reader's.
+- **The fix:** a dialog tells React Aria as it opens that the keyboard is in use, so its field takes the focus in the same step.
+- **A second fault behind it:** the question of "Connect to a live stream…" focused Cancel again in the next frame, whatever had the focus. Once Cancel had the focus in time, somebody who pressed Tab within that frame was put back on Cancel. It now takes the focus again only if the focus was lost.
+- **In the tests:** about 35 places typed as soon as the palette was visible, some without waiting at all. They share one helper now, which waits for the field's focus. The tests of this finding do not wait.
+- **Evidence:** `apps/desktop/e2e/palette-focus.spec.ts` and `streams.spec.ts`, `f_342_*`, which hold back the frames: without the repairs they fail in Chromium and WebKit (the one with Space passes either way). On Linux, in WebKit, the test of PR 565 as it was: 33 of 40 runs failed without the repair (run 52251721631), none of 40 with it (run 52252312972)
+- **Evidence level / confidence:** EV-C / Strong for the mechanism; how often it happens to people is not known
+- **Affects:** A11Y-05, KB-01, WCAG 2.4.3; F-176, F-298
+- **Papers:** none
+
 ### F-354 · A clock that is set back while a table scrolls leaves its rows without mouse clicks until the next scroll
 
 - **Date:** 2026-12-28 · **Phase:** B04-T05 · **Type:** engineering (robustness) · **Status:** worked around on our side; not reported upstream

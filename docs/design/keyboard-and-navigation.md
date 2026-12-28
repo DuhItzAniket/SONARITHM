@@ -39,6 +39,8 @@ Precedence, highest first: overlay → text input or editor → focused widget s
 
 While a dialog or menu is open, only overlay commands and `transport.stopAll` run, so no command moves focus out from under a modal. The one exception is help: F1 (`help.context`) also works in a dialog, where it opens over it and gives the focus back to it (§5.17). It does not work in an open menu or list. A text field keeps every key without Ctrl, Alt or Meta, except function keys. A lint test (`apps/desktop/test/commands.test.ts`) checks every default binding against KB-02, KB-03, KB-04 and the reserved keys of §13 rule 6, on Windows, Linux and macOS. The palette lists a command once its feature registers a handler (KB-01).
 
+A dialog that starts in a field gives it the focus in the same step in which it opens, so a shortcut and what is typed right after it arrive there, after a press by a screen reader too (F-342).
+
 **The chart explorer** is a single Tab stop inside the Plot tab. Tab and Shift+Tab leave it. Its keys only work when the screen reader passes keys through (NVDA and JAWS focus or forms mode, Narrator scan mode off, VoiceOver Quick Nav off, Orca focus mode). The explorer therefore exposes a role that makes NVDA and JAWS switch automatically; which role, and how Narrator and Orca behave with it, is decided in [08](../architecture/08-interaction-and-accessibility.md) and verified in the A02 spike and B07 [CHECK]. Help and the tutorial explain how to switch modes manually.
 
 ## 3. Regions and F6
@@ -763,3 +765,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-27 | §5.18 and §5.6: "Find in the table", with F3 and Shift+F3 (macOS also Cmd+G and Shift+Cmd+G) as new default keys, [CHECK] with every screen reader. Approved by the coordinator. | Lane U session |
 | 2026-12-27 | §5.8: "Make an audification", Apply is heard, and the mark "Audification" removes what it cannot take; §5.15: what is said of a sound that is too long (F-324). Approved by the coordinator. | CURVASONA session |
 | 2026-12-28 | §5.8: leaving Presentation mode removes the musical settings, and says so (F-341). Approved by the coordinator. | Lane U session |
+| 2026-12-28 | §2: a dialog's field has the focus as the dialog opens (F-342). Asked for by the coordinator. | Lane U session |

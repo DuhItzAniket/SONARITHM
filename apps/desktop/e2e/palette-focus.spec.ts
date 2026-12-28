@@ -7,26 +7,37 @@
 // command. Enter is also held for 100 ms, as a person holds a key: that puts React Aria in
 // its keyboard mode, where the palette's field takes the focus at once, and it is how the
 // first fix of this failed (in Firefox on CI, whose key presses take longer).
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+
+import { runCommand } from "./command-palette.ts";
+import { holdFrames } from "./frames.ts";
 
 async function primary(page: Page): Promise<"Meta" | "Control"> {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
   return mac ? "Meta" : "Control";
 }
 
-/**
- * Runs a palette command by its name, waiting for the palette as WebKit needs; Enter is held
- * for `hold` ms.
- */
+/** Runs a palette command by its name, and waits until the palette has gone. */
 async function run(page: Page, name: string, hold = 0): Promise<void> {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  const palette = page.getByRole("dialog", { name: "Command palette" });
-  await expect(palette).toBeVisible();
-  await page.keyboard.type(name);
-  await page.keyboard.press("Enter", { delay: hold });
-  await expect(palette).toHaveCount(0);
+  await runCommand(page, name, hold);
+  await expect(
+    page.getByRole("dialog", { name: "Command palette" }),
+  ).toHaveCount(0);
 }
+
+/**
+ * How a button was pressed before a dialog opens. After a screen reader's press, React Aria
+ * gives a new dialog's field its focus a frame late. After Space it never did.
+ */
+const PRESSED = {
+  with_space: (button: Locator) => button.press("Space"),
+  by_a_screen_reader: (button: Locator) =>
+    button.evaluate((element: HTMLElement) => {
+      element.focus();
+      element.click();
+    }),
+} as const;
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -89,4 +100,59 @@ test("keyboard_3_a_dialog_a_palette_command_opens_returns_the_focus_to_the_palet
     await expect(preferences).toHaveCount(0);
     await expect(announcements).toBeFocused();
   }
+});
+
+/** Reads the page again with a sound, so that Loop can be pressed, and presses it. */
+async function pressLoop(
+  page: Page,
+  press: (button: Locator) => Promise<void>,
+): Promise<Locator> {
+  await page.addInitScript(() => {
+    Reflect.set(window, "__SONARITHM_MOCK_COMPILED__", true);
+  });
+  await page.reload();
+  const loop = page.getByRole("button", { name: "Loop" });
+  await expect(loop).toBeEnabled();
+  await press(loop);
+  await expect(loop).toHaveAttribute("aria-pressed", "true");
+  await expect(loop).toBeFocused();
+  return loop;
+}
+
+for (const [how, press] of Object.entries(PRESSED)) {
+  test(`f_342_keys_typed_as_the_palette_opens_are_its_own_after_a_button_pressed_${how}`, async ({
+    page,
+  }) => {
+    const loop = await pressLoop(page, press);
+    const shortcut = `${await primary(page)}+Shift+P`;
+    const release = await holdFrames(page);
+    // A person who knows the command: the shortcut, its name and Enter, waiting for nothing.
+    await page.keyboard.press(shortcut);
+    await page.keyboard.type("Go to the chart explorer");
+    await page.keyboard.press("Enter");
+    await release();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(
+      page.getByRole("application", { name: /^Chart explorer/ }),
+    ).toBeFocused();
+    // And the Enter was not the button's, which had the focus until then.
+    await expect(loop).toHaveAttribute("aria-pressed", "true");
+  });
+}
+
+test("f_342_keys_typed_as_another_dialog_opens_are_its_field_s", async ({
+  page,
+}) => {
+  await pressLoop(page, PRESSED.by_a_screen_reader);
+  const shortcut = `${await primary(page)}+O`;
+  const release = await holdFrames(page);
+  await page.keyboard.press(shortcut);
+  await page.keyboard.type("C:/data/temps.csv");
+  const field = page
+    .getByRole("dialog", { name: "Open a project, data or chart file" })
+    .getByRole("textbox");
+  await expect(field).toHaveValue("C:/data/temps.csv");
+  await release();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("C:/data/temps.csv");
 });

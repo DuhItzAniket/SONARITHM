@@ -3,6 +3,9 @@
 
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef } from "react";
+import { setInteractionModality } from "react-aria";
+// `react-aria` itself only sets the modality; it does not say which one it is.
+import { getInteractionModality } from "react-aria/private/interactions/useFocusVisible";
 import {
   Dialog as AriaDialog,
   DialogTrigger,
@@ -110,10 +113,21 @@ export function ModalDialog({
  * over this one, and the focus then went to this dialog instead of back to the control that
  * had opened the second (F-298). A child's effect runs before React Aria's, which finds the
  * focus here and starts no timer.
+ *
+ * The control in the dialog that takes the focus (`autoFocus`) takes it in the same step too.
+ * React Aria (3.54.0) waits a frame, and for every CSS transition on the page, if it takes the
+ * last input for a screen reader's: a press or a focus that came from no key and no mouse. Its
+ * reason is VoiceOver on iOS. A shortcut with Ctrl or Cmd does not change that, so what a
+ * person typed right after it went to the dialog itself and was lost (F-342). The app runs on
+ * no phone, so the keyboard counts as in use. The effects of the controls run after this one,
+ * which comes first in the dialog.
  */
 function FocusAtOnce() {
   const mark = useRef<HTMLSpanElement>(null);
   useEffect(() => {
+    if (getInteractionModality() === "virtual") {
+      setInteractionModality("keyboard");
+    }
     const dialog = mark.current?.closest<HTMLElement>("[data-modal-dialog]");
     if (dialog?.contains(document.activeElement) === false) {
       dialog.focus({ preventScroll: true });
