@@ -24,7 +24,7 @@ On Windows, on 7d946254, with the sources touched first:
 
 - **Rust:** `sonarithm-app` and `sonarithm-i18n` 501 passed, 3 skipped; `sonarithm-desktop` 33 passed. Clippy, `cargo doc`, `check-deps`, `fmt` and codegen are clean. One new test holds the app core to the replies that the two steps wait for.
 - **UI:** type check, lint and unit tests pass (i18n 13, desktop 319).
-- **Browser:** the 13 tests of the tutorial pass in Chromium and in WebKit, twice each. Of the full Chromium run, in two halves, the first half passes (318 tests); the second is still to run.
+- **Browser:** the 13 tests of the tutorial pass in Chromium and in WebKit, twice each. The full Chromium run passes: 616 tests, in two halves (318 and 298).
 - **Not run:** Firefox, other crates, the real app and a screen reader. That the instruction is heard after the value follows from the order in the app core's queue; nobody has heard it.
 
 ## For the CHANGELOG
