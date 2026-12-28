@@ -943,6 +943,9 @@ ui-inspector-range-limits = { $from } to { $to }.
 ui-inspector-range-at-least = At least { $from }.
 ui-inspector-range-at-most = At most { $to }.
 ui-inspector-not-a-number = Not a number in { $unit }. Type a number, with or without its unit.
+# The same for a range without a unit, and for the pace.
+ui-inspector-not-a-number-plain = Not a number. Type a number, such as 0.5.
+ui-inspector-pace-not-a-number = Not a number of points per second. Type a number, with or without its unit.
 # A typed value outside the setting's limits, or not whole, was kept as this nearest value.
 ui-inspector-adjusted = Set to { $value }, the nearest allowed value.
 # A value that came from a default; $detail lists the design rules, such as SDR-08.

@@ -2868,10 +2868,13 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-391 · The rate field in the Inspector refuses the text that it shows itself
 
-- **Date:** 2026-12-28 · **Phase:** B05-T02 · **Type:** accessibility, engineering · **Status:** open; low
+- **Date:** 2026-12-28 · **Phase:** B05-T02 · **Type:** accessibility, engineering · **Status:** repaired after v0.4.0; low; the repair not yet tried in the real app
 - **Statement:** Pace shows "8.5 points per second". Somebody who changes only the number, to "7 points per second", and presses Enter gets "Not a number in points/s. Type a number, with or without its unit.", and the spec keeps its value. The field takes the number alone.
 - **Who meets it:** those who move the caret into the text. After Tab the whole text is selected, so a typed number replaces it, and Up and Down work. The error is tied to the field and says that the number was not taken; what it says about the unit is wrong.
 - **Cause:** the field has no unit (`unit={null}`), so `parseQuantity` takes nothing after the number, while the shown text comes from a message with the words in it.
+- **The other fields:** a range in MIDI had the same fault: it shows "84 MIDI" and refused it. No field took the words that a screen reader says, such as "1,400 hertz". A range without a unit gave the error "Not a number in . Type a number, with or without its unit.". The latency in Preferences, the only other field that shows a unit, takes "85 ms".
+- **The repair:** a field takes the words around the number in the texts that it writes and says itself, in the form for the old value and for the new one ("7 point per second" where "1 point per second" stood). That holds for every language, also where words stand before the number. The errors name the same words, and a range without a unit has its own.
+- **Tests:** `f_391_*` in `packages/ui/test/quantity.test.ts` and `e2e/inspector.spec.ts`, and the story `OwnWords`. Without the repair the tests for the pace and for MIDI and the story fail; with it all pass, in Chromium and WebKit (the story in Chromium)
 - **Evidence:** in the real app on Windows (debug build of 44af43dd), one time ([worklog](../sdlc/worklog/2026-12-28-keyboard-walk-before-v040.md)); `apps/desktop/src/inspector/Inspector.tsx`, `packages/ui/src/components/quantity.ts`
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** B05-T02, WCAG 3.3.1, 3.3.3

@@ -34,5 +34,5 @@
 
 ## Next steps
 
-- [ ] F-391 in the next batch.
+- [x] F-391 in the next batch: repaired the same day, with the same fault in ranges in MIDI.
 - [ ] F-342 with NVDA: a button pressed in browse mode, then the palette's shortcut and typing at once.

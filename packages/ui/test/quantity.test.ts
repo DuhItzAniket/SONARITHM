@@ -31,6 +31,39 @@ test("grouping and the decimal sign follow the locale", () => {
   assert.equal(parseQuantity("1,2 kHz", "hz", "de-DE"), 1200);
 });
 
+test("f_391_the_words_the_field_shows_or_says_read_around_a_number", () => {
+  const pace = (x: number) => [
+    `${String(x)} point${x === 1 ? "" : "s"} per second`,
+  ];
+  assert.equal(parseQuantity("7 points per second", null, "en-US", pace), 7);
+  assert.equal(parseQuantity("7  Points per second ", null, "en-US", pace), 7);
+  assert.equal(parseQuantity("1 point per second", null, "en-US", pace), 1);
+  assert.equal(parseQuantity("7", null, "en-US", pace), 7);
+  assert.equal(
+    parseQuantity("7.5 points per second", null, "en-US", pace),
+    7.5,
+  );
+  // Other words, and a digit after them, are still no number.
+  assert.equal(parseQuantity("7 points per minute", null, "en-US", pace), null);
+  assert.equal(
+    parseQuantity("8 points per second5", null, "en-US", pace),
+    null,
+  );
+  assert.equal(parseQuantity("points per second", null, "en-US", pace), null);
+  // Words before the number, as other languages have them.
+  const before = (x: number) => [`Tempo ${String(x)}/s`];
+  assert.equal(parseQuantity("Tempo 7/s", null, "en-US", before), 7);
+  assert.equal(parseQuantity("7/s", null, "en-US", before), null);
+  // A symbol goes before the words, so its prefix counts.
+  const hertz = (x: number) => [`${String(x)} Hz`, `${String(x)} hertz`];
+  assert.equal(parseQuantity("1,200 hertz", "hz", "en-US", hertz), 1200);
+  assert.equal(parseQuantity("1.2 kHz", "hz", "en-US", hertz), 1200);
+  assert.equal(
+    parseQuantity("60 MIDI", "midi", "en-US", (x) => [`${String(x)} MIDI`]),
+    60,
+  );
+});
+
 test("text that is not a number in the unit does not read", () => {
   assert.equal(parseQuantity("", "hz"), null);
   assert.equal(parseQuantity("loud", "db"), null);

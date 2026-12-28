@@ -31,26 +31,44 @@ function separators(locale: string): { decimal: string; group: string } {
 
 const MINUS = /^[-\u2212]/;
 
+/** What stands before a number, the number, and what stands after it. */
+const AROUND_NUMBER =
+  /^(\D*?)([-+\u2212]?\s*[.,]?\d(?:[\d\s.,\u00a0\u202f']*\d)?(?:[eE][-+]?\d+)?)(.*)$/u;
+
+/** The words of a unit as they compare: without case and with single spaces. */
+const plainWords = (text: string) =>
+  text.trim().replaceAll(/\s+/gu, " ").toLowerCase();
+
+/** `text` in its parts, or `null` if there is no number in it. */
+function parts(
+  text: string,
+): { before: string; digits: string; after: string } | null {
+  const match = AROUND_NUMBER.exec(text.trim());
+  if (match === null) return null;
+  const [, before = "", digits = "", after = ""] = match;
+  return { before: plainWords(before), digits, after: plainWords(after) };
+}
+
 /**
  * The number `text` means in a field of `unit`, or `null` if it does not read as one.
  * A unit symbol is optional; an SI prefix converts ("1.2 kHz" is 1200 in a field of hertz).
+ *
+ * `own` gives the texts in which the field itself writes and says a number, such as "3 points
+ * per second". The words around the number there are taken around a typed one as well, so
+ * that somebody who changes only the number in the field is understood, in every language
+ * (F-391).
  */
 export function parseQuantity(
   text: string,
   unit: QuantityUnit,
   locale = "en-US",
+  own: (value: number) => readonly string[] = () => [],
 ): number | null {
+  const typed = parts(text);
+  if (typed === null) return null;
   const { decimal, group } = separators(locale);
-  const trimmed = text.trim().replace(MINUS, "-");
-  const match =
-    /^([-+]?[\d\s.,\u00a0\u202f']*\d(?:[eE][-+]?\d+)?)\s*([^\d\s]*)$/u.exec(
-      trimmed,
-    );
-  if (match === null) {
-    return null;
-  }
-  const [, digits = "", symbol = ""] = match;
-  const normal = digits
+  const normal = typed.digits
+    .replace(MINUS, "-")
     .replaceAll(group, "")
     .replaceAll(/[\s\u00a0\u202f']/g, "")
     .replace(decimal, ".");
@@ -58,7 +76,13 @@ export function parseQuantity(
     return null;
   }
   const factors = unit === null ? { "": 1 } : SYMBOLS[unit];
-  const factor = factors?.[symbol.toLowerCase()];
+  const isOwn = (written: string) => {
+    const words = parts(written);
+    return words?.before === typed.before && words.after === typed.after;
+  };
+  const factor =
+    (typed.before === "" ? factors?.[typed.after] : undefined) ??
+    (own(Number(normal)).some(isOwn) ? 1 : undefined);
   if (factor === undefined) {
     return null;
   }
