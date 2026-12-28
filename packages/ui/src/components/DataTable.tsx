@@ -31,6 +31,7 @@ import {
 } from "react-aria-components";
 
 import { cx } from "./cx.ts";
+import { keepRowOrder } from "./row-order.ts";
 import { heedScrollKey, ownScrollKeys } from "./scroll-keys.ts";
 import styles from "./table.module.css";
 
@@ -145,6 +146,14 @@ function useHeadingPx(
   return [px, headings];
 }
 
+/** What the grid's element needs beside React Aria: both undo what they did when it goes. */
+const gridRef: RefCallback<HTMLElement> = (element) => {
+  const undo = [ownScrollKeys(element), keepRowOrder(element)];
+  return () => {
+    for (const each of undo) each?.();
+  };
+};
+
 /**
  * A row's key for React Aria, always text: its table layout (react-stately 3.52.0) takes the
  * number 0 for no row at all, does not render that row when it is out of view, and so
@@ -257,7 +266,7 @@ export function DataTable({
       </div>
       <Virtualizer layout={TableLayout} layoutOptions={layoutOptions}>
         <Table
-          ref={ownScrollKeys}
+          ref={gridRef}
           aria-label={label}
           className={cx(styles.table)}
           {...(descriptor === undefined ? {} : { sortDescriptor: descriptor })}
