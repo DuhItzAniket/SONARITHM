@@ -1309,7 +1309,7 @@ checksum = "199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886"
 
 [[package]]
 name = "sonarithm-core"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "libm",
  "rand_chacha",
@@ -1321,7 +1321,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-data"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "arrow-array",
  "arrow-data",
@@ -1345,7 +1345,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-plotsona"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -1374,7 +1374,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-spec"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "miette",
  "ryu",

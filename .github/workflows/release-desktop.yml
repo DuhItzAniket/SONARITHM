@@ -62,6 +62,12 @@ jobs:
         run: |
           version=$(python3 .github/scripts/desktop_release.py version)
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # The date is set last: in the changelog, and with `cargo xtask citation --release`.
+          date=$(sed -nE "s/^## \\[${version//./\\.}\\] - ([0-9]{4}-[0-9]{2}-[0-9]{2})$/\\1/p" CHANGELOG.md)
+          if [ -z "$date" ] || ! grep -qxF "date-released: \"$date\"" CITATION.cff; then
+            echo "::warning::CHANGELOG.md and CITATION.cff do not give one date for $version"
+            [ "$DRAFT" != "true" ] || exit 1
+          fi
           notes="docs/sdlc/releases/v$version-notes.md"
           mkdir -p release
           if [ -f "$notes" ] || [ "$DRAFT" = "true" ]; then

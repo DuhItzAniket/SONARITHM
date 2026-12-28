@@ -171,7 +171,7 @@ Spikes live in `spikes/<name>/` (excluded from the workspace) and are archived a
 | A08-T03 | Study runner: `sonarithm study run` (protocol file, trial sequencing, keyboard responses, JSONL logs, pause and resume) | A pilot protocol runs end to end, accessibly | L | T01 | experiments/README |
 | A08-T04 | Technical benchmark report (latency, RTF, determinism) for P01 and P07 | Numbers in benchmarks-log with method notes | S | A05, A07 | benchmarks-log |
 | A08-T05 | Paper P01 draft and submission | Submitted, or a deferral recorded at Gate A | L | T02, T04, RL-T03 | P01 outline |
-| A08-T06 | **Release v0.2.0-alpha** | Release checklist complete | S | T01–T04 | release-process |
+| A08-T06 | **Release v0.2.0-alpha.** Skipped on 2026-12-28: its contents are in v0.1.0-alpha ([plan](../sdlc/releases/v0.4.0-plan.md#1-the-version)) | Release checklist complete | S | T01–T04 | release-process |
 
 ### 2.1 Research lane (parallel to Stage A)
 
@@ -257,7 +257,7 @@ These items run at the owner's pace, or need other people, hardware or calendar 
 | HP-11 | Listening checks of earcons, context sounds and the monitoring soundscape (also A05's deferred limiter and mallet checks) | Owner or co-design partners | B03-T06, B06-T04 | Nothing (recorded, not blocking) | B03, B06 |
 | HP-12 | Code-signing route (OD-02, R-14): SignPath Foundation or RV University; the Apple Developer Program | Owner | OD-02 | A signed v0.5.0-beta (optional; signing is a C06 deliverable) | B07 for planning |
 | HP-13 | JOSS P02 eligibility and submission: six months of public history and evidence of research use; the owner submits | Owner | B07-T08, OD-17 | B07-T08 | Calendar-gated: the repository was created on 2026-10-18, so not before about 2027-04-18, TODO(verify) |
-| HP-14 | Release go and tags for v0.3.0, v0.4.0 and v0.5.0-beta | Owner | B03-T14, B05-T08, B07-T09 | Those releases | Per release |
+| HP-14 | Release go and tags for v0.4.0 and v0.5.0-beta (v0.3.0 is skipped) | Owner | B05-T08, B07-T09 | Those releases | Per release |
 | HP-15 | Second UI locale chosen with the community (OD-12) | Owner and community | OD-12 | B07-T07 | B05 |
 | HP-16 | AXONOTE icon (OD-03) | Owner | OD-03 | B02-T11 | B02 |
 | HP-17 | Gate B sign-off, the OD-04 revisit and the RL-T02 decision | Owner | [#95](https://github.com/DuhItzAniket/SONARITHM/issues/95), B07-T10 | Stage C | Gate B |
@@ -270,6 +270,8 @@ These items run at the owner's pace, or need other people, hardware or calendar 
 | [#186](https://github.com/DuhItzAniket/SONARITHM/issues/186) | PB-01: settle key press → cue onset at B03 | B03-T12 |
 | [#187](https://github.com/DuhItzAniket/SONARITHM/issues/187) | PB-02: a 10-minute soak at 128-frame buffers on capable hardware (HP-06) | B07-T09 |
 | [#123](https://github.com/DuhItzAniket/SONARITHM/issues/123) | A05-T13's cable latency test and NVDA coexistence check (HP-05) | B03-T12, through #186 |
+| No issue yet (2026-12-28) | heapless 0.8 in the FLAC encoder to 0.9.4, once `flacenc` takes it. Nine advisories, none of which reaches us ([reading](../engineering/supply-chain-and-licensing.md#unsound-crates-that-cargo-deny-does-not-report)) | B07-T09 |
+| No issue yet (2026-12-28) | PB-08 and PB-09 again on a quiet laptop, three runs each; v0.4.0 goes out over both | B07-T09 |
 | [#94](https://github.com/DuhItzAniket/SONARITHM/issues/94), [#92](https://github.com/DuhItzAniket/SONARITHM/issues/92) | RL-T01 policy check and RL-T04 outreach (HP-09) | B07-T04 |
 | [#95](https://github.com/DuhItzAniket/SONARITHM/issues/95) | RL-T02: the ethics decision at Gate B (HP-17) | B07-T10 |
 
@@ -322,7 +324,7 @@ These items run at the owner's pace, or need other people, hardware or calendar 
 | B03-T11 | **Stereo placement and the never-pan-alone guard.** Constant-power stereo as the `Spatial` shaper; a guard so that pan, pitch extremes or timbre never carry essential information alone | `a11y_14_*` mono-survival conformance test; golden stereo cases; a warning when pan is the only carrier | A11Y-14, SDR-27, SDR-30; FR-048 (B03 part) | S | T01 | — | 07 AUDAXIS, 06 §3, sound-design §9 |
 | B03-T12 | **Interactive latency sign-off (PB-01) through the desktop path.** Measure key press → cue onset through the explorer, IPC and engine with the loopback harness; settle PB-01 with the owner per [#186](https://github.com/DuhItzAniket/SONARITHM/issues/186) | Benchmarks-log rows for the full path; [#186](https://github.com/DuhItzAniket/SONARITHM/issues/186) closed with a decision: met, or a per-device-class re-baseline proposed through change control (no waiver without evidence) | PB-01; A11Y-20 (cue before speech); ADR-0016 | M | T09, [#186](https://github.com/DuhItzAniket/SONARITHM/issues/186), [#123](https://github.com/DuhItzAniket/SONARITHM/issues/123) | Gate U, HP-05 | 06 §9, testing-strategy §14, A05 phase review (gate summary), ADR-0016 |
 | B03-T13 | **Scripted screen-reader task suite (B03 exit).** Scripts and result templates for T-01 to T-07 and T-13, with T-03, T-04 and T-05 as the exit tasks; an assessment of Guidepup for NVDA and VoiceOver smoke tests; the owner and volunteers run NVDA, JAWS, VoiceOver and Orca | T-03, T-04 and T-05 pass with NVDA, JAWS, VoiceOver and Orca, with AT versions recorded; failures filed with severities; the Guidepup assessment logged as a finding; ADR-0002 and ADR-0003 confirmed on Linux in the A02 gate report (HP-02; OD-15). VoiceOver and the macOS confirmation are in B07-T02 (M-04; OD-33) | A11Y-04, A11Y-07, A11Y-22, A11Y-32 (subset) | M | T04, T09, T10, B01-T09 | Gate U, HP-02, HP-08 | accessibility-conformance-plan §3.2, testing-strategy §13 |
-| B03-T14 | **Release v0.3.0 (desktop preview).** An unsigned desktop preview on the nightly channel (roadmap §6); the release notes list known accessibility issues, since the first ACR comes with v0.5.0-beta | The release checklist is complete; the owner gives the go and tags (HP-14) | A11Y-31 (known issues disclosed) | S | T13 | HP-14 | release-process, roadmap §6 |
+| B03-T14 | **Release v0.3.0 (desktop preview).** Skipped on 2026-12-28: v0.4.0 is the first desktop preview (B05-T08). Planned was: an unsigned desktop preview on the nightly channel (roadmap §6); the release notes list known accessibility issues, since the first ACR comes with v0.5.0-beta | The release checklist is complete; the owner gives the go and tags (HP-14) | A11Y-31 (known issues disclosed) | S | T13 | HP-14 | release-process, roadmap §6 |
 
 ### B04 · Visualization and linked cursor
 

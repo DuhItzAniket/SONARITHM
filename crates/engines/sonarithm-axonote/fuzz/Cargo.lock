@@ -390,7 +390,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sonarithm-axonote"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "rosc",
  "rustysynth",
@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-core"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "libm",
  "rand_chacha",
@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "sonarithm-spec"
-version = "0.1.0-alpha"
+version = "0.4.0"
 dependencies = [
  "miette",
  "ryu",
