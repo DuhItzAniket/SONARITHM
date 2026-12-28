@@ -137,6 +137,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("announce", "announce"),
     ("music_scales", "music_scales"),
     ("instrument_preview", "instrument_preview"),
+    ("live_outputs", "live_outputs"),
+    ("live_output_offer", "live_output_offer"),
+    ("live_output_open", "live_outputs"),
+    ("live_output_close", "live_outputs"),
 ];
 
 /// The commands whose reply is a binary view (ADR-0017 §6), sent with
@@ -159,6 +163,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("files_dropped", "app"),
     ("project_changed", "app"),
     ("close_requested", "app"),
+    ("live_output_closed", "app"),
 ];
 
 /// A command from the UI (09 §2.1).
@@ -821,6 +826,33 @@ pub enum Request {
         /// The track's ID.
         track: String,
     },
+    /// The outputs to other programs that are open (C04-T09; ADR-0017 "Live output").
+    /// Replies [`Reply::LiveOutputs`].
+    LiveOutputs {
+        /// Also list the names of the MIDI ports. It asks the system's MIDI service and opens
+        /// no port; a UI does it only when somebody is choosing one.
+        ports: bool,
+    },
+    /// Describes an output for the question, and keeps it under a one-time token. It reads
+    /// only the text: nothing is opened or sent, and no name is looked up (ADR-0012). A
+    /// newer offer makes this one void. Replies [`Reply::LiveOutputOffer`].
+    LiveOutputOffer {
+        /// Where the notes would go.
+        target: LiveOutputTarget,
+    },
+    /// Opens the output of the newest offer. A UI sends it only from the person's own choice:
+    /// "Start sending" in the question for OSC, the button beside the port for MIDI. Notes go
+    /// out only while the sound plays. Replies [`Reply::LiveOutputs`].
+    LiveOutputOpen {
+        /// The offer's token.
+        token: u64,
+    },
+    /// Closes the output of one kind, or both, after ending the notes that sound. Replies
+    /// [`Reply::LiveOutputs`].
+    LiveOutputClose {
+        /// Which one; `null` for both.
+        kind: Option<LiveOutputKind>,
+    },
     /// A downsampled view of two fields of a dataset for drawing (03 §7). Binary: a view of
     /// kind `m4Tile` or `lttbTile` with the columns `row`, `x` and `y` (ADR-0017 §6).
     ViewGet {
@@ -947,6 +979,7 @@ pub struct FoundCell {
 impl Request {
     /// The command name on the wire, such as `transport_seek`.
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "one line per command")]
     pub fn name(&self) -> &'static str {
         match self {
             Self::Hello { .. } => "hello",
@@ -1045,6 +1078,10 @@ impl Request {
             Self::Announce { .. } => "announce",
             Self::MusicScales { .. } => "music_scales",
             Self::InstrumentPreview { .. } => "instrument_preview",
+            Self::LiveOutputs { .. } => "live_outputs",
+            Self::LiveOutputOffer { .. } => "live_output_offer",
+            Self::LiveOutputOpen { .. } => "live_output_open",
+            Self::LiveOutputClose { .. } => "live_output_close",
             Self::ViewGet { .. } => "view_get",
             Self::TablePage { .. } => "table_page",
             Self::PlayheadMap { .. } => "playhead_map",
@@ -1325,6 +1362,101 @@ pub enum Reply {
         /// read, for which the mallet plays.
         diagnostics: Vec<DiagnosticInfo>,
     },
+    /// The outputs to other programs (C04-T09).
+    LiveOutputs {
+        /// The open ones, at most one of each kind.
+        outputs: Vec<LiveOutputInfo>,
+        /// The names of the MIDI ports in the system's order, if they were asked for.
+        ports: Option<Vec<String>>,
+        /// Why they are not there, if they were asked for.
+        ports_error: Option<IpcError>,
+    },
+    /// An output that was described and not opened (C04-T09).
+    LiveOutputOffer(LiveOutputOfferInfo),
+}
+
+/// The kind of an output to other programs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum LiveOutputKind {
+    /// A MIDI port of this computer.
+    Midi,
+    /// OSC over UDP.
+    Osc,
+}
+
+/// Where an output sends. Shown in the dialog alone: never in an event, an announcement, a
+/// log, a project or the settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+#[non_exhaustive]
+pub enum LiveOutputTarget {
+    /// A MIDI port of the list that `live_outputs` gave.
+    Midi {
+        /// Its place in the list, from 0.
+        port: u32,
+        /// Its name there. A port that has another name by now is not opened.
+        name: String,
+    },
+    /// An OSC receiver.
+    Osc {
+        /// An IP address and a port, such as `127.0.0.1:57120`, or `localhost:57120`.
+        address: String,
+    },
+}
+
+impl LiveOutputTarget {
+    /// The kind of the output.
+    #[must_use]
+    pub const fn kind(&self) -> LiveOutputKind {
+        match self {
+            Self::Midi { .. } => LiveOutputKind::Midi,
+            Self::Osc { .. } => LiveOutputKind::Osc,
+        }
+    }
+}
+
+/// An output to other programs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct LiveOutputInfo {
+    /// Where it sends.
+    pub target: LiveOutputTarget,
+    /// Whether that is another computer, so that the question says "over the network".
+    pub network: bool,
+}
+
+/// An output described for the question, before anything is opened.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct LiveOutputOfferInfo {
+    /// The one-time token for `live_output_open`.
+    pub token: u64,
+    /// Where it would send, as it was understood.
+    pub target: LiveOutputTarget,
+    /// Whether that is another computer.
+    pub network: bool,
+}
+
+/// Why an output closed without `live_output_close`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum LiveOutputEnd {
+    /// It broke off, such as a device that was unplugged.
+    Failed,
+    /// The Score has more notes at once than MIDI can play (`SNR-ENG-520`).
+    TooManyNotes,
+    /// The data is not the data that was open when the person agreed: another project, or for
+    /// an address on the network also a Score of other data, or its data was closed.
+    OtherData,
 }
 
 /// What a scale costs in one pitch range (SDR-10).
@@ -1608,6 +1740,16 @@ pub enum Event {
     /// UI answers with the host's `close_window`, at once that it has the request and later
     /// that the window may close.
     CloseRequested,
+    /// An output to other programs closed by itself (C04-T09). The app core says it. Where it
+    /// sent to is not in here.
+    LiveOutputClosed {
+        /// Which one.
+        kind: LiveOutputKind,
+        /// Why.
+        reason: LiveOutputEnd,
+        /// The reason with its code.
+        error: IpcError,
+    },
 }
 
 impl Event {
@@ -1625,7 +1767,8 @@ impl Event {
             | Self::CorrectionsChanged { .. }
             | Self::FilesDropped { .. }
             | Self::ProjectChanged { .. }
-            | Self::CloseRequested => Channel::App,
+            | Self::CloseRequested
+            | Self::LiveOutputClosed { .. } => Channel::App,
             Self::Announcement(_) => Channel::Announcements,
             Self::Cursor(_) => Channel::Cursor,
         }
@@ -3352,7 +3495,9 @@ mod tests {
                 muted: false,
                 ticket: None,
             }),
-            Event::LiveNotice { error },
+            Event::LiveNotice {
+                error: error.clone(),
+            },
             Event::Cursor(CursorState::default()),
             Event::CorrectionsChanged {
                 dataset: "d1".to_owned(),
@@ -3364,6 +3509,11 @@ mod tests {
                 project: ProjectSummary::default(),
             },
             Event::CloseRequested,
+            Event::LiveOutputClosed {
+                kind: LiveOutputKind::Midi,
+                reason: LiveOutputEnd::Failed,
+                error,
+            },
         ];
         assert_eq!(events.len(), EVENTS.len());
         for (event, (name, channel)) in events.iter().zip(EVENTS) {

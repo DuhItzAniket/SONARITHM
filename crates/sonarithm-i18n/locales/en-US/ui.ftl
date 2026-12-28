@@ -633,6 +633,8 @@ command-mod-reset = Reset the toggles to the profile's defaults
 command-stream-connect = Connect to a live stream…
 command-stream-listen = Listen live
 command-stream-set-up = Set up live listening…
+command-output-send = Send to other programs…
+command-output-stop = Stop sending
 # The palette's result count, announced as it filters; $count is a number.
 command-results =
     { $count ->
@@ -1410,6 +1412,64 @@ ui-stream-control-failed =
         [stop-listening] stop listening to
        *[stop] stop
     } { $target }. { $detail }
+
+## Sending the notes to other programs (C04-T09; ADR-0012, ADR-0017 "Live output"). $kind is midi
+## or osc. $target, a port's name or an address, is shown in the dialog and never said elsewhere.
+
+ui-output-title = Send to other programs
+ui-output-about = While your sound plays, its notes can also go to another program, such as a synthesizer. Nothing is sent before you start it here, and nothing is kept for the next time.
+ui-output-volume = The volume in SONARITHM does not reach the other program. Turn that one down first. It goes on getting the notes when sonification is off here.
+ui-output-midi = MIDI
+ui-output-port = MIDI port of this computer
+ui-output-port-note = Some ports belong to a network driver and pass the notes on to other computers. SONARITHM cannot tell which.
+ui-output-no-ports = No MIDI port was found. Connect a device, or start a program that makes a port, then look again.
+ui-output-look = Look for ports again
+ui-output-start-midi = Start sending MIDI
+ui-output-osc = OSC
+ui-output-address = Address and port
+ui-output-address-note = An IP address and a port, for example 127.0.0.1:57120 for this computer.
+ui-output-continue = Continue
+# The question before anything is opened (ADR-0012).
+ui-output-question-title = Send the notes there?
+ui-output-question =
+    { $where ->
+        [network] SONARITHM will send every note over the network to { $target } while the sound plays. Whoever receives them can work out your data from the pitches. Nothing is sent before you start.
+       *[here] SONARITHM will send every note to { $target }, on this computer, while the sound plays. Nothing is sent before you start.
+    }
+# After the question while there is no sound: the consent is for the data of the next one.
+ui-output-question-silent = Nothing plays yet. The next sound you make is sent there.
+ui-output-start = Start sending
+ui-output-started =
+    { $kind ->
+        [osc] OSC output started.
+       *[midi] MIDI output started.
+    }
+ui-output-sending-to = Sending to { $target }.
+ui-output-stop-one =
+    { $kind ->
+        [osc] Stop sending OSC
+       *[midi] Stop sending MIDI
+    }
+# In the Status region while an output is open: what is sent, not where to.
+ui-output-sending =
+    { $kind ->
+        [osc] { $where ->
+            [network] Sending notes as OSC over the network.
+           *[here] Sending notes as OSC on this computer.
+        }
+       *[midi] Sending notes as MIDI.
+    }
+ui-output-not-live = Not while you listen live.
+ui-output-stop = Stop sending
+# Said after "Stop sending"; $what is all when every output ended.
+ui-output-stopped =
+    { $what ->
+        [midi] MIDI output stopped.
+        [osc] OSC output stopped.
+       *[all] Nothing is sent to other programs any more.
+    }
+ui-output-stop-failed = Sending did not stop: { $cause }
+ui-output-none = Nothing is being sent to other programs.
 
 ## Setting up "Listen live" (ADR-0017). $name is the stream, $field the value to hear and $x
 ## the time field; both are data.

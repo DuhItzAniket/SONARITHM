@@ -19,7 +19,7 @@ export function isPreset(id: string): boolean {
   return id.startsWith(PRESET_PREFIX);
 }
 
-/** The instruments of the library (`sonarithm-axonote::instruments`; SDR-29). */
+/** The instruments that have texts here; the app core says which ones there are (SDR-29). */
 export const INSTRUMENTS = [
   "mallet",
   "clarinet-like",

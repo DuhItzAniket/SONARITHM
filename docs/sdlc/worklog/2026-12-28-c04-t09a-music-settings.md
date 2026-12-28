@@ -31,7 +31,7 @@ On Windows, on the branch that joins the finished work after v0.4.0. Firefox doe
 
 ## Next steps
 
-- [ ] T09b: MIDI and OSC, with the question before any socket.
+- [x] T09b: MIDI and OSC, with the question before any socket ([worklog](2026-12-28-c04-t09b-live-output.md)).
 - [ ] The listening check (HP-21): the three notes of the preview are a proposal.
 - [ ] A screen reader (HP-22) and the real app.
-- [ ] The list of instruments in the Profiles dialog is still written into the UI.
+- [x] The list of instruments in the Profiles dialog was still written into the UI (T09b).

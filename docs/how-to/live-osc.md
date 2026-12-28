@@ -5,6 +5,8 @@
 
 `sonarithm play --osc` sends every note to another program while it plays. That program can then make the sound, or move something else, from your data.
 
+The desktop app sends the same messages: choose "Send to other programs…" in the command palette, type the address under OSC and answer the question. The app says so in the Status region until you choose "Stop sending". The rest of this guide uses the command line.
+
 You need the command-line tool ([quickstart, step 1b](../tutorials/quickstart.md#1b-install-the-command-line-tool)) and a clone of the repository for the example spec. The recipes use `examples/specs/ds-001-temperature.spec.json`, whose only track is called `temperature`.
 
 ## Before you start

@@ -19,6 +19,8 @@ serde_json.workspace = true
 sonarithm.workspace = true
 sonarithm-audaxis.workspace = true
 sonarithm-audio.workspace = true
+# Live MIDI and OSC output, opened only on a person's choice (C04-T09, ADR-0012).
+sonarithm-axonote-live.workspace = true
 sonarithm-core.workspace = true
 sonarithm-data = { workspace = true, features = ["fs"] }
 sonarithm-i18n.workspace = true

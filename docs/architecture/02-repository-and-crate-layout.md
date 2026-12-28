@@ -93,7 +93,7 @@ SONARITHM/
 | `sonarithm-i18n` | Message catalogues (`locales/<locale>/*.ftl`, shared with `@sonarithm/i18n`), locale formatting of numbers and dates, spoken unit names, the `en-XA` pseudo-locale and its check (12 §5) | fluent-bundle, ICU4X (`icu_decimal`, `icu_datetime`) | Yes | 1.89 | B02 |
 | `sonarithm-stream` | Live source adapters with backpressure and reconnect | core, data, tokio, tokio-tungstenite, serialport, rumqttc, rosc | No | 1.89 | B06 |
 | `sonarithm-speech` | Optional self-voicing: the `Speaker` trait, a silent recorder, and the platform engine behind the opt-in `system` feature | core; tts (optional) | No | 1.89 | B03 |
-| `sonarithm-app` | Projects (`.sonarithm` bundles), sessions, undo/redo (command pattern), job queue, profiles, settings, the IPC protocol ([ADR-0017](../decisions/0017-ipc-protocol-v1.md)) | facade, compiler, render, audio, export, data | No | 1.89 | B01 |
+| `sonarithm-app` | Projects (`.sonarithm` bundles), sessions, undo/redo (command pattern), job queue, profiles, settings, the IPC protocol ([ADR-0017](../decisions/0017-ipc-protocol-v1.md)) | facade, compiler, render, audio, export, data, axonote-live (C04-T09b) | No | 1.89 | B01 |
 | `sonarithm` | Facade: stable public API (`Sonarithm::compile`, `render_to_file`, builders) | all library crates (feature-gated) | Yes | 1.89 | A07 |
 | `sonarithm-cli` | `sonarithm` binary: `render`, `play`, `validate`, `schema`, `describe`, `lint`, `inspect` | facade, app, clap, miette | No | 1.89 | A07 |
 | `sonarithm-py` | Python module (`sonarithm._core`) | facade, pyo3, numpy, arrow (C Data Interface) | No | 1.89 | A07 |

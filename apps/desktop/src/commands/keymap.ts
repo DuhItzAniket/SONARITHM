@@ -587,6 +587,19 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     keys: [],
   },
   {
+    // C04-T09: the dialog that sends the notes to other programs, and the end of it.
+    id: "output.send",
+    name: "command-output-send",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "output.stop",
+    name: "command-output-stop",
+    scope: "global",
+    keys: [],
+  },
+  {
     id: "mod.reset",
     name: "command-mod-reset",
     scope: "global",

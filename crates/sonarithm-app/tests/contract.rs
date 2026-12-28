@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use sonarithm_app::ipc::binary::View;
 use sonarithm_app::ipc::{BINARY_COMMANDS, COMMANDS, Request};
 use sonarithm_app::testing::TempDir;
-use sonarithm_app::{App, AppConfig, AudioOutput, CollectingSink};
+use sonarithm_app::{App, AppConfig, AudioOutput, CollectingSink, OutputOpener};
 
 const CSV: &str = "day,temp\n1,8.5\n2,9.25\n3,7.0\n4,10.5\n";
 
@@ -137,6 +137,12 @@ fn requests(dir: &TempDir) -> Vec<Value> {
         json!({ "command": "stream_offer", "args": { "transport": "tail", "path": csv } }),
         // The first offer's token.
         json!({ "command": "stream_connect", "args": { "token": 1 } }),
+        json!({ "command": "live_outputs", "args": { "ports": true } }),
+        json!({ "command": "live_output_offer", "args": { "target": {
+            "kind": "osc", "address": "127.0.0.1:57120" } } }),
+        // The second offer's token. The stand-in opens no socket.
+        json!({ "command": "live_output_open", "args": { "token": 2 } }),
+        json!({ "command": "live_output_close", "args": { "kind": "osc" } }),
         json!({ "command": "stream_list" }),
         json!({ "command": "stream_fields", "args": { "id": "s1" } }),
         // No row has come (a followed file is read from its end), so no field is checked.
@@ -223,7 +229,13 @@ fn crash(config: &AppConfig, requests: &[Value]) {
 fn every_command_answers_with_its_declared_reply_kind() {
     let dir = TempDir::new("contract");
     let sink = CollectingSink::new();
-    let config = AppConfig::new(dir.path().join("config")).with_audio(AudioOutput::null());
+    let outputs = OutputOpener::new(
+        || Ok(Vec::new()),
+        |_, _| Ok(Box::new(sonarithm_axonote_live::Sinks::default())),
+    );
+    let config = AppConfig::new(dir.path().join("config"))
+        .with_audio(AudioOutput::null())
+        .with_output_opener(outputs);
     let mut requests = requests(&dir);
     crash(&config, &requests);
     let mut app = App::new(config, Arc::new(sink)).unwrap();

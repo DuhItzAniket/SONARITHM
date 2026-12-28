@@ -48,12 +48,15 @@ export function ProfilesDialog({
   announcer,
   isOpen,
   onOpenChange,
+  instruments,
   ...followers
 }: {
   readonly client: Client | null;
   readonly announcer: RoutedAnnouncer;
   readonly isOpen: boolean;
   readonly onOpenChange: (isOpen: boolean) => void;
+  /** The names of the library's instruments, as the app core lists them (SDR-29). */
+  readonly instruments: readonly string[];
 } & ProfileFollowers) {
   const t = useLocalizer();
   const setsHeading = useId();
@@ -279,6 +282,7 @@ export function ProfilesDialog({
             <ProfileSettings
               key={active.id}
               profile={profile}
+              instruments={instruments}
               onSay={say}
               onSave={(next, said) =>
                 make(

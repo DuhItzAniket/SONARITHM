@@ -170,7 +170,10 @@ export const HELP: Readonly<Record<HelpTopic, HelpContent>> = {
     ],
     commands: ["view.toggleRegion"],
   },
-  status: { keys: [TAB_KEY], commands: ["view.announcements"] },
+  status: {
+    keys: [TAB_KEY],
+    commands: ["view.announcements", "output.send", "output.stop"],
+  },
   announcements: { commands: ["view.announcements", "nav.repeat"] },
   diagnostics: {
     keys: [

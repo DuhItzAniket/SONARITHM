@@ -370,9 +370,10 @@ Lane R, one PR per task in plan order. C03-T08 waits for Gate U; C03-T09 (teache
 | C04-T06 Live MIDI and OSC output | **In progress** (merged in #543) | Open: the virtual-port test on Linux and macOS |
 | C04-T07 Stem export per bus | **Done** (#543) | |
 | C04-T08 DAW and VCV Rack recipes | **In progress** | The [OSC recipes](../how-to/live-osc.md) are drafted, nobody has followed one; the MIDI-file recipes wait for T05 |
-| C04-T09 Music settings in the desktop app | **In progress** | T09a (instrument, hearing it, scale with its cost) is built on a local branch that joins after v0.4.0 ([worklog](worklog/2026-12-28-c04-t09a-music-settings.md)); T09b (MIDI and OSC with the consent prompt) not started |
+| C04-T09 Music settings in the desktop app | **In progress** | T09a (instrument, hearing it, scale with its cost) is built on a local branch that joins after v0.4.0 ([worklog](worklog/2026-12-28-c04-t09a-music-settings.md)); T09b (MIDI and OSC with the consent prompt) is built on a branch of its own ([worklog](worklog/2026-12-28-c04-t09b-live-output.md)). Open: the real app with a MIDI device and an OSC program, a screen reader (HP-22), a listening check (HP-21) |
 | C04-T10 DAW round-trip check | **Waiting on owner** | HP-20, after T05 |
 | C04-T11 SoundFont glides | **Built, not merged** | On the local branch `c04-t11-soundfont-glides`, after v0.4.0 ([worklog](worklog/2026-12-28-c04-soundfont-glides.md)); a listening check is open (HP-21). F-331 (live MIDI) is not part of it |
+| C04-T12 Live streams to other programs | Not started | Left out of C04-T09b: a new window must go on with the notes that sound |
 
 ### C05 tasks
 

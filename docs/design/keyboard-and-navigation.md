@@ -553,6 +553,19 @@ A refusal keeps the focus, is polite, and is spoken with speech off too, since i
 
 **The flip (SDR-15).** The Inspector's Automatic, Positive and Negative are for one spec, and Undo works on them. The switch below them, "Always flip “temp” for me", is kept in the listener's profile, for every field with that name in every project; the text beside it says so. P in the chart explorer and "Flip polarity of the current series" in the palette do the same for the current series. A profile's flip also reverses a direction that the spec states, so the text under the choice says what sounds, and why. The first flip without a profile of one's own makes one and uses it; one sentence says both. A flip compiles the spec, which would end live listening, so it is refused while a stream is heard.
 
+### 5.20 Sending to other programs (C04-T09b)
+
+`output.send`, "Send to other programs…" in the palette, opens a dialog; `output.stop`, "Stop sending", ends every output. Neither has a default key.
+
+1. **The dialog says first** what is sent, that nothing is kept for the next time, and that the volume in SONARITHM does not reach the other program: "Turn that one down first." (HS-02, HS-03).
+2. **MIDI** has the ports of this computer in a select, "Look for ports again" and "Start sending MIDI". The ports are looked for as the dialog opens. If the devices have changed since, nothing is opened, and the reason is with the select, which has the focus.
+3. **OSC** has a field for an address and a port, empty at first, and "Continue". Then a question (`alertdialog`) names the address, and says "over the network" for every one that is not this computer. Without a sound it adds "Nothing plays yet. The next sound you make is sent there." The focus is on **Cancel**, so Enter opens nothing; only "Start sending" does (ADR-0012). An address that is refused, by SONARITHM or by the system, leads back to the field with the reason.
+4. **After a start** the dialog closes and "OSC output started." or "MIDI output started." is said. Opened again, it names what is being sent to, with "Stop sending OSC" or "Stop sending MIDI"; after it the focus is on the first control that takes its place (KB-05).
+
+**While an output is open** the first line of the Status region says so, also with sonification off: "Sending notes as OSC over the network." Beside it is "Stop sending"; after it the region has the focus. The line does not say where to. During live listening it adds "Not while you listen live.", since a live stream is not sent.
+
+**An output that ends by itself** is said once by the app core, as an error: "MIDI output stopped, because its device does not answer.", or "OSC output stopped, because this is other data than before." when the consent does not cover what would be sent.
+
 ## 6. Where am I
 
 W speaks a full orientation report regardless of the verbosity setting (A11Y-07). It reports position, level and neighbours:
@@ -814,3 +827,4 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-28 | §2: a dialog's field has the focus as the dialog opens (F-342). Asked for by the coordinator. | Lane U session |
 | 2026-12-28 | §5.10: the Checks tab, and `view.checks` in §5.1 (C05-T11, part 2). Approved by the coordinator. | ECHOMETRIC session |
 | 2026-12-28 | §5.8: the section "Music, AXONOTE" (C04-T09): instrument, hearing it, and the scale with its cost. Design approved by the coordinator. | Lane U session |
+| 2026-12-28 | §5.20 added: sending the notes to other programs (C04-T09b). Wording and design approved by the coordinator. | Lane U session |

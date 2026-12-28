@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import type { InstrumentInfo } from "@sonarithm/ipc";
 import type { CodeEditorHandle } from "@sonarithm/ui/code-editor";
 import { createContext, use, useSyncExternalStore } from "react";
 
@@ -149,6 +150,17 @@ export function useSpecText(store: SpecStore | null): string | null {
     () => store?.snapshot().text ?? null,
   );
 }
+
+/** The instruments that `spec_effective` lists; none before the app core has answered. */
+export function useInstruments(
+  store: SpecStore | null,
+): readonly InstrumentInfo[] {
+  return useSyncExternalStore(
+    store?.subscribe ?? noop,
+    () => store?.snapshot().effective?.instruments ?? NO_INSTRUMENTS,
+  );
+}
+const NO_INSTRUMENTS: readonly InstrumentInfo[] = [];
 
 /** How many Scores the session has made ({@link SpecSnapshot.scores}). */
 export function useScores(store: SpecStore | null): number {
