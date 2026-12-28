@@ -9,6 +9,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { openPalette } from "./command-palette.ts";
 
 interface Host {
   settings(): Settings;
@@ -23,7 +24,7 @@ const project = (page: Page) =>
 const offer = (page: Page) =>
   project(page).getByRole("region", { name: "Tutorial" });
 const panel = (page: Page) => page.getByRole("tabpanel", { name: "Tutorial" });
-const log = (page: Page, text: string) =>
+const log = (page: Page, text: string | RegExp) =>
   page
     .getByRole("log", { name: "Announcements" })
     .getByRole("listitem")
@@ -53,11 +54,18 @@ async function start(
   ).toBeVisible();
 }
 
+/**
+ * Presses a chord with the primary key of the browser that runs the test: WebKit has a Mac's
+ * user agent, so the app's bindings have Cmd there.
+ */
+async function primary(page: Page, chord: string) {
+  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
+  await page.keyboard.press(`${mac ? "Meta" : "Control"}+${chord}`);
+}
+
 /** Runs a command from the palette, by keyboard. */
 async function run(page: Page, name: string) {
-  const apple = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-  await page.keyboard.press(`${apple ? "Meta" : "Control"}+Shift+P`);
-  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const palette = await openPalette(page);
   await palette.getByRole("searchbox").fill(name);
   await expect(
     palette.getByRole("menuitem").filter({ hasText: name }).first(),
@@ -70,7 +78,7 @@ async function run(page: Page, name: string) {
 /** Tab to the button `name` in the Tutorial tab, then press it. */
 async function press(page: Page, name: string) {
   const button = panel(page).getByRole("button", { name, exact: true });
-  for (let i = 0; i < 12; i += 1) {
+  for (let i = 0; i < 16; i += 1) {
     if (await button.evaluate((el) => el === document.activeElement)) break;
     await page.keyboard.press("Tab");
   }
@@ -91,28 +99,37 @@ test("b07_t01_the_tutorial_is_done_from_the_offer_to_the_end_by_keyboard", async
   await expect(offer(page)).toBeHidden();
   const title = (text: string) =>
     panel(page).getByRole("heading", { name: text });
-  await expect(title("Step 1 of 3: A comfortable level")).toBeFocused();
+  await expect(title("Step 1 of 5: A comfortable level")).toBeFocused();
   await expect(project(page).getByRole("heading", { level: 3 })).toHaveText(
     "Tutorial",
   );
   expect(await stored(page)).toEqual({ state: "running", step: "level" });
   await page.getByRole("tab", { name: "Announcements" }).click();
-  await expect(log(page, "Step 1 of 3: A comfortable level.")).toHaveCount(1);
+  await expect(log(page, "Step 1 of 5: A comfortable level.")).toHaveCount(1);
   await run(page, "Go to the tutorial");
-  await expect(title("Step 1 of 3: A comfortable level")).toBeFocused();
+  await expect(title("Step 1 of 5: A comfortable level")).toBeFocused();
 
   await press(page, "Softer");
   await expect(
     panel(page).getByRole("button", { name: "Softer" }),
   ).toBeFocused();
   await press(page, "This level is right");
-  await expect(title("Step 2 of 3: Start and stop")).toBeFocused();
+  await expect(title("Step 2 of 5: Start and stop")).toBeFocused();
 
   // The step is done with the app's own keys, from anywhere, and the focus stays.
-  await page.keyboard.press("Control+Shift+Space");
+  await primary(page, "Shift+Space");
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
-  await page.keyboard.press("Control+.");
-  await expect(title("Step 3 of 3: Your own data")).toBeVisible();
+  await primary(page, ".");
+  await expect(title("Step 3 of 5: High is more")).toBeVisible();
+  // Practice has tests of its own.
+  await press(page, "Skip this step");
+  await expect(title("Step 4 of 5: Read a value")).toBeVisible();
+  // The button is there in this step too, so it keeps the focus.
+  await expect(
+    panel(page).getByRole("button", { name: "Skip this step" }),
+  ).toBeFocused();
+  await press(page, "Skip this step");
+  await expect(title("Step 5 of 5: Your own data")).toBeVisible();
   expect(await stored(page)).toEqual({ state: "running", step: "yourData" });
 
   await press(page, "Finish");
@@ -129,7 +146,7 @@ test("b07_t01_end_for_now_is_kept_and_continue_begins_the_same_step", async ({
   await expect(panel(page)).toBeVisible();
   await run(page, "Go to the tutorial");
   await expect(
-    panel(page).getByRole("heading", { name: "Step 1 of 3" }),
+    panel(page).getByRole("heading", { name: "Step 1 of 5" }),
   ).toBeFocused();
   await press(page, "This level is right");
   await press(page, "End for now");
@@ -140,7 +157,7 @@ test("b07_t01_end_for_now_is_kept_and_continue_begins_the_same_step", async ({
   ).toBeFocused();
   await run(page, "Continue the tutorial");
   await expect(
-    panel(page).getByRole("heading", { name: "Step 2 of 3: Start and stop" }),
+    panel(page).getByRole("heading", { name: "Step 2 of 5: Start and stop" }),
   ).toBeVisible();
   await page.getByRole("tab", { name: "Announcements" }).click();
   await expect(log(page, "The tutorial has ended for now.")).toHaveCount(1);
@@ -154,7 +171,7 @@ test("b07_t01_a_window_closed_in_a_step_offers_to_continue", async ({
   await expect(log(page, "Step")).toHaveCount(0);
   await expect(
     offer(page).getByRole("button", {
-      name: "Continue the tutorial, step 2 of 3",
+      name: "Continue the tutorial, step 2 of 5",
     }),
   ).toBeFocused();
   await page.keyboard.press("Tab");
@@ -222,7 +239,7 @@ test("b07_t01_a_file_opened_in_a_step_makes_the_tutorial_wait", async ({
   await expect(project(page).getByText("own.csv").first()).toBeVisible();
   await expect(project(page).getByText("Made-up temperatures")).toHaveCount(0);
   await panel(page)
-    .getByRole("button", { name: "Continue the tutorial, step 1 of 3" })
+    .getByRole("button", { name: "Continue the tutorial, step 1 of 5" })
     .click();
   await expect(panel(page).getByText("The tutorial is waiting.")).toBeHidden();
 });
@@ -239,7 +256,7 @@ test("hs_03_the_first_sound_is_followed_by_how_to_make_it_louder_once", async ({
     (Reflect.get(window, "__SONARITHM_MOCK__") as Host).loadScore(4);
   });
   const hint =
-    "The volume starts low. To change it, press Ctrl+Shift+P and choose Louder or Softer.";
+    /The volume starts low\. To change it, press (Ctrl\+Shift|Shift\+Cmd)\+P and choose Louder or Softer\./;
   const play = page.getByRole("button", { name: "Play", exact: true });
   await play.click();
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
@@ -251,6 +268,147 @@ test("hs_03_the_first_sound_is_followed_by_how_to_make_it_louder_once", async ({
   await run(page, "Louder");
   await expect(log(page, "Volume -18 decibels")).toHaveCount(1);
   await expect(log(page, hint)).toHaveCount(1);
+});
+
+/** Makes the first round of a step the one of seed 7. */
+async function seeded(page: Page) {
+  await page.addInitScript(() => {
+    const real = crypto.getRandomValues.bind(crypto);
+    crypto.getRandomValues = <T extends ArrayBufferView | null>(
+      array: T,
+    ): T => {
+      if (array instanceof Uint32Array && array.length === 1) {
+        array[0] = 7;
+        return array;
+      }
+      return real(array as never);
+    };
+  });
+}
+
+test("b07_t01_a_value_is_answered_and_told_by_keyboard", async ({ page }) => {
+  await seeded(page);
+  await start(page, { state: "running", step: "readValue" });
+  await page.keyboard.press("Enter");
+  const tab = panel(page);
+  await expect(
+    tab.getByRole("heading", { name: "Step 4 of 5: Read a value" }),
+  ).toBeFocused();
+  await expect(tab.getByText("Round 1 of 5")).toBeVisible();
+  const question = "About how many degrees is it in month 10?";
+  await expect(tab.getByText(question)).toBeVisible();
+  const field = tab.getByRole("textbox", { name: "Degrees in month 10" });
+  await page.keyboard.press("Tab");
+  await expect(field).toBeFocused();
+
+  // The app's own keys play the data from the field, and nothing is typed by them.
+  await primary(page, "Shift+Space");
+  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  await primary(page, ".");
+  await expect(field).toHaveValue("");
+
+  // What cannot be read is asked again, and the text stays for correcting.
+  await page.keyboard.type("warm");
+  await page.keyboard.press("Enter");
+  await expect(
+    tab.getByText(`${question} Type one number, such as 12 or 12.5.`),
+  ).toBeVisible();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("warm");
+
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("11,5 degrees");
+  await page.keyboard.press("Enter");
+  const told = "It was 13 degrees. You said 11.5.";
+  await expect(tab.getByText(told)).toBeVisible();
+  // The focus stays, and Enter again answers nothing more.
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(tab.getByText(told)).toBeVisible();
+
+  // The next round: other data, another month, and the focus goes to its field.
+  await press(page, "Next one");
+  await expect(tab.getByText("Round 2 of 5")).toBeVisible();
+  const next = tab.getByRole("textbox", { name: "Degrees in month 6" });
+  await expect(next).toBeFocused();
+  await expect(next).toHaveValue("");
+  await page.keyboard.type("20");
+  await press(page, "Answer");
+  await expect(tab.getByText("It was 20 degrees, as you said.")).toBeVisible();
+  await expect(tab.getByRole("button", { name: "Next one" })).toBeFocused();
+
+  // Where the person is, is stored; how they did is not.
+  expect(await stored(page)).toEqual({ state: "running", step: "readValue" });
+  await press(page, "Go on");
+  await expect(
+    tab.getByRole("heading", { name: "Step 5 of 5: Your own data" }),
+  ).toBeFocused();
+  await page.getByRole("tab", { name: "Announcements" }).click();
+  await expect(log(page, told)).toHaveCount(1);
+  await expect(log(page, "Other data. About how many")).toHaveCount(1);
+  // The focus was in the tab, so it did not have to be told where the answer goes.
+  await expect(log(page, "Your answer goes into")).toHaveCount(0);
+});
+
+test("b07_t01_the_shape_is_answered_by_keyboard_and_is_there_in_words", async ({
+  page,
+}) => {
+  await seeded(page);
+  await start(page, { state: "running", step: "highIsMore" });
+  await page.keyboard.press("Enter");
+  const tab = panel(page);
+  await expect(
+    tab.getByRole("heading", { name: "Step 3 of 5: High is more" }),
+  ).toBeFocused();
+  const choice = tab.getByRole("radiogroup", {
+    name: "Where is it warmest: at the start, in the middle or at the end?",
+  });
+  await expect(choice).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+
+  // Nothing chosen is no answer.
+  await press(page, "Answer");
+  await expect(tab.getByText(/Choose one of the three\.$/)).toBeVisible();
+
+  // The words give the answer away, so they are there only when asked for.
+  const words = "The sound rises until month 3, and then it falls.";
+  await expect(tab.getByText(words)).toBeHidden();
+  await press(page, "The sound in words");
+  await expect(tab.getByText(words)).toBeVisible();
+
+  await choice.getByRole("radio", { name: "In the middle" }).focus();
+  await page.keyboard.press("Space");
+  await press(page, "Answer");
+  await expect(
+    tab.getByText("It was warmest at the start. You said in the middle."),
+  ).toBeVisible();
+  await expect(tab.getByRole("button", { name: "Go on" })).toBeFocused();
+  expect(await seriousViolations(page)).toEqual([]);
+});
+
+test("b07_t01_a_file_opened_in_practice_is_not_replaced_by_the_next_step", async ({
+  page,
+}) => {
+  await start(page, { state: "running", step: "highIsMore" });
+  await page.keyboard.press("Enter");
+  const tab = panel(page);
+  await expect(tab.getByRole("radiogroup")).toBeVisible();
+  await page.evaluate(() => {
+    (Reflect.get(window, "__SONARITHM_MOCK__") as Host).emit({
+      event: "files_dropped",
+      paths: ["C:/data/own.csv"],
+    });
+  });
+  await expect(tab.getByText("The tutorial is waiting.")).toBeVisible();
+  await expect(tab.getByRole("radiogroup")).toBeHidden();
+  await press(page, "Skip this step");
+  await expect(
+    tab.getByRole("heading", { name: "Step 4 of 5: Read a value" }),
+  ).toBeVisible();
+  await expect(tab.getByRole("textbox")).toBeHidden();
+  await expect(project(page).getByRole("heading", { level: 3 })).not.toHaveText(
+    "Tutorial",
+  );
 });
 
 test("b07_t01_the_offer_and_the_tab_have_no_serious_violations", async ({

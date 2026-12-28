@@ -134,6 +134,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-27 | `FunctionInfo` gains `spoken` ("Functions"): the summary as the UI announces it, what was found first and a long expression shortened; `summary` stays the sentence to read. Approved by the coordinator under the owner's delegation, 2026-12-27; additive |
 | 2026-12-28 | "Announcements from the UI": `announce` added, with `TextKind`, `AnnouncementInfo.ticket` and `SNR-APP-107` (B07-T01 part 1; it takes over part 2 of B07-T11). A host runs it without its lock on the app core (`App::ui_texts`), the second exception to §1's single entry point. Approved by the coordinator under the owner's delegation, 2026-12-28; additive |
 | 2026-12-28 | "The tutorial": `tutorial_open`, with `TutorialData`, `ProjectSummary.tutorial`, `settings.tutorial` and `audio.firstLevel` added; the quiet first start (HS-03) is stored (B07-T01 part 2). Approved by the coordinator under the owner's delegation, 2026-12-28; additive |
+| 2026-12-28 | "The tutorial": data for practice from a seed, `TutorialData::Practice` (B07-T01 part 4). Approved by the coordinator under the owner's delegation. Additive |
 
 #### Cursor
 
@@ -579,6 +580,22 @@ Rules:
 * It reads no file of the person's, writes none, and does not enter the recent list.
 * The app core asks nothing, as with `project_new`. **The UI asks first**, with New project's question, on `unsavedWork`.
 * This session's autosaves are deleted once the tutorial's project is open. If opening fails, the session and its autosaves are as before.
+
+**Data for practice.**
+
+> Added 2026-12-28, B07-T01 part 4: approved by the coordinator under the owner's delegation; additive, so `PROTOCOL_VERSION` stays 1 (§5). The settings and the project format do not change.
+
+`data` is `"year"` or `{ "practice": { "seed": n } }`, with `n` a whole number from 0 to 4294967295.
+
+* The app core makes 12 monthly temperatures from the seed: whole degrees between 0 and 30, one rise and one fall, and one warmest month. The warmest month is in the first, the middle or the last four months, each about as often.
+* **The same seed gives the same temperatures** on every computer. They are made with whole numbers from a seeded generator, without the clock. The generator hashes the seed first, so seeds that differ by 1 give rounds that have nothing in common.
+* **The seed is written down** in the `seed` field of the spec that opens with the data. So a round can be replayed from what the Spec tab shows, and a test can name its rounds.
+* The pitch range stays 0 to 30 °C, so a pitch means the same temperature in every round. 0 and 30 are in the range, and nothing says that they are clamped or outside it.
+* All else is as for `"year"`: not the person's work, no question, no autosave, nothing in the recent list, and nothing plays.
+
+**Who chooses the seed.** The UI, once for each round. **The random first seed is drawn in the UI** (`seed` in `useTutorial.ts`), never in the app core and never in a compile or render path (ADR-0013). So the same person gets other rounds the next time. Each further round adds 1. A test gives the first seed. The UI works out the month it asks about from the same seed. The seed is not in the settings.
+
+**Answers stay in the window.** They are not sent to the app core as answers and not stored. The feedback is said like every other text, so it is in the list of announcements until the app closes.
 
 **Marked as not the person's work.** `ProjectSummary` gains `tutorial: boolean`: the session holds the tutorial's project as it was opened. While it is `true`, `unsaved` and `unsavedWork` are `false` and no autosave is written. `name` is "Untitled", and the UI shows "Tutorial". It becomes `false`, and `project_changed` says so, with the first of these:
 

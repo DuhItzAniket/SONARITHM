@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import type { Client, ProjectSummary } from "@sonarithm/ipc";
+import { readView } from "@sonarithm/ipc";
 import {
   useCallback,
   useEffect,
@@ -22,14 +23,38 @@ import type { TutorialPort, TutorialSnapshot } from "./flow.ts";
 import { TutorialFlow } from "./flow.ts";
 import { speechText } from "./texts.ts";
 
-const NOTHING: TutorialSnapshot = { saved: null, step: null, waiting: false };
+const NOTHING: TutorialSnapshot = {
+  saved: null,
+  step: null,
+  waiting: false,
+  practice: null,
+};
 const noop = () => () => undefined;
 /** Until the first effect connects the flow to the view. */
 const SILENT: TutorialPort = {
-  open: () => Promise.resolve(false),
+  open: () => Promise.resolve(null),
+  seed: () => 0,
   save: () => undefined,
   say: () => undefined,
 };
+
+/** The temperatures that are open now, from month 1. */
+async function temperatures(client: Client): Promise<readonly number[]> {
+  const { datasets } = await client.call({ command: "dataset_list" });
+  const [dataset] = datasets;
+  if (dataset === undefined) throw new Error("there is no data");
+  const view = readView(
+    await client.binary({
+      command: "table_page",
+      args: { dataset: dataset.id, offset: 0, limit: 12, sort: null },
+    }),
+  );
+  const column = view.columns.find(({ name }) => name === "temperature");
+  if (column === undefined) throw new Error("there are no temperatures");
+  return Array.from({ length: column.values.length }, (_, i) =>
+    Number(column.values[i]),
+  );
+}
 
 /** The tutorial as the views see it, and the flow that moves it. */
 export interface TutorialView extends TutorialSnapshot {
@@ -82,15 +107,27 @@ export function useTutorial({
   useEffect(() => {
     if (client === null) return;
     flow?.listen({
-      open: async () => {
-        if (projects === null) return false;
+      open: async (data) => {
+        if (projects === null) return null;
         const { project: before } = projects.snapshot();
-        const opened = await projects.tutorial();
+        const opened = await projects.tutorial(data);
         if (opened && before?.tutorial !== true) {
           hadProject.current = (before?.fileName ?? null) !== null;
         }
-        return opened;
+        if (!opened) return null;
+        try {
+          return await temperatures(client);
+        } catch (error) {
+          announcer.announce({
+            text: t.format("tutorial-failed", {
+              cause: error instanceof Error ? error.message : String(error),
+            }),
+            assertive: true,
+          });
+          return null;
+        }
       },
+      seed: () => crypto.getRandomValues(new Uint32Array(1))[0] ?? 0,
       save: (tutorial) => {
         // Settings that cannot be saved apply until the app closes, and the app core says so.
         changeSettings(client, (current) => ({ ...current, tutorial })).catch(
@@ -98,6 +135,13 @@ export function useTutorial({
         );
       },
       say: (speech) => {
+        // Someone who is in the tab knows where the answer goes.
+        if (
+          speech.kind === "answerHint" &&
+          document.activeElement?.closest('[data-help="tutorial"]') != null
+        ) {
+          return;
+        }
         say(speechText(t, registry, speech, hadProject.current));
       },
     });

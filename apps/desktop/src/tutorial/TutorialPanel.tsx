@@ -8,7 +8,9 @@ import { useId } from "react";
 import { useCommand, useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import { placeOf, stepFrom, STEPS } from "./flow.ts";
-import { stepTask, stepText, stepTitle } from "./texts.ts";
+import { PracticeForm } from "./PracticeForm.tsx";
+import { isPractice } from "./practice.ts";
+import { soundInWords, stepTask, stepText, stepTitle } from "./texts.ts";
 import styles from "./tutorial.module.css";
 import type { TutorialView } from "./useTutorial.ts";
 
@@ -109,7 +111,7 @@ export function TutorialPanel({
 }) {
   const t = useLocalizer();
   const registry = useCommands();
-  const { step, waiting, flow } = tutorial;
+  const { step, waiting, flow, practice } = tutorial;
   const place = step === null ? 0 : placeOf(step);
   return (
     <div className={styles.panel}>
@@ -136,6 +138,17 @@ export function TutorialPanel({
               {text}
             </p>
           ))}
+          {!isPractice(step) && step !== "yourData" && (
+            <p className={styles.text}>{soundInWords(t, step, null)}</p>
+          )}
+          {isPractice(step) && practice !== null && flow !== null && (
+            <PracticeForm
+              key={practice.seed}
+              step={step}
+              practice={practice}
+              flow={flow}
+            />
+          )}
           <div className={styles.actions}>
             {waiting && (
               <Button
@@ -183,15 +196,22 @@ export function TutorialPanel({
                 {t.format("tutorial-back")}
               </Button>
             )}
-            <Button
-              onPress={() => {
-                flow?.skip();
-              }}
-            >
-              {t.format(
-                place === STEPS.length ? "tutorial-finish" : "tutorial-skip",
-              )}
-            </Button>
+            {/* After an answer, "Go on" is beside the feedback. */}
+            {(practice === null || practice.said === null) && (
+              <Button
+                onPress={() => {
+                  flow?.skip();
+                }}
+              >
+                {t.format(
+                  place === STEPS.length
+                    ? "tutorial-finish"
+                    : practice !== null && practice.round > 1
+                      ? "tutorial-go-on"
+                      : "tutorial-skip",
+                )}
+              </Button>
+            )}
             <Button
               onPress={() => {
                 flow?.end();

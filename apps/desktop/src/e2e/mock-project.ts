@@ -128,6 +128,23 @@ const UNAVAILABLE = {
   unchanged: "The linked data `sensor.csv` is missing, so it is unavailable.",
 } as const satisfies Record<RelinkReason, string>;
 
+/** The temperatures of the round of practice that is open; `null` for any other data. */
+export const practiceData: { values: readonly number[] | null } = {
+  values: null,
+};
+
+/**
+ * A round of the tutorial's practice: warmest in month 10 for an even seed and in month 3 for
+ * an odd one, with another height for each seed. The app core's own rounds are less regular.
+ */
+function practiceYear(seed: number): readonly number[] {
+  const warmest = seed % 2 === 0 ? 10 : 3;
+  return Array.from(
+    { length: 12 },
+    (_, i) => 20 + (seed % 10) - 2 * Math.abs(i + 1 - warmest),
+  );
+}
+
 /**
  * The app core's project commands (ADR-0017 "Project state, saving and closing"), with the
  * rules the UI depends on: new data needs a choice before a plain Save, `overwrite: false`
@@ -231,6 +248,7 @@ export function mockProject(session: MockSession): MockProject {
     file = next.file;
     unsaved = false;
     tutorial = false;
+    practiceData.values = null;
     diagnostics = [];
     unavailable = null;
     stored.clear();
@@ -329,13 +347,16 @@ export function mockProject(session: MockSession): MockProject {
       load({ name: "Untitled", file: null, spec: null, data: null });
       return reply();
     },
-    tutorial_open: () => {
+    tutorial_open: ({ args }) => {
       load({
         name: "Untitled",
         file: null,
         spec: SPEC,
-        data: data("Made-up temperatures"),
+        data: { ...data("Made-up temperatures"), rows: 12 },
       });
+      if (args.data !== "year") {
+        practiceData.values = practiceYear(args.data.practice.seed);
+      }
       tutorial = true;
       return reply();
     },

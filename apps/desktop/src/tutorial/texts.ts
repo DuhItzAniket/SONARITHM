@@ -8,11 +8,18 @@ import type { CommandRegistry } from "../commands/registry.ts";
 import { keyOf } from "../commands/keys.ts";
 import type { TutorialSpeech } from "./flow.ts";
 import { placeOf, STEPS } from "./flow.ts";
+import type { Practice, PracticeStep } from "./practice.ts";
+import { isPractice, monthOf, ROUNDS, truth, warmest } from "./practice.ts";
+
+/** The warmest month of the year in the first steps (`tutorial/year.json` in the app core). */
+export const YEAR_WARMEST = 7;
 
 /** The messages of the steps this version has. */
 const MESSAGES: Readonly<Partial<Record<TutorialStep, string>>> = {
   level: "tutorial-level",
   startStop: "tutorial-start-stop",
+  highIsMore: "tutorial-high-is-more",
+  readValue: "tutorial-read-value",
   yourData: "tutorial-your-data",
 };
 const messageOf = (step: TutorialStep) => MESSAGES[step] ?? "tutorial-title";
@@ -23,6 +30,62 @@ export function stepTitle(t: Localizer, step: TutorialStep): string {
     step: { number: placeOf(step) },
     total: { number: STEPS.length },
     name: t.format(messageOf(step)),
+  });
+}
+
+/** The question of a round. */
+export function question(
+  t: Localizer,
+  step: PracticeStep,
+  practice: Practice,
+): string {
+  return t.format(`${messageOf(step)}-question`, {
+    month: { number: monthOf(practice.seed) },
+  });
+}
+
+/** The question and what to type or choose, after an answer that could not be read. */
+export function questionAgain(
+  t: Localizer,
+  step: PracticeStep,
+  practice: Practice,
+): string {
+  return `${question(t, step, practice)} ${t.format(`${messageOf(step)}-again`)}`;
+}
+
+/**
+ * What it was and what the person said, as two facts: no score, no praise and no "wrong"
+ * (design language §12). The same answer is said to be the same.
+ */
+export function feedback(
+  t: Localizer,
+  step: PracticeStep,
+  practice: Practice,
+): string {
+  const { said } = practice;
+  if (said === null) return "";
+  const was = truth(step, practice);
+  const message = `${messageOf(step)}-${said === was ? "same" : "was"}`;
+  return t.format(message, {
+    was: typeof was === "number" ? { number: was } : was,
+    said:
+      typeof said === "number"
+        ? { number: said, maximumFractionDigits: 2 }
+        : said,
+  });
+}
+
+/** How the data sounds, for someone who cannot hear it. */
+export function soundInWords(
+  t: Localizer,
+  step: TutorialStep,
+  practice: Practice | null,
+): string | null {
+  if (step === "yourData") return null;
+  return t.format("tutorial-sound", {
+    month: {
+      number: practice === null ? YEAR_WARMEST : warmest(practice.values),
+    },
   });
 }
 
@@ -50,7 +113,9 @@ export function stepText(
   step: TutorialStep,
 ): readonly string[] {
   return [
-    t.format(`${messageOf(step)}-text`),
+    t.format(`${messageOf(step)}-text`, {
+      rounds: { number: ROUNDS.readValue },
+    }),
     ...(step === "yourData"
       ? [
           t.format("tutorial-your-data-help", {
@@ -70,13 +135,32 @@ export function speechText(
 ): string {
   switch (speech.kind) {
     case "step":
+      // Its data is away: nothing can be asked before "Continue".
+      if (isPractice(speech.step) && speech.practice === null) {
+        return `${stepTitle(t, speech.step)}. ${t.format("tutorial-waiting")}`;
+      }
       return [
         ...(speech.after === "startStop"
           ? [t.format("tutorial-start-stop-after")]
           : []),
         `${stepTitle(t, speech.step)}.`,
+        ...(isPractice(speech.step) && speech.practice !== null
+          ? [question(t, speech.step, speech.practice)]
+          : []),
         stepTask(t, registry, speech.step),
       ].join(" ");
+    case "round":
+      return [
+        t.format("tutorial-other-data"),
+        question(t, speech.step, speech.practice),
+        stepTask(t, registry, speech.step),
+      ].join(" ");
+    case "askAgain":
+      return questionAgain(t, speech.step, speech.practice);
+    case "feedback":
+      return feedback(t, speech.step, speech.practice);
+    case "answerHint":
+      return t.format("tutorial-answer-hint");
     case "levelHint":
       return t.format("tutorial-level-after");
     case "waiting":

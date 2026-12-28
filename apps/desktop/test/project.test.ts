@@ -671,13 +671,13 @@ test("b05_t09 a project is called by the file that is open", () => {
 
 test("b07_t01_the_tutorial_asks_about_unsaved_work_first", async () => {
   const { flow, calls, outcomes } = setup(CHANGED);
-  const cancelled = flow.tutorial();
+  const cancelled = flow.tutorial("year");
   await settled();
   assert.equal(kind(flow), "unsaved");
   flow.answerUnsaved("cancel");
   assert.equal(await cancelled, false);
   assert.deepEqual(calls, []);
-  const opened = flow.tutorial();
+  const opened = flow.tutorial("year");
   await settled();
   flow.answerUnsaved("discard");
   assert.equal(await opened, true);

@@ -133,6 +133,12 @@ function sampleArgs(style: string): MessageArgs {
     // The tutorial (tutorial.ftl): the keys are data.
     play: "41",
     stop: "42",
+    month: { number: 7 },
+    was: { number: 21 },
+    said: { number: 18 },
+    round: { number: 2 },
+    rounds: { number: 5 },
+    of: { number: 5 },
     project: "yes",
     rule: "reserved",
     other: "21",

@@ -32,7 +32,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { mockExport } from "./mock-export.ts";
 import { mockLive } from "./mock-live.ts";
 import { METER_CHANNEL, meterBytes } from "./mock-meter.ts";
-import { mockProject } from "./mock-project.ts";
+import { mockProject, practiceData } from "./mock-project.ts";
 import { COMPILED_S, datasetOf, mockSpec, quickText } from "./mock-spec.ts";
 
 /**
@@ -572,6 +572,8 @@ function correctionsState() {
 
 /** The value on row `i`: the point's for a chart, else a made-up temperature. */
 function valueOn(id: string, i: number): number {
+  const practice = id === "d1" ? practiceData.values?.[i] : undefined;
+  if (practice !== undefined) return practice;
   const chart = isChart(openDataset(id));
   return (chart ? mockPoints[i]?.y : null) ?? 15 + (i % 7);
 }

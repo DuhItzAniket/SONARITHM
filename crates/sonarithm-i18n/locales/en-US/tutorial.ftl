@@ -65,6 +65,88 @@ tutorial-start-stop-say =
 tutorial-start-stop-text = Stop all audio silences everything that SONARITHM plays or says itself, from any place, also in a dialog. Try it now: play the data, then stop it. If the data ends first, you can still use Stop all audio.
 tutorial-start-stop-after = All sound is stopped.
 
+## Practice, in the steps "High is more" and "Read a value": the person answers, and then
+## learns what it was. The feedback is two facts. It never says "right" or "wrong", and it
+## neither counts nor praises.
+
+tutorial-round =
+    { $of ->
+        [none] Round { $round }
+       *[other] Round { $round } of { $of }
+    }
+tutorial-answer = Answer
+tutorial-another = Next one
+tutorial-one-more = One more
+tutorial-go-on = Go on
+# Said before the question of a further round.
+tutorial-other-data = Other data.
+# Said once, after the first playback, when the focus is not in the Tutorial tab.
+tutorial-answer-hint = Your answer goes into the Tutorial tab.
+# For someone who cannot hear. In the steps of practice it is behind a button, because it
+# answers a question. $month is a number from 1 to 12.
+tutorial-sound = The sound rises until month { $month }, and then it falls.
+tutorial-sound-title = The sound in words
+
+## Step: high is more.
+
+tutorial-high-is-more = High is more
+tutorial-high-is-more-question = Where is it warmest: at the start, in the middle or at the end?
+tutorial-high-is-more-say =
+    { $play ->
+        [none] To hear the data, choose Play or pause in the command palette.
+       *[other] To hear the data, press { $play }.
+    }
+tutorial-high-is-more-text = This is another year of made-up temperatures, from month 1 to month 12. A higher sound is a warmer month. Play it as often as you like, then answer. If you cannot hear, open The sound in words, or skip this step.
+tutorial-high-is-more-start = At the start
+tutorial-high-is-more-middle = In the middle
+tutorial-high-is-more-end = At the end
+tutorial-high-is-more-again = Choose one of the three.
+# $was and $said are "start", "middle" or "end".
+tutorial-high-is-more-was =
+    { $was ->
+        [start] It was warmest at the start.
+        [middle] It was warmest in the middle.
+       *[end] It was warmest at the end.
+    } { $said ->
+        [start] You said at the start.
+        [middle] You said in the middle.
+       *[end] You said at the end.
+    }
+tutorial-high-is-more-same =
+    { $was ->
+        [start] It was warmest at the start, as you said.
+        [middle] It was warmest in the middle, as you said.
+       *[end] It was warmest at the end, as you said.
+    }
+
+## Step: read a value.
+
+tutorial-read-value = Read a value
+tutorial-read-value-question = About how many degrees is it in month { $month }?
+tutorial-read-value-say =
+    { $play ->
+        [none] To hear the data, choose Play or pause in the command palette.
+       *[other] To hear the data, press { $play }.
+    }
+tutorial-read-value-text = Each round has other data, from month 1 to month 12. The temperatures are between 0 and 30 degrees, and the same pitch always means the same temperature. Play the data as often as you like, then type a number. After your answer you learn what it was, and you can play the same data again. There are { $rounds } rounds, and you can go on at any time. If you cannot hear, skip this step.
+# The name of the field for the answer.
+tutorial-read-value-field = Degrees in month { $month }
+tutorial-read-value-again = Type one number, such as 12 or 12.5.
+tutorial-read-value-was =
+    { $was ->
+        [one] It was { $was } degree. You said { $said }.
+       *[other] It was { $was } degrees. You said { $said }.
+    }
+tutorial-read-value-same =
+    { $was ->
+        [one] It was { $was } degree, as you said.
+       *[other] It was { $was } degrees, as you said.
+    }
+# Not shown. The words that may stand beside the number that somebody types, in lower case
+# with a space between them: "about 21 degrees". An answer with any other word is asked again.
+# Leave out the names of other units, such as Fahrenheit.
+tutorial-read-value-words = about around roughly approximately circa ca degree degrees deg celsius centigrade c
+
 ## Step: your own data.
 
 tutorial-your-data = Your own data

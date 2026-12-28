@@ -1,7 +1,14 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { TutorialSettings, TutorialStep } from "@sonarithm/ipc";
+import type {
+  TutorialData,
+  TutorialSettings,
+  TutorialStep,
+} from "@sonarithm/ipc";
+
+import type { Answer, Practice, PracticeStep } from "./practice.ts";
+import { isPractice, nextSeed } from "./practice.ts";
 
 /** Every step a settings file can name, in the order of the tutorial. */
 const ORDER: readonly TutorialStep[] = [
@@ -18,6 +25,8 @@ const ORDER: readonly TutorialStep[] = [
 export const STEPS: readonly TutorialStep[] = [
   "level",
   "startStop",
+  "highIsMore",
+  "readValue",
   "yourData",
 ];
 
@@ -37,7 +46,17 @@ export type TutorialSpeech =
       readonly kind: "step";
       readonly step: TutorialStep;
       readonly after: TutorialStep | null;
+      /** The round that begins with a step of practice; `null` while its data is away. */
+      readonly practice: Practice | null;
     }
+  /** Another round of the step begins, with other data. */
+  | {
+      readonly kind: "round" | "askAgain" | "feedback";
+      readonly step: PracticeStep;
+      readonly practice: Practice;
+    }
+  /** The first playback in a step of practice is over: where the answer goes. */
+  | { readonly kind: "answerHint" }
   /** The first playback in the step about the level is over. */
   | { readonly kind: "levelHint" }
   | { readonly kind: "waiting" }
@@ -46,8 +65,13 @@ export type TutorialSpeech =
   | { readonly kind: "finished" };
 
 export interface TutorialPort {
-  /** Asks about unsaved work, then opens the tutorial's data; whether it is open. */
-  open(): Promise<boolean>;
+  /**
+   * Asks about unsaved work, then opens the tutorial's `data`: the temperatures, from month
+   * 1, or `null` when it is not open.
+   */
+  open(data: TutorialData): Promise<readonly number[] | null>;
+  /** A random whole number of 32 bits: the first round of a step, so each time is another. */
+  seed(): number;
   /** Stores where the person is. Nothing about how they did is stored. */
   save(tutorial: TutorialSettings): void;
   say(speech: TutorialSpeech): void;
@@ -60,6 +84,8 @@ export interface TutorialSnapshot {
   readonly step: TutorialStep | null;
   /** The session holds something else than the tutorial's data. */
   readonly waiting: boolean;
+  /** The round of a step of practice; `null` in the others and while its data is away. */
+  readonly practice: Practice | null;
 }
 
 /**
@@ -68,10 +94,17 @@ export interface TutorialSnapshot {
  * mouse all count. It starts no sound and moves no focus.
  */
 export class TutorialFlow {
-  private state: TutorialSnapshot = { saved: null, step: null, waiting: false };
+  private state: TutorialSnapshot = {
+    saved: null,
+    step: null,
+    waiting: false,
+    practice: null,
+  };
   private readonly listeners = new Set<() => void>();
   private port: TutorialPort;
   private opening = false;
+  /** Whether the tutorial's data that is open is the year of the first steps. */
+  private year = false;
   /** Whether the data was played in this step. */
   private played = false;
   private playing = false;
@@ -105,13 +138,14 @@ export class TutorialFlow {
 
   /** Starts at the first step. */
   start(): Promise<boolean> {
-    return this.open(stepFrom(null));
+    return this.open(stepFrom(null), null);
   }
 
   /** Goes on with the step the person was at, from its start. */
   resume(): Promise<boolean> {
     return this.open(
       this.state.step ?? stepFrom(this.state.saved?.step ?? null),
+      null,
     );
   }
 
@@ -128,7 +162,36 @@ export class TutorialFlow {
     const { step } = this.state;
     if (step === null) return;
     const before = STEPS[STEPS.indexOf(step) - 1];
-    if (before !== undefined) this.begin(before, null);
+    if (before !== undefined) this.go(before, null);
+  }
+
+  /**
+   * The answer to the round's question, or `null` when it could not be read: then the
+   * question is asked again. The answer is said beside what it was, and is stored nowhere.
+   */
+  answer(said: Answer | null): void {
+    const { step, practice, waiting } = this.state;
+    if (step === null || !isPractice(step) || waiting || this.opening) return;
+    if (practice?.said !== null) return;
+    const answered = { ...practice, said, again: said === null };
+    this.update({ practice: answered });
+    this.port.say({
+      kind: said === null ? "askAgain" : "feedback",
+      step,
+      practice: answered,
+    });
+  }
+
+  /** Another round of the step, with data that nobody has heard. */
+  async another(): Promise<void> {
+    const { step, practice, waiting } = this.state;
+    if (step === null || !isPractice(step) || waiting || this.opening) return;
+    if (practice === null || practice.said === null) return;
+    const next = await this.round(nextSeed(practice.seed), practice.round + 1);
+    // "End for now" while the data was opened.
+    if (next === null || this.state.step !== step) return;
+    this.update({ practice: next });
+    this.port.say({ kind: "round", step, practice: next });
   }
 
   /** "End for now": the step is kept, and the tutorial is not offered by itself again. */
@@ -136,7 +199,7 @@ export class TutorialFlow {
     const { step } = this.state;
     if (step === null) return;
     this.store({ state: "ended", step });
-    this.update({ step: null, waiting: false });
+    this.update({ step: null, waiting: false, practice: null });
     this.port.say({ kind: "ended" });
   }
 
@@ -148,11 +211,19 @@ export class TutorialFlow {
 
   /** Says the step again. */
   repeat(): void {
-    const { step, waiting } = this.state;
+    const { step, waiting, practice } = this.state;
     if (step === null) return;
-    this.port.say(
-      waiting ? { kind: "waiting" } : { kind: "step", step, after: null },
-    );
+    if (waiting) {
+      this.port.say({ kind: "waiting" });
+    } else if (
+      isPractice(step) &&
+      practice !== null &&
+      practice.said !== null
+    ) {
+      this.port.say({ kind: "feedback", step, practice });
+    } else {
+      this.port.say({ kind: "step", step, after: null, practice });
+    }
   }
 
   /**
@@ -163,7 +234,7 @@ export class TutorialFlow {
   data(tutorial: boolean, own: boolean): void {
     const { step, waiting } = this.state;
     if (step === null || this.opening || waiting === !tutorial) return;
-    this.update({ waiting: !tutorial });
+    this.update({ waiting: !tutorial, practice: null });
     if (!tutorial && !own && step !== "yourData") {
       this.port.say({ kind: "waiting" });
     }
@@ -183,10 +254,15 @@ export class TutorialFlow {
       this.ranOut = false;
       return;
     }
-    const { step, waiting } = this.state;
-    if (waiting || step !== "level" || this.hinted) return;
-    this.hinted = true;
-    this.port.say({ kind: "levelHint" });
+    const { step, waiting, practice } = this.state;
+    if (waiting || this.hinted) return;
+    if (step === "level") {
+      this.hinted = true;
+      this.port.say({ kind: "levelHint" });
+    } else if (practice?.said === null) {
+      this.hinted = true;
+      this.port.say({ kind: "answerHint" });
+    }
   }
 
   /** Playback was stopped by the person, not paused. */
@@ -202,36 +278,82 @@ export class TutorialFlow {
 
   private next(done: boolean): void {
     const { step } = this.state;
-    if (step === null) return;
+    if (step === null || this.opening) return;
     const after = STEPS[STEPS.indexOf(step) + 1];
     if (after !== undefined) {
-      this.begin(after, done ? step : null);
+      this.go(after, done ? step : null);
       return;
     }
     this.store({ state: "finished", step: null });
-    this.update({ step: null, waiting: false });
+    this.update({ step: null, waiting: false, practice: null });
     this.port.say({ kind: "finished" });
   }
 
-  private async open(step: TutorialStep): Promise<boolean> {
-    if (this.opening) return false;
-    this.opening = true;
-    try {
-      if (!(await this.port.open())) return false;
-    } finally {
-      this.opening = false;
+  /** Goes to another step, whose data is opened first if it is not there. */
+  private go(step: TutorialStep, after: TutorialStep | null): void {
+    // The person's own data is never replaced on the way: only "Continue" does that.
+    if (this.state.waiting || !this.needs(step)) {
+      if (!this.opening) this.begin(step, after, null);
+      return;
     }
+    void this.open(step, after);
+  }
+
+  /** Whether the step needs other data than what is open. */
+  private needs(step: TutorialStep): boolean {
+    return isPractice(step) || (step !== "yourData" && !this.year);
+  }
+
+  /** The step stays where it is until the data is open, so a failure changes nothing. */
+  private async open(
+    step: TutorialStep,
+    after: TutorialStep | null,
+  ): Promise<boolean> {
+    if (this.opening) return false;
+    const from = this.state.step;
+    let practice: Practice | null = null;
+    if (isPractice(step)) {
+      practice = await this.round(this.port.seed(), 1);
+      if (practice === null) return false;
+    } else if ((await this.fetch("year")) === null) {
+      return false;
+    }
+    // "End for now" while the data was opened.
+    if (this.state.step !== from) return false;
     this.update({ waiting: false });
-    this.begin(step, null);
+    this.begin(step, after, practice);
     return true;
   }
 
-  private begin(step: TutorialStep, after: TutorialStep | null): void {
+  /** Opens the data of one round. */
+  private async round(seed: number, round: number): Promise<Practice | null> {
+    const values = await this.fetch({ practice: { seed } });
+    return values === null
+      ? null
+      : { seed, round, values, said: null, again: false };
+  }
+
+  private async fetch(data: TutorialData): Promise<readonly number[] | null> {
+    this.opening = true;
+    try {
+      const values = await this.port.open(data);
+      if (values !== null) this.year = data === "year";
+      return values;
+    } finally {
+      this.opening = false;
+    }
+  }
+
+  private begin(
+    step: TutorialStep,
+    after: TutorialStep | null,
+    practice: Practice | null,
+  ): void {
     this.played = this.playing;
     this.hinted = false;
     this.store({ state: "running", step });
-    this.update({ step });
-    this.port.say({ kind: "step", step, after });
+    this.update({ step, practice });
+    this.port.say({ kind: "step", step, after, practice });
   }
 
   private store(saved: TutorialSettings): void {

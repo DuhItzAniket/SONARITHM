@@ -2973,6 +2973,13 @@ pub struct ProjectSummary {
 pub enum TutorialData {
     /// Twelve made-up monthly temperatures: one rise and one fall.
     Year,
+    /// Twelve monthly temperatures made from `seed`, for one round of practice: one rise and
+    /// one fall, warmest at the start, in the middle or at the end. The same seed gives the
+    /// same temperatures, and it is written in the spec.
+    Practice {
+        /// Any whole number of 32 bits. The caller chooses it; the app core draws none.
+        seed: u32,
+    },
 }
 
 /// A dataset of a project.

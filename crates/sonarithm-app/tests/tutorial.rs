@@ -14,7 +14,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use sonarithm_app::ipc::{Event, IpcError};
+use sonarithm_app::ipc::binary::View;
+use sonarithm_app::ipc::{Event, IpcError, Request};
 use sonarithm_app::testing::TempDir;
 use sonarithm_app::{App, AppConfig, AudioOutput, CollectingSink};
 
@@ -285,6 +286,51 @@ fn b07_t01_a_saved_tutorial_is_a_project_like_any_other() {
     let opened = app.ok("project_open", json!({ "path": path }));
     assert!(!is_tutorial(&opened));
     assert_eq!(opened["datasets"].as_array().unwrap().len(), 1);
+}
+
+/// The data of a round of practice (B07-T01 part 4): made from its seed, which is in the spec.
+#[test]
+fn b07_t01_a_round_of_practice_can_be_replayed_and_is_nobodys_work() {
+    let dir = TempDir::new("tutorial-practice");
+    let mut app = Running::start(dir.path());
+    let practice = |seed: Value| json!({ "data": { "practice": { "seed": seed } } });
+    let mut rounds = Vec::new();
+    for seed in [7_u32, 8, 7, u32::MAX] {
+        let project = app.ok("tutorial_open", practice(json!(seed)));
+        assert!(is_tutorial(&project));
+        assert_eq!(project["unsavedWork"], false);
+        assert_eq!(project["datasets"][0]["name"], "Made-up temperatures");
+        let text = app.ok("spec_get", Value::Null)["text"].clone();
+        let spec: Value = serde_json::from_str(text.as_str().unwrap()).unwrap();
+        assert_eq!(spec["seed"], json!(seed));
+        let scale = &spec["tracks"][0]["channels"]["pitch"]["scale"];
+        assert_eq!(scale["domain"], json!([0, 30]));
+        let report = app.ok("compile", Value::Null);
+        assert_eq!(report["ok"], true, "{report}");
+        assert_eq!(report["counts"]["warnings"], 0, "{report}");
+        let page: Request = serde_json::from_value(json!({
+            "command": "table_page",
+            "args": {
+                "dataset": project["datasets"][0]["id"], "offset": 0, "limit": 100, "sort": null,
+            },
+        }))
+        .unwrap();
+        let view = View::decode(&app.app.dispatch_binary(page).unwrap()).unwrap();
+        assert_eq!(view.rows, 12);
+        let temperatures = view.columns.into_iter().find(|c| c.name == "temperature");
+        rounds.push(temperatures.unwrap().values);
+        // It does not play by itself (HS-04).
+        assert_eq!(app.ok("transport_state", Value::Null)["status"], "stopped");
+    }
+    assert_eq!(rounds[0], rounds[2]);
+    assert_ne!(rounds[0], rounds[1]);
+    assert_ne!(rounds[0], rounds[3]);
+    assert_eq!(autosaves(dir.path()), Vec::<PathBuf>::new());
+    // Nothing but a whole number of 32 bits is a seed, and a refusal changes nothing.
+    for seed in [json!(-1), json!(4_294_967_296_u64), json!(1.5), Value::Null] {
+        app.send("tutorial_open", practice(seed)).unwrap_err();
+    }
+    assert!(is_tutorial(&app.project()));
 }
 
 /// HS-03: whoever sets the volume knows that it can be set.

@@ -1820,7 +1820,11 @@ export type TextKind = "message" | "afterSound" | "passing" | "refusal" | "failu
 /**
  * The tutorial's data (ADR-0017 "The tutorial").
  */
-export type TutorialData = "year";
+export type TutorialData = "year" | { "practice": { 
+/**
+ * Any whole number of 32 bits. The caller chooses it; the app core draws none.
+ */
+seed: number, } };
 
 /**
  * Where [`NavVerb::GoTo`] goes.

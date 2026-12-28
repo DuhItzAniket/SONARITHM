@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-import type { ProjectDatasetInfo, ProjectSummary } from "@sonarithm/ipc";
+import type {
+  ProjectDatasetInfo,
+  ProjectSummary,
+  TutorialData,
+} from "@sonarithm/ipc";
 
 import { newData } from "./data.ts";
 import type { SaveTarget } from "./model.ts";
@@ -25,7 +29,7 @@ export interface ProjectPort {
   open(path: string): Promise<ProjectSummary>;
   openRecent(index: number): Promise<ProjectSummary>;
   /** The tutorial's project, which is built into the app. */
-  tutorial(): Promise<ProjectSummary>;
+  tutorial(data: TutorialData): Promise<ProjectSummary>;
   /** Work an earlier session left, by its ID. */
   recover(id: number): Promise<ProjectSummary>;
   /** Records whether new data goes into the file; writes nothing. */
@@ -197,8 +201,8 @@ export class ProjectFlow {
   }
 
   /** The tutorial's project, once the unsaved changes are settled. */
-  tutorial(): Promise<boolean> {
-    return this.replace("tutorial", () => this.port.tutorial());
+  tutorial(data: TutorialData): Promise<boolean> {
+    return this.replace("tutorial", () => this.port.tutorial(data));
   }
 
   /** Work an earlier session left, once the unsaved changes are settled. */
