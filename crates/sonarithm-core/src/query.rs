@@ -47,6 +47,24 @@ pub enum Unavailable {
     NotAdditive,
     /// The result is too large to compute: it overflowed to infinity.
     NonFinite,
+    /// The value at an x: no point has this x (a category that is not there).
+    NotFound,
+}
+
+/// Whether a field's values are measurements on a continuum or take repeated values, which
+/// decides whether a mode means anything (keyboard §7: "Not meaningful for continuous
+/// values"). Nominal and ordinal fields are discrete; quantitative, temporal and untyped
+/// fields are continuous, counts and bins included, so a mode is never stated for an untyped
+/// column of numbers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum Scale {
+    /// Continuous measurements.
+    #[default]
+    Continuous,
+    /// Categories or ranks.
+    Discrete,
 }
 
 /// What a field's numbers measure, which decides whether they add up and how a spread of
@@ -64,6 +82,25 @@ pub enum Measure {
     Days,
     /// Instants as seconds since 1970-01-01T00:00:00 UTC: a spread is a duration.
     Seconds,
+}
+
+/// What a series' values are, as far as its statistics depend on it: the compiler reads it
+/// from the field's type and unit, for the app core and the CLI alike.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ValueKind {
+    /// Whether a mode applies.
+    pub scale: Scale,
+    /// Whether the values add up, and how a spread of them is worded.
+    pub measure: Measure,
+}
+
+impl ValueKind {
+    /// Values on `scale` that measure `measure`.
+    #[must_use]
+    pub const fn new(scale: Scale, measure: Measure) -> Self {
+        Self { scale, measure }
+    }
 }
 
 /// A statistic over a field's values, with what it cites (A11Y-24) and how much of it is

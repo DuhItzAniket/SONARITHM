@@ -67,6 +67,7 @@ mod compiled;
 mod error;
 mod function;
 mod instruments;
+pub mod query;
 mod quick;
 mod render;
 mod spec;
@@ -134,12 +135,6 @@ pub use sonarithm_numisona::polarity::PolarityProfile;
 /// by AUDAXIS, ADR-0032).
 pub use sonarithm_spec::v02::LINT_RULES;
 
-/// Statistics over a scope of values for the query menu (C05-T06, keyboard §7): computed by
-/// ECHOMETRIC, worded by AUDAXIS, joined by the app core's `nav_query`.
-pub mod query {
-    pub use sonarithm_core::query::{Measure, StatAnswer, Statistic, Unavailable};
-    pub use sonarithm_echometric::query::{Scale, Scope, Value, answer};
-}
 pub use sonarithm_spec::{Mark, SPEC_VERSION};
 
 /// Diagnostics as `miette` reports, with spans in the spec text and help from the code

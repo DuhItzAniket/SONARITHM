@@ -73,6 +73,15 @@ impl Compiled {
         self.inner.nav.as_ref()
     }
 
+    /// What the values of `track`'s series are, for the statistics over them.
+    pub(crate) fn value_kind(&self, track: &TrackId) -> sonarithm_core::query::ValueKind {
+        self.inner
+            .value_kinds
+            .get(track)
+            .copied()
+            .unwrap_or_default()
+    }
+
     /// Every analyzer's annotations, with the field each is about and the parameters that
     /// produced it (RFC-0009 §1). Not part of the Score.
     #[must_use]

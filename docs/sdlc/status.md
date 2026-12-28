@@ -382,7 +382,7 @@ Lane R, one PR per task in plan order. C03-T08 waits for Gate U; C03-T09 (teache
 | C05-T03 Change points, periodicity and trend segments | **Done** (#528) | F-318: one spike makes `changepoints` report false changes; a first repair was stopped (F-322) |
 | C05-T04 Navigable insights and insight earcons | **Done** (#543; HP-21 open) | |
 | C05-T05 L1 and L2 descriptions | **Built** (2026-12-28, for the next batch; [worklog](worklog/2026-12-28-c05-descriptions.md)) | The rules of 07 ECHOMETRIC; the fact list is experimental until D04. In the desktop app with T11. Not included: correlation and crossings |
-| C05-T06 Query engine | **In progress** (app core merged in #543) | Open: the queries in the CLI |
+| C05-T06 Query engine | **Done** (app core merged in #543; the CLI in the next batch) | `sonarithm query`, with the rows each answer cites; the app core and the CLI share one implementation in the facade |
 | C05-T07 Perceptual lint | **Done** (#543) | |
 | C05-T08 Experimental lint rules | Not started | |
 | C05-T09 Mapping suggester | Not started | |

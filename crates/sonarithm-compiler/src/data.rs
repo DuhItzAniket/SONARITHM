@@ -24,7 +24,8 @@ use sonarithm_core::engine::{
     CompileContext, CompileError, Engine, EngineManifest, Registrar, RegistryError, Source,
     SourceKind, SpecFragment,
 };
-use sonarithm_core::ids::EngineId;
+use sonarithm_core::ids::{EngineId, TableId};
+use sonarithm_core::query::ValueKind;
 use sonarithm_core::score::EngineVersion;
 use sonarithm_data::{CsvOptions, DataBundle, Format, ReadOptions};
 use sonarithm_spec::Transform;
@@ -72,6 +73,27 @@ impl CompilerData for DataBundle {
     fn field_concept(&self, field: &str) -> Option<String> {
         let meta = self.primary()?.field_meta(field).ok()?;
         meta.concept.map(|concept| concept.to_string())
+    }
+
+    fn value_kind(
+        &self,
+        table: Option<TableId>,
+        field: &str,
+        declared: Option<sonarithm_spec::data::FieldType>,
+    ) -> Option<ValueKind> {
+        use sonarithm_data::FieldType as Own;
+        use sonarithm_spec::data::FieldType as Declared;
+        let table = table
+            .and_then(|id| self.table(id))
+            .or_else(|| self.primary())?;
+        let declared = declared.and_then(|declared| match declared {
+            Declared::Quantitative => Some(Own::Quantitative),
+            Declared::Temporal => Some(Own::Temporal),
+            Declared::Ordinal => Some(Own::Ordinal),
+            Declared::Nominal => Some(Own::Nominal),
+            _ => None,
+        });
+        sonarithm_data::view::value_kind(table, field, declared)
     }
 
     fn transform(
