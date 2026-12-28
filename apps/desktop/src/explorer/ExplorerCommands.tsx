@@ -81,6 +81,7 @@ export function ExplorerCommands({
   announcer,
   onEffective,
   onQueryMenu,
+  onFlip,
   onRefused,
   refusal,
   searches,
@@ -90,6 +91,8 @@ export function ExplorerCommands({
   readonly announcer: Announcer;
   readonly onEffective: (settings: readonly EffectiveSetting[]) => void;
   readonly onQueryMenu: () => void;
+  /** Flips the polarity of the current series in the listener's profile (P; SDR-15). */
+  readonly onFlip: () => void;
   /** What the chart's x values are, for typing one. */
   readonly x: XKind;
   /** The app core refused to move or to say where the cursor is. */
@@ -128,6 +131,7 @@ export function ExplorerCommands({
     });
   });
   useCommand("query.menu", onQueryMenu);
+  useCommand("map.flipPolarity", onFlip);
   useCommand("nav.whereAmI", () => {
     void client?.call({ command: "nav_where" }).catch(onRefused);
   });

@@ -16,6 +16,7 @@ import {
   Radio,
   RadioGroup,
   Select,
+  Switch,
   ToggleButton,
   ToggleButtonGroup,
   UnitNumberField,
@@ -28,6 +29,8 @@ import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import { shownNumber } from "../number-text.ts";
+import { effectText, polarityOf } from "../profiles/polarity.ts";
+import type { Flip } from "../profiles/useFlip.ts";
 import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
 import type { SpecModeName } from "../spec/mode-patch.ts";
 import { MODES } from "../spec/mode-patch.ts";
@@ -161,9 +164,12 @@ function joined(...parts: readonly (string | undefined)[]): string | undefined {
 export function Inspector({
   announcer,
   dataFields,
+  flip,
 }: {
   readonly announcer: RoutedAnnouncer;
   readonly dataFields: readonly string[];
+  /** The flip that the listener's profile keeps (SDR-15; B05-T10). */
+  readonly flip: Flip;
 }) {
   const t = useLocalizer();
   const registry = useCommands();
@@ -358,6 +364,7 @@ export function Inspector({
                   resetButton={resetButton}
                   problem={problem}
                   say={say}
+                  flip={flip}
                 />
               ))}
             </>
@@ -560,8 +567,10 @@ function ChannelControls({
   resetButton,
   problem,
   say,
+  flip,
 }: {
   readonly channel: ChannelModel;
+  readonly flip: Flip;
   readonly model: InspectorModel;
   readonly concepts: readonly ConceptInfo[];
   readonly limits: ChannelLimitsInfo | undefined;
@@ -586,6 +595,15 @@ function ChannelControls({
     ?.concept.value;
   const auto =
     concepts.find((c) => c.id === fieldConcept)?.autoPolarity ?? "positive";
+  // Only the pitch follows a profile's polarity (ADR-0020 §3).
+  const flipField = channel.name === "pitch" ? channel.field.value : null;
+  const profiled =
+    flipField === null ? null : polarityOf(flip.inUse, flipField);
+  const stated =
+    (channel.polarity?.value === "auto" ? auto : channel.polarity?.value) ===
+    "negative"
+      ? "negative"
+      : "positive";
   return (
     <section
       className={styles.channel}
@@ -666,15 +684,37 @@ function ChannelControls({
           </ToggleButtonGroup>
           <p className={styles.note}>
             {joined(
-              channel.polarity.value === "auto"
-                ? t.format(`ui-polarity-effect-auto-${auto}`)
-                : t.format(`ui-polarity-effect-${channel.polarity.value}`),
+              (flipField === null || profiled === null
+                ? null
+                : effectText(t, flipField, stated, profiled)) ??
+                (channel.polarity.value === "auto"
+                  ? t.format(`ui-polarity-effect-auto-${auto}`)
+                  : t.format(`ui-polarity-effect-${channel.polarity.value}`)),
               defaultNote(t, channel.polarity),
             )}
           </p>
           {resetButton(
             channel.polarity,
             t.format("ui-inspector-polarity", { name }),
+          )}
+          {flipField !== null && profiled !== null && (
+            <Switch
+              isSelected={profiled.flipped}
+              description={
+                joined(
+                  t.format("ui-flip-note", { field: flipField }),
+                  profiled.decided?.by === "project" &&
+                    profiled.decided.direction !== stated
+                    ? t.format("ui-flip-project", { field: flipField })
+                    : undefined,
+                ) ?? ""
+              }
+              onChange={() => {
+                flip.flip(flipField);
+              }}
+            >
+              {t.format("ui-flip", { field: flipField })}
+            </Switch>
           )}
         </div>
       )}
