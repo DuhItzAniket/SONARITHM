@@ -30,4 +30,5 @@
 ## Next steps
 
 - [ ] Decide what "the same place" is after a change of the speed-up or the pace (F-327, open).
-- [ ] B05: two files after each other in the real app, and with NVDA where the focus goes.
+- [x] B05: two files after each other in the real app: [done](2026-12-28-real-app-pr-558.md).
+- [ ] B05: with NVDA, where the focus goes.
