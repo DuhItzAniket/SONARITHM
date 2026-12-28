@@ -26,6 +26,13 @@
 |---|---|---|
 | Uneven rows were marked wrongly too, which nobody had noticed | the encoder uses an even grid over time, the markers counted rows | the same rule; added to the RFC |
 
+## Checks (Windows, 2026-12-28)
+
+- Rust tests: 665 (data, compiler, facade, ECHOMETRIC, CURVASONA, SONOTRACE, CLI) and 440 of the app's core; none failed. Clippy, rustdoc and the dependency rules are clean.
+- No golden case (57), replication file (129) or snapshot moved.
+- With the old `markers.rs` four tests fail: no marker with a gap, the marker at sample 10 for a spike at 49 in rows stored backwards, at sample 50 for a spike at 56 in uneven rows, and no alarm for F-265. The test for even rows passes with both.
+- Not checked: the desktop app itself, listening, Linux and macOS.
+
 ## Next steps
 
 - [ ] The known issue of v0.4.0 about filtered audifications goes when this is released.
