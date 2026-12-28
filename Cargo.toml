@@ -136,7 +136,7 @@ audio_thread_priority = { version = "0.35", default-features = false }
 wasapi = "0.26.0"
 # The performance counter for latency measurement (the clock WASAPI timestamps use); the
 # version cpal and wasapi already use.
-windows = { version = "0.62.2", default-features = false, features = ["Win32_Foundation", "Win32_System_Performance"] }
+windows = { version = "0.101.0", default-features = false, features = ["Win32_Foundation", "Win32_System_Performance"] }
 # EBU R128 / ITU-R BS.1770 loudness and true-peak metering (SDR-24 meter, golden ΔLUFS).
 ebur128 = "0.1.10"
 # Export writers (06 §7): WAV and pure-Rust FLAC. flacenc without its default features: no
