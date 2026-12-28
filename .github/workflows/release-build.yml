@@ -1,0 +1,326 @@
+# Builds and attests everything a release publishes (C06-T04; SLSA Build L3,
+# docs/engineering/supply-chain-and-licensing.md#sbom-auditable-binaries-and-provenance).
+#
+# A reusable workflow: release-binaries.yml (CLI and SBOMs) and wheels.yml (Python) call it, and
+# release-desktop.yml joins with C06-T03. Its callers choose what to build and whether to
+# attest; they cannot change how. That separation is what SLSA Build L3 asks for, so:
+#
+# - The build jobs run the project's code and have `contents: read` only. They never hold the
+#   OIDC token that signs, so a build script cannot sign anything.
+# - The `attest` job holds that token and runs no project code: no checkout, no cache.
+# - `attest` takes the files by artifact ID from the build jobs' outputs, never by name: a
+#   job of the calling workflow could upload an artifact under any name.
+#
+# Users verify with this workflow as the signer:
+#   gh attestation verify FILE --repo DuhItzAniket/SONARITHM \
+#     --signer-workflow DuhItzAniket/SONARITHM/.github/workflows/release-build.yml
+#
+# PyPI does not accept a reusable workflow as a trusted publisher, so publishing stays in the
+# callers. Release builds never restore caches (ci-cd.md, hardening rules): there are none.
+name: release-build
+
+on:
+  workflow_call:
+    inputs:
+      cli:
+        description: "Build the CLI archives and the SBOMs"
+        type: boolean
+        default: false
+      wheels:
+        description: "Build the Python wheels and the sdist"
+        type: boolean
+        default: false
+      attest:
+        description: "Attest every built file (callers: release tags and rehearsals)"
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  # One archive per platform with the auditable binary, its SBOM, the third-party notices and
+  # the licences; the SBOM is uploaded beside the archive too, as its own release asset.
+  cli:
+    name: cli (${{ matrix.target }})
+    if: inputs.cli
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {
+              id: linux,
+              runner: ubuntu-22.04,
+              target: x86_64-unknown-linux-gnu,
+              archive: tar.gz,
+            }
+          - {
+              id: windows,
+              runner: windows-latest,
+              target: x86_64-pc-windows-msvc,
+              archive: zip,
+            }
+          - {
+              id: macos,
+              runner: macos-latest,
+              target: aarch64-apple-darwin,
+              archive: tar.gz,
+            }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 60
+    # Each matrix entry sets its own output (the `record` step), so none overwrites another.
+    outputs:
+      linux: ${{ steps.record.outputs.linux }}
+      windows: ${{ steps.record.outputs.windows }}
+      macos: ${{ steps.record.outputs.macos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      # cpal (sonarithm-audio) links ALSA on Linux. ubuntu-22.04 keeps the glibc floor low.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libasound2-dev
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        with:
+          tool: cargo-auditable,cargo-cyclonedx,cargo-about
+      - name: Build, SBOM and notices
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          cargo auditable build --release --locked -p sonarithm-cli --target "$TARGET"
+          # The commit's time instead of the clock, and no random serial number.
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          cargo cyclonedx --manifest-path apps/cli/Cargo.toml --format json --spec-version 1.5 --target "$TARGET" --override-filename sonarithm-cli.cdx
+          python3 .github/scripts/release_files.py clean apps/cli/sonarithm-cli.cdx.json
+          cargo about generate --manifest-path apps/cli/Cargo.toml --fail about.hbs --output-file THIRD-PARTY-NOTICES.html
+      - name: Archive
+        id: archive
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          version=$(python3 .github/scripts/release_files.py version)
+          name="sonarithm-${version}-${TARGET}"
+          exe=sonarithm; [ "$RUNNER_OS" = "Windows" ] && exe=sonarithm.exe
+          # The dependency tree is in the binary, and the SBOM names every package of it.
+          python3 .github/scripts/release_files.py binary "target/$TARGET/release/$exe" --package sonarithm-cli --sbom apps/cli/sonarithm-cli.cdx.json
+          mkdir -p "dist/$name"
+          cp "target/$TARGET/release/$exe" "dist/$name/"
+          cp LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.html apps/cli/sonarithm-cli.cdx.json "dist/$name/"
+          cp apps/cli/README.md "dist/$name/README.md"
+          cp apps/cli/sonarithm-cli.cdx.json "dist/$name.cdx.json"
+          cd dist
+          if [ "$ARCHIVE" = "zip" ]; then 7z a -bd "$name.zip" "$name" > /dev/null; else tar czf "$name.tar.gz" "$name"; fi
+          echo "files=dist/$name.*" >> "$GITHUB_OUTPUT"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-${{ matrix.target }}
+          path: ${{ steps.archive.outputs.files }}
+          if-no-files-found: error
+      - id: record
+        shell: bash
+        env:
+          ENTRY: ${{ matrix.id }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        run: echo "$ENTRY=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
+
+  # The desktop app's two dependency trees: the Rust host and the npm packages of its UI. The
+  # UI is built once with source maps, only to check that its SBOM names every package whose
+  # code is in the bundle; that build is not released.
+  desktop-sbom:
+    name: desktop SBOMs
+    if: inputs.cli
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        with:
+          tool: cargo-cyclonedx
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      # pnpm reads the licences from the installed packages; no package script runs.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: SBOMs of the desktop host and its UI
+        run: |
+          mkdir -p dist
+          version=$(python3 .github/scripts/release_files.py version)
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          cargo cyclonedx --manifest-path apps/desktop/src-tauri/Cargo.toml --format json --spec-version 1.5 --target all --override-filename sonarithm-desktop.cdx
+          host="dist/sonarithm-desktop-${version}-host.cdx.json"
+          cp apps/desktop/src-tauri/sonarithm-desktop.cdx.json "$host"
+          python3 .github/scripts/release_files.py clean "$host"
+          python3 .github/scripts/release_files.py sbom "$host" --component sonarithm-desktop
+          ui="dist/sonarithm-desktop-${version}-ui.cdx.json"
+          pnpm --filter ./apps/desktop sbom --sbom-format cyclonedx --sbom-spec-version 1.5 --sbom-type application --prod --out "$ui"
+          pnpm -r licenses list --json --prod > "$RUNNER_TEMP/licences-prod.json"
+          pnpm -C apps/desktop exec vite build --sourcemap --outDir "$RUNNER_TEMP/ui" --emptyOutDir
+          python3 .github/scripts/release_files.py sbom "$ui" --component @sonarithm/desktop --npm "$RUNNER_TEMP/licences-prod.json" --bundle "$RUNNER_TEMP/ui"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-desktop-sbom
+          path: dist/*.cdx.json
+          if-no-files-found: error
+
+  # abi3 wheels of `sonarithm` for Linux (manylinux_2_28), Windows and macOS, each with the
+  # CycloneDX SBOM of its Rust tree (PEP 770, `*.dist-info/sboms/`). maturin would write one
+  # itself, but with the checkout's path in it, so pyproject.toml turns that off.
+  wheels:
+    name: wheel (${{ matrix.platform.name }})
+    if: inputs.wheels
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - {
+              id: linux,
+              name: linux-x86_64,
+              runner: ubuntu-latest,
+              target: x86_64,
+              triple: x86_64-unknown-linux-gnu,
+              manylinux: "2_28",
+            }
+          - {
+              id: windows,
+              name: windows-x86_64,
+              runner: windows-latest,
+              target: x64,
+              triple: x86_64-pc-windows-msvc,
+              manylinux: "auto",
+            }
+          - {
+              id: macos,
+              name: macos-arm64,
+              runner: macos-latest,
+              target: aarch64,
+              triple: aarch64-apple-darwin,
+              manylinux: "auto",
+            }
+    runs-on: ${{ matrix.platform.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    outputs:
+      linux: ${{ steps.record.outputs.linux }}
+      windows: ${{ steps.record.outputs.windows }}
+      macos: ${{ steps.record.outputs.macos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.10"
+      # Installs the toolchain pinned in rust-toolchain.toml. On Linux this one only writes the
+      # SBOM; the wheel's build installs its own inside the manylinux container.
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        with:
+          tool: cargo-cyclonedx
+      - name: SBOM
+        shell: bash
+        env:
+          TARGET: ${{ matrix.platform.triple }}
+        run: |
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          cargo cyclonedx --manifest-path bindings/python/Cargo.toml --format json --spec-version 1.5 --target "$TARGET" --override-filename sonarithm-py.cdx
+          python .github/scripts/release_files.py clean bindings/python/sonarithm-py.cdx.json
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          working-directory: bindings/python
+          target: ${{ matrix.platform.target }}
+          manylinux: ${{ matrix.platform.manylinux }}
+          before-script-linux: rustup toolchain install
+          args: --release --locked --out dist --sbom-include sonarithm-py.cdx.json
+      - name: The wheel carries its SBOM
+        shell: bash
+        run: python .github/scripts/release_files.py wheel bindings/python/dist/*.whl
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel-${{ matrix.platform.name }}
+          path: bindings/python/dist/*.whl
+          if-no-files-found: error
+      - id: record
+        shell: bash
+        env:
+          ENTRY: ${{ matrix.platform.id }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        run: echo "$ENTRY=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
+
+  sdist:
+    if: inputs.wheels
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          working-directory: bindings/python
+          command: sdist
+          args: --out dist
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdist
+          path: bindings/python/dist/*.tar.gz
+          if-no-files-found: error
+
+  # The only job with the signing identity. It runs no project code and no checkout.
+  attest:
+    needs: [cli, desktop-sbom, wheels, sdist]
+    # Jobs that were not asked for are skipped, which would skip this job too without `!`.
+    if: >-
+      !cancelled() && inputs.attest && (inputs.cli || inputs.wheels) &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    timeout-minutes: 15
+    steps:
+      # Empty entries (jobs that were not asked for) are ignored by the action.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: >-
+            ${{ needs.cli.outputs.linux }},${{ needs.cli.outputs.windows }},${{ needs.cli.outputs.macos }},${{ needs.desktop-sbom.outputs.artifact }},${{ needs.wheels.outputs.linux }},${{ needs.wheels.outputs.windows }},${{ needs.wheels.outputs.macos }},${{ needs.sdist.outputs.artifact }}
+          merge-multiple: true
+          path: dist
+      # The action only warns when an artifact is missing. CLI: three archives, their three
+      # SBOMs and the two desktop SBOMs. Python: three wheels and the sdist.
+      - name: Every file is here
+        env:
+          EXPECTED_CLI: ${{ inputs.cli && 8 || 0 }}
+          EXPECTED_WHEELS: ${{ inputs.wheels && 4 || 0 }}
+        run: |
+          ls -l dist
+          test "$(find dist -type f | wc -l)" -eq "$((EXPECTED_CLI + EXPECTED_WHEELS))"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*

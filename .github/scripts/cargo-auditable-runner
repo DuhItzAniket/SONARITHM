@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 SONARITHM contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# A stand-in for `cargo` that builds with `cargo auditable`: `tauri build --runner <this file>`.
+# Tauri puts its runner arguments after `build`, so `cargo auditable` needs a program of its own.
+exec cargo auditable "$@"
