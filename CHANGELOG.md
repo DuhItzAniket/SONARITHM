@@ -10,7 +10,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Added
 
-- **A built-in tutorial (B07-T01):** seven steps, by keyboard alone, from the first sound to asking the chart questions, with practice that lets you answer first and then says what was right. It is offered once, on the first start, and is always in the Help menu and the command palette. A new installation starts quieter.
+- **A built-in tutorial (B07-T01):** seven steps, by keyboard alone, from the first sound to asking the chart questions, with practice that lets you answer first and then says what was right. It is offered once, on the first start, and is always in the Tutorial tab of the Status region and in the command palette. A new installation starts quieter.
 - The Erie importer reads more of Erie (C05-T10), and lists what it still leaves out.
 - Profiles (B05-T10): your own preferences, in a dialog of their own ("Profiles" in the command palette, or the button in Preferences). Choose one of five presets, or make a copy and set the instrument, the marks, the pitch range, the rate and the order of what is said. Import and export profiles as files. The presets are proposals until blind and low-vision people have tested them.
 - "Always flip … for me" in the Inspector, and P in the chart explorer: higher values of that field sound the other way round, for every field with that name in every project (SDR-15). Your profile keeps it.
