@@ -38,6 +38,7 @@
 - 2026-12-28, Windows, issue #500: 1,119 tests of the nine crates it touches passed and 3 were skipped, and no snapshot moved; the other checks as for T06.
 - 2026-12-28, Windows, C05-T09, second round (twelve crates): 1,377 tests ran, 1,376 passed, 1 failed (the lint findings of a followed suggestion) and 3 were skipped. The golden audio is identical, and all 129 generated files of the replication match.
 - 2026-12-28, Windows, C05-T09, third round (NUMISONA, the facade, the app core and the CLI): 686 tests ran, 685 passed, 1 failed (the same test, now with its whole list) and 3 were skipped; clippy over the workspace, doctests, documentation, dependency rules and generated files are clean.
+- 2026-12-28, Windows, C05-T09, the third round again on the final commit: 687 tests ran, all passed, and 3 were skipped; the TypeScript catalogue tests pass and the other checks are clean as before. Not run: the Python tests, the desktop end-to-end tests, the WebAssembly check, and a screen reader on the new command.
 
 ## Next steps
 
