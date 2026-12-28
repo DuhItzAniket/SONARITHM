@@ -169,7 +169,7 @@ cargo-fuzz (libFuzzer, nightly toolchain) on Linux CI runners. Harnesses live in
 | Spec migrations | `sonarithm-spec` | A03 |
 | CSV/TSV, JSON/NDJSON, Parquet, Arrow IPC importers | `sonarithm-data` | A04 |
 | XLSX/ODS importer | `sonarithm-data` | A04 |
-| Erie spec importer | `sonarithm-spec` | A06 |
+| Erie spec importer (`erie_import`) | `sonarithm-numisona` | C05 (planned for A06) |
 | Project bundle loader (`.sonarithm`) | `sonarithm-app` | B05 |
 | Office chart XML, SVG, vector PDF, Vega/Plotly/Highcharts JSON importers | `sonarithm-plotsona` | C01 |
 | Raster image input | `sonarithm-plotsona` | C02 |

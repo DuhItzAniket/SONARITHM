@@ -33,6 +33,12 @@ A06's importer took the subset of Erie that maps onto spec v0.1 line by line. Wh
 | The parts of a repeat could not be compared | each scale spans its own rows | the span of all parts is written as the domain |
 | Rounded bins could have looped without end near 10^17 | adding 1 to such a number changes nothing | the edges are counted; a test covers it |
 
+## Checks
+
+- NUMISONA, with every crate built from this worktree: 114 tests, clippy and the docs build pass.
+- `cargo xtask replication` passes; only `frequency`, `interval` and `manifests.json` changed.
+- Not run: the rest of the workspace, other systems, and nobody has listened.
+
 ## Findings to log
 
 - F-350: what the importer reaches now, and what each missing construct would take.
@@ -42,5 +48,5 @@ A06's importer took the subset of Erie that maps onto spec v0.1 line by line. Wh
 - [x] The replication gallery: two of its eight Erie examples are imported better. `frequency` is three specs, and `interval` has its durations; `manifests.json` and the READMEs follow. No other render changed.
 - [ ] Join after v0.4.0.
 - [ ] With the join, a line for the changelog, whose open section is v0.4.0's until then: "Erie import takes over much more: repeats, intervals, bins and aggregates inside channels, scale types, standard deviations, times in beats and tick intervals. The report names what is still left out."
-- [ ] A fuzz target for the importer. The project asks for one per importer, and this one has had none since A06; the test with odd values covers part of it.
+- [x] A fuzz target for the importer (`erie_import`), which A06 had planned and never got. Ten minutes on Windows: 300,423 inputs, no crash, no hang, and every imported spec had the shape of a SONARITHM spec. The nightly and the pull-request jobs find it by themselves.
 - [ ] Somebody listens to the new fixtures.

@@ -42,6 +42,7 @@ exclude = [
     "crates/engines/sonarithm-plotsona/fuzz",
     "crates/engines/sonarithm-curvasona/fuzz",
     "crates/engines/sonarithm-axonote/fuzz",
+    "crates/engines/sonarithm-numisona/fuzz",
 ]
 
 [workspace.package]
