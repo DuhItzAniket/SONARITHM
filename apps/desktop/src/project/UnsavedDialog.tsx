@@ -5,7 +5,6 @@ import { Button, DialogActions, ModalDialog } from "@sonarithm/ui";
 
 import { useLocalizer } from "../i18n.ts";
 import type { Prompt, UnsavedAnswer } from "./flow.ts";
-import styles from "./project.module.css";
 
 const TITLES = {
   changes: "ui-project-ask-title",
@@ -38,6 +37,24 @@ export function UnsavedDialog({
     <ModalDialog
       role="alertdialog"
       title={t.format(TITLES[about], { name })}
+      text={
+        <>
+          {about === "noSpec" && <p>{t.format("ui-project-no-spec")}</p>}
+          {about !== "draftOnly" && <p>{t.format("ui-project-ask-body")}</p>}
+          {about === "changes" && stream !== null && (
+            <p>{t.format("ui-project-stream", { name: stream })}</p>
+          )}
+          {prompt?.draft === true && (
+            <p>
+              {t.format(
+                about === "draftOnly"
+                  ? "ui-project-ask-draft-only"
+                  : "ui-project-ask-draft",
+              )}
+            </p>
+          )}
+        </>
+      }
       isOpen={prompt !== null}
       // A press outside is too easy to make by accident to answer this.
       isDismissable={false}
@@ -46,60 +63,38 @@ export function UnsavedDialog({
       }}
     >
       {() => (
-        <div className={styles.form}>
-          {about === "noSpec" && (
-            <p className={styles.text}>{t.format("ui-project-no-spec")}</p>
-          )}
-          {about !== "draftOnly" && (
-            <p className={styles.text}>{t.format("ui-project-ask-body")}</p>
-          )}
-          {about === "changes" && stream !== null && (
-            <p className={styles.text}>
-              {t.format("ui-project-stream", { name: stream })}
-            </p>
-          )}
-          {prompt?.draft === true && (
-            <p className={styles.text}>
-              {t.format(
-                about === "draftOnly"
-                  ? "ui-project-ask-draft-only"
-                  : "ui-project-ask-draft",
-              )}
-            </p>
-          )}
-          <DialogActions>
-            {/* The least destructive action takes the focus (APG Alert Dialog). */}
-            <Button
-              // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
-              autoFocus
-              onPress={() => {
-                onAnswer("cancel");
-              }}
-            >
-              {t.format("ui-cancel")}
-            </Button>
-            <Button
-              onPress={() => {
-                onAnswer("discard");
-              }}
-            >
-              {t.format(
-                about === "changes"
-                  ? "ui-project-dont-save"
-                  : "ui-project-discard",
-              )}
-            </Button>
-            {about === "changes" && (
-              <Button
-                onPress={() => {
-                  onAnswer("save");
-                }}
-              >
-                {t.format("ui-project-save")}
-              </Button>
+        <DialogActions>
+          {/* The least destructive action takes the focus (APG Alert Dialog). */}
+          <Button
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+            autoFocus
+            onPress={() => {
+              onAnswer("cancel");
+            }}
+          >
+            {t.format("ui-cancel")}
+          </Button>
+          <Button
+            onPress={() => {
+              onAnswer("discard");
+            }}
+          >
+            {t.format(
+              about === "changes"
+                ? "ui-project-dont-save"
+                : "ui-project-discard",
             )}
-          </DialogActions>
-        </div>
+          </Button>
+          {about === "changes" && (
+            <Button
+              onPress={() => {
+                onAnswer("save");
+              }}
+            >
+              {t.format("ui-project-save")}
+            </Button>
+          )}
+        </DialogActions>
       )}
     </ModalDialog>
   );

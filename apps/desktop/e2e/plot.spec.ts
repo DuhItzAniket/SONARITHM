@@ -7,6 +7,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { runCommand } from "./command-palette.ts";
 
 interface Mock {
   viewRanges(): ({ start: number; end: number } | null)[];
@@ -146,12 +147,7 @@ test.describe("over dates", () => {
   test("keyboard_4_2_a_date_is_typed_to_go_to_it", async ({ page }) => {
     await openDays(page);
     const run = async (name: string) => {
-      await page.keyboard.press(`${await primary(page)}+Shift+P`);
-      await expect(
-        page.getByRole("dialog", { name: "Command palette" }),
-      ).toBeVisible();
-      await page.keyboard.type(name);
-      await page.keyboard.press("Enter");
+      await runCommand(page, name);
     };
     await run("Choose what to hear");
     await expect(

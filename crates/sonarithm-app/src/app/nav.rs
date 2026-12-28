@@ -31,6 +31,7 @@ use crate::ipc::{
     CursorOrigin, IpcError, NavLandmark, NavOutcome, NavQuery, NavResult, NavSpan, NavVerb, NavX,
     Reply,
 };
+use crate::transport::Place;
 
 /// What a verb changed, worked out while the tree is borrowed.
 struct Step {
@@ -168,7 +169,7 @@ impl App {
         // Loading the filtered Score pauses playback, which never continues on its own
         // (A11Y-15): the listener resumes it.
         if step.excluded_changed {
-            self.load_playback();
+            self.load_playback(Place::Keep);
         }
         // A move onto a point plays its cue before the announcement (A11Y-10, A11Y-20).
         let cue = matches!(step.outcome, Outcome::Moved(_))
@@ -264,15 +265,20 @@ impl App {
             ));
     }
 
-    /// Loads the playback Score into the transport, with the tracks it leaves out.
-    pub(super) fn load_playback(&mut self) {
+    /// Loads the playback Score into the transport, with the tracks it leaves out. The
+    /// playhead then stands at `place`.
+    pub(super) fn load_playback(&mut self, place: Place) {
         let excluded = self
             .excluded_tracks()
             .iter()
             .map(ToString::to_string)
             .collect();
-        self.transport
-            .load(self.playback_score(), excluded, self.instruments.clone());
+        self.transport.load(
+            self.playback_score(),
+            place,
+            excluded,
+            self.instruments.clone(),
+        );
         self.live_heard = false;
     }
 
@@ -901,7 +907,9 @@ mod tests {
         let mut heard: Vec<Instant> = Vec::new();
         let mut end = u32::MAX;
         while written < end {
-            assert!(start.elapsed() < Duration::from_secs(40), "{:?}", said());
+            // About 36 s when nothing is late. A macOS machine of CI's needed more than 40 s,
+            // with both alarms said.
+            assert!(start.elapsed() < Duration::from_secs(120), "{:?}", said());
             while f64::from(written) / 5.0 < until {
                 let row = written;
                 written += 1;

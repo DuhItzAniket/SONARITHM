@@ -4,18 +4,9 @@
 import type { Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 
-const URL = "ws://localhost:8080";
+import { runCommand as run } from "./command-palette.ts";
 
-/** Runs a palette command by its name. */
-async function run(page: Page, command: string): Promise<void> {
-  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-  await page.keyboard.press(`${mac ? "Meta" : "Control"}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(command);
-  await page.keyboard.press("Enter");
-}
+const URL = "ws://localhost:8080";
 
 const button = (page: Page) =>
   page
@@ -34,7 +25,9 @@ export async function startListening(page: Page): Promise<void> {
     .getByRole("textbox", { name: "Address" })
     .fill(URL);
   await page.keyboard.press("Enter");
-  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  const consent = page.getByRole("alertdialog", {
+    name: "Connect to this source?",
+  });
   await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");

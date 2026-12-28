@@ -11,6 +11,7 @@ import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
 import { startListening } from "./live.ts";
+import { runCommand as run } from "./command-palette.ts";
 
 const TITLE = "Choose what to hear";
 const MAKE = "Make an audification";
@@ -42,7 +43,12 @@ const play = (page: Page) =>
 interface Mock {
   specText(): string | null;
   commands(): string[];
-  transport(): { durationS: number };
+  transport(): {
+    durationS: number;
+    positionS: number;
+    status: string;
+    loopRange: { startS: number; endS: number } | null;
+  };
 }
 const specText = (page: Page) =>
   page.evaluate(() =>
@@ -53,16 +59,6 @@ const commands = (page: Page) =>
     (Reflect.get(window, "__SONARITHM_MOCK__") as Mock).commands(),
   );
 
-/** Runs a palette command by its name. */
-async function run(page: Page, name: string): Promise<void> {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(name);
-  await page.keyboard.press("Enter");
-}
-
 /** Starts the app and opens the file at `path` with the keyboard. */
 async function open(page: Page, path: string): Promise<void> {
   await page.goto("/e2e.html");
@@ -72,7 +68,11 @@ async function open(page: Page, path: string): Promise<void> {
       .locator('[data-state="ready"]', { hasText: "No dataset is open." }),
   ).toBeVisible();
   await expect(page.locator("*:focus")).toHaveCount(1);
-  const before = await page.evaluateHandle(() => document.activeElement);
+  await openAnother(page, path);
+}
+
+/** Opens the file at `path` with the keyboard; the control with the focus may go away. */
+async function openFromHere(page: Page, path: string): Promise<void> {
   await page.keyboard.press(`${await primary(page)}+O`);
   const dialog = page.getByRole("dialog", {
     name: "Open a project, data or chart file",
@@ -81,6 +81,12 @@ async function open(page: Page, path: string): Promise<void> {
   await page.keyboard.type(path);
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
+}
+
+/** The same from a control that stays, which has the focus again afterwards. */
+async function openAnother(page: Page, path: string): Promise<void> {
+  const before = await page.evaluateHandle(() => document.activeElement);
+  await openFromHere(page, path);
   // The closed dialog gives the focus back a frame later.
   await expect
     .poll(() => before.evaluate((el) => el === document.activeElement))
@@ -98,8 +104,8 @@ async function tabTo(page: Page, name: string): Promise<void> {
   throw new Error(`Tab does not reach ${name}; it is on ${await focused()}`);
 }
 
-/** Opens the calculator with the keyboard, from wherever the focus is. */
-async function openCalculator(page: Page): Promise<void> {
+/** Goes to the Inspector with the keyboard, from wherever the focus is. */
+async function toInspector(page: Page): Promise<void> {
   // F6 goes from region to region.
   await expect(async () => {
     await page.keyboard.press("F6");
@@ -109,6 +115,11 @@ async function openCalculator(page: Page): Promise<void> {
       ),
     ).toBe(true);
   }).toPass();
+}
+
+/** Opens the calculator with the keyboard, from wherever the focus is. */
+async function openCalculator(page: Page): Promise<void> {
+  await toInspector(page);
   await tabTo(page, "Audification calculator");
   await expect(section(page)).toBeFocused();
   await page.keyboard.press("Enter");
@@ -315,4 +326,205 @@ test("f_324_while_a_live_stream_is_heard_the_button_says_that_it_ends_it", async
   await expect(makeButton(page)).toHaveAccessibleDescription(
     `${DOES} ${REPLACES} You will stop hearing the live stream. This also changes the mode from Monitoring to Analysis.`,
   );
+});
+
+const HINT = "How many times faster than the data's own rate the series plays.";
+const TYPED = `${HINT} You set this one, for this data only. Empty the field to use the app's own.`;
+
+test("f_326_a_typed_speed_up_belongs_to_the_data_that_it_was_typed_for", async ({
+  page,
+}) => {
+  await open(page, "C:/data/hours.csv");
+  await section(page).focus();
+  await page.keyboard.press("Enter");
+  const k = inspector(page).getByRole("textbox", { name: "Speed-up k" });
+  const lasts = inspector(page).getByRole("definition").first();
+  await expect(k).toHaveValue("28,800,000");
+  await expect(k).toHaveAccessibleDescription(HINT);
+  await k.fill("7200000");
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toContainText("k 7,200,000: 43.836 s");
+  await expect(lasts).toHaveText("43.836 s");
+  // It is known to whoever is in the field; a changed description could be read out again.
+  await expect(k).toBeFocused();
+  await expect(k).toHaveAccessibleDescription(HINT);
+
+  // Another file starts with its own, and nothing is said of the first one's.
+  await openAnother(page, "C:/data/temps.csv");
+  await expect(k).toHaveValue("400");
+  await expect(k).toHaveAccessibleDescription(HINT);
+  await expect(lasts).toHaveText(/^0\.025 s/);
+  await expect(log(page).getByText(/^k /)).toHaveCount(1);
+  await expect(makeButton(page)).toHaveAccessibleDescription(
+    "Plays y as one sound at speed-up k 400.",
+  );
+  // What is made is the one that is shown.
+  await tabTo(page, MAKE);
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toContainText(
+    "Ready to play: y as an audification, 0.025 seconds.",
+  );
+  expect(JSON.parse((await specText(page)) ?? "null")).toMatchObject({
+    tracks: [{ mark: "audify", audify: { k: 400 } }],
+  });
+
+  // Back at the first file, its k is there again, and the field says that it was typed.
+  await page.getByRole("button", { name: "Show hours.csv" }).press("Enter");
+  await expect(k).toHaveValue("7,200,000");
+  await expect(lasts).toHaveText("43.836 s");
+  await expect(k).toHaveAccessibleDescription(TYPED);
+  expect(await seriousViolations(page)).toEqual([]);
+  // The empty field goes back to the app's own.
+  await k.fill("");
+  await k.press("Enter");
+  await expect(k).toHaveValue("28,800,000");
+  await section(page).focus();
+  await expect(k).toHaveAccessibleDescription(HINT);
+});
+
+test("f_327_another_files_audification_stands_at_its_beginning", async ({
+  page,
+}) => {
+  const transport = () =>
+    page.evaluate(() =>
+      (Reflect.get(window, "__SONARITHM_MOCK__") as Mock).transport(),
+    );
+  const forward = page
+    .getByRole("toolbar", { name: "Transport" })
+    .getByRole("button", { name: "Forward 5 seconds" });
+  await open(page, "C:/data/hours.csv");
+  await section(page).focus();
+  await page.keyboard.press("Enter");
+  await makeButton(page).press("Enter");
+  await expect(play(page)).toBeFocused();
+  await forward.press("Enter");
+  await expect(polite(page)).toContainText("At 5 seconds");
+
+  // An edit on the same data keeps the place.
+  const k = inspector(page).getByRole("textbox", { name: "Speed-up k" });
+  await k.fill("7200000");
+  await k.press("Enter");
+  await expect(polite(page)).toContainText("k 7,200,000: 43.836 s");
+  await applyButton(page).press("Enter");
+  await expect(polite(page)).toContainText("now plays at speed-up k 7,200,000");
+  expect(await transport()).toMatchObject({ positionS: 5, status: "paused" });
+  const loop = page
+    .getByRole("toolbar", { name: "Transport" })
+    .getByRole("button", { name: "Loop" });
+  await loop.press("Enter");
+  await expect(loop).toHaveAttribute("aria-pressed", "true");
+  // The loop of the whole sound is still one of the whole sound when that lasts longer.
+  await k.fill("3600000");
+  await k.press("Enter");
+  await expect(polite(page)).toContainText("k 3,600,000: 87.672 s");
+  await applyButton(page).press("Enter");
+  await expect(polite(page)).toContainText("now plays at speed-up k 3,600,000");
+  const { durationS } = await transport();
+  expect(durationS).toBeCloseTo(87.672, 6);
+  expect(await transport()).toMatchObject({
+    positionS: 5,
+    loopRange: { startS: 0, endS: durationS },
+  });
+
+  // Another file's sound starts at 0, without the loop of the first.
+  await section(page).focus();
+  await openAnother(page, "C:/data/other/hours.csv");
+  await makeButton(page).press("Enter");
+  await expect(polite(page)).toContainText(
+    "Ready to play: level as an audification, 11 seconds. The old spec was replaced",
+  );
+  expect(await transport()).toMatchObject({
+    positionS: 0,
+    status: "stopped",
+    loopRange: null,
+  });
+  await expect(loop).toHaveAttribute("aria-pressed", "false");
+  await forward.press("Enter");
+  await expect(polite(page)).toContainText("At 5 seconds");
+});
+
+test("f_329_after_an_audification_play_has_the_focus_also_when_loop_was_used", async ({
+  page,
+}) => {
+  await open(page, "C:/data/hours.csv");
+  await section(page).focus();
+  await page.keyboard.press("Enter");
+  await tabTo(page, MAKE);
+  await page.keyboard.press("Enter");
+  await expect(play(page)).toBeFocused();
+  // Loop is the last button of the toolbar that is used before the focus leaves it.
+  const loop = page
+    .getByRole("toolbar", { name: "Transport" })
+    .getByRole("button", { name: "Loop" });
+  await loop.focus();
+  await page.keyboard.press("Enter");
+  await openAnother(page, "C:/data/other/hours.csv");
+  await expect(loop).toBeFocused();
+  await toInspector(page);
+  await tabTo(page, MAKE);
+  await page.keyboard.press("Enter");
+  await expect(polite(page)).toContainText("The old spec was replaced");
+  await expect(play(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Pause" })).toBeFocused();
+});
+
+test("f_329_the_focus_goes_on_when_the_button_of_the_calculator_goes_away", async ({
+  page,
+}) => {
+  await open(page, "C:/data/hours.csv");
+  await section(page).focus();
+  await page.keyboard.press("Enter");
+  await tabTo(page, MAKE);
+  // Another file has a button of its own.
+  await openFromHere(page, "C:/data/temps.csv");
+  await expect(makeButton(page)).toHaveAccessibleDescription(
+    "Plays y as one sound at speed-up k 400.",
+  );
+  await expect(makeButton(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(play(page)).toBeFocused();
+
+  // Undo takes the audification away, and with it the button that applies k to it.
+  await applyButton(page).focus();
+  await run(page, "Undo");
+  await expect(applyButton(page)).toHaveCount(0);
+  await expect(makeButton(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(play(page)).toBeFocused();
+
+  // So does another file.
+  await applyButton(page).focus();
+  await openFromHere(page, "C:/data/hours.csv");
+  await expect(applyButton(page)).toHaveCount(0);
+  await expect(makeButton(page)).toBeFocused();
+
+  // Data that cannot be audified has no button: the heading is next.
+  await page.evaluate(() => {
+    Reflect.set(
+      window,
+      "__SONARITHM_MOCK_SLOW_ROWS__",
+      "The rows are too far apart for audification: 30 days on average.",
+    );
+  });
+  await openFromHere(page, "C:/data/months.csv");
+  await expect(inspector(page).getByText(/too far apart/)).toBeVisible();
+  await expect(makeButton(page)).toHaveCount(0);
+  await expect(section(page)).toBeFocused();
+});
+
+test("f_329_a_focus_that_is_elsewhere_is_left_alone", async ({ page }) => {
+  await open(page, "C:/data/hours.csv");
+  await section(page).focus();
+  await page.keyboard.press("Enter");
+  await tabTo(page, MAKE);
+  await openFromHere(page, "C:/data/temps.csv");
+  await expect(makeButton(page)).toBeFocused();
+  // Close, in the Project region, has its own place for the focus.
+  await page
+    .getByRole("button", { name: "Close temps.csv", exact: true })
+    .press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Show hours.csv", exact: true }),
+  ).toBeFocused();
 });

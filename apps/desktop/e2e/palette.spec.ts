@@ -6,24 +6,10 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { openPalette } from "./command-palette.ts";
 
 const palette = (page: Page) =>
   page.getByRole("dialog", { name: "Command palette" });
-
-/**
- * The platform's Primary modifier as the app sees it (KB-07): the app picks its bindings
- * from the user agent, and Playwright's WebKit project reports a Mac one, so Primary is
- * Cmd (Meta) there and Ctrl elsewhere, whatever OS runs the test.
- */
-async function primary(page: Page): Promise<"Meta" | "Control"> {
-  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-  return mac ? "Meta" : "Control";
-}
-
-async function openPalette(page: Page): Promise<void> {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await expect(palette(page)).toBeVisible();
-}
 
 /** Closes every open dialog with Escape. */
 async function closeDialogs(page: Page): Promise<void> {

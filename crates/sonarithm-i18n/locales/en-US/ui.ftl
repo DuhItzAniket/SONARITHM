@@ -483,6 +483,8 @@ ui-function-no-row = { $name } has no row to go to.
 ui-audify-section = Audification calculator
 ui-audify-k = Speed-up k
 ui-audify-k-hint = How many times faster than the data's own rate the series plays.
+# The same when the listener set the k; the app chooses one while the field is empty.
+ui-audify-k-hint-typed = { ui-audify-k-hint } You set this one, for this data only. Empty the field to use the app's own.
 ui-audify-seismic = Use the seismic speed-up (k = 2200)
 ui-audify-readout = Audification readout
 ui-audify-duration = Duration
@@ -1008,6 +1010,13 @@ ui-status-mode =
         [presentation] Presentation mode
         [monitoring] Monitoring mode
        *[analysis] Analysis mode
+    }
+# Said when the spec left Presentation mode and its musical settings went with the same edit,
+# because no other mode takes them (F-341).
+ui-mode-music-removed =
+    { $what ->
+        [scale] The scale was removed, because only Presentation mode has one. Undo brings it back.
+       *[settings] The musical settings were removed, because only Presentation mode has them. Undo brings them back.
     }
 ui-mode-no-spec = There is no spec to set the mode of. Open a file, then choose what to hear.
 

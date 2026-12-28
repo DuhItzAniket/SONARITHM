@@ -4,7 +4,6 @@
 import { Button, DialogActions, ModalDialog } from "@sonarithm/ui";
 
 import { useLocalizer } from "../i18n.ts";
-import styles from "./project.module.css";
 
 /**
  * Whether to delete the work earlier sessions left, which cannot be undone. The Project
@@ -26,6 +25,13 @@ export function DiscardDialog({
     <ModalDialog
       role="alertdialog"
       title={t.format("ui-recovery-discard-title")}
+      text={
+        <p>
+          {t.format("ui-recovery-discard-body", {
+            count: { number: sessions },
+          })}
+        </p>
+      }
       isOpen={isOpen}
       isDismissable={false}
       onOpenChange={(open) => {
@@ -33,32 +39,25 @@ export function DiscardDialog({
       }}
     >
       {() => (
-        <div className={styles.form}>
-          <p className={styles.text}>
-            {t.format("ui-recovery-discard-body", {
-              count: { number: sessions },
-            })}
-          </p>
-          <DialogActions>
-            {/* The least destructive action takes the focus (APG Alert Dialog). */}
-            <Button
-              // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
-              autoFocus
-              onPress={() => {
-                onAnswer(false);
-              }}
-            >
-              {t.format("ui-cancel")}
-            </Button>
-            <Button
-              onPress={() => {
-                onAnswer(true);
-              }}
-            >
-              {t.format("ui-recovery-discard-now")}
-            </Button>
-          </DialogActions>
-        </div>
+        <DialogActions>
+          {/* The least destructive action takes the focus (APG Alert Dialog). */}
+          <Button
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- see above
+            autoFocus
+            onPress={() => {
+              onAnswer(false);
+            }}
+          >
+            {t.format("ui-cancel")}
+          </Button>
+          <Button
+            onPress={() => {
+              onAnswer(true);
+            }}
+          >
+            {t.format("ui-recovery-discard-now")}
+          </Button>
+        </DialogActions>
       )}
     </ModalDialog>
   );

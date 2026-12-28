@@ -1,0 +1,144 @@
+{
+  "host": {
+    "arch": "x86_64",
+    "browserAccelerators": "disabled",
+    "os": "windows",
+    "tauri": "2.12.7",
+    "webview": "159.0.4402.78"
+  },
+  "memory": {
+    "breakdownAtPeak": [
+      {
+        "name": "msedgewebview2#14",
+        "privateBytes": 222351360,
+        "privateResidentBytes": 49766400,
+        "residentBytes": 150630400
+      },
+      {
+        "name": "msedgewebview2#17",
+        "privateBytes": 97411072,
+        "privateResidentBytes": 85377024,
+        "residentBytes": 166658048
+      },
+      {
+        "name": "sonarithm-desktop",
+        "privateBytes": 65622016,
+        "privateResidentBytes": 60608512,
+        "residentBytes": 90374144
+      },
+      {
+        "name": "msedgewebview2#12",
+        "privateBytes": 37560320,
+        "privateResidentBytes": 27836416,
+        "residentBytes": 124895232
+      },
+      {
+        "name": "msedgewebview2#15",
+        "privateBytes": 11890688,
+        "privateResidentBytes": 6725632,
+        "residentBytes": 37146624
+      },
+      {
+        "name": "msedgewebview2#16",
+        "privateBytes": 7479296,
+        "privateResidentBytes": 2879488,
+        "residentBytes": 20701184
+      },
+      {
+        "name": "msedgewebview2#13",
+        "privateBytes": 2768896,
+        "privateResidentBytes": 1679360,
+        "residentBytes": 10264576
+      }
+    ],
+    "budgetBytes": 500000000,
+    "holdSeconds": 300,
+    "hostPeakBytes": 91676672,
+    "hostPrivatePeakBytes": 67313664,
+    "judgedMedianBytes": 374947840,
+    "judgedOn": "private",
+    "judgedPeakBytes": 445083648,
+    "medianIncludesStartUp": true,
+    "probeExcluded": true,
+    "rows": 1000000,
+    "samples": 89,
+    "totalPeakBytes": 604512256,
+    "totalPrivatePeakBytes": 445083648,
+    "totalPrivateResidentPeakBytes": 234872832,
+    "withinBudget": true
+  },
+  "ok": true,
+  "ui": {
+    "checks": [
+      {
+        "detail": "http://tauri.localhost",
+        "name": "bundled-origin",
+        "ok": true
+      },
+      {
+        "detail": "Workspace",
+        "name": "empty-workspace",
+        "ok": true
+      },
+      {
+        "detail": "682 ms to an interactive workspace (budget 2000 ms)",
+        "name": "pb-07-cold-start",
+        "ok": true
+      },
+      {
+        "detail": "1080088 bytes, 45000 rows",
+        "name": "binary-view",
+        "ok": true
+      },
+      {
+        "detail": "p95 35.6 ms over 30 calls of 2413888 bytes (budget 30 ms)",
+        "name": "pb-09-binary-view",
+        "ok": true
+      },
+      {
+        "detail": "UI Automation notifications raised: passing, message, alert",
+        "name": "native-announcer",
+        "ok": true
+      },
+      {
+        "detail": "webgl2: p95 9.2 ms per redraw of 1000000 points over 60 frames (budget 8 ms); playhead 165 fps",
+        "name": "pb-08-dense-layer",
+        "ok": true
+      },
+      {
+        "detail": "1000000 rows open for 300 s, 296 views read, JS heap 11.9 MB",
+        "name": "pb-10-hold",
+        "ok": true
+      }
+    ],
+    "ok": true,
+    "pb07": {
+      "budgetMs": 2000,
+      "coldStartMs": 682,
+      "withinBudget": true
+    },
+    "pb08": {
+      "backend": "webgl2",
+      "budgetMs": 8,
+      "cutShort": false,
+      "frames": 60,
+      "playheadFps": 165.09433962264146,
+      "playheadP95IntervalMs": 6.200000000000273,
+      "points": 1000000,
+      "scriptMaxMs": 29.400000035762787,
+      "scriptP50Ms": 6,
+      "scriptP95Ms": 9.200000047683716,
+      "stalled": false,
+      "withinBudget": false
+    },
+    "pb09": {
+      "budgetMs": 30,
+      "bytes": 2413888,
+      "maxMs": 35.69999998807907,
+      "p50Ms": 29.700000047683716,
+      "p95Ms": 35.60000002384186,
+      "samples": 30,
+      "withinBudget": false
+    }
+  }
+}

@@ -10,6 +10,7 @@ import { expect, test } from "@playwright/test";
 import { seriousViolations } from "./axe.ts";
 import { inView as seen } from "./in-view.ts";
 import { seeSystem } from "./platform.ts";
+import { runCommand } from "./command-palette.ts";
 
 const TOTAL = 1_000_000;
 
@@ -135,9 +136,7 @@ test("a11y_03_the_table_has_its_headers_the_row_number_and_provenance", async ({
 
 test("b04_t05_go_to_row_then_page_across_a_window_edge", async ({ page }) => {
   await grid(page).getByRole("rowheader").first().focus();
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await page.keyboard.type("Go to row");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Go to row");
   const dialog = page.getByRole("dialog", { name: "Go to row" });
   await expect(dialog).toBeVisible();
   const field = dialog.getByRole("textbox", { name: "Row number" });
@@ -373,9 +372,7 @@ test("b04_t05_f247_keys_pressed_while_a_jump_loads_start_from_where_it_goes", as
   expect(more).toEqual([]);
 
   // Over the edge of a window and back, twice, before either has come.
-  await page.keyboard.press(`${key}+Shift+P`);
-  await page.keyboard.type("Go to row");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Go to row");
   await page
     .getByRole("dialog", { name: "Go to row" })
     .getByRole("textbox", { name: "Row number" })
@@ -452,9 +449,7 @@ test("b04_t05_f247_go_to_row_reaches_the_row_from_outside_the_table", async ({
   page,
 }) => {
   await page.getByRole("tab", { name: "Table" }).focus();
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await page.keyboard.type("Go to row");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Go to row");
   const dialog = page.getByRole("dialog", { name: "Go to row" });
   await dialog.getByRole("textbox", { name: "Row number" }).fill("5000");
   await pages(page, "hold");
@@ -508,9 +503,7 @@ test("b04_t05_rows_that_cannot_be_read_are_said_once_per_press_with_speech_off_t
 }) => {
   const key = await primary(page);
   const said = await spoken(page);
-  await page.keyboard.press(`${key}+Shift+P`);
-  await page.keyboard.type("speech on or off");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "speech on or off");
   // On a slow machine it comes with the palette's count, in one text (08 §4).
   await expect
     .poll(async () => (await said()).join(" "))
@@ -549,9 +542,7 @@ test("b04_t05_a_held_key_says_once_that_rows_cannot_be_read", async ({
   page,
 }) => {
   await grid(page).getByRole("rowheader").first().focus();
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await page.keyboard.type("Go to row");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Go to row");
   await page
     .getByRole("dialog", { name: "Go to row" })
     .getByRole("textbox", { name: "Row number" })
@@ -880,9 +871,7 @@ for (const [width, height, size] of [
         .toBe(row);
       await expect.poll(() => seen(page), press).toBe(true);
     }
-    await page.keyboard.press("Control+Shift+P");
-    await page.keyboard.type("Go to row");
-    await page.keyboard.press("Enter");
+    await runCommand(page, "Go to row");
     await page
       .getByRole("dialog", { name: "Go to row" })
       .getByRole("textbox", { name: "Row number" })
@@ -975,4 +964,43 @@ test("b04_t05_enter_on_a_header_sorts_and_says_so", async ({ page }) => {
     "Sorted by time (s), ascending",
     "Sorted by time (s), descending",
   ]);
+});
+
+test("f_354_rows_can_be_clicked_after_the_clock_was_set_back", async ({
+  page,
+}) => {
+  // As a time server does it. React Aria ends a scroll by the wall clock, and until then no
+  // row takes the pointer.
+  await page.addInitScript(() => {
+    const real = Date.now.bind(Date);
+    Reflect.set(window, "__SET_BACK__", 0);
+    Date.now = () => real() - (Reflect.get(window, "__SET_BACK__") as number);
+    Reflect.set(window, "__SONARITHM_MOCK_DATASET__", { rows: 2500 });
+  });
+  await page.goto("/e2e.html");
+  const tab = page.getByRole("tab", { name: "Table", exact: true });
+  await tab.focus();
+  await page.keyboard.press("Enter");
+  const grid = page.getByRole("grid", { name: "Rows of Readings" });
+  const cell = grid.getByRole("gridcell").first();
+  await expect(cell).toBeVisible();
+  /** Scrolls the table, and returns how far it went. */
+  const scroll = (by: number) =>
+    grid.evaluate((el, px) => {
+      const before = el.scrollTop;
+      el.scrollTop += px;
+      return el.scrollTop - before;
+    }, by);
+  const pointer = () =>
+    cell.evaluate((el) => getComputedStyle(el).pointerEvents);
+  expect(await scroll(80)).not.toBe(0);
+  await page.waitForTimeout(700);
+  expect(await pointer()).toBe("auto");
+  await page.evaluate(() => {
+    Reflect.set(window, "__SET_BACK__", 5000);
+  });
+  expect(await scroll(40)).not.toBe(0);
+  // React Aria has taken the pointer events away, and would not give them back.
+  await expect.poll(pointer, { intervals: [20] }).toBe("none");
+  await expect.poll(pointer, { timeout: 3000 }).toBe("auto");
 });

@@ -28,5 +28,5 @@
 ## Next steps
 
 - [ ] Compile the desktop crate and run its tests (AXONOTE).
-- [ ] The two PB-10 runs for v0.4.0 (1M rows, 300 s, with and without `--skip-dense`), after this change.
+- [x] The two PB-10 runs for v0.4.0 (1M rows, 300 s, with and without `--skip-dense`), after this change: [done](2026-12-28-b05-t07-pb10-private-memory.md).
 - [ ] Look at the first CI run of `external-links`: its duration, and whether GitHub answers 429 there.

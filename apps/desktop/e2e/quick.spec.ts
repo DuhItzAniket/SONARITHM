@@ -9,6 +9,7 @@ import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
 import { startListening } from "./live.ts";
+import { runCommand as run } from "./command-palette.ts";
 
 const TITLE = "Choose what to hear";
 const NEXT_STEP = 'To hear it, use "Choose what to hear" in the File menu.';
@@ -43,16 +44,6 @@ const specText = (page: Page) =>
       Reflect.get(window, "__SONARITHM_MOCK__") as { specText(): string | null }
     ).specText(),
   );
-
-/** Runs a palette command by its name. */
-async function run(page: Page, name: string): Promise<void> {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(name);
-  await page.keyboard.press("Enter");
-}
 
 /**
  * Opens the file at `path` with the keyboard, and waits until the closed dialog has given
@@ -373,6 +364,39 @@ test("b03_t09_with_speech_off_the_result_is_only_logged_but_a_failure_is_said", 
   expect(await specText(page)).toBe(before);
 });
 
+test("f_309_a_first_sound_never_says_that_it_replaces_one", async ({
+  page,
+}) => {
+  await start(page);
+  await openFile(page, "C:/data/temps.csv");
+  await run(page, TITLE);
+  await expect(make(page)).toBeFocused();
+  // All that the button is described by until the dialog has gone.
+  await page.evaluate(() => {
+    const button = document.activeElement;
+    const summary = document.getElementById(
+      button?.getAttribute("aria-describedby") ?? "",
+    );
+    const texts = [summary?.textContent ?? ""];
+    Reflect.set(window, "texts", texts);
+    if (summary !== null)
+      new MutationObserver(() => {
+        texts.push(summary.textContent);
+      }).observe(summary, {
+        characterData: true,
+        childList: true,
+        subtree: true,
+      });
+  });
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toHaveCount(0);
+  const texts = await page.evaluate(
+    () => Reflect.get(window, "texts") as string[],
+  );
+  expect(texts[0]).toMatch(/^Plays temperature along /);
+  expect(texts.filter((text) => text.includes("replaces"))).toEqual([]);
+});
+
 test("a_failure_keeps_the_dialog_and_another_try_works", async ({ page }) => {
   await start(page);
   await openFile(page, "C:/data/temps.csv");
@@ -384,6 +408,11 @@ test("a_failure_keeps_the_dialog_and_another_try_works", async ({ page }) => {
   await page.keyboard.press("Enter");
   const alert = dialog(page).getByRole("alert");
   await expect(alert).toContainText("nothing was changed");
+  // The warning sign is drawn, and not read (F-309).
+  expect(await alert.ariaSnapshot()).not.toContain("⚠");
+  expect(
+    await alert.evaluate((e) => getComputedStyle(e, "::before").content),
+  ).toContain("⚠");
   // Plain words: no code, and none of the spec's own terms from Apply.
   await expect(alert).not.toContainText(/SNR-|Spec applied/);
   await expect(make(page)).toBeFocused();
@@ -467,6 +496,35 @@ for (const [place, open] of [
     await expect(page.getByRole("button", { name: "Pause" })).toBeFocused();
   });
 }
+
+test("f_329_make_the_sound_goes_on_to_play_also_when_loop_was_used", async ({
+  page,
+}) => {
+  await start(page);
+  await openFile(page, "C:/data/temps.csv");
+  const button = page
+    .getByRole("complementary", { name: "Inspector" })
+    .getByRole("button", { name: "Choose what to hear…" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(make(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(play(page)).toBeFocused();
+  const loop = page
+    .getByRole("toolbar", { name: "Transport" })
+    .getByRole("button", { name: "Loop" });
+  await loop.focus();
+  await page.keyboard.press("Enter");
+  // Without the spec, the button in the Inspector is there again.
+  await run(page, "Undo");
+  await expect(loop).toBeFocused();
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(make(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(button).toHaveCount(0);
+  await expect(play(page)).toBeFocused();
+});
 
 const ENDS = "You will stop hearing the live stream.";
 const live = (page: Page) =>

@@ -136,9 +136,10 @@ flowchart LR
 | Calibration sliders | The pixel and, once calibrated, its value | The value of the slider the user moves, set in the same step; the hints and the checks are not tied to the focus |
 | Value dialogs of the explorer, Go to row, Go to a time | An error | Only when a value is committed or refused, not while typing |
 | Connect to a live stream | An error | Only when Continue is refused; the hint changes with the source, while the focus is on the source |
+| Choose file… in the export | The file's name, once it is chosen | The answer to the button; nothing else says it (F-309) |
 | Export progress | The percentage, on the bar that has the focus | A value, not a description. NVDA beeps or speaks progress by the user's own NVDA setting |
 | Inspector fields | An error, or the note that the value is the default | Once, in answer to a committed value |
-| Play and Pause | The button's name, also when playback ends by itself | It is what the button does now |
+| Play and Pause | The button's name, also when playback ends by itself | It is what the button does now. Chromium reports no changed name for a button's text, so NVDA does not read it (F-309) |
 | Key recorder | The verdict | The answer to the keys just pressed |
 
 The route is chosen in the shared UI code; the host only makes the platform call. The announcer speaks the `speech` text of every `announcement` event that is not `selfVoiced`, and never moves focus (test). The Status region's announcement log shows the `display` text. It is a `log` with `aria-live="off"`, because the announcer has already spoken each entry.

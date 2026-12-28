@@ -9,6 +9,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { runCommand } from "./command-palette.ts";
 
 interface Mock {
   commands(): string[];
@@ -28,18 +29,9 @@ const expression = (page: Page) =>
 const points = (page: Page) =>
   page.getByRole("grid", { name: "Critical points" });
 
-async function primary(page: Page): Promise<"Meta" | "Control"> {
-  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-  return mac ? "Meta" : "Control";
-}
-
 /** Runs "New function…" from the command palette, keyboard only. */
 async function newFunction(page: Page): Promise<void> {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  const palette = page.getByRole("dialog", { name: "Command palette" });
-  await expect(palette).toBeVisible();
-  await page.keyboard.type("New function");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "New function");
   await expect(dialog(page)).toBeVisible();
   // React Aria moves the focus in after an animation frame (F-176).
   await expect(expression(page)).toBeFocused();
@@ -566,12 +558,7 @@ test("t_18_find_a_functions_zeros_and_extrema_with_n_and_shift_n", async ({
   // walks its critical points in x order, each said; the list marks the one under the cursor
   // (A11Y-10).
   await openCubic(page);
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type("Choose what to hear");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Choose what to hear");
   const choose = page.getByRole("dialog", { name: "Choose what to hear" });
   await expect(
     choose.getByRole("button", { name: "Make the sound" }),

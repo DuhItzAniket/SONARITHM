@@ -49,6 +49,10 @@ A reply is tagged by `reply`, for example `{ "reply": "transport", "status": "pa
 
 Every transport command replies with the authoritative `TransportState`. The UI renders it and never assumes an intent succeeded.
 
+> Amended 2026-12-28, F-327 and F-328: where a new Score starts, and with which series. Decided by the coordinator under the owner's delegation. No protocol change.
+
+A `compile` that makes a Score of other data than the one before leaves the transport `stopped` at 0, without a loop; the speed stays. Other data means another source in the spec: another dataset, file or sheet, chart, or function or range of x; records written in the spec are other data as soon as one changes. The series that filters took out of the old Score are all in the new one, also when a track has the same name. A compile on the same data keeps the filters and the position, as far as the new Score goes. A loop over the whole Score then covers the whole new one; any other keeps its seconds, and ends if it no longer fits. Live listening has its own rules (above and "Listen live").
+
 > Amended 2026-11-28, B06-T06: `TransportState.liveBand` added, approved by the coordinator under the owner's delegation, additive.
 
 While playback is live, `liveBand` (a `LiveBand`, `{ startS, endS }` in Score seconds) is the band behind the newest data that the app core keeps the playhead in; it is `null` otherwise. While the playhead catches up from further behind, the band starts at the playhead (2026-12-26, F-313). The UI limits its seeks to it and never repeats the app core's lag constants. `PROTOCOL_VERSION` stays 1 (§5).
@@ -398,7 +402,7 @@ The UI shows `text` in a read-only text field, with the caret at `caret` (keyboa
 * **The applied spec,** never the spec editor's unapplied draft, which stays as it is.
 * **Once per burst:** the compile waits until corrections have rested for 600 ms, longer than the usual half second before a held key repeats. Two of these compiles never overlap, and a result that something newer has replaced is neither shown nor said.
 * **Play does not wait out the 600 ms:** it runs the waiting compile at once and starts after it, with the corrected values. "Stop all audio" in between wins: playback then does not start (A11Y-15).
-* **Playback** pauses and keeps its position, as after any compile. When it was playing, the UI says so politely, once: "Playback paused to use the corrected values."
+* **Playback** pauses and keeps its position, as after any compile on the same data. When it was playing, the UI says so politely, once: "Playback paused to use the corrected values."
 * **During live monitoring** (`live` in the `TransportState`) the compile waits, because it would end the monitoring. The UI says politely, once until the compile runs: "Corrections are kept and will be heard after live monitoring stops." One compile follows when it stops, however many corrections there were; Play resumes the monitoring and does not run the compile. The compile after a file is relinked, and the one after a project with a SoundFont is saved to another folder, wait in the same way: "The change is kept and will be heard after live monitoring stops."
 * **Another project, or closing:** from the moment the UI asks for another project or closes the window, nothing is compiled for a correction, because the app core's session may already be the next one. A project that opened drops the waiting compile; one that could not be opened leaves it.
 * **What else is said:** nothing when it succeeds. New warnings (by code and place, against the last compile that made a Score) are said politely. A failure is said assertively, with its first cause and that playback and exports still have the old values. Both are in the Diagnostics tab when the editor holds the applied text.

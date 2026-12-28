@@ -12,6 +12,7 @@ import { seriousViolations } from "./axe.ts";
 import { inView } from "./in-view.ts";
 import { startListening, stopListening } from "./live.ts";
 import { seeSystem } from "./platform.ts";
+import { openPalette, runCommand as run } from "./command-palette.ts";
 
 async function primary(page: Page): Promise<"Meta" | "Control"> {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
@@ -92,16 +93,6 @@ const commands = (page: Page) =>
       Reflect.get(window, "__SONARITHM_MOCK__") as { commands(): string[] }
     ).commands(),
   );
-
-/** Runs a palette command by its name, waiting for the palette as WebKit needs. */
-async function run(page: Page, name: string): Promise<void> {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(name);
-  await page.keyboard.press("Enter");
-}
 
 /** Types `value` into the field named `name`, over what it holds. */
 async function setField(page: Page, name: string, value: string) {
@@ -410,9 +401,7 @@ test("c02_t11_f246_a_late_points_command_never_takes_the_focus_from_another_row"
   page,
 }) => {
   await openPoints(page);
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  const palette = page.getByRole("dialog", { name: "Command palette" });
-  await expect(palette).toBeVisible();
+  const palette = await openPalette(page);
   await page.keyboard.type("Points");
   // Frames stop, so the command's move of the focus is still to come…
   await page.evaluate(() => {
@@ -509,10 +498,7 @@ test("c02_t11_f246_a_palette_closed_without_a_command_leaves_the_row_it_returns_
   await header(page, "Series 1#2").focus();
   await run(page, "Next at this level");
   await expectChosen(page, "Series 1#3");
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
+  await openPalette(page);
   await page.keyboard.press("Escape");
   // The screen reader reads the row the focus is back on, so that row is the point.
   await expect(header(page, "Series 1#2")).toBeFocused();

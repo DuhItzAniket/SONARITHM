@@ -1,0 +1,131 @@
+{
+  "host": {
+    "arch": "x86_64",
+    "browserAccelerators": "disabled",
+    "os": "windows",
+    "tauri": "2.12.7",
+    "webview": "159.0.4402.78"
+  },
+  "memory": {
+    "breakdownAtPeak": [
+      {
+        "name": "msedgewebview2#14",
+        "privateBytes": 188043264,
+        "privateResidentBytes": 26923008,
+        "residentBytes": 108150784
+      },
+      {
+        "name": "msedgewebview2#17",
+        "privateBytes": 82407424,
+        "privateResidentBytes": 70279168,
+        "residentBytes": 133005312
+      },
+      {
+        "name": "sonarithm-desktop",
+        "privateBytes": 67039232,
+        "privateResidentBytes": 61542400,
+        "residentBytes": 90767360
+      },
+      {
+        "name": "msedgewebview2#12",
+        "privateBytes": 36564992,
+        "privateResidentBytes": 27910144,
+        "residentBytes": 125734912
+      },
+      {
+        "name": "msedgewebview2#15",
+        "privateBytes": 11816960,
+        "privateResidentBytes": 6688768,
+        "residentBytes": 37191680
+      },
+      {
+        "name": "msedgewebview2#16",
+        "privateBytes": 7479296,
+        "privateResidentBytes": 2887680,
+        "residentBytes": 20709376
+      },
+      {
+        "name": "msedgewebview2#13",
+        "privateBytes": 2777088,
+        "privateResidentBytes": 1679360,
+        "residentBytes": 10272768
+      }
+    ],
+    "budgetBytes": 500000000,
+    "holdSeconds": 300,
+    "hostPeakBytes": 90947584,
+    "hostPrivatePeakBytes": 67039232,
+    "judgedMedianBytes": 357605376,
+    "judgedOn": "private",
+    "judgedPeakBytes": 396128256,
+    "medianIncludesStartUp": true,
+    "probeExcluded": true,
+    "rows": 1000000,
+    "samples": 89,
+    "totalPeakBytes": 525832192,
+    "totalPrivatePeakBytes": 396128256,
+    "totalPrivateResidentPeakBytes": 197910528,
+    "withinBudget": true
+  },
+  "ok": true,
+  "ui": {
+    "checks": [
+      {
+        "detail": "http://tauri.localhost",
+        "name": "bundled-origin",
+        "ok": true
+      },
+      {
+        "detail": "Workspace",
+        "name": "empty-workspace",
+        "ok": true
+      },
+      {
+        "detail": "731 ms to an interactive workspace (budget 2000 ms)",
+        "name": "pb-07-cold-start",
+        "ok": true
+      },
+      {
+        "detail": "1080088 bytes, 45000 rows",
+        "name": "binary-view",
+        "ok": true
+      },
+      {
+        "detail": "p95 38.1 ms over 30 calls of 2413888 bytes (budget 30 ms)",
+        "name": "pb-09-binary-view",
+        "ok": true
+      },
+      {
+        "detail": "UI Automation notifications raised: passing, message, alert",
+        "name": "native-announcer",
+        "ok": true
+      },
+      {
+        "detail": "skipped (--skip-dense)",
+        "name": "pb-08-dense-layer",
+        "ok": true
+      },
+      {
+        "detail": "1000000 rows open for 300 s, 296 views read, JS heap 10.9 MB",
+        "name": "pb-10-hold",
+        "ok": true
+      }
+    ],
+    "ok": true,
+    "pb07": {
+      "budgetMs": 2000,
+      "coldStartMs": 731,
+      "withinBudget": true
+    },
+    "pb08": null,
+    "pb09": {
+      "budgetMs": 30,
+      "bytes": 2413888,
+      "maxMs": 42.19999998807907,
+      "p50Ms": 30.19999998807907,
+      "p95Ms": 38.09999996423721,
+      "samples": 30,
+      "withinBudget": false
+    }
+  }
+}

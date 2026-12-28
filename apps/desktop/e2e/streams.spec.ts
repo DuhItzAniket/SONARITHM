@@ -7,6 +7,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { runCommand } from "./command-palette.ts";
+import { holdFrames } from "./frames.ts";
 
 const host = (page: Page) =>
   page.evaluateHandle(
@@ -16,16 +18,9 @@ const host = (page: Page) =>
 const commands = async (page: Page) =>
   (await host(page)).evaluate((mock) => mock.commands());
 
-async function primary(page: Page): Promise<"Meta" | "Control"> {
-  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-  return mac ? "Meta" : "Control";
-}
-
 /** Runs "Connect to a live stream…" from the command palette, by keyboard. */
 async function openConnect(page: Page): Promise<void> {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await page.keyboard.type("Connect to a live stream");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Connect to a live stream");
   await expect(
     page.getByRole("dialog", { name: "Connect to a live stream" }),
   ).toBeVisible();
@@ -45,7 +40,7 @@ async function describe(page: Page, address: string): Promise<void> {
   await dialog.getByRole("textbox", { name: "Address" }).fill(address);
   await page.keyboard.press("Enter");
   await expect(
-    page.getByRole("dialog", { name: "Connect to this source?" }),
+    page.getByRole("alertdialog", { name: "Connect to this source?" }),
   ).toBeVisible();
 }
 
@@ -61,7 +56,9 @@ test("adr_0012_the_consent_prompt_comes_before_any_connection", async ({
 }) => {
   await openConnect(page);
   await describe(page, "ws://localhost:8080");
-  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  const consent = page.getByRole("alertdialog", {
+    name: "Connect to this source?",
+  });
   await expect(consent).toContainText("ws://localhost:8080");
   await expect(consent).toContainText("nothing is sent from this computer");
   // Described, not opened: nothing connects until the listener chooses Connect.
@@ -88,7 +85,9 @@ test("adr_0012_a_file_is_named_alone_in_the_prompt", async ({ page }) => {
   );
   await path.fill("C:\\Users\\someone\\logs\\sensor.csv");
   await page.keyboard.press("Enter");
-  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  const consent = page.getByRole("alertdialog", {
+    name: "Connect to this source?",
+  });
   await expect(consent).toContainText("the file sensor.csv");
   await expect(consent).not.toContainText("someone");
 });
@@ -105,7 +104,9 @@ test("adr_0012_a_network_file_names_the_computer_it_contacts", async ({
     .getByRole("textbox", { name: "File to follow" })
     .fill("\\\\203.0.113.5\\share\\log.csv");
   await page.keyboard.press("Enter");
-  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  const consent = page.getByRole("alertdialog", {
+    name: "Connect to this source?",
+  });
   await expect(consent).toContainText(
     "from another computer, 203.0.113.5, over the network",
   );
@@ -113,11 +114,31 @@ test("adr_0012_a_network_file_names_the_computer_it_contacts", async ({
   expect(await commands(page)).not.toContain("stream_connect");
 });
 
+test("f_342_tab_as_the_question_opens_goes_to_connect_and_stays_there", async ({
+  page,
+}) => {
+  await openConnect(page);
+  const release = await holdFrames(page);
+  await describe(page, "ws://localhost:8080");
+  const question = page.getByRole("alertdialog", {
+    name: "Connect to this source?",
+  });
+  await expect(question.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  const connect = question.getByRole("button", { name: "Connect" });
+  await expect(connect).toBeFocused();
+  // Cancel, which takes the focus again if it was lost, leaves it there.
+  await release();
+  await expect(connect).toBeFocused();
+});
+
 test("t_14_pause_hide_and_stop_a_live_stream_by_keyboard", async ({ page }) => {
   await openConnect(page);
   await describe(page, "ws://localhost:8080");
   // As a listener would: the prompt starts on Cancel, Tab reaches Connect.
-  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  const consent = page.getByRole("alertdialog", {
+    name: "Connect to this source?",
+  });
   await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(consent.getByRole("button", { name: "Connect" })).toBeFocused();
@@ -166,7 +187,9 @@ test("t_14_pause_hide_and_stop_a_live_stream_by_keyboard", async ({ page }) => {
 async function connect(page: Page, address: string): Promise<void> {
   await openConnect(page);
   await describe(page, address);
-  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  const consent = page.getByRole("alertdialog", {
+    name: "Connect to this source?",
+  });
   // Cancel takes the focus a frame after the prompt appears; wait for it, then Tab to
   // Connect as a listener would (focusing Connect first lost the race to Cancel).
   await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
@@ -221,7 +244,9 @@ test("b06_t06_a_failed_stream_control_is_said", async ({ page }) => {
 test("b06_t06_connect_pressed_twice_sends_the_token_once", async ({ page }) => {
   await openConnect(page);
   await describe(page, "ws://localhost:8080");
-  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  const consent = page.getByRole("alertdialog", {
+    name: "Connect to this source?",
+  });
   await consent.getByRole("button", { name: "Connect" }).dblclick();
   await expect(consent).toBeHidden();
   await expect
@@ -243,7 +268,9 @@ test("b06_t06_the_closing_prompt_gives_the_focus_to_no_other_control", async ({
 }) => {
   await openConnect(page);
   await describe(page, "ws://localhost:8080");
-  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  const consent = page.getByRole("alertdialog", {
+    name: "Connect to this source?",
+  });
   await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
   await page.keyboard.press("Tab");
   await page.evaluate(() => {
@@ -251,7 +278,7 @@ test("b06_t06_the_closing_prompt_gives_the_focus_to_no_other_control", async ({
     Reflect.set(window, "__FOCUSED__", names);
     document.addEventListener("focusin", (event) => {
       const target = event.target as HTMLElement;
-      if (target.closest('[role="dialog"]') !== null) {
+      if (target.closest("[data-modal-dialog]") !== null) {
         names.push(target.textContent);
       }
     });
@@ -273,12 +300,14 @@ test("b06_t06_a_key_pressed_as_the_prompt_closes_keeps_the_focus_where_it_went",
 }) => {
   await openConnect(page);
   await describe(page, "ws://localhost:8080");
-  const consent = page.getByRole("dialog", { name: "Connect to this source?" });
+  const consent = page.getByRole("alertdialog", {
+    name: "Connect to this source?",
+  });
   await expect(consent.getByRole("button", { name: "Cancel" })).toBeFocused();
   // The person goes on the moment the prompt is gone, before the browser draws a frame.
   await page.evaluate(() => {
     const seen = new MutationObserver(() => {
-      if (document.querySelector('[role="dialog"]') !== null) return;
+      if (document.querySelector("[data-modal-dialog]") !== null) return;
       seen.disconnect();
       const tab = document.querySelector<HTMLElement>('[role="tab"]');
       tab?.focus();

@@ -14,6 +14,7 @@ use sonarithm_core::TableId;
 use sonarithm_core::nav::{NavKind, NavNodeId, NavTree};
 use sonarithm_data::{BundleId, ReadOptions, Table, TileCache, read_file};
 use sonarithm_i18n::Localizer;
+use sonarithm_spec::Source;
 use sonarithm_speech::WordsPerMinute;
 
 use crate::codes;
@@ -31,7 +32,7 @@ use crate::settings::{Settings, SettingsStore};
 use crate::speech::{SequencerConfig, SpeakerSource};
 use crate::streams::StreamConnector;
 use crate::streams::{self, StreamAction};
-use crate::transport::{Action, AudioOutput, LiveStart, OutputConfig, Transport};
+use crate::transport::{Action, AudioOutput, LiveStart, OutputConfig, Place, Transport};
 
 mod braille;
 mod corrections;
@@ -45,6 +46,8 @@ mod live_tests;
 mod modalities;
 mod mode;
 mod nav;
+#[cfg(test)]
+mod place_tests;
 mod playhead;
 mod points;
 mod profiles;
@@ -198,6 +201,9 @@ pub struct App {
     raster: raster::Sessions,
     spec: Option<String>,
     compiled: Option<Compiled>,
+    /// The data that `compiled` is of: the sound of other data starts at its beginning
+    /// (F-327).
+    sounding: Option<Source>,
     /// The compiled Score's prepared instruments (C04-T04), read once per compile and
     /// handed to the transport with every load.
     instruments: crate::transport::Instruments,
@@ -286,6 +292,7 @@ impl App {
             raster: raster::Sessions::default(),
             spec: None,
             compiled: None,
+            sounding: None,
             instruments: crate::transport::Instruments::new(),
             instrument_notice: String::new(),
             history: History::default(),
@@ -632,6 +639,7 @@ impl App {
     /// Forgets the compiled Score, and what was explored in it.
     fn forget_score(&mut self) {
         self.compiled = None;
+        self.sounding = None;
         self.instruments = crate::transport::Instruments::new();
         self.renumber_nav(&BTreeSet::new(), None);
     }
@@ -1060,6 +1068,9 @@ impl App {
         // Another Score replaces a live stream's: listening ends, whether the compile works
         // or not. The transport leaves live mode as it loads the new Score.
         let listening = self.live.take().is_some();
+        let source = sonarithm_spec::parse(&effective)
+            .ok()
+            .map(|spec| spec.data.source);
         let compiled = self.snr.compile_with(&spec, &datasets);
         if listening && compiled.is_err() {
             self.forget_score();
@@ -1068,9 +1079,19 @@ impl App {
         match compiled {
             Ok(compiled) => {
                 let mut report = report(true, compiled.diagnostics().iter(), Some(&compiled));
+                let place = match (&self.sounding, &source) {
+                    (Some(before), Some(now)) if same_data(before, now) => Place::Keep,
+                    _ => Place::Start,
+                };
+                self.sounding = source;
                 // The filters' excluded series carry over by label (B03-T09), so the
-                // transport plays the new Score without them.
-                let (excluded, series) = (self.excluded_tracks(), self.nav_series_track());
+                // transport plays the new Score without them. Not to other data, whose track
+                // of the same name is another series (F-328).
+                let excluded = match place {
+                    Place::Keep => self.excluded_tracks(),
+                    Place::Start => BTreeSet::new(),
+                };
+                let series = self.nav_series_track();
                 let (instruments, notices) = self.prepare_instruments(&compiled);
                 self.instruments = instruments;
                 // Glides on a SoundFont track also play the mallet live (`SNR-ENG-523`). The
@@ -1090,7 +1111,7 @@ impl App {
                     chart.scored = Some(Arc::clone(&chart.points));
                 }
                 self.renumber_nav(&excluded, series.as_ref());
-                self.load_playback();
+                self.load_playback(place);
                 Ok(Reply::Compile(report))
             }
             Err(err) => {
@@ -1142,7 +1163,7 @@ impl App {
         if self.live.is_none() {
             // Play must not play an older Score as if it were this spec's.
             self.forget_score();
-            self.load_playback();
+            self.load_playback(Place::Start);
         }
         Ok(Reply::Compile(report))
     }
@@ -1634,6 +1655,43 @@ fn output(settings: &Settings) -> OutputConfig {
 
 /// The locale announcements are composed in until the UI language is a setting (12 §5).
 const LOCALE: &str = "en-US";
+
+/// Whether two specs read the same data, whatever else they say of it: the same open dataset,
+/// the same file or chart, or the same function over the same range. How a file is read, how a
+/// chart was corrected and how densely a function is sampled are edits of the same data.
+/// Records that are written in the spec are the same only as long as none of them changes.
+fn same_data(before: &Source, now: &Source) -> bool {
+    match (before, now) {
+        (
+            Source::File { path, sheet, .. },
+            Source::File {
+                path: now,
+                sheet: now_sheet,
+                ..
+            },
+        ) => path == now && sheet == now_sheet,
+        (Source::Chart { path, .. }, Source::Chart { path: now, .. }) => path == now,
+        (
+            Source::Function {
+                expr,
+                domain,
+                variables,
+                ..
+            },
+            Source::Function {
+                expr: now_expr,
+                domain: now_domain,
+                variables: now_variables,
+                ..
+            },
+        ) => {
+            expr == now_expr
+                && domain.map(f64::to_bits) == now_domain.map(f64::to_bits)
+                && variables == now_variables
+        }
+        _ => before == now,
+    }
+}
 
 /// The point of the first series that sounds at `position_s`: the last one starting at or
 /// before it, or the first point when the playhead is before them all.

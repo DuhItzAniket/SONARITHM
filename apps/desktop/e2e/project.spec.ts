@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
 import { startOutsideRegions } from "./keyboard.ts";
+import { runCommand as run } from "./command-palette.ts";
 
 const fileButton = (page: Page) =>
   page.getByRole("button", { name: "File", exact: true });
@@ -182,16 +183,6 @@ async function makeWork(page: Page): Promise<void> {
   await expect(
     page.locator('[data-announcer] [aria-live="polite"]'),
   ).toContainText("Spec applied.");
-}
-
-/** Runs a palette command by its name. */
-async function run(page: Page, command: string): Promise<void> {
-  await press(page, "Shift+P");
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(command);
-  await page.keyboard.press("Enter");
 }
 
 const question = (page: Page, title: string | RegExp) =>
@@ -503,9 +494,9 @@ test("b05_t09_recovered_work_is_offered_once_without_taking_the_focus", async ({
   );
   await start(page);
   const said = await listen(page);
-  // The region has no control yet, so the focus starts on it, and stays there: the offer's
-  // buttons do not take it.
-  const first = region(page);
+  // The region has no control yet, so the focus starts on the project's name, and stays there:
+  // the offer's buttons do not take it.
+  const first = region(page).getByRole("heading", { name: "Untitled project" });
   await expect(first).toBeFocused();
   const work = region(page).getByRole("region", { name: "Recovered work" });
   await expect(work).toBeVisible();
@@ -585,7 +576,9 @@ test("b05_t09_the_discard_question_stays_open_when_the_window_gets_narrow", asyn
   await expect(ask).toHaveCount(0);
   expect(await acts(page)).toEqual([]);
   // The button that asked is not shown, so the focus goes to the workspace, not the page.
-  await expect(page.getByRole("main")).toBeFocused();
+  await expect(
+    page.getByRole("main").getByRole("tab", { selected: true }),
+  ).toBeFocused();
 });
 
 test("b05_t09_changed_linked_data_is_checked_then_relinked", async ({

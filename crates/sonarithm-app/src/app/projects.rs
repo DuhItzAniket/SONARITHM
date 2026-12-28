@@ -18,6 +18,7 @@ use crate::ipc::{
     RecentProject, Reply, SettingsNotice, SettingsNoticeInfo,
 };
 use crate::project::{self, EXTENSION, Project, ProjectDataset};
+use crate::transport::Place;
 
 /// The name of a project that has none yet.
 const UNTITLED: &str = "Untitled";
@@ -312,11 +313,16 @@ impl App {
         self.clear_cursor();
         self.tiles = sonarithm_data::TileCache::new(crate::views::TILE_CACHE);
         self.compiled = None;
+        self.sounding = None;
         self.instruments = crate::transport::Instruments::new();
         // Another project's instrument warnings are said even if they read the same.
         self.instrument_notice.clear();
-        self.transport
-            .load(None, Vec::new(), crate::transport::Instruments::new());
+        self.transport.load(
+            None,
+            Place::Start,
+            Vec::new(),
+            crate::transport::Instruments::new(),
+        );
         self.history = History::default();
         let project = opened.project;
         self.next_dataset = next_number(numbers, &known_ids(&project));

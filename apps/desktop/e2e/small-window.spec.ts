@@ -5,10 +5,11 @@
 // 2.4.11): every enabled control can be seen, reached and clicked, with its focus shown, and
 // the page's own scrolling takes no key or wheel from what is on it. The F6 order, the Tab
 // walk and axe at the same sizes are in frame.spec.ts.
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { faults, sideways } from "./faults.ts";
+import { openPalette } from "./command-palette.ts";
 
 const SIZES = [
   // The smallest window the app allows, with the text at 200 %.
@@ -74,9 +75,7 @@ async function primary(page: Page): Promise<"Meta" | "Control"> {
 
 /** Opens the command palette, and runs the command with this name if one is given. */
 async function palette(page: Page, command?: string) {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  const shown = page.getByRole("dialog", { name: "Command palette" });
-  await expect(shown).toBeVisible();
+  const shown = await openPalette(page);
   if (command !== undefined) {
     await page.keyboard.type(command);
     await page.keyboard.press("Enter");
@@ -84,6 +83,34 @@ async function palette(page: Page, command?: string) {
   }
   return shown;
 }
+
+/** What lies on top of an element, how all around it is scrolled, and what takes no pointer. */
+const onTopOf = (shown: Locator) =>
+  shown.evaluate((el) => {
+    const nameOf = (e: Element | null) =>
+      e === null
+        ? "nothing"
+        : `${e.tagName.toLowerCase()} ${e.getAttribute("role") ?? ""} "${(e.getAttribute("aria-label") ?? e.textContent).slice(0, 24)}"`;
+    const { left, top, width, height } = el.getBoundingClientRect();
+    const lines = [
+      `cell ${nameOf(el)}: top ${top.toFixed(1)}, ${height.toFixed(1)} high, in a window of ${String(innerWidth)} by ${String(innerHeight)}`,
+      ...[0.15, 0.5, 0.85].map((y) => {
+        const [x, at] = [left + width / 2, top + height * y];
+        const all = document.elementsFromPoint(x, at).slice(0, 4).map(nameOf);
+        return `at ${String(y * 100)} %: ${all.join(" over ")}`;
+      }),
+    ];
+    for (let e: Element | null = el; e !== null; e = e.parentElement) {
+      const style = getComputedStyle(e);
+      const box = e.getBoundingClientRect();
+      const scrolls = e.scrollHeight > e.clientHeight + 1;
+      if (!scrolls && style.pointerEvents !== "none") continue;
+      lines.push(
+        `${nameOf(e)}: pointer events ${style.pointerEvents}, top ${box.top.toFixed(1)}, bottom ${box.bottom.toFixed(1)}, scrolled to ${String(e.scrollTop)} of ${String(e.scrollHeight)}, ${String(e.clientHeight)} high`,
+      );
+    }
+    return lines.join("\n  ");
+  });
 
 /** Where the page is scrolled to, once it is still (WebKit scrolls to a focus later). */
 async function scrolled(page: Page): Promise<number> {
@@ -227,7 +254,19 @@ for (const size of SIZES) {
               ),
             );
           });
-        await expect.poll(onTop, `${key}, on top`).toBe(true);
+        const until = Date.now() + 5000;
+        while (!(await onTop()) && Date.now() < until) {
+          await page.waitForTimeout(100);
+        }
+        if (!(await onTop())) {
+          // Covered, or only without pointer events? The failure says which, and whether it ends.
+          const now = await onTopOf(cell);
+          await page.waitForTimeout(1500);
+          expect(
+            false,
+            `${key}, on top, row ${String(await rowOf())}\n  ${now}\n1.5 s later\n  ${await onTopOf(cell)}`,
+          ).toBe(true);
+        }
         seen.push(await rowOf());
       }
       expect(seen.at(-1)).toBe(seen[0]);

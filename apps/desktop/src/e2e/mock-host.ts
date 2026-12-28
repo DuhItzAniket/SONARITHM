@@ -920,12 +920,21 @@ let played: (number | null)[] | null = null;
  */
 let score: {
   readonly dataset: string | null;
+  /** The spec's source as text: which data the sound is of. */
+  readonly source: string;
   readonly insights: boolean;
 } | null = null;
 /** A Score of `text`, as a successful compile makes one. */
 function scoreOf(text: string): NonNullable<typeof score> {
-  const { analysis } = JSON.parse(text) as { analysis?: unknown };
-  return { dataset: datasetOf(text), insights: analysis !== undefined };
+  const { analysis, data } = JSON.parse(text) as {
+    analysis?: unknown;
+    data?: { source?: unknown };
+  };
+  return {
+    dataset: datasetOf(text),
+    source: JSON.stringify(data?.source ?? null),
+    insights: analysis !== undefined,
+  };
 }
 const spec = mockSpec({
   say,
@@ -937,26 +946,40 @@ const spec = mockSpec({
   compiled: (text, durationS) => {
     live.end();
     scored = mockPoints.map((p) => p.y);
-    score = scoreOf(text);
-    loadTransport(durationS);
+    const next = scoreOf(text);
+    const sameData = score?.source === next.source;
+    score = next;
+    loadTransport(durationS, sameData);
   },
   dataset: (id) => {
     const summary = openDataset(id);
     return summary === null ? null : { summary, isFunction: functions.has(id) };
   },
 });
+/** The loop after an edit that makes the sound last `durationS`, as in the app core. */
+function loopIn(durationS: number): TransportState["loopRange"] {
+  const { loopRange, durationS: before } = transport;
+  if (loopRange === null) return null;
+  if (loopRange.startS <= 0 && loopRange.endS >= before) {
+    return { startS: 0, endS: durationS };
+  }
+  return loopRange.endS <= durationS ? loopRange : null;
+}
 /**
  * As the app core: a new Score, or none (`null`), pauses playback and ends live monitoring;
- * without one the playhead goes back to the start.
+ * without one the playhead goes back to the start. The sound of other data starts there too,
+ * without a loop; an edit on the same data keeps both (F-327).
  */
-function loadTransport(durationS: number | null): void {
+function loadTransport(durationS: number | null, sameData = false): void {
   const loaded = durationS !== null;
+  const keeps = loaded && sameData;
   transport = {
     ...transport,
     loaded,
     durationS: durationS ?? 0,
-    positionS: loaded ? Math.min(transport.positionS, durationS) : 0,
-    status: !loaded
+    positionS: keeps ? Math.min(transport.positionS, durationS) : 0,
+    loopRange: keeps ? loopIn(durationS) : null,
+    status: !keeps
       ? "stopped"
       : transport.status === "playing"
         ? "paused"

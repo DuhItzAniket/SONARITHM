@@ -6,6 +6,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { runCommand } from "./command-palette.ts";
 
 /** A spec whose pitch names a field the data does not have (SNR-SPEC-070). */
 const BROKEN = `{
@@ -501,9 +502,7 @@ test("a_part_that_fails_to_load_says_so_in_its_tab", async ({ page }) => {
   // The rest of the app still works.
   await expect(page.getByRole("tab", { name: "Table" })).toBeVisible();
   // A command that needs the editor says it is not there, rather than waiting for it.
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await page.keyboard.type("Edit the spec");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "Edit the spec");
   await expect(assertive(page)).toHaveText(
     "The spec editor is not available: it could not load. Close SONARITHM and start it again to retry.",
   );

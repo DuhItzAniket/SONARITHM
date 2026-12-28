@@ -95,9 +95,6 @@ function DataForm({
         onAnswer(embed);
       }}
     >
-      <p className={styles.text}>
-        {t.format(none ? "ui-project-data-none" : "ui-project-data-body")}
-      </p>
       <DataChoiceFields
         choice={choice}
         embed={embed}
@@ -151,6 +148,15 @@ export function DataChoiceDialog({
   return (
     <ModalDialog
       title={t.format("ui-project-data-title", { name })}
+      text={
+        <p>
+          {t.format(
+            choice.embed === ""
+              ? "ui-project-data-none"
+              : "ui-project-data-body",
+          )}
+        </p>
+      }
       isOpen={isOpen}
       isDismissable={false}
       onOpenChange={(open) => {

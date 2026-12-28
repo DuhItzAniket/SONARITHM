@@ -8,6 +8,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
+import { runCommand } from "./command-palette.ts";
 
 const RESET =
   "Your settings file could not be used, so SONARITHM is using its default settings. Your old file was kept as settings.damaged.json.";
@@ -112,13 +113,7 @@ test("f239_a_later_notice_is_spoken_with_speech_off_and_shown_once", async ({
 }) => {
   await start(page, []);
   await expect(notices(page)).toHaveCount(0);
-  const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
-  await page.keyboard.press(`${mac ? "Meta" : "Control"}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type("speech on or off");
-  await page.keyboard.press("Enter");
+  await runCommand(page, "speech on or off");
   await expect.poll(() => times(page, "Speech off")).toBe(1);
 
   await happen(page, { kind: "not_saved" });

@@ -44,8 +44,9 @@ const DEFAULTS: readonly (readonly [string, Json, readonly string[]])[] = [
   ["/tracks/0/channels/pitch/polarity", "auto", ["SDR-12", "SDR-13", "SDR-14"]],
   ["/tracks/0/channels/pitch/scale/type", "linear", []],
   ["/context/ticks/enabled", "auto", ["SDR-16"]],
-  ["/context/reference/kind", "dynamic-extreme", ["SDR-17"]],
-  ["/substrate/time/pace/pointsPerSecond", 3, ["SDR-19"]],
+  // These two are filled in whole, as the spec takes neither of them empty.
+  ["/context/reference", { kind: "dynamic-extreme" }, ["SDR-17"]],
+  ["/substrate/time/pace", { pointsPerSecond: 3 }, ["SDR-19"]],
 ];
 
 function effectiveOf(session: Json): EffectiveInput {
@@ -112,6 +113,29 @@ function random(seed: number): () => number {
   };
 }
 
+/** The settings whose reset takes away more than their own value. */
+const WHOLE = new Map([
+  ["/context/reference/kind", "/context/reference"],
+  ["/substrate/time/pace/pointsPerSecond", "/substrate/time/pace"],
+]);
+
+test("sdr_17_sdr_19_a_reset_leaves_no_empty_pace_or_reference_behind", () => {
+  for (const [path, whole] of WHOLE) {
+    const value = path.endsWith("kind") ? "none" : 5;
+    const set = applyPatch(SESSION, setPatch(SESSION, path, value));
+    const of = (m: ReturnType<typeof model>) =>
+      path.endsWith("kind") ? m.reference : m.pointsPerSecond;
+    const own = of(model(set));
+    assert.equal(own?.value, value);
+    assert.equal(own.defaultRules, null);
+    assert.equal(own.whole, whole);
+    // The app core refuses a spec with `"pace": {}` or `"reference": {}`.
+    const reset = applyPatch(set, resetPatch(set, own.whole));
+    assert.equal(at(reset, whole), undefined);
+    assert.notEqual(of(model(reset))?.defaultRules, null);
+  }
+});
+
 test("b05_t02 inspector to spec to inspector loses nothing (property)", () => {
   for (let seed = 1; seed <= 200; seed += 1) {
     const next = random(seed);
@@ -145,7 +169,8 @@ test("b05_t02 inspector to spec to inspector loses nothing (property)", () => {
       ];
       const [path, value, shown] = pick(edits);
       if (next() < 0.25) {
-        session = applyPatch(session, resetPatch(session, path));
+        const whole = WHOLE.get(path) ?? path;
+        session = applyPatch(session, resetPatch(session, whole));
         expected.delete(path);
       } else {
         session = applyPatch(session, setPatch(session, path, value));

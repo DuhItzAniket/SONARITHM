@@ -7,6 +7,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
+import { runCommand as run } from "./command-palette.ts";
+
 async function primary(page: Page): Promise<"Meta" | "Control"> {
   const mac = await page.evaluate(() => navigator.userAgent.includes("Mac"));
   return mac ? "Meta" : "Control";
@@ -22,15 +24,6 @@ async function start(page: Page, compiled = false): Promise<void> {
   }, compiled);
   await page.goto("/e2e.html");
   await expect(explorer(page)).toBeVisible();
-}
-
-async function run(page: Page, name: string): Promise<void> {
-  await page.keyboard.press(`${await primary(page)}+Shift+P`);
-  await expect(
-    page.getByRole("dialog", { name: "Command palette" }),
-  ).toBeVisible();
-  await page.keyboard.type(name);
-  await page.keyboard.press("Enter");
 }
 
 /** Types over what the field holds and leaves it. */

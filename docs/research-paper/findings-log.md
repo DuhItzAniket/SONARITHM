@@ -928,6 +928,8 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** source read of `tauri` 2.12.4, `tauri-runtime-wry` 2.12.2 and `wry` 0.57.0 (no `browser_accelerator_keys` outside wry); the `desktop` CI job's smoke report (`browserAccelerators`)
 - **Evidence level / confidence:** EV-C / Strong for the API gap; which keys a page can block in WebView2 is not measured, TODO(verify) during the NVDA walkthrough
 - **Affects:** B01-T03, KB-04, A11Y-05, keyboard §12.3, ADR-0025
+- **Papers:** none yet
+
 ### F-166 · MAIDR's data schema states no version and leaves stacked bars undocumented
 
 - **Date:** 2026-10-26 · **Phase:** C01 · **Type:** engineering · **Status:** new
@@ -971,6 +973,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `packages/ui/tokens/cvd.ts`; `packages/ui/test/cvd.test.ts` (`a11y_25 indicators keep 3 to 1 under every cvd type`, `dl_x08 some signal pairs collapse under cvd so signals need text`); [B02 design review](../sdlc/reviews/B02-design-review.md) (the per-theme table)
 - **Evidence level / confidence:** EV-C / Moderate. A simulation, not a test with CVD viewers; the severity-1.0 matrices model full dichromacy, so anomalous trichromats see more difference than shown. Matrix values TODO(verify) against the paper's published table
 - **Affects:** B02-T09, DL-X08, A11Y-25, design-language §5.3; B04 series colours (§6)
+- **Papers:** none yet
 
 ### F-180 · Raster line charts read through hand-entered anchors within 0.15 % median error at 1x and 2x
 
@@ -997,6 +1000,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `crates/engines/sonarithm-plotsona/src/raster/extract/tests.rs` (`raster_bar_charts_read_within_two_percent`, `raster_scatter_charts_report_their_markers`, which print each render's figures); `raster/marks/tests.rs`; the C02-T04 PR
 - **Evidence level / confidence:** EV-C / Moderate. Clean renders of synthetic data, well-separated markers and five bars; overlapping markers in dense scatters, stacked and grouped bars, horizontal bars, JPEG artefacts and anchors clicked by people are not measured (C02-T08)
 - **Affects:** C02 exit, FR-007, FR-008, DS-007, F-180, 10 §3
+- **Papers:** none yet
 
 ### F-174 · Okabe–Ito keeps 3:1 and stays apart under CVD only if light themes darken its warm hues to browns
 
@@ -1395,6 +1399,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `crates/engines/sonarithm-curvasona/src/expr.rs` (`Node::print`); the test `f_199_a_divisor_at_the_depth_limit_reads_back`; the corpus seed `seed-regression-divisor-depth.txt`, replayed by `tests/fuzz_regressions.rs` on every run
 - **Evidence level / confidence:** EV-D / Strong (a reproduced fuzz failure, with a regression test)
 - **Affects:** C03-T01 (the expression facade), ADR-0028's canonical form
+- **Papers:** none yet
 
 ### F-198 · An unboxed `Expr` was 19 KB, and sampling a function overflowed the CLI's 1 MB main-thread stack in debug builds
 
@@ -1533,6 +1538,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence level / confidence:** EV-C / Strong (reproduced and fixed). The WebKitGTK behaviour is inferred from the CI report; TODO(verify) on a desktop Linux with `LANG=C` (HP-02).
 - **Upstream:** uPlot's module-scope `Intl.NumberFormat(navigator.language)` (1.6.32, `uPlot.esm.js:442`) could be reported upstream: guard the tag, or create the formatter lazily. Whether to open a public issue is the owner's decision.
 - **Affects:** B04-T06, any library that reads `navigator.language` at import; 12 §5 (locales); B07-T07 (the locale setting must pass through `normalizeLocale`)
+- **Papers:** none yet
 
 ### F-179 · uPlot's drag selection missed in WebKit because it positions from a cached box
 
@@ -1742,13 +1748,14 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-231 · With a million rows open, the app core holds 87 MB and the web view's processes the rest of a 727 MB working-set total
 
-- **Date:** 2026-12-06 · **Phase:** B05-T07 · **Type:** engineering (performance, memory) · **Status:** new
+- **Date:** 2026-12-06 · **Phase:** B05-T07 · **Type:** engineering (performance, memory) · **Status:** measured on private memory (2026-12-28): under the budget on HW-01, not measured on reference-class hardware
 - **Statement:** The first PB-10 run on HW-01 (release build, WebView2 158.0.4370.61; 1,000,000-row CSV open; a 300 s hold reading a zoomed 2,000-pixel view each second; the smoke checks before it, including PB-08's 1M-point WebGL2 scene) peaked at 86.9 MB resident for the host process, which holds the app core and the dataset, and at 727.0 MB for the host and all its descendant processes. PB-10 counts the whole application (12 §8, decided 2026-12-06), so the run is over the 500 MB budget by that reading.
 - **Caveat:** On Windows each process's working set includes the shared pages it maps, and the total adds them per process, so pages shared between the WebView2 browser, GPU, utility and renderer processes are counted more than once: 727.0 MB is an upper bound on what the app costs the machine. Two-minute single-core fuzz runs ran alongside on the same machine; they are separate processes and not in the total. One run, not repeated.
 - **Caveat added 2026-12-26:** the sampler started PowerShell from the app, so PowerShell was one of the "descendant processes". Three runs of the same query took 69 to 70 MB of private memory and 84 to 92 MB of working set. How much of it is in the 727.0 MB is unknown, because that report lists no processes. Without it the run is still over 500 MB. The sampler now leaves out the process it starts, by its process ID.
 - **Decision (2026-12-06, coordinator under delegation):** PB-10 is judged on the sum of each process's private memory (private bytes on Windows, PSS on Linux), and the working-set total is reported beside it (12 §8). The sampler now reads both, and the private working set on Windows, from one CIM query, and the report lists the processes at the peak. Windows private bytes count committed private memory whether or not it is resident; the private working set is the resident part.
-- **Open:** the private-memory figure for this run (to measure); if it is still over 500 MB, what the web view holds: the PB-08 scene (`--skip-dense` leaves it out for comparison), typed arrays, retained views (the report now carries the web view's JavaScript heap where Chromium gives it); and the same run on WKWebView and WebKitGTK. Until then the measurement is evidence that the web view, not the app core, dominates memory.
-- **Evidence:** [the run's report](benchmarks/b05-pb10/pb10-hw01-2026-12-06.json); `apps/desktop/src-tauri/src/memory.rs` (how it is sampled).
+- **Measured on private memory (2026-12-28, release build of 2db0dea1, WebView2 159.0.4402.78):** the whole app peaked at 445.1 MB (median 374.9) with all checks, and at 396.1 MB (median 357.6) without the PB-08 scene; budget 500 MB. The working sets were 604.5 and 525.8 MB, so by the first run's way of counting both would still be over it. The host held 67 MB. The web view holds the rest: its GPU process about half of the total (median 203 MB, of it about 30 MB resident), the page 48 MB in the median. The peak is in the first minute, and the hold shows no growth. One run of each kind, with other programs open; 445.1 MB is above half of the budget, so 12 §8 asks for reference-class hardware before it is declared met.
+- **Open:** reference-class hardware; the same run on WKWebView and WebKitGTK; and what the web view's GPU process holds besides the PB-08 scene, which was not looked into. The web view, not the app core, dominates the memory.
+- **Evidence:** [the first run's report](benchmarks/b05-pb10/pb10-hw01-2026-12-06.json); the reports of 2026-12-28 with [all checks](benchmarks/b05-pb10/pb10-hw01-2026-12-28.json) and [without the dense plot](benchmarks/b05-pb10/pb10-hw01-2026-12-28-skip-dense.json), and their [worklog](../sdlc/worklog/2026-12-28-b05-t07-pb10-private-memory.md); `apps/desktop/src-tauri/src/memory.rs` (how it is sampled).
 - **Evidence level / confidence:** EV-B / Moderate: one run, one machine, an upper-bound method for the total
 - **Affects:** PB-10 (12 §8); the benchmarks log's desktop table; the v0.4.0 checklist
 - **Papers:** none yet
@@ -1901,6 +1908,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** the CI crash input (4437 bytes, SHA-1 500dcd70…), committed as `crates/engines/sonarithm-plotsona/fuzz/corpus/pdf_chart/seed-regression-cid-widths-overflow`; `tests/fuzz_regressions.rs` (no panic hook, every `seed-regression-*` PDF through the fuzz target's check); `pdf/content.rs` tests `cid_widths_never_overflow_or_run_away` and `a_repeated_cmap_range_is_bounded`.
 - **Evidence level / confidence:** EV-C / Strong (the crash input reproduced, then passed)
 - **Affects:** C01-T08 (the PDF tier), #510
+- **Papers:** none
 
 ### F-242 · Thin, one-colour axis groups removed 12 axis misreads in the raster corpus and changed no clean line or bar score; area fills are still not read
 
@@ -2044,6 +2052,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `fix/deny-calamine-pin-project` (5cca638f, rebased on 634ae95f); a structural diff of the two lockfiles (per-package dependency sets); the crates.io index's `rust_version` fields (2026-12-06)
 - **Evidence level / confidence:** EV-C / Strong for what changed; Moderate for the cause (inferred from the before and after, not from cargo's source)
 - **Affects:** ADR-0034; supply-chain-and-licensing (lockfile policy)
+- **Papers:** none
 
 ### F-253 · A followed file could give wrong values: a half-written line was read from its middle, and an empty cell moved the values after it
 
@@ -2128,6 +2137,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** a read of `origin/main` (`app/functions.rs`, `app/profiles.rs::spec_quick`, `compiler/pipeline.rs::detector_id`, `sonarithm/src/function.rs::function_spec`); `crates/sonarithm-app/tests/functions.rs::a11y_28_quick_spec_on_a_function_has_its_critical_points`; `tests/profiles.rs::c03_t08c_quick_spec_on_data_is_unchanged`.
 - **Evidence level / confidence:** EV-C / Strong (read from the code; both tests pass, the snapshot taken with the old `spec_quick`)
 - **Affects:** C03-T08c, T-18, A11Y-28; any later dataset kind that needs analysis by default
+- **Papers:** none
 
 ### F-299 · When the window becomes narrow, a control in the Project region loses the focus to nothing
 
@@ -2457,6 +2467,22 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** design-language §4.1 and §8, A11Y-05, B01-T07
 - **Papers:** none
 
+### F-306 · The question before a live stream is opened is not read by NVDA
+
+- **Date:** 2026-12-28 · **Phase:** B06 (B06-T06 code) · **Type:** accessibility (screen reader), consent · **Status:** repaired in the next batch; the live stream's question, closing data and Save changes heard with NVDA in an agent's run (2026-12-28, 7734c84b), the other questions not
+- **Statement:** "Connect to a live stream" first asks for the source, then shows in the same dialog what will be opened, with Cancel and Connect. NVDA said only "Cancel button" there. A listener isn't told what is about to be opened, nor that they are being asked.
+- **Why it matters:** this is the consent step of ADR-0012. The safe answer, Cancel, has the focus, so nothing opens by a mere Enter. But whoever goes on to Connect agrees to something that they haven't heard.
+- **Cause:** the question takes the form's place inside the open dialog. The dialog's title and the text change, but no dialog opens, and nothing ties the text to the button that gets the focus.
+- **Why no test saw it:** the browser tests look for the text and the focus, and both are right.
+- **The repair:** the question is an alert dialog of its own, a new element on the page, and its text describes it. `ModalDialog` has a `text` for what a dialog says before its controls, and a `step` that makes each step another dialog.
+- **The other questions:** Save changes, close data, relink, discard recovered work, the choice about the data on Save, and "nothing to pick" had their text beside the dialog's title and tied to nothing. NVDA collects an alert dialog's text by itself (F-237), so "Save the changes?" was read. That is NVDA's own way, not something every screen reader does. All of them now have the text as their description. The second step of a chart image, "Calibrate …", was put in the first one's place too, and is a dialog of its own now.
+- **Beside it:** when a connection fails, the focus goes back to the address, which is described by the reason, and not to the source.
+- **Tests:** `f_306_*` in `e2e/dialogs.spec.ts` go through every dialog of that file: one that starts on a button, or asks, has no paragraph that describes neither it nor a control in it. In Chromium and WebKit, those of the repaired dialogs fail without the repair.
+- **Evidence:** an agent's run with NVDA 2026.3.3 on a Windows debug build of 1df24a35 ([worklog](../sdlc/worklog/2026-12-28-nvda-run-six-screens.md)); `apps/desktop/src/streams/StreamConnectDialog.tsx`. Heard once
+- **Evidence level / confidence:** EV-C / Strong: heard, and the code accounts for it
+- **Affects:** ADR-0012, A11Y-25, B06-T06
+- **Papers:** none
+
 ### F-307 · A submenu opened by itself over a resting mouse and took the focus from the keyboard
 
 - **Date:** 2026-12-27 · **Phase:** B02 · **Type:** accessibility · **Status:** repaired in the next batch (2026-12-27), in the UI; seen in the real app (2026-12-28); not tried with a real mouse or with a screen reader
@@ -2469,6 +2495,40 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `a11y_05_a_submenu_stays_shut_*` in `apps/desktop/e2e/menu-mouse.spec.ts`, which fail in both browsers without the fix; react-aria 3.54.0, `menu/useSubmenuTrigger` (`onHoverChange`), `menu/useMenuItem`, `listbox/useOption`. Numbers of the runs: [worklog](../sdlc/worklog/2026-12-27-resting-mouse.md)
 - **Evidence level / confidence:** EV-C / Strong for Chromium and Playwright's WebKit on Windows
 - **Affects:** A11Y-05; every item with a submenu
+- **Papers:** none
+
+### F-308 · When the focus goes to a whole region, NVDA reads all of it before the result of what was done
+
+- **Date:** 2026-12-28 · **Phase:** B05 (B01-T07 code) · **Type:** accessibility (screen reader) · **Status:** repaired in the next batch; heard with NVDA in an agent's run (2026-12-28, 7734c84b): 143 and 147 characters before the result, where it had been 601 and 467
+- **Statement:** the app starts with the focus on the Project region itself. A dialog opened from there gives the focus back to it, and NVDA then reads the region from its heading to the width of its splitter, "264 pixels". Only then comes "days.csv opened: 60 rows. …" or "Ready to play: …".
+- **How much:** NVDA had 601 characters before the message when the first file was opened, where the region was read twice, 433 when the second was, 467 after "Make the sound" and 312 after Connect. It grows with each open file.
+- **What a listener meets:** the answer comes last, and a key pressed meanwhile stops NVDA, so the answer can be missed. It stays in the Announcements list.
+- **Not known:** how long this takes at a person's own speech rate, and whether NVDA's users mind it. Other screen readers were not tried.
+- **The repair:** when the region has nothing to use yet, the focus lands on the project's name instead of the region. F6 goes to the first control once there is one. Where the focus is lost and nothing better is left, it goes to the workspace's tab, not to the whole workspace.
+- **What stays:** a screen reader says where the focus is before a polite message, so the project's name still comes first.
+- **Test:** `f_308_the_focus_is_on_the_projects_name_not_on_the_whole_region` in `e2e/workspace.spec.ts`, which fails in Chromium and WebKit without the repair.
+- **Evidence:** as F-306 ([worklog](../sdlc/worklog/2026-12-28-nvda-run-six-screens.md)); `apps/desktop/src/app/frame/Frame.tsx`
+- **Evidence level / confidence:** EV-C / Strong for what NVDA was given to say, Weak for how much it disturbs
+- **Affects:** 09 "Focus on start", KB-05, A11Y-17
+- **Papers:** none
+
+### F-309 · Smaller faults in what NVDA says, from the first run through the Inspector, the export, Find and "Choose what to hear"
+
+- **Date:** 2026-12-28 · **Phase:** B05, B01, C03 · **Type:** accessibility (screen reader) · **Status:** repaired in the next batch and heard with NVDA in an agent's run (2026-12-28, 7734c84b), but for the start of an export, which NVDA still reads wrongly (F-390), Play, which stays, and the space in the list of open data, which was not read
+- **Medium:**
+  - **Export, the chosen file:** its name is shown beside "Choose file…" but not said, and the text isn't tied to the button. The driver answered in place of the system's dialog; after the real one, NVDA may read the button again, but still without the name. *Repair:* the text describes the button.
+  - **Find in the table:** the first match was read as "12, row 28", and the same cell later as "row 13", which is right. *Cause:* React Aria's table gives the elements of rows that have gone to those that come, and puts them in order 300 ms after the last scroll. In that time, row 13 can come after rows 18 to 22 in the page. In Chromium, a row's number is never less than that of the row before it, whatever its `aria-rowindex` says. A page with the rows in that order gives "row 28" in Chromium's own tree for screen readers. So every jump, and every step up past the first row shown, could name a wrong row. *Repair:* while the rows are out of order, the table tells the right order with `aria-owns`; the same page then gives row 13.
+- **Low:**
+  - **Export, the start:** the focus goes to the progress bar before the export begins, so NVDA reads the old state: "Not started", or "100%" of the export before. *Repair:* the export starts and the focus moves in one step, so the bar shows the new state.
+  - **"Make the sound" for the first time:** "This replaces the project's spec" is read although there was none. The button's description changes once the new spec is there, while the dialog closes. *Repair:* it keeps what it said when the choice was shown.
+  - **The warning sign** before an error comes from `content` in the style sheets of the fields, "New function…" and "Choose what to hear". NVDA was given it as text in the last of them. *Repair:* `content` with an empty text for screen readers.
+  - **"days.csv60 rows":** the name and the count of an open file have no space between them. *Repair:* two paragraphs.
+  - **Mode in the Inspector:** the sentence about the chosen mode is read three times. *Repair:* a radio group's description belongs to its radios, and no longer to the group as well.
+- **Play stays as it is:** nothing was said after Enter on Play. On the mock page the button is called "Pause" in Chromium's tree while it plays, so the name is right. But Chromium reports a changed text there and no changed name, and NVDA has nothing to read. 08 §4 said that NVDA reads it. The sound itself is the answer. The run didn't record whether it played in that step.
+- **Tests:** `f_309_*` in `e2e/export.spec.ts`, `quick.spec.ts` and `table-find.spec.ts`, and changed tests for the list, the sign and the mode. Each fails in Chromium and WebKit without its repair.
+- **Evidence:** as F-306 ([worklog](../sdlc/worklog/2026-12-28-nvda-run-six-screens.md)); `ExportDialog.tsx`, `OpenData.tsx`, `quick.module.css`
+- **Evidence level / confidence:** EV-C / Moderate: each heard once, or a few times. Strong for the row's number: seen in Chromium's tree, with and without the repair
+- **Affects:** A11Y-03, A11Y-17, A11Y-25, F-237, F-238, F-247
 - **Papers:** none
 
 ### F-320 · In smooth data `outliers` calls ordinary values outliers, thousands an hour in a live stream, and misses a second spike
@@ -2498,6 +2558,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `f_321_an_offset_score_ends_with_its_last_note` in `sonarithm-core`; `f_320_a_live_wave_with_two_spikes_has_two_alarms` in `sonarithm-app`
 - **Evidence level / confidence:** EV-C / Strong (reproduced, then fixed)
 - **Affects:** `sonarithm-core` (`Score::offset`), B06-T07
+- **Papers:** none
 
 ### F-330 · A value beyond the calendar or beyond 64 signed bits is shown as missing, and such a date stops the sound or the speech
 
@@ -2602,6 +2663,62 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `commit` in React Aria's `useNumberFieldState`; `c03_t08_the_range_is_divided_by_a_step_instead_of_a_number_of_samples` and `c03_t08_names_in_an_expression_get_values_by_keyboard_alone` in `apps/desktop/e2e/function.spec.ts`
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C03-T08, NFR-12
+- **Papers:** none
+
+### F-326 · A typed speed-up k was used for the next file too
+
+- **Date:** 2026-12-28 · **Phase:** C03 (C03-T08c) · **Type:** engineering (wrong setting, usability) · **Status:** fixed; seen in the real app
+- **Statement:** The audification calculator kept one k for everything it showed. With k typed for ten years of hours, the file of ten years of days got it instead of its own 691,200,000: its audification lasted 11 s instead of 0.457 s and reached only 167 Hz.
+- **How it was found:** B05's walk in the real app.
+- **Why no test saw it:** each test opened one file.
+- **The fix:** each dataset has its own k, and a readout is shown only for the dataset it is of. A typed k is there again when its data is shown again, until the project is closed. The field then says that the listener set it. There is no field for a highest frequency or a time field.
+- **In the real app (B05, 2026-12-28, Windows debug build of 1df24a35, nobody at the laptop):** 57,600,000 typed for ten years of hours: the days opened after it had their own 691,200,000 and made 0.457 s, the hours shown again had the typed k, and the emptied field the app's own ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)).
+- **Evidence:** `apps/desktop/src/function/AudifyCalculator.tsx`; `f_326_a_typed_speed_up_belongs_to_the_data_that_it_was_typed_for` in `apps/desktop/e2e/audify.spec.ts`, in Chromium and WebKit on the mock host. With the old calculator it fails: the second file shows 7,200,000 in place of its own 400
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** C03-T08c, SDR-31, F-324
+- **Papers:** none
+
+### F-327 · The sound of another file started where the one before had been paused
+
+- **Date:** 2026-12-28 · **Phase:** B01, B05 · **Type:** engineering (missing sound without a word, accessibility) · **Status:** fixed; seen in the real app. Two related points are open, below
+- **Statement:** A load kept the playhead's position and only limited it to the length of the new Score. Paused at 9.61 s of one file, the sound of the next one stood at 9.61 s too, and Play left out all before it. Nothing said so. This held for every way to a new sound. Only a project that is opened started at 0, because opening it unloads the sound first.
+- **How it was found:** B05's walk in the real app: a sound of 10.959 s played for 8.7 s. A test then confirmed it from what the engine had played: paused at 1.0 s of a file of ten values, five a second, the first five of the next file's ten were never played. "Make the sound", a function, an undo to the first file and a sound that was playing gave the same.
+- **The fix:** the app core remembers which data its Score is of, by the source in the spec. The sound of other data starts at 0, stopped and without a loop; the speed stays, since it is the listener's. An edit on the same data keeps the place, because one listens, changes something and goes on listening. A loop over the whole sound then covers the whole new one; it kept its old seconds before, so only the first part of a longer sound was repeated. A loop around a part keeps its seconds.
+- **Open, for a decision:** an edit on the same data keeps the seconds, not the place in the data. After another speed-up k or pace, or after "Make an audification" from notes of the same file, the same second is another row. What "the same place" is there has not been decided.
+- **In the real app (B05, 2026-12-28, Windows debug build of 1df24a35, nobody at the laptop):** the sound of another file stood at 0, stopped, after a pause and also when the file before was playing. Play began there and played all of it, 9.9 s. Another k for the same data kept the place, 2.18 s ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)).
+- **Evidence:** `crates/sonarithm-app/src/app/place_tests.rs`, on the silent device: with the old rule for the place, the loop and the filters, seven of its eleven tests fail; `f_327_another_files_audification_stands_at_its_beginning` in `apps/desktop/e2e/audify.spec.ts`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** ADR-0017 §2, A11Y-15, B05-T09, C01-T13, C03-T08c, NFR-12
+- **Papers:** none
+
+### F-328 · A series that was taken out stayed out in another file's sound
+
+- **Date:** 2026-12-28 · **Phase:** B03 (B03-T09) · **Type:** engineering (missing sound without a word, accessibility) · **Status:** fixed; seen in the real app
+- **Statement:** The explorer's filters go over to a new Score by the name of the track, so that an edit keeps them. They did so for other data too. Names such as `audification` come back with every file, so a file could be heard with a series missing that nobody had taken out.
+- **How it was found:** by reading what else a load keeps, while F-327 was repaired.
+- **The fix:** filters go over only to a Score of the same data. "Listen live" had this rule already. A filter is not remembered for when its file is heard again.
+- **In the real app (B05, 2026-12-28, Windows debug build of 1df24a35, nobody at the laptop):** with one of two series taken out in the explorer, the next file, with tracks of the same names, was played with nothing taken out ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)).
+- **Evidence:** `f_328_a_series_that_was_taken_out_is_heard_again_in_another_files_sound` in `crates/sonarithm-app/src/app/place_tests.rs`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** B03-T09, ADR-0017 "Filters and playback", NFR-12
+- **Papers:** none
+
+### F-329 · The focus went to the main region or to the page when the button that had it went away
+
+- **Date:** 2026-12-28 · **Phase:** B05, C03 (C03-T08c) · **Type:** accessibility (keyboard, screen reader) · **Status:** fixed; seen in the real app; heard once with NVDA
+- **Statement:** Two ways to lose the place in the audification calculator, one of them in "Choose what to hear" too:
+  - **After "Make an audification" or "Make the sound"** the focus belongs on Play. When another button of the transport toolbar had been used before, it went to the main region. React Aria's toolbar gives a focus from outside to the control that had it last, so Play passed it on; the app then took Play for unavailable.
+  - **"Apply k" goes away** when another file is opened or the audification is undone. The focus fell to the page.
+- **How it was found:** the browser test of F-327 opened a second file from "Apply k", and used the toolbar before.
+- **Why no test saw it:** the tests of F-324 and of "Choose what to hear" made one sound in a fresh window.
+- **The fix:** the app focuses Play a second time, which the toolbar leaves alone. When the calculator's button goes away, the focus goes to the one in its place, or to the calculator's heading when there is none. A focus that is elsewhere is left alone.
+- **Beside it:** the repair of F-326 takes the button away for the moment until the new file's readout is there, so the focus would have been lost from "Make an audification" too. The same fix covers it.
+- **In the real app (B05, 2026-12-28, Windows debug build of 1df24a35, nobody at the laptop):** after "Make an audification" the focus was on Play, though Loop had been used last; it touches Loop on the way. "Apply k" went away by Undo and by another file, and the focus went to "Make an audification". "Make the sound" from the Inspector's button, which goes away, led to Play four of four times, two of them with Loop used last ([worklog](../sdlc/worklog/2026-12-28-real-app-pr-558.md)).
+- **With NVDA (an agent's run, the same build):** after "Make an audification", with Loop used last, NVDA said the result and "Play button", and not Loop. Once ([worklog](../sdlc/worklog/2026-12-28-nvda-run-six-screens.md)).
+- **Evidence:** `apps/desktop/src/project/focus.ts` (`focusOn`), `AudifyCalculator.tsx`; the tests `f_329_…` in `e2e/audify.spec.ts` and `e2e/quick.spec.ts`, in Chromium and WebKit on the mock host. Without the second try the two tests about Play fail; without the watch in the calculator the two about its button do
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** KB-05, A11Y-05, F-291, F-324, F-326
+- **Papers:** none
 
 ### F-351 · Number fields rounded what was typed to three decimals, and wrote the rounded number into the data
 
@@ -2672,4 +2789,79 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** runs 52174444083, 52175477838, 52176271153, 52177268856, 52178640102, 52179367323 and 52180915730, and the proof in 52186188097 and 52187120918, on a branch that was never merged; `e2e/focus-in-view.spec.ts`, `a11y_05_no_frame_is_drawn_without_the_focused_control`. On Windows the six affected test files pass in Chromium and WebKit, 159 each
 - **Evidence level / confidence:** EV-C / Strong for the late frame, Moderate for the cause of the rare loss on Linux
 - **Affects:** A11Y-05, WCAG 2.4.7, 2.4.11; F-248, F-249, F-352
+- **Papers:** none
+
+### F-340 · The Inspector showed the default rate and the default reference tone as if the spec had set them, and could not reset either
+
+- **Date:** 2026-12-28 · **Phase:** B05 (affects B05-T02) · **Type:** engineering (accessibility, a mock host that differs) · **Status:** fixed; not yet tried in the real app
+- **Statement:** the compiler fills in the rate and the reference tone as whole objects and reports the default at `/substrate/time/pace` and `/context/reference`. The Inspector looked for it one step deeper, at `…/pace/pointsPerSecond` and `…/reference/kind`, and found none. So for a spec that leaves them open:
+  - "Default (SDR-19)" and "Default (SDR-17)" were missing, and a button "Reset … to default" was there that did nothing.
+  - After a change, the reset took only the inner value away. An empty `pace` or `reference` does not compile, so somebody who changed the rate and reset it lost the sound.
+- **How it was found:** by reading, for the coordinator's question what the Inspector says of a rate that the spec leaves open.
+- **Why no test saw it:** the mock host and the model's own test had a list of the defaults written by hand, with the Inspector's pointers and not the app core's. The Rust test of `spec_effective` looked at the pitch only.
+- **The fix:** a setting knows the part of the spec that the default fills in and a reset takes away. Both lists now have the app core's pointers, the Rust test holds these three, and the mock host refuses an empty pace or reference as the app core does.
+- **Evidence:** `crates/sonarithm-app/tests/effective.rs`, `apps/desktop/test/inspector-model.test.ts`, `apps/desktop/e2e/inspector.spec.ts`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** SDR-17, SDR-19, B05-T02
+- **Papers:** none
+
+### F-341 · Leaving Presentation mode with a scale in the spec left a spec that does not compile
+
+- **Date:** 2026-12-28 · **Phase:** B05 (affects B05-T06, C04-T09) · **Type:** engineering (integration gap) · **Status:** fixed; not yet tried in the real app
+- **Statement:** `music` is refused outside Presentation (SDR-10, `SNR-SPEC-040`). The Inspector's mode switch, its reset and the palette's three mode commands changed the mode alone. So a spec with a scale or a tempo stopped compiling as soon as another mode was chosen.
+- **Who could meet it:** only somebody whose spec has `music`, which nothing in the app writes yet. It takes a spec from elsewhere or typed by hand. With C04-T09 everybody could.
+- **How it was found:** by reading, for the design of C04-T09.
+- **The fix:** the change of mode takes `music` away in the same edit, and the app says so: "The scale was removed, because only Presentation mode has one. Undo brings it back." One Undo brings back both. The mock host refuses `music` in the other modes as the app core does.
+- **What stays:** a mode typed in the Spec tab is the author's own text, so nothing is removed there; the check reports `SNR-SPEC-040` with what to do.
+- **Evidence:** `crates/sonarithm-app/tests/modes.rs`, which also shows the refusal; `apps/desktop/test/mode-patch.test.ts` and `apps/desktop/e2e/mode.spec.ts`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** SDR-10, SDR-36, B05-T06, C04-T09
+- **Papers:** none
+
+### F-342 · What was typed as a dialog opened was lost after a press by a screen reader
+
+- **Date:** 2026-12-28 · **Phase:** B02 (affects B02-T07, B06-T06) · **Type:** accessibility · **Status:** fixed; not yet tried in the real app or with a screen reader
+- **Statement:** React Aria (3.54.0) gives the field of a new dialog its focus one frame late, and only after every CSS transition on the page, if it takes the last input for a screen reader's: a press or a focus that came from no key and no mouse. A shortcut with Ctrl or Cmd does not change that. In that time the dialog itself had the focus. Somebody who pressed the shortcut of the command palette and typed a command's name and Enter at once lost all of it, and the palette stood there empty with every command listed. The same went for a path typed right after Primary+O, and for every dialog of ours that starts in a field.
+- **Who meets it:** people who press buttons through a screen reader. After Enter or Space on a button nothing was lost, in the same test.
+- **Not affected:** the button behind the dialog. The dialog has had the focus at once since F-298, so the Enter did nothing.
+- **How it was found:** `audify.spec.ts` failed twice in WebKit on Linux (PR 565) with an empty palette. Playwright sets a focus in a way that React Aria takes for a screen reader's.
+- **The fix:** a dialog tells React Aria as it opens that the keyboard is in use, so its field takes the focus in the same step.
+- **A second fault behind it:** the question of "Connect to a live stream…" focused Cancel again in the next frame, whatever had the focus. Once Cancel had the focus in time, somebody who pressed Tab within that frame was put back on Cancel. It now takes the focus again only if the focus was lost.
+- **In the tests:** about 35 places typed as soon as the palette was visible, some without waiting at all. They share one helper now, which waits for the field's focus. The tests of this finding do not wait.
+- **Evidence:** `apps/desktop/e2e/palette-focus.spec.ts` and `streams.spec.ts`, `f_342_*`, which hold back the frames: without the repairs they fail in Chromium and WebKit (the one with Space passes either way). On Linux, in WebKit, the test of PR 565 as it was: 33 of 40 runs failed without the repair (run 52251721631), none of 40 with it (run 52252312972)
+- **Evidence level / confidence:** EV-C / Strong for the mechanism; how often it happens to people is not known
+- **Affects:** A11Y-05, KB-01, WCAG 2.4.3; F-176, F-298
+- **Papers:** none
+
+### F-354 · A clock that is set back while a table scrolls leaves its rows without mouse clicks until the next scroll
+
+- **Date:** 2026-12-28 · **Phase:** B04-T05 · **Type:** engineering (robustness) · **Status:** worked around on our side; not reported upstream
+- **Statement:** React Aria (3.54.0) takes the pointer events from the rows of a table while it scrolls, and gives them back with a timer 300 ms after the last movement. It decides by the wall clock (`Date.now()`) whether that timer must be set. When the clock is set back in between, as a time server or a person does it, the timer is not set, and no row can be clicked, or shown as under the mouse, until the next scroll. The keyboard is not affected.
+- **How it was found:** a browser test failed once in WebKit on Linux (PR 558): a cell that was in view was not what a click would hit, for 5 s. The clock was one possible reason.
+- **Measured on Windows, with the clock of the page set back between two scrolls:**
+
+| Set back by | WebKit | Chromium |
+|---|---|---|
+| 100 ms, with the two scrolls 240 to 420 ms apart, in steps of 10 ms | stuck at 3 of 19 distances (290 to 310 ms) | stuck at 7 of 19 (280 and 300 to 340 ms) |
+| 5 s | stuck for the 7 s of the test | the same |
+| nothing | never | never |
+
+- **What it does not show:** that this was the reason on Linux. The test did not fail again there, in 200 runs with and 200 without that night's other repairs, and nothing says that the clock was corrected. Its failure now names what lies at each point and what takes no pointer events.
+- **The workaround:** `DataTable` gives the rows their pointer events back one second after the last scroll, if React Aria has not (`useScrollEnd`). Traced in six runs in the two browsers, they came back after 1.01 to 1.04 s. It heeds the scrolling of the page around the table too, as React Aria does; that part has no test, since no window was found in which the page scrolls far enough.
+- **Beside F-309:** the same timer puts the rows back in order in the page. When it is lost, the page stays out of order until the next scroll, and the `aria-owns` of F-309 goes on telling the right order. Seen in both browsers for 2.5 s after a jump, once with and once without the change of the clock: the order told was right throughout, and a click reached its row.
+- **Evidence:** `packages/ui/src/components/DataTable.tsx`; `e2e/table.spec.ts`, `f_354_rows_can_be_clicked_after_the_clock_was_set_back`: 3 of 3 runs fail without the workaround and 10 of 10 pass with it, in WebKit and in Chromium, on Windows
+- **Evidence level / confidence:** EV-C / Strong for the fault, Weak for its part in the failure on Linux
+- **Affects:** B04-T05; every table of the app
+- **Papers:** none
+
+### F-390 · NVDA reads the old state of the progress bar as an export starts, although the page already shows the new one
+
+- **Date:** 2026-12-28 · **Phase:** B05-T05 · **Type:** accessibility (screen reader) · **Status:** open; low
+- **Statement:** with the repair of F-309 the bar's value text is "0 %" at the moment it gets the focus, and a browser test holds that. NVDA 2026.3.3 still said "Not started, Export of lev.wav, progress bar", and at the second export "100%". 0.12 and 0.15 s later came "Exporting lev.wav.", which is right.
+- **Presumed cause, not checked:** NVDA reads the bar from its own copy of the page (browse mode), which is brought up to date a moment after the change. It says the value before the name here, while it says other controls that get the focus with their name first. If so, a new element for each export could help, as it did for F-306. That needs another run with NVDA to know.
+- **Also in the table:** as Find goes from one match to the next, NVDA can first say a cell that is no longer selected, once with a value that was not the match before: "2, unselected" on the way from 5 to 22. The match itself came right after, with its right row, five times of five. The table gives the elements of old rows to new ones (F-309), which would account for it; not checked.
+- **Lesson:** a test of what the page says at the moment of the focus does not show what a screen reader reads.
+- **Evidence:** an agent's run with NVDA 2026.3.3 on a Windows debug build of 7734c84b ([worklog](../sdlc/worklog/2026-12-28-nvda-run-of-the-repairs.md)): two of two exports; `apps/desktop/src/export/ExportDialog.tsx`; `f_309_the_export_tells_which_file_and_where_it_is_as_it_starts`
+- **Evidence level / confidence:** EV-C / Strong for what NVDA was given to say, Weak for the cause
+- **Affects:** A11Y-17, B05-T05, F-309
 - **Papers:** none

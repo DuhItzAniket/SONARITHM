@@ -31,6 +31,7 @@ import {
 } from "react-aria-components";
 
 import { cx } from "./cx.ts";
+import { keepRowOrder } from "./row-order.ts";
 import { heedScrollKey, ownScrollKeys } from "./scroll-keys.ts";
 import styles from "./table.module.css";
 
@@ -145,6 +146,14 @@ function useHeadingPx(
   return [px, headings];
 }
 
+/** What the grid's element needs beside React Aria: both undo what they did when it goes. */
+const gridRef: RefCallback<HTMLElement> = (element) => {
+  const undo = [ownScrollKeys(element), keepRowOrder(element)];
+  return () => {
+    for (const each of undo) each?.();
+  };
+};
+
 /**
  * A row's key for React Aria, always text: its table layout (react-stately 3.52.0) takes the
  * number 0 for no row at all, does not render that row when it is out of view, and so
@@ -200,6 +209,41 @@ function cmdJump(event: KeyboardEvent, state: TableState | null): boolean {
   return true;
 }
 
+/** Longer than React Aria takes to end a scroll by itself, 300 ms after the last movement. */
+const SCROLL_ENDS_MS = 1000;
+
+/**
+ * Gives the rows their pointer events back after a scroll, if React Aria (3.54.0) has not. It
+ * takes them away while the table scrolls and ends that with a timer that it sets by the wall
+ * clock. When the clock is set back in between, as by a time server, the timer is not started,
+ * and no row can be clicked until the next scroll (F-354). It heeds every scroll of the page, as
+ * React Aria does. Returns the `ref` of an element beside the grid.
+ */
+function useScrollEnd(): RefObject<HTMLDivElement | null> {
+  const beside = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let timer = 0;
+    const onScroll = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const rows = beside.current?.parentElement?.querySelector<HTMLElement>(
+          '[role="grid"] > [role="presentation"]',
+        );
+        if (rows?.style.pointerEvents === "none") {
+          rows.style.pointerEvents = "auto";
+        }
+      }, SCROLL_ENDS_MS);
+    };
+    const options = { capture: true, passive: true };
+    document.addEventListener("scroll", onScroll, options);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("scroll", onScroll, options);
+    };
+  }, []);
+  return beside;
+}
+
 /**
  * A data table (APG Grid) for any number of rows: only the visible rows are in the DOM
  * (React Aria `Virtualizer`), while `aria-rowcount` gives the full count. Column headers are
@@ -228,6 +272,7 @@ export function DataTable({
     sort === undefined || sort === null
       ? undefined
       : { column: sort.column, direction: sort.direction };
+  const parts = useScrollEnd();
   return (
     <div
       ref={containerRef}
@@ -243,7 +288,7 @@ export function DataTable({
       }}
     >
       <div ref={measureRow} className={cx(styles.measure)} aria-hidden="true" />
-      <div className={cx(styles.headings)} aria-hidden="true">
+      <div ref={parts} className={cx(styles.headings)} aria-hidden="true">
         <div ref={headings}>
           {columns.map((column) => (
             // Drawn by the style sheet, so that no text is on the page twice.
@@ -257,7 +302,7 @@ export function DataTable({
       </div>
       <Virtualizer layout={TableLayout} layoutOptions={layoutOptions}>
         <Table
-          ref={ownScrollKeys}
+          ref={gridRef}
           aria-label={label}
           className={cx(styles.table)}
           {...(descriptor === undefined ? {} : { sortDescriptor: descriptor })}

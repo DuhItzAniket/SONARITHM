@@ -74,6 +74,27 @@ fn b05_t02_compiling_the_effective_spec_gives_the_same_score() {
     assert_eq!(hashes(&mut app), original);
 }
 
+/// F-340: why a reset of the rate or the reference tone in the inspector takes the whole
+/// object away. Without it the spec compiles as before; an empty one is refused.
+#[test]
+fn sdr_17_sdr_19_a_reset_takes_the_whole_pace_and_reference() {
+    let dir = TempDir::new("effective-reset");
+    let mut app = app(&dir);
+    let mut spec: Value = serde_json::from_str(SPEC).unwrap();
+    set(&mut app, &spec.to_string());
+    let original = hashes(&mut app);
+    spec["context"] = json!({});
+    set(&mut app, &spec.to_string());
+    assert_eq!(hashes(&mut app), original);
+    for (pointer, key) in [("/substrate/time", "pace"), ("/context", "reference")] {
+        let mut empty = spec.clone();
+        empty.pointer_mut(pointer).unwrap()[key] = json!({});
+        set(&mut app, &empty.to_string());
+        let report = send(&mut app, &json!({ "command": "compile" })).unwrap();
+        assert_eq!(report["ok"], false, "{key}");
+    }
+}
+
 /// B05-T02, SDR-08, SDR-09: the defaults the compiler writes in are reported with their
 /// rules, at the pointers the inspector edits, and the effective text holds their values.
 #[test]
@@ -108,6 +129,11 @@ fn sdr_08_sdr_09_the_effective_spec_names_each_default_and_its_rule() {
     assert_eq!(range, [400.0, 1400.0]);
     // A value the spec writes is not a default.
     assert_eq!(rules_at("/tracks/0/channels/pitch/field"), None);
+    // The rate and the reference tone are filled in whole, so that is where the inspector
+    // looks for their rules (SDR-17, SDR-19), and what a reset takes away.
+    assert_eq!(rules_at("/substrate/time/pace"), Some(json!(["SDR-19"])));
+    assert_eq!(rules_at("/context/reference"), Some(json!(["SDR-17"])));
+    assert_eq!(rules_at("/context/ticks/enabled"), Some(json!(["SDR-16"])));
 }
 
 /// B05-T02: the concept table comes with it; `auto` polarity follows each row.
