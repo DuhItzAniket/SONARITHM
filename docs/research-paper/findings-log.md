@@ -2879,7 +2879,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-332 · On GitHub's Macs a sleeping thread wakes so late that the silent test output plays at a third to a half of real time
 
-- **Date:** 2026-12-28 · **Phase:** B06 (affects A05-T10, B06-T07) · **Type:** engineering (test device, soaks) · **Status:** open: the cause is measured; the repair of the null output is proposed, not built
+- **Date:** 2026-12-28 · **Phase:** B06 (affects A05-T10, B06-T07) · **Type:** engineering (test device, soaks) · **Status:** resolved on 2027-01-01: the null output makes up a late wake of up to 200 ms, and both soaks keep time on the same kind of machine
 - **Statement:** the null output, a thread that sleeps from block to block, does not keep time on GitHub's macOS machines. Its thread wakes late: a sleep of 10 ms with no audio at all lasts 36 ms there. Lost time is never made up, so the nightly `stream-soak` fell 10 s behind the data (limit 5 s) and failed. Rendering is not the cause: in the stream soak no block took longer than 1.4 ms, of the 5.3 ms it had.
 - **How it was found:** the null output now counts its xruns by cause (`NullTimes`). A late wake: the block would have been ready if its thread had woken on time. A slow render: it took longer than a period by itself. That is measured by the clock, so it includes time in which the system ran something else. Both are xruns, as before.
 - **The two soaks, 120 s each:** one run on 2026-12-28, an `Apple M1 (Virtual)` with 3 cores, macOS 26.7.3.
@@ -2904,12 +2904,24 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 | 5 ms | 14.7 ms | 21.1 ms | 29.6 ms |
 | 10 ms | 25.7 ms | 40.0 ms | 46.9 ms |
 
+- **The repair:** the null output keeps its timetable over a late wake of up to 200 ms and renders the blocks that are due at once. Every late wake is still one xrun. A longer one and a slow render stay lost. 200 ms is an engineering limit: longer than every late wake seen (151 ms at most), and far shorter than the 5 s by which the stream soak judges.
+- **With the repair:** one run on 2027-01-01, the same kind of machine.
+
+| | Allocation soak, 120 s | Stream soak, 300 s |
+|---|---|---|
+| Share of real time | 97.9 % | 100.0 % |
+| Xruns after a late wake | 12,264 | 12,131 |
+| Xruns after a slow render | 221 | 2 |
+| Longest late wake | 74.5 ms | 150.6 ms |
+| Time made up | 64.7 s | 242.3 s |
+| Playhead behind the data, at most | | 2.75 s (10.00 s before), no break |
+
 - **Compared with Windows (HW-01):** late by 0.4 to 0.6 ms (median) for the same sleeps, and 99.8 to 100 % of real time in soaks of 20 and 30 s.
 - **Why it came up only now:** the allocation soak has run at 36 to 39 % of real time on macOS since October. The stream soak passed on 56 nights because a playhead that was too far behind jumped over the rows. Since the repair of F-313 it plays them 1.5 times as fast, which cannot make up for an output this slow.
-- **What this does not show:** no real output on a Mac was measured, here or before. So a fault there is not ruled out, and a green soak on the null output says nothing about dropouts on a Mac. The machine is a virtual one; whether a real Mac wakes this late is open. The 144 slow renders of the debug build were not looked into.
+- **What this does not show:** no real output on a Mac was measured, here or before. So a fault there is not ruled out, and a green soak on the null output says nothing about dropouts on a Mac. The machine is a virtual one; whether a real Mac wakes this late is open. The slow renders of the debug build (144 and 221, about 0.5 % of its blocks) were not looked into; they are why its soak stays a little below real time.
 - **Not known:** why the thread wakes late. The delay grows with the sleep, which fits a system that puts timers together to save power (INFER). F-041 met the same with a channel of 30 messages a second.
 - **Consequence:** `late callbacks 0` on the null output proves nothing, because that counter reads the null output's own clock.
-- **Evidence:** run [52343782347](https://github.com/DuhItzAniket/SONARITHM/actions/runs/52343782347) of the temporary branch `diag/null-output` (deleted), with a histogram and the bare sleeps that are not in the product; the failed night is run [52087775102](https://github.com/DuhItzAniket/SONARITHM/actions/runs/52087775102)
-- **Evidence level / confidence:** EV-C / Strong for the late wakes on that machine, one run; the cause inside macOS is a guess
+- **Evidence:** run [52343782347](https://github.com/DuhItzAniket/SONARITHM/actions/runs/52343782347) of the temporary branch `diag/null-output` (deleted), with a histogram and the bare sleeps that are not in the product; run [53076856255](https://github.com/DuhItzAniket/SONARITHM/actions/runs/53076856255) with the repair; the failed night is run [52087775102](https://github.com/DuhItzAniket/SONARITHM/actions/runs/52087775102)
+- **Evidence level / confidence:** EV-C / Strong for the late wakes on that machine, two runs; the cause inside macOS is a guess
 - **Affects:** A05-T10, B06-T07, PB-11, testing-strategy §9.3, F-041, F-313
 - **Papers:** none
