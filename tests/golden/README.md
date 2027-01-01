@@ -40,6 +40,8 @@ cargo xtask golden
 
 Checks every case. It fails when a render's length changes, when its loudness or centroid moves beyond the case's tolerances, or when another block size gives different audio. A changed hash within tolerance is reported, not failed.
 
+This is a debug build, in which the SoundFont cases can have another hash, far inside the tolerances (F-335). The references are release renders, as CI makes them, so to compare hashes, and to write the reference of a SoundFont case, use `cargo run --release -p xtask -- golden`.
+
 ```bash
 cargo xtask golden --update --reason "why the output changed"
 ```
