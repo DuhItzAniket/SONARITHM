@@ -11,7 +11,6 @@
     reason = "integration tests; clippy treats their helpers as non-test code"
 )]
 
-use std::net::UdpSocket;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,12 +18,14 @@ use serde_json::{Value, json};
 use sonarithm_app::ipc::{Event, IpcError, LiveOutputEnd, LiveOutputKind, LiveOutputTarget};
 use sonarithm_app::testing::TempDir;
 use sonarithm_app::{App, AppConfig, AudioOutput, CollectingSink, OutputOpener};
-use sonarithm_axonote_live::{LiveError, LiveOutput, OscSink, Sinks};
+use sonarithm_axonote_live::{LiveError, LiveOutput};
 
 #[derive(Default)]
 struct Record {
     listed: usize,
     opened: Vec<LiveOutputTarget>,
+    /// Everything that was sent, and how many of it are notes of the data.
+    packets: usize,
     notes: usize,
 }
 
@@ -38,12 +39,16 @@ struct Recorder(Arc<Mutex<Record>>);
 
 impl LiveOutput for Recorder {
     fn osc(&mut self, packet: &[u8]) -> Result<(), LiveError> {
-        self.0.lock().unwrap().notes += usize::from(is_data_note(packet));
+        let mut record = self.0.lock().unwrap();
+        record.packets += 1;
+        record.notes += usize::from(is_data_note(packet));
         Ok(())
     }
 
     fn midi(&mut self, message: &[u8; 3]) -> Result<(), LiveError> {
-        self.0.lock().unwrap().notes += usize::from(message[0] & 0xF0 == 0x90);
+        let mut record = self.0.lock().unwrap();
+        record.packets += 1;
+        record.notes += usize::from(message[0] & 0xF0 == 0x90);
         Ok(())
     }
 }
@@ -221,44 +226,17 @@ fn adr_0012_the_ports_are_listed_only_when_they_are_asked_for() {
     assert_eq!(h.opened(), 0);
 }
 
-/// ADR-0012: not one note of the other data arrives. A real receiver on loopback stands for the
-/// computer on the network.
+/// ADR-0012: nothing of the other data is sent, not one packet. That what is sent reaches a
+/// real socket is tested in `sonarithm-axonote-live`: no test of this crate connects
+/// (`cargo xtask network-deny`).
 #[test]
-fn adr_0012_no_note_of_other_data_arrives_at_the_receiver() {
-    let receiver = UdpSocket::bind("127.0.0.1:0").unwrap();
-    receiver
-        .set_read_timeout(Some(Duration::from_millis(300)))
-        .unwrap();
-    let to = receiver.local_addr().unwrap().to_string();
-    let dir = TempDir::new("output-receiver");
-    let opener = OutputOpener::new(
-        || Ok(Vec::new()),
-        move |_, consent| {
-            let mut sinks = Sinks::default();
-            sinks.osc = Some(OscSink::open(&to, consent)?);
-            Ok(Box::new(sinks))
-        },
-    );
-    let config = AppConfig::new(dir.path().join("config"))
-        .with_audio(AudioOutput::null())
-        .with_output_opener(opener);
-    let sink = CollectingSink::new();
-    let app = App::new(config, Arc::new(sink.clone())).unwrap();
-    let record = Arc::new(Mutex::new(Record::default()));
-    let mut h = Harness {
-        app,
-        sink,
-        record,
-        dir,
-    };
-    // The packets that arrived, and how many of them are notes of the data.
-    let arrived = || {
-        let (mut packets, mut notes, mut buffer) = (0, 0, [0_u8; 1024]);
-        while let Ok((n, _)) = receiver.recv_from(&mut buffer) {
-            packets += 1;
-            notes += usize::from(is_data_note(&buffer[..n]));
-        }
-        (packets, notes)
+fn adr_0012_nothing_of_other_data_is_sent() {
+    let mut h = Harness::new("output-nothing-sent");
+    // What was sent until now, when the last packets have had time to go out.
+    let sent = |h: &Harness| {
+        std::thread::sleep(Duration::from_millis(300));
+        let record = h.record.lock().unwrap();
+        (record.packets, record.notes)
     };
     let play_to_the_end = |h: &mut Harness| {
         let ends = |h: &Harness| {
@@ -275,10 +253,11 @@ fn adr_0012_no_note_of_other_data_arrives_at_the_receiver() {
     h.sound(&spec(&dataset(&first)));
     h.start(&osc());
     play_to_the_end(&mut h);
-    assert_eq!(arrived().1, 3, "the agreed data");
+    let agreed = sent(&h);
+    assert_eq!(agreed.1, 3, "the agreed data");
     h.sound(&spec(&dataset(&second)));
     play_to_the_end(&mut h);
-    assert_eq!(arrived(), (0, 0), "the other data");
+    assert_eq!(sent(&h), agreed, "the other data");
 }
 
 /// The notes of a Score go out while it plays, also with sonification off, and not before.
