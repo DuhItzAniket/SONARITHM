@@ -342,6 +342,10 @@ fn run<B: AudioBackend>(
                 if let Some(stream) = player.stream() {
                     transport.rate = stream.sample_rate();
                 }
+                // Where the lost device stopped: later than what the last turn here saw.
+                if let Some(at) = player.resume_at() {
+                    position = at.0;
+                }
                 // It never plays on by itself (HS-05), and nobody can ask for it.
                 if raw.is_none() {
                     say.say(format!(
