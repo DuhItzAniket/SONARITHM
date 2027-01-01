@@ -154,7 +154,7 @@ export type ReplyFor<C extends JsonCommand> = Extract<Reply, { reply: ReplyKinds
 /** The binary view layout (ADR-0017 §6); see crates/sonarithm-app/src/ipc/binary.rs. */
 export const BINARY = {
   magic: "SNRV",
-  headerVersion: 2,
+  headerVersion: 3,
   headerBytes: 32,
   columnEntryBytes: 16,
   align: 8,
@@ -186,11 +186,16 @@ export const BINARY = {
     bool: 4,
     provenance: 5,
     confidence: 6,
+    number: 7,
+    notShown: 8,
   },
 } as const;
 
 /** Provenance class names by code (03 §4), for `provenance` columns. */
 export const PROVENANCE_CLASSES = ["exact", "vector", "cv_estimate", "ml_estimate", "cloud_estimate", "user_edited", "derived", "synthetic"] as const;
+
+/** What a value is that a page does not write, by code, for `notShown` columns. */
+export const NOT_SHOWN = ["list", "record", "raw", "other"] as const;
 
 /** The code a strict reader reports for a buffer it cannot read (ADR-0017 §6). */
          export const BINARY_VIEW_ERROR = "SNR-APP-050";

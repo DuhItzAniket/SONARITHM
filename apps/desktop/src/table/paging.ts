@@ -7,7 +7,7 @@ import type {
   FieldSummary,
   ViewColumn,
 } from "@sonarithm/ipc";
-import { BINARY, PROVENANCE_CLASSES, isValid } from "@sonarithm/ipc";
+import { BINARY, NOT_SHOWN, PROVENANCE_CLASSES, isValid } from "@sonarithm/ipc";
 import type { Localizer } from "@sonarithm/i18n";
 import type { DataColumn, DataRow } from "@sonarithm/ui";
 
@@ -114,11 +114,18 @@ export function rangeText(
   });
 }
 
-/** The header of a field: its name, with its unit where it has one. */
+/**
+ * The header of a field: its name, with its unit where it has one. Lengths of time have one of
+ * their own, which the cells' numbers are in.
+ */
 export function headingOf(t: Localizer, field: FieldSummary): string {
-  return field.unit === null || field.unit === ""
+  const unit =
+    field.unit === null || field.unit === ""
+      ? /^Duration\((s|ms|µs|ns)\)$/.exec(field.dataType)?.[1]
+      : field.unit;
+  return unit === undefined
     ? field.name
-    : t.format("ui-table-heading-unit", { name: field.name, unit: field.unit });
+    : t.format("ui-table-heading-unit", { name: field.name, unit });
 }
 
 /**
@@ -159,10 +166,47 @@ export function classText(
       });
 }
 
-/** One cell's text: numbers in the locale's format; a missing value said in words. */
+/** Whether this browser formats decimal text with every digit, not as a JavaScript number. */
+const FORMATS_TEXT =
+  new Intl.NumberFormat("en", { useGrouping: false }).format(
+    "9007199254740993",
+  ) === "9007199254740993";
+
+/**
+ * Writes plain decimal text in the locale's format with every digit that it has ("-1234.50" is
+ * "-1,234.50"). Where the browser cannot, the text stays as it is: right, if plain.
+ */
+function exactNumbers(locale: string): (text: string) => string {
+  const byDigits = new Map<number, Intl.NumberFormat>();
+  return (text) => {
+    if (!FORMATS_TEXT) return text;
+    const digits = text.split(".")[1]?.length ?? 0;
+    try {
+      let format = byDigits.get(digits);
+      if (format === undefined) {
+        format = new Intl.NumberFormat(locale, {
+          minimumFractionDigits: digits,
+          maximumFractionDigits: digits,
+          signDisplay: "negative",
+        });
+        byDigits.set(digits, format);
+      }
+      return format.format(text as `${number}`);
+    } catch {
+      // More digits than this browser allows.
+      return text;
+    }
+  };
+}
+
+/**
+ * One cell's text: numbers in the locale's format; a missing value said in words, and a value
+ * that the table does not show named for what it is, never as missing (F-330).
+ */
 function cellText(
   t: Localizer,
   numbers: Intl.NumberFormat,
+  exact: (text: string) => string,
   column: ViewColumn,
   row: number,
 ): string {
@@ -176,6 +220,12 @@ function cellText(
       return numbers.format(column.values[row] ?? 0n);
     case "utf8":
       return column.values[row] ?? "";
+    case "number":
+      return exact(column.values[row] ?? "");
+    case "notShown":
+      return t.format("ui-table-not-shown", {
+        kind: NOT_SHOWN[column.values[row] ?? 0] ?? "other",
+      });
     case "bool":
       return t.format(
         column.values[row] === 1 ? "ui-table-yes" : "ui-table-no",
@@ -185,6 +235,13 @@ function cellText(
       return "";
   }
 }
+
+/** The columns whose cells stand to the right. */
+const NUMERIC: ReadonlySet<ViewColumn["dataType"]> = new Set([
+  "f64",
+  "i64",
+  "number",
+]);
 
 /** A table window ready for `DataTable`. */
 export interface TableWindow {
@@ -216,6 +273,7 @@ export function windowOf(
     // A zero has no sign, as in what is said (sonarithm-i18n).
     signDisplay: "negative",
   });
+  const exact = exactNumbers(t.locale);
   const fields = new Map(dataset.fields.map((field) => [field.name, field]));
   const dataColumns = view.columns.filter(
     (column) => !INTERNAL.has(column.name),
@@ -234,7 +292,7 @@ export function windowOf(
       return {
         id: fieldColumnId(column.name),
         name: field === undefined ? column.name : headingOf(t, field),
-        numeric: column.dataType === "f64" || column.dataType === "i64",
+        numeric: NUMERIC.has(column.dataType),
         allowsSorting: true,
       };
     }),
@@ -255,7 +313,13 @@ export function windowOf(
       [ROW_NUMBER_COLUMN]: numbers.format(start + row + 1),
     };
     for (const column of dataColumns) {
-      cells[fieldColumnId(column.name)] = cellText(t, numbers, column, row);
+      cells[fieldColumnId(column.name)] = cellText(
+        t,
+        numbers,
+        exact,
+        column,
+        row,
+      );
     }
     if (provenance?.dataType === "provenance") {
       const value =

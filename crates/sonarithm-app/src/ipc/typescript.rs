@@ -288,6 +288,8 @@ pub fn fixtures() -> String {
             Values::Bool(v) => (4, join(v.iter().map(ToString::to_string))),
             Values::Provenance(v) => (5, join(v.iter().map(ToString::to_string))),
             Values::Confidence(v) => (6, join(v.iter().map(|x| format!("{x:?}")))),
+            Values::Number(v) => (7, join(v.iter().map(|x| format!("{x:?}")))),
+            Values::NotShown(v) => (8, join(v.iter().map(ToString::to_string))),
         };
         let validity = column.validity.as_ref().map_or_else(
             || "null".to_owned(),
@@ -429,6 +431,16 @@ fn binary_constants(out: &mut String) {
         .collect();
     out.push_str(&names.join(", "));
     out.push_str("] as const;\n\n");
+    let kinds: Vec<String> = sonarithm_data::view::Unshown::ALL
+        .iter()
+        .map(|kind| format!("\"{}\"", kind.name()))
+        .collect();
+    let _ = write!(
+        out,
+        "/** What a value is that a page does not write, by code, for `notShown` columns. */\n\
+         export const NOT_SHOWN = [{}] as const;\n\n",
+        kinds.join(", ")
+    );
     let _ = write!(
         out,
         "/** The code a strict reader reports for a buffer it cannot read (ADR-0017 §6). */

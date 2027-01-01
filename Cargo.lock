@@ -5518,6 +5518,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "sonarithm-core",
  "thiserror 2.0.21",
  "unic-langid",
 ]

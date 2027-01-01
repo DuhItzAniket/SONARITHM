@@ -141,6 +141,7 @@ The app core computes it on the control thread when it builds the anchor, never 
 | 2026-12-28 | "Checks" (C05-T11): `lint_list`, `lint_fixes`, `suggest_mappings` and `insight_list` added, with the replies `lint`, `lint_fixes`, `suggestions` and `insights`; a host runs `lint_fixes` outside its lock on the app core (`App::lint_fixes`), and `SNR-APP-109` says that it ended early; `spec_apply` gains the optional `generation`; `nav_query` gains the optional `series`, with `SNR-APP-108`. The `test` operation of `spec_apply` compares numbers by value, as RFC 6902 §4.6 says. Approved by the coordinator under the owner's delegation, 2026-12-28; additive, so `PROTOCOL_VERSION` stays 1 |
 | 2026-12-28 | "Musical settings" (C04-T09): `music_scales` and `instrument_preview` added, with their replies, `ScaleInfo` and `PreviewRefusal`; `SpecEffective` gains `instruments`. One call answers for all 14 scales, because every option in the list says how many pitches it leaves. The costs count the ends of the pitch range, where a pitch can move further than half a step, because it never leaves its range. Approved by the coordinator under the owner's delegation, 2026-12-28; additive |
 | 2026-12-28 | "Live output" (C04-T09b): `live_outputs`, `live_output_offer`, `live_output_open` and `live_output_close` added, with the replies `live_outputs` and `live_output_offer`, `LiveOutputTarget`, `LiveOutputInfo`, the event `live_output_closed`, `SNR-APP-110` and `SNR-APP-111`. MIDI ports and OSC sockets open only with a token that a person's choice uses up (ADR-0012). Approved by the coordinator under the owner's delegation, 2026-12-28; additive |
+| 2026-12-28 | §6: the column types `7` (numbers as text) and `8` (values that are not shown), header version 3; "Finding a cell": decimals and large integers match exactly, and `missing` never finds a value that is not shown (B04-T09, F-330). Approved by the coordinator under the owner's delegation; additive, so `PROTOCOL_VERSION` stays 1 |
 
 #### Cursor
 
@@ -591,8 +592,9 @@ What a person needs to hear a stream: the app core reads its rows, suggests a fi
 * **Text, dates and timestamps** match when the text a page carries contains `text`, ignoring case (the two small letters of the Greek sigma count as one). `text` has at most 256 characters; a longer one is refused (`SNR-APP-105`). Blank text matches nothing.
 * **Numbers:** `number` is plain decimal text: digits, with a minus sign or a fraction if it has them. It is text because a JavaScript number cannot hold every 64-bit integer, and it is compared after it is parsed as a decimal, so `28.70` is `28.7`, `5.0` is also the integer 5, and `-0` is 0. Anything else, such as `1e3` or `+5`, is refused (`SNR-APP-009`). The UI reads the number in the user's locale: it sends `5` for a typed `+5`, and no number for `1e3`, which is then only text.
   * Integers match when they are equal, all 64 bits of them.
+  * Numbers that a page has as text (type `7`, B04-T09) match when they are equal in every digit: `1234.5` finds `1234.50`.
   * Floats match within half of the sixth decimal, the precision the table shows. So 0 also finds 0.0000001, which the table shows as 0. Infinities and NaN cannot be searched.
-* **Booleans** match `truth`, and **missing values** match `missing`. The UI sets both by comparing the text with its own words, so the app core never sees localized text. A cell matches if any part of the query does.
+* **Booleans** match `truth`, and **missing values** match `missing`. A value that the table does not show (type `8`) is not missing, and is never found. The UI sets both by comparing the text with its own words, so the app core never sees localized text. A cell matches if any part of the query does.
 * `__snr_prov` and `__snr_conf` are not searched.
 * **Errors:** `SNR-APP-002` for a dataset that is not open, `SNR-DATA-050` for an unknown field, `SNR-DATA-051` for an order the data cannot have, and `SNR-APP-009`, `SNR-APP-105` and `SNR-APP-106` as said here.
 
@@ -759,7 +761,7 @@ Bulk responses (`view_get`, `table_page`, `playhead_map`; B04) are one little-en
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic `SNRV` |
-| 4 | 2 | Header version, `2` (`1` before the kind `4`) |
+| 4 | 2 | Header version, `3` (`2` before the types `7` and `8`, `1` before the kind `4`) |
 | 6 | 2 | Kind: `1` M4 tile, `2` LTTB tile, `3` table page, `4` playhead map |
 | 8 | 4 | Column count `c` |
 | 12 | 4 | Reserved, `0` |
@@ -777,6 +779,10 @@ Column names follow the directory, then each column's validity bitmap (if any, `
 | `4` bool | 1 byte per row, `0` or `1` |
 | `5` provenance class | 1 byte per row: the position in the 03 §4 list, `0` `exact`, `1` `vector`, `2` `cv_estimate`, `3` `ml_estimate`, `4` `cloud_estimate`, `5` `user_edited`, `6` `derived`, `7` `synthetic` (the same codes as the canonical `__snr_prov` dictionary) |
 | `6` confidence | 4 bytes per row (f32 in `[0, 1]`); null (not applicable) through the validity bitmap |
+| `7` number as text | The same layout as `3`; each value is a plain decimal number: an optional `-`, digits, and `.` with digits if it has a fraction (`-1234.50`). For numbers that no `1` or `2` holds exactly: unsigned 64-bit integers and decimals. Lengths of time come this way, too, in the column's own unit. A row without a value has `0` there |
+| `8` not shown | 1 byte per row, the kind of the value, the same in the whole column: `0` list, `1` record, `2` raw data, `3` other. The row has a value that the app does not write; a row without a value is null through the validity bitmap |
+
+**Missing and not shown (B04-T09, F-330).** Added 2026-12-28, additive, approved by the coordinator under the owner's delegation; `PROTOCOL_VERSION` stays 1, and the header version rises to 3 by the rule below. The validity bitmap says one thing only: whether the row has a value. A value that a page cannot write is never sent as null. It is a column of type `8`, and the table names what it is. A column's type follows the type of the data, never the content of the page.
 
 **Provenance (AGENTS.md rule 7, 03 §4).** A table page of a table that has provenance columns carries them as a `5` column named `__snr_prov` and a `6` column named `__snr_conf`, so the UI can qualify estimates. A table without them is all `exact`, and its pages omit both columns (03 §4 rule 1). Tiles carry no provenance: they are for drawing; the UI reads a point's provenance from its table row.
 

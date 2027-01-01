@@ -16,9 +16,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use arrow_array::{ArrayRef, Date32Array, Float64Array, RecordBatch, TimestampMillisecondArray};
+use arrow_array::{
+    ArrayRef, BinaryArray, Date32Array, Decimal128Array, Float64Array, RecordBatch,
+    TimestampMillisecondArray, UInt64Array,
+};
 use serde_json::{Value, json};
-use sonarithm_app::ipc::Event;
+use sonarithm_app::ipc::binary::{Values, View};
+use sonarithm_app::ipc::{Event, Request};
 use sonarithm_app::testing::TempDir;
 use sonarithm_app::{App, AppConfig, AudioOutput, CollectingSink};
 use sonarithm_core::TableId;
@@ -31,7 +35,7 @@ const LAST: i32 = 2_932_896;
 /// Four rows. `day` and `at` ascend and pass the end of the calendar; `level` has no value
 /// in the second row, and `open` is infinite in the last.
 fn file(dir: &Path) -> PathBuf {
-    let columns: [(&str, ArrayRef); 4] = [
+    let columns: [(&str, ArrayRef); 7] = [
         (
             "day",
             Arc::new(Date32Array::from(vec![20_648, LAST, LAST + 1, i32::MAX])),
@@ -57,6 +61,32 @@ fn file(dir: &Path) -> PathBuf {
         (
             "open",
             Arc::new(Float64Array::from(vec![1.0, 2.0, 3.0, f64::INFINITY])),
+        ),
+        (
+            "price",
+            Arc::new(
+                Decimal128Array::from(vec![Some(123_450), None, Some(-5), Some(700)])
+                    .with_precision_and_scale(10, 2)
+                    .unwrap(),
+            ),
+        ),
+        (
+            "id",
+            Arc::new(UInt64Array::from(vec![
+                Some(7),
+                None,
+                Some(u64::MAX),
+                Some(8),
+            ])),
+        ),
+        (
+            "raw",
+            Arc::new(BinaryArray::from_opt_vec(vec![
+                Some(b"a"),
+                None,
+                Some(b"b"),
+                Some(b"c"),
+            ])),
         ),
     ];
     let batch = RecordBatch::try_from_iter_with_nullable(
@@ -219,4 +249,57 @@ fn a11y_10_a_point_without_a_text_is_never_met_with_silence() {
     let (reply, said) = h.hear(&json!({ "command": "nav_where" }));
     assert_eq!(reply["queued"], true);
     assert_eq!(said, text);
+}
+
+/// The table, its search and the plot have every value of such a file, and call only the row
+/// without one missing.
+#[test]
+fn f_330_the_table_the_search_and_the_plot_have_every_value() {
+    let mut h = Harness::new("typed-table");
+    let mut view = |request: Value| {
+        let request: Request = serde_json::from_value(request).unwrap();
+        View::decode(&h.app.dispatch_binary(request).unwrap()).unwrap()
+    };
+    let page = view(json!({ "command": "table_page",
+        "args": { "dataset": "d1", "offset": 0, "limit": 10, "sort": null } }));
+    let column = |name: &str| page.columns.iter().find(|c| c.name == name).unwrap();
+    let texts = |all: [&str; 4]| all.map(str::to_owned).to_vec();
+    let one_missing = Some(vec![true, false, true, true]);
+    let day = column("day");
+    let days = ["2026-07-14", "9999-12-31", "10000-01-01", "5881580-07-11"];
+    assert_eq!(day.values, Values::Utf8(texts(days)));
+    assert_eq!(day.validity, None);
+    let price = column("price");
+    let prices = ["1234.50", "0", "-0.05", "7.00"];
+    assert_eq!(price.values, Values::Number(texts(prices)));
+    assert_eq!(price.validity, one_missing);
+    let id = column("id");
+    let ids = ["7", "0", "18446744073709551615", "8"];
+    assert_eq!(id.values, Values::Number(texts(ids)));
+    assert_eq!(id.validity, one_missing);
+    let raw = column("raw");
+    assert_eq!(raw.values, Values::NotShown(vec![2; 4]));
+    assert_eq!(raw.validity, one_missing);
+    let plot = view(json!({ "command": "view_get", "args": { "dataset": "d1",
+        "x": "day", "y": "price", "range": null, "pxWidth": 400, "method": "m4" } }));
+    assert_eq!(
+        plot.columns.last().unwrap().values,
+        Values::F64(vec![1234.5, -0.05, 7.0])
+    );
+
+    let mut find = |text: &str, number: Option<&str>, missing: bool| {
+        let reply = h.ok(&json!({ "command": "table_find", "args": {
+            "dataset": "d1", "field": null, "sort": null, "from": null, "backward": false,
+            "query": { "text": text, "number": number, "truth": null, "missing": missing } } }));
+        (reply["matches"].clone(), reply["found"]["field"].clone())
+    };
+    assert_eq!(
+        find("1234.5", Some("1234.5"), false),
+        (json!(1), json!("price"))
+    );
+    let most = "18446744073709551615";
+    assert_eq!(find(most, Some(most), false), (json!(1), json!("id")));
+    assert_eq!(find("10000-01", None, false), (json!(2), json!("day")));
+    // One in each of the four columns that have a row without a value.
+    assert_eq!(find("no value", None, true).0, json!(4));
 }
