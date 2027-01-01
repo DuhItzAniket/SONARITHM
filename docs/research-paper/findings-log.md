@@ -3131,6 +3131,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `f_357_a_line_at_zero_is_a_line` and `f_357_low_bars_stay_bars` in `crates/engines/sonarithm-plotsona/src/raster/extract/tests.rs`; `vl-line-zero` in DS-007's raster part; the first test and the corpus chart fail with the reader of v0.4.0 (1de1ff1a)
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C02-T04, C02-T08, DS-007, F-183, F-355, FR-007
+- **Papers:** none
 
 ### F-334 · After Pause and Play inside a glide, live MIDI output is silent until the glide has moved 2 semitones
 
@@ -3156,6 +3157,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** f297849a on HW-01, Windows, Rust 1.99.0, rustysynth 1.3.8; `xtask golden` and `--render-set` in both builds, `--compare` between them
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** ADR-0013, C04-T04, C04-T11, testing-strategy §5
+- **Papers:** none
 
 ### F-332 · On GitHub's Macs a sleeping thread wakes so late that the silent test output plays at a third to a half of real time
 
