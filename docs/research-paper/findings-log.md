@@ -2586,13 +2586,13 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-331 · Live MIDI output keeps the loudness and position of a glide where they began
 
-- **Date:** 2026-12-28 · **Phase:** C04 (affects C04-T06) · **Type:** engineering (live output) · **Status:** open
+- **Date:** 2026-12-28 · **Phase:** C04 (affects C04-T06) · **Type:** engineering (live output) · **Status:** resolved on 2027-01-01 (C04-T12, part 2): volume and pan are sent at each point where their 14-bit value changed; the equal-loudness correction still does not reach MIDI
 - **Statement:** `sonarithm play --midi-out` sends the gain and pan of a glide only when it starts a note. At a glide's further points inside ±2 semitones it sends the pitch bend alone. A change of loudness or position along the glide is therefore not sent, until the glide moves past ±2 semitones and its note starts again: then both jump to where the data are.
 - **Who meets it:** a glide track with loudness or pan mapped to data, on live MIDI. A steady gain is touched too: the player adds the equal-loudness compensation in its render plan, not in the Score, so it never reaches MIDI at all.
 - **Not touched:** OSC, which sends pitch, gain, pan and brightness at every point; the built-in presets; SoundFont glides (C04-T11).
 - **Proposal:** send channel volume (CC 7 and 39) and pan (CC 10 and 42) with the bend, when they changed.
-- **Evidence:** read from `midi_schedule` in `crates/engines/sonarithm-axonote/src/live.rs` (`Step::Move`) at becfb2c1; no test and no measurement yet
-- **Evidence level / confidence:** EV-C / Moderate (read, not run)
+- **Evidence:** read from `midi_schedule` in `crates/engines/sonarithm-axonote/src/live.rs` (`Step::Move`) at becfb2c1. Shown on 2027-01-01 by `f_331_loudness_and_position_follow_a_glide`, which fails on the code before: a point at −12 dB still sounded at 0 dB
+- **Evidence level / confidence:** EV-C / Strong
 - **Affects:** 07 AXONOTE, C04-T06, SDR-10
 - **Papers:** none
 
@@ -3113,13 +3113,26 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-334 · After Pause and Play inside a glide, live MIDI output is silent until the glide has moved 2 semitones
 
-- **Date:** 2026-12-28 · **Phase:** C04 (affects C04-T06, C04-T09, C04-T12) · **Type:** engineering (live output) · **Status:** open: read in the code, not shown by a test yet
+- **Date:** 2026-12-28 · **Phase:** C04 (affects C04-T06, C04-T09, C04-T12) · **Type:** engineering (live output) · **Status:** resolved on 2027-01-01 (C04-T12, part 2): the glide is started again at its last point
 - **Statement:** On Pause, Play and a seek, the player sends "all notes off" to a MIDI port. When playback goes on inside a glide, it sends only that glide's next pitch bends. A bend starts no note, so the glide stays silent until it is more than 2 semitones from its key and its note starts again. A glide that stays within 2 semitones is silent to its end.
 - **Why it matters:** a line chart is often one glide, so one pause can silence the rest of it. The sound engine does start a glide again part-way, for this reason.
 - **Who meets it:** `sonarithm play --midi-out` today, and the desktop app with C04-T09b.
 - **Not touched:** OSC, where each point of a glide is a whole message with pitch, gain and pan; single notes, which are not started again part-way after a pause or a seek, as with a SoundFont.
 - **Repair (approved 2026-12-28, together with F-331):** the player keeps what sounds in the other program, and starts the glides at the playhead again after Play or a seek.
-- **Evidence:** read in `LivePlayer::advance` (`crates/engines/sonarithm-axonote-live/src/lib.rs`) and `Step::Move` in `midi_schedule` (`crates/engines/sonarithm-axonote/src/live.rs`) at 25b30bce; no test and no measurement yet
-- **Evidence level / confidence:** EV-C / Moderate (read, not run)
+- **Evidence:** read in `LivePlayer::advance` (`crates/engines/sonarithm-axonote-live/src/lib.rs`) and `Step::Move` in `midi_schedule` (`crates/engines/sonarithm-axonote/src/live.rs`) at 25b30bce. Shown on 2027-01-01 by `f_334_a_glide_sounds_on_after_a_pause_and_a_seek`, which fails on the code before: after Play the pitch bend stands at 50 cents and no note sounds
+- **Evidence level / confidence:** EV-C / Strong
 - **Affects:** 07 AXONOTE, C04-T06, C04-T09, C04-T12, SDR-10, FR-072
+- **Papers:** none
+
+### F-335 · A SoundFont sounds the same in every render of one build, and differs by a fifty-millionth of full scale between a debug and a release build
+
+- **Date:** 2027-01-01 · **Phase:** C04 (affects C04-T04, C04-T11) · **Type:** engineering (determinism) · **Status:** explained; no reference changed
+- **Statement:** the golden case `soundfont-glide` reported a changed hash on the same Windows machine and the same code. The reference is a release render, as in CI, and the check was a debug build. Every release render is identical to the reference. Every debug render has one other hash, and the two differ by at most −154 dBFS.
+- **Cause:** rustysynth works out a voice's pitch with `2_f32.powf(x)` of the standard library. An optimised build turns that into `exp2(x)`. Of 48,001 values from −2 to 2, 27 differ between the two; at the optimisation levels 1, 2 and 3 all are equal.
+- **Not a render that differs from one time to the next (ADR-0013):** three renders one after the other, eight at once, and the block sizes 64, 256 and 1,024 gave one hash in each build. The render uses one thread.
+- **What is touched:** the sound of SoundFont tracks alone. The other SoundFont case, with a few plain notes, happens to be equal in both builds. The other 18 cases use `sonarithm_core::math` and are equal.
+- **Consequence:** ADR-0013's row of 2026-12-07 says that SoundFont audio is deterministic "on one platform". It is so for one platform and one kind of build. `cargo xtask golden` now says so in a debug build; the references are checked with `--release`.
+- **Evidence:** f297849a on HW-01, Windows, Rust 1.99.0, rustysynth 1.3.8; `xtask golden` and `--render-set` in both builds, `--compare` between them
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** ADR-0013, C04-T04, C04-T11, testing-strategy §5
 - **Papers:** none
