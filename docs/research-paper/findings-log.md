@@ -3131,7 +3131,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Cause:** rustysynth works out a voice's pitch with `2_f32.powf(x)` of the standard library. An optimised build turns that into `exp2(x)`. Of 48,001 values from −2 to 2, 27 differ between the two; at the optimisation levels 1, 2 and 3 all are equal.
 - **Not a render that differs from one time to the next (ADR-0013):** three renders one after the other, eight at once, and the block sizes 64, 256 and 1,024 gave one hash in each build. The render uses one thread.
 - **What is touched:** the sound of SoundFont tracks alone. The other SoundFont case, with a few plain notes, happens to be equal in both builds. The other 18 cases use `sonarithm_core::math` and are equal.
-- **Consequence:** ADR-0013's row of 2026-12-07 says that SoundFont audio is deterministic "on one platform". It is so for one platform and one kind of build. `cargo xtask golden` now says so in a debug build; the references are checked with `--release`.
+- **Consequence:** ADR-0013's row of 2026-12-07 says that SoundFont audio is deterministic "on one platform". It is so for one platform and one kind of build, as its row of 2027-01-01 says. `cargo xtask golden` now says so in a debug build; the references are checked with `--release`.
 - **Evidence:** f297849a on HW-01, Windows, Rust 1.99.0, rustysynth 1.3.8; `xtask golden` and `--render-set` in both builds, `--compare` between them
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** ADR-0013, C04-T04, C04-T11, testing-strategy §5
