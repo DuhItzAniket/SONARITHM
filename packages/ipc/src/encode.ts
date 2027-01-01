@@ -11,6 +11,8 @@ export type EncodeColumn = { readonly name: string } & (
   | { readonly dataType: "bool"; readonly values: readonly boolean[] }
   | { readonly dataType: "provenance"; readonly values: readonly number[] }
   | { readonly dataType: "confidence"; readonly values: readonly number[] }
+  | { readonly dataType: "number"; readonly values: readonly string[] }
+  | { readonly dataType: "notShown"; readonly values: readonly number[] }
 ) & { readonly validity?: readonly boolean[] };
 
 /** A binary view to encode (ADR-0017 §6). */
@@ -68,10 +70,12 @@ function values(column: EncodeColumn): Uint8Array {
     case "bool":
       return Uint8Array.from(column.values, (v) => (v ? 1 : 0));
     case "provenance":
+    case "notShown":
       return Uint8Array.from(column.values);
     case "confidence":
       return new Uint8Array(Float32Array.from(column.values).buffer);
-    case "utf8": {
+    case "utf8":
+    case "number": {
       const encoder = new TextEncoder();
       const texts = column.values.map((text) => encoder.encode(text));
       const offsets = new Uint32Array(n + 1);

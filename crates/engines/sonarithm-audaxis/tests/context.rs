@@ -208,8 +208,8 @@ fn sdr_17_no_static_first_value_reference_anywhere() {
     }
 }
 
-/// SDR-17: an explicit static reference is built but warned about; a zero line needs zero
-/// inside the data.
+/// SDR-17: an explicit static reference is built (the lint pass warns about it, issue #500);
+/// a zero line needs zero inside the data.
 #[test]
 fn sdr_17_static_and_zero_line_references() {
     let ys = [1.0, 3.0, 5.0, 2.0];
@@ -219,7 +219,6 @@ fn sdr_17_static_and_zero_line_references() {
         Some(json!({"reference": {"kind": "static-value", "value": 3}})),
     );
     let compiled = compile(&fixed.to_string(), None);
-    assert!(codes(&compiled).contains(&"SNR-ENG-104".to_owned()));
     let data = notes(&compiled.score.tracks[0]);
     let tones = notes(track(&compiled, REFERENCE_TRACK).unwrap());
     assert_eq!(tones.len(), 1);

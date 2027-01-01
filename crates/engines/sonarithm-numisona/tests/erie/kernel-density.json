@@ -1,0 +1,11 @@
+{
+  "title": "Density of body mass",
+  "data": { "values": [ { "species": "Adelie", "mass": 3700 }, { "species": "Adelie", "mass": 3800 }, { "species": "Gentoo", "mass": 5000 }, { "species": "Gentoo", "mass": 5200 } ] },
+  "transform": [ { "density": "mass", "groupby": ["species"], "extent": [2500, 6500] } ],
+  "tone": { "type": "default", "continued": true },
+  "encoding": {
+    "time": { "field": "value", "type": "quantitative", "scale": { "length": 3 } },
+    "pitch": { "field": "density", "type": "quantitative", "scale": { "range": [0, 700] } },
+    "repeat": { "field": "species", "type": "nominal", "by": "sequence" }
+  }
+}

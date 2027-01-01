@@ -1,0 +1,46 @@
+{
+  "specVersion": "0.1",
+  "name": "A year of temperatures",
+  "description": "Twelve made-up monthly temperatures: one rise and one fall. Higher temperatures sound higher.",
+  "data": {
+    "source": {
+      "kind": "dataset",
+      "id": "d1"
+    },
+    "fields": {
+      "month": {
+        "type": "quantitative",
+        "role": "x",
+        "label": "Month"
+      },
+      "temperature": {
+        "type": "quantitative",
+        "unit": "°C",
+        "concept": "temperature",
+        "label": "Temperature"
+      }
+    }
+  },
+  "substrate": {
+    "time": {
+      "field": "month",
+      "pace": {
+        "pointsPerSecond": 3
+      }
+    }
+  },
+  "tracks": [
+    {
+      "id": "temperature",
+      "mark": "tone",
+      "channels": {
+        "pitch": {
+          "field": "temperature",
+          "scale": {
+            "domain": [0, 30]
+          }
+        }
+      }
+    }
+  ]
+}

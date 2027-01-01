@@ -7,6 +7,7 @@
  * (ADR-0011, ADR-0017, coding-standards §12.1). The UI imports protocol types only from here.
  */
 export * from "./generated/protocol.ts";
+export { DESIGN_RULES, type DesignRule } from "./generated/rules.ts";
 export {
   type BinaryView,
   BinaryViewError,

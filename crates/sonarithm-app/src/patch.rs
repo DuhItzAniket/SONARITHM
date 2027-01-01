@@ -97,13 +97,51 @@ fn apply_one(doc: &mut Value, op: &PatchOp) -> Result<(), String> {
         }
         PatchOp::Test { path, value } => {
             let found = get(doc, &tokens(path)?).ok_or_else(|| missing(path))?;
-            if found == value {
+            if same(found, value) {
                 Ok(())
             } else {
                 Err(format!("the value at {path} is not the expected one"))
             }
         }
     }
+}
+
+/// Whether two values are equal as RFC 6902 §4.6 says: numbers by their value. A patch comes
+/// back from a page, where `1400.0` has become `1400`.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => match (whole(x), whole(y)) {
+            // Whole numbers are compared as such: beyond 2^53 two of them can be one f64.
+            (Some(x), Some(y)) => x == y,
+            (None, None) => x == y,
+            _ => false,
+        },
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len() && x.iter().all(|(k, x)| y.get(k).is_some_and(|y| same(x, y)))
+        }
+        _ => a == b,
+    }
+}
+
+/// The number exactly, if it is a whole one, however it is written; `None` for a fraction
+/// and for a number beyond every whole number JSON keeps apart.
+fn whole(number: &serde_json::Number) -> Option<i128> {
+    if let Some(value) = number.as_i64() {
+        return Some(i128::from(value));
+    }
+    if let Some(value) = number.as_u64() {
+        return Some(i128::from(value));
+    }
+    // 2^64: any f64 up to there fits an i128, and every whole number JSON keeps is below it.
+    let value = number.as_f64()?;
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a whole number below 2^64 in magnitude"
+    )]
+    (value.fract() == 0.0 && value.abs() < 18_446_744_073_709_551_616.0).then_some(value as i128)
 }
 
 fn missing(path: &str) -> String {
@@ -235,6 +273,32 @@ mod tests {
             out,
             json!({ "foo": "qux", "baz": ["a", "b", "c", "d"], "moved": 2, "first": "a", "a/b": 1 })
         );
+    }
+
+    /// RFC 6902 §4.6, C05-T11: a page writes `1400.0` as `1400`, and the test still holds.
+    #[test]
+    fn a_test_compares_numbers_by_value() {
+        let doc: Value = serde_json::from_str(
+            r#"{ "range": { "hz": [65.0, 1400.0] }, "big": 9007199254740993 }"#,
+        )
+        .unwrap();
+        let test = |path: &str, value: Value| {
+            apply(
+                &doc,
+                &[op(json!({ "op": "test", "path": path, "value": value }))],
+            )
+            .is_ok()
+        };
+        assert!(test("/range", json!({ "hz": [65, 1400] })));
+        assert!(!test("/range", json!({ "hz": [65, 1400.5] })));
+        assert!(!test("/range", json!({ "hz": [65] })));
+        assert!(!test("/range", json!({ "hz": [65, "1400"] })));
+        assert!(!test("/range", json!({ "hz": [65.5, 1400] })));
+        // 2^53 + 1 and its neighbours: as f64 the first two are the same number.
+        assert!(test("/big", json!(9_007_199_254_740_993_u64)));
+        assert!(!test("/big", json!(9_007_199_254_740_992_u64)));
+        assert!(!test("/big", json!(9_007_199_254_740_992.0)));
+        assert!(!test("/big", json!(9_007_199_254_740_994_u64)));
     }
 
     #[test]

@@ -82,6 +82,8 @@ export function outcomeSpeech(
       return alert(t.format("ui-project-answer-first"));
     case "recoverFailed":
       return alert(t.format("ui-recovery-failed", { cause: outcome.cause }));
+    case "tutorialFailed":
+      return alert(t.format("tutorial-failed", { cause: outcome.cause }));
     case "saveFailed":
       return alert(t.format("ui-project-failed", { cause: outcome.cause }));
     case "openFailed":

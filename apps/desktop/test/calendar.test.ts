@@ -14,6 +14,7 @@ import type { XKind } from "../src/plot/calendar.ts";
 import {
   explorerX,
   parseX,
+  readX,
   ticksOf,
   xKindOf,
   xText,
@@ -77,6 +78,43 @@ test("a date is worded as the announcements word it", () => {
   assert.equal(xText(t, SECONDS, NOON_S), "January 1, 2026, 12:00:00");
   assert.equal(xText(t, { kind: "year" }, 1980), "1980");
   assert.equal(xText(t, { kind: "number" }, 20_454.1234), "20,454.123");
+});
+
+test("f_330 a date of any year is a date, as the app core writes it", () => {
+  assert.equal(xText(t, DATE, 2_932_897), "January 1, 10000");
+  // JavaScript ends in the year 275,760.
+  assert.equal(xText(t, DATE, 2_147_483_647), "July 11, year 5,881,580");
+  assert.equal(xText(t, DATE, -2_147_483_648), "June 23, year 5,877,642 BC");
+  // A float has no room for single seconds so far away: the last one is rounded.
+  assert.equal(xText(t, MS, 2 ** 63), "August 17, year 292,278,994, 07:12:56");
+  // The year before the first one is 1 BC, and 6 BC is never the year 6.
+  assert.equal(xText(t, DATE, -719_529), "December 31, 2 BC");
+  assert.deepEqual(
+    ticksOf("en-US", DATE)?.text([-719_529, 2_147_483_647], 365),
+    ["Dec 31, 2 BC", "5,881,580"],
+  );
+});
+
+test("f_330 the plot finds the place of every date that the table writes", () => {
+  for (const [text, day] of [
+    ["2026-01-01", DAY],
+    ["9999-12-31", 2_932_896],
+    ["10000-01-01", 2_932_897],
+    ["5881580-07-11", 2_147_483_647],
+    ["-5877641-06-23", -2_147_483_648],
+    ["-000001-12-31", -719_529],
+    ["0000-02-29", -719_469],
+  ] as const) {
+    assert.equal(readX(DATE, text), day, text);
+    assert.equal(readX(SECONDS, `${text}T12:00:00Z`), (day + 0.5) * 86_400);
+  }
+  assert.equal(readX(MS, "1970-01-01T00:00:01.5Z"), 1_500);
+  for (const wrong of ["", "2026-1-1", "no value"]) {
+    assert.equal(readX(DATE, wrong), null, wrong);
+  }
+  assert.equal(readX({ kind: "number" }, "2026-01-01"), null);
+  // A person still types years of four digits.
+  assert.equal(parseX(DATE, "10000-01-01"), null);
 });
 
 test("the axis marks days, and the time within one", () => {

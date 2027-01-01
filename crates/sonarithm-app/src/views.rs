@@ -4,7 +4,7 @@
 //! Binary views of datasets (B04-T03, 03 §7, ADR-0017 §6): M4 and LTTB tiles for plots and
 //! pages of rows for the data table. All downsampling happens here, in Rust (09 §3).
 
-use sonarithm_data::view::{PageSort, PageValues, axis_values, table_page};
+use sonarithm_data::view::{PageSort, PageValues, Unshown, plot_values, table_page};
 use sonarithm_data::{DataError, Table, TileCache, XRange, lttb};
 
 use crate::ipc::binary::{Column, ROW_COLUMN, Values, View, ViewKind};
@@ -44,8 +44,8 @@ pub(crate) fn tile(
     width: u32,
     method: ViewMethod,
 ) -> Result<Vec<u8>, IpcError> {
-    let xs = axis_values(table, x).map_err(|err| data_error(&err))?;
-    let ys = axis_values(table, y).map_err(|err| data_error(&err))?;
+    let xs = plot_values(table, x).map_err(|err| data_error(&err))?;
+    let ys = plot_values(table, y).map_err(|err| data_error(&err))?;
     let (rows, kind) = match method {
         ViewMethod::M4 => {
             let range = match range {
@@ -136,7 +136,7 @@ pub(crate) fn playhead(
         .transpose()
         .map_err(|err| data_error(&err))?;
     let mut path: Vec<(f64, f64)> = Vec::new();
-    match axis_values(table, x) {
+    match plot_values(table, x) {
         Ok(xs) => {
             path.extend(played.into_iter().filter_map(|Played { t, row }| {
                 let row = usize::try_from(row).ok().filter(|&row| row < xs.len())?;
@@ -244,6 +244,23 @@ fn column(name: String, values: PageValues) -> Column {
         PageValues::Text(cells) => {
             let (v, m) = split(cells);
             (Values::Utf8(v), m)
+        }
+        PageValues::Number(cells) => {
+            // A row without a value has a number there all the same: every cell is one.
+            let valid: Vec<bool> = cells.iter().map(Option::is_some).collect();
+            let numbers = cells
+                .into_iter()
+                .map(|cell| cell.unwrap_or_else(|| "0".to_owned()))
+                .collect();
+            let mask = valid.iter().any(|v| !v).then_some(valid);
+            (Values::Number(numbers), mask)
+        }
+        PageValues::NotShown(what, there) => {
+            let code = Unshown::ALL.iter().position(|kind| *kind == what);
+            let code = code.and_then(|code| u8::try_from(code).ok()).unwrap_or(3);
+            let codes = vec![code; there.len()];
+            let mask = there.iter().any(|v| !v).then_some(there);
+            (Values::NotShown(codes), mask)
         }
         PageValues::Bool(cells) => {
             let (v, m) = split(cells);

@@ -65,6 +65,20 @@ impl fmt::Display for ScaleError {
 
 impl std::error::Error for ScaleError {}
 
+/// What snapping to a scale costs inside one pitch range (SDR-10, C04-T09), worked out from
+/// the scale and the range alone, so it can be told before the scale is chosen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ScaleCost {
+    /// How many different pitches are left.
+    pub pitches: usize,
+    /// The largest shift of a pitch in the range. At the range's ends it can be more than
+    /// [`Scale::max_shift`], because a pitch never leaves its range.
+    pub largest_shift: Cents,
+    /// The widest stretch of the range whose pitches all become the same one.
+    pub widest: Cents,
+}
+
 /// A scale: a tonic and its degrees in cents above it, repeating every octave.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Scale {
@@ -181,6 +195,48 @@ impl Scale {
         }
         let candidate = Cents(self.pitch_of(index));
         range.contains(candidate).then_some(candidate)
+    }
+
+    /// What snapping within `range` costs, or `None` when no degree lies in it: every pitch
+    /// then stays where it was (`SNR-ENG-502`).
+    #[must_use]
+    pub fn cost_within(&self, range: PitchRange) -> Option<ScaleCost> {
+        let (low, high) = (range.low.0, range.high.0);
+        if !(low.is_finite() && high.is_finite() && low <= high) {
+            return None;
+        }
+        let mut index = self.nearest_index(low);
+        let mut degree = self.pitch_of(index);
+        if degree < low {
+            index += 1;
+            degree = self.pitch_of(index);
+        }
+        if degree > high {
+            return None;
+        }
+        let mut cost = ScaleCost {
+            pitches: 1,
+            largest_shift: Cents(degree - low),
+            widest: Cents(0.0),
+        };
+        // Where the pitches that become `degree` begin.
+        let mut from = low;
+        loop {
+            index += 1;
+            let next = self.pitch_of(index);
+            if next > high {
+                break;
+            }
+            let half = (next - degree) / 2.0;
+            cost.pitches += 1;
+            cost.largest_shift = Cents(cost.largest_shift.0.max(half));
+            cost.widest = Cents(cost.widest.0.max(degree + half - from));
+            from = degree + half;
+            degree = next;
+        }
+        cost.largest_shift = Cents(cost.largest_shift.0.max(high - degree));
+        cost.widest = Cents(cost.widest.0.max(high - from));
+        Some(cost)
     }
 
     /// The index of the degree nearest `pitch`. Candidates are the degrees of the octave

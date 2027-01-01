@@ -96,7 +96,7 @@ project.sonarithm
 | Asset | Threat | Vector | Mitigation |
 |---|---|---|---|
 | User's machine | Code execution via a malicious file | Crafted CSV, XLSX, SVG, PDF, image, project zip | Memory-safe Rust parsers; `cargo-fuzz` on every importer; size and time budgets; zip-slip protection; no macro or script execution from files |
-| User's machine | Crash or denial of service from a crafted instrument file | A user-supplied SoundFont (SF2) in a spec's `instruments` (C04-T04) | The host reads it; AXONOTE checks its RIFF structure and counts against budgets before rustysynth parses it (`SNR-ENG-521`, `522`), with any parser panic contained on native targets; the `sf2_prepare` fuzz target. Every region the chosen preset can play is then checked against the sample data and the largest per-sample step (F-284), because rustysynth's player does not check them; the fuzz target plays each file it loads |
+| User's machine | Crash or denial of service from a crafted instrument file | A user-supplied SoundFont (SF2) in a spec's `instruments` (C04-T04) | The host reads it; AXONOTE checks its RIFF structure and counts against budgets before rustysynth parses it (`SNR-ENG-521`, `522`), with any parser panic contained on native targets; the `sf2_prepare` fuzz target. Every region the chosen preset can play is then checked against the sample data and the largest per-sample step (F-284), because rustysynth's player does not check them; the fuzz target plays each file it loads, and glides over the whole keyboard on it. A glide bends further than the ±2 semitones a note needs, so the same check finds how far each preset can bend safely, and the voices never go past it (C04-T11) |
 | User's machine | Malicious plugin | Third-party WASM engine | wasmtime sandbox; no FS or network capabilities; fuel and epoch limits; compile-time only; manifest checksum; signatures (v1.1) |
 | User's machine | Malicious stream endpoint | WebSocket or MQTT payloads | Schema validation; bounded buffers; rate limits; connections only on explicit user action |
 | User's hearing | Excessive level | Bad spec or bug | Start-up gain ramp; true-peak limiter; level warnings ([06 §10](06-audio-engine.md#10-hearing-safety-and-levels)) |
@@ -159,7 +159,8 @@ Results are recorded in [research-paper/benchmarks-log.md](../research-paper/ben
 | Artifact | Tool | Published |
 |---|---|---|
 | Rust API docs | rustdoc (docs.rs for crates) | Every release |
-| Python API docs | pdoc or Sphinx (decided in A07) | Docs site |
-| Spec reference | Generated from JSON Schema + doc comments (`cargo xtask docs-spec`) | Docs site |
+| Python API docs | `.github/scripts/reference_docs.py`, from the docstrings (OD-11) | Docs site |
+| Spec reference | `.github/scripts/reference_docs.py`, from the newest JSON Schema, whose texts are the doc comments | Docs site |
+| Command reference | A test of `sonarithm-cli`, from the definitions of `--help` | Docs site |
 | Error code reference | `cargo xtask codes` | Docs site |
-| User guide | Diátaxis-structured Markdown → static site (C06) | Docs site |
+| User guide | Diátaxis-structured Markdown → `cargo xtask docs-site` ([ADR-0035](../decisions/0035-documentation-site.md)) | Docs site; not published yet (OD-13) |

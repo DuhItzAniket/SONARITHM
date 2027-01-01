@@ -7,16 +7,18 @@
 //! - **Compile** ([`SoundFontProvider`]'s `check` and `check_track`): no I/O. An entry
 //!   becomes an [`InstrumentInfo`] (validation already warns about an absolute `path`,
 //!   RFC-0004 §10, so it is not repeated here). A track that plays it may have at most
-//!   [`POLYPHONY`] notes sounding at once (`SNR-ENG-520`), and its glides play the mallet
-//!   preset live (`SNR-ENG-523`) and are refused in a file ([`glide_refusal`]). Nothing
-//!   here reaches the Score, so Score hashes never depend on a `SoundFont` (ADR-0013).
+//!   [`POLYPHONY`] notes and glides sounding at once (`SNR-ENG-520`). Nothing here reaches
+//!   the Score, so Score hashes never depend on a `SoundFont` (ADR-0013).
 //! - **Prepare** (`prepare`): the bytes the host read are untrusted input (12 §6). They pass
 //!   a structure check (the private `scan` module) under the [`Budgets`] before
 //!   rustysynth parses them (`SNR-ENG-521`, `SNR-ENG-522`), and the bank and program must
 //!   name a preset of the file (`SNR-ENG-524`), because rustysynth would otherwise fall
-//!   back silently to another one.
+//!   back silently to another one. How far the preset can bend safely, and whether a held
+//!   note goes on sounding, are found here too.
 //! - **Play** ([`SoundFontVoices`]): one rustysynth synthesizer per track, every note on a
-//!   MIDI channel of its own so its pitch stays continuous (SDR-10).
+//!   MIDI channel of its own so its pitch stays continuous (SDR-10). A glide is one held note
+//!   that bends (C04-T11). On a preset that fades out by itself it can fall silent part-way,
+//!   which the host warns about ([`fading_glides`], `SNR-ENG-525`).
 //!
 //! **Determinism.** On one platform the same Score, sample rate and file give the same
 //! samples, for any render block size. rustysynth computes with the `std` float functions
@@ -37,7 +39,7 @@ use std::sync::Arc;
 
 use rustysynth::SoundFont;
 use sonarithm_core::codes::CodeInfo;
-use sonarithm_core::diagnostic::{Diagnostic, Severity, SpecPointer};
+use sonarithm_core::diagnostic::{Diagnostic, SpecPointer};
 use sonarithm_core::engine::{
     CompileContext, CompileError, InstrumentInfo, InstrumentVoices, PrepareError,
     PreparedInstrument, SpecFragment, VoiceProvider,
@@ -45,7 +47,7 @@ use sonarithm_core::engine::{
 use sonarithm_core::score::{ScoreEvent, ScoreTrack};
 use sonarithm_spec::v02::Instrument;
 
-pub use crate::mpe::{BEND_RANGE_SEMITONES, VELOCITY};
+pub use crate::mpe::{BEND_RANGE_SEMITONES, MAX_GLIDE_BEND_SEMITONES, VELOCITY};
 pub use voices::SoundFontVoices;
 
 use crate::codes;
@@ -54,9 +56,9 @@ use scan::ScanError;
 /// The `instruments` kind this provider plays.
 pub const KIND: &str = "soundfont";
 
-/// How many notes one `SoundFont` track can sound at once: one MIDI channel per note, so
-/// each can bend on its own (SDR-10), out of 16 with channel 10 (index 9) left out
-/// because General MIDI reserves it for percussion. More is a compile error
+/// How many notes one `SoundFont` track can sound at once, a glide counting as one: one MIDI
+/// channel per note, so each can bend on its own (SDR-10), out of 16 with channel 10 (index
+/// 9) left out because General MIDI reserves it for percussion. More is a compile error
 /// (`SNR-ENG-520`), never a silent drop or steal.
 pub const POLYPHONY: usize = 15;
 
@@ -128,19 +130,23 @@ impl SoundFontProvider {
     }
 }
 
-/// The most notes of `track` that sound at once, and when that count is first reached.
-/// A note sounds over `[t, t + dur)`: at equal times, ends come before starts, so a note
-/// that starts as another ends does not overlap it.
+/// The most notes and glides of `track` that sound at once, and when that count is first
+/// reached. A note sounds over `[t, t + dur)`: at equal times, ends come before starts, so a
+/// note that starts as another ends does not overlap it.
 fn peak_notes(track: &ScoreTrack) -> (usize, f64) {
     let mut edges: Vec<(f64, i8)> = Vec::new();
     for event in &track.events {
-        // A note with its own preset plays that built-in preset and takes no slot.
-        if let ScoreEvent::Note(note) = event
-            && note.timbre.preset.is_none()
-        {
-            edges.push((note.t.0, 1));
-            edges.push((note.t.0 + note.dur.0, -1));
-        }
+        let (start, end) = match event {
+            // A note with its own preset plays that built-in preset and takes no slot.
+            ScoreEvent::Note(note) if note.timbre.preset.is_none() => {
+                (note.t.0, note.t.0 + note.dur.0)
+            }
+            // One without breakpoints is silent.
+            ScoreEvent::Glide(glide) if !glide.curve.is_empty() => (glide.t0.0, glide.t1.0),
+            _ => continue,
+        };
+        edges.push((start, 1));
+        edges.push((end, -1));
     }
     edges.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let (mut current, mut peak, mut at) = (0_i64, 0_i64, 0.0);
@@ -159,29 +165,28 @@ fn pointer(info: &InstrumentInfo) -> SpecPointer {
     SpecPointer::root().key("instruments").key(&info.name)
 }
 
-/// Whether `track` has glides, which `SoundFont` voices do not play yet.
-fn has_glides(track: &ScoreTrack) -> bool {
-    track
+/// The warning for `track`, played by `instrument`, which `info` describes: `SNR-ENG-525`
+/// when the track has glides and the instrument fades out by itself, so that a long glide can
+/// fall silent before it ends (C04-T11). `None` otherwise. Only the prepared file tells, so a
+/// host reports it where it prepares the instruments, not the compile.
+#[must_use]
+pub fn fading_glides(
+    info: &InstrumentInfo,
+    track: &ScoreTrack,
+    instrument: &dyn PreparedInstrument,
+) -> Option<Diagnostic> {
+    let glides = track
         .events
         .iter()
-        .any(|event| matches!(event, ScoreEvent::Glide(_)))
-}
-
-/// The error a file render reports when `track`, played by the `SoundFont` instrument
-/// `info`, has glides: `SNR-ENG-523`, which a compile only warns with. `None` when it has
-/// none. A file never holds another instrument than its spec names (ADR-0014 amendment
-/// 2026-12-26), and a plan plays these glides with the mallet.
-#[must_use]
-pub fn glide_refusal(info: &InstrumentInfo, track: &ScoreTrack) -> Option<Diagnostic> {
-    has_glides(track).then(|| {
+        .any(|event| matches!(event, ScoreEvent::Glide(glide) if !glide.curve.is_empty()));
+    (glides && !instrument.holds()).then(|| {
         Diagnostic::new(
-            &codes::SOUNDFONT_GLIDES,
+            &codes::SOUNDFONT_GLIDE_FADES,
             format!(
-                "Track `{}` has glides, which its SoundFont instrument `{}` cannot play. Use notes instead of glides on this track, or a built-in preset.",
+                "Track `{}` has glides, and its SoundFont instrument `{}` fades out by itself, so a long glide can fall silent before it ends.",
                 track.id, info.name
             ),
         )
-        .with_severity(Severity::Error)
         .at(pointer(info))
     })
 }
@@ -212,29 +217,15 @@ impl VoiceProvider for SoundFontProvider {
         crate::instruments::preset(name).is_some()
     }
 
-    /// Fails with `SNR-ENG-520` when more than [`POLYPHONY`] notes sound at once (SDR-10:
-    /// every note keeps its own channel, so none is dropped or stolen), and reports
-    /// `SNR-ENG-523` once when the track has glides (SDR-29: they play the mallet live,
-    /// and [`glide_refusal`] refuses them in a file).
+    /// Fails with `SNR-ENG-520` when more than [`POLYPHONY`] notes and glides sound at once
+    /// (SDR-10: each keeps its own channel, so none is dropped or stolen).
     fn check_track(
         &self,
         info: &InstrumentInfo,
         track: &ScoreTrack,
         track_index: usize,
-        cx: &mut CompileContext,
+        _cx: &mut CompileContext,
     ) -> Result<(), CompileError> {
-        if has_glides(track) {
-            cx.report(
-                Diagnostic::new(
-                    &codes::SOUNDFONT_GLIDES,
-                    format!(
-                        "Track `{}` plays the SoundFont instrument `{}`; its glides play the mallet preset live, and a file render is refused. Use notes instead of glides on this track, or a built-in preset.",
-                        track.id, info.name
-                    ),
-                )
-                .at(pointer(info)),
-            );
-        }
         let (peak, at) = peak_notes(track);
         if peak > POLYPHONY {
             return Err(Diagnostic::new(
@@ -318,16 +309,18 @@ impl VoiceProvider for SoundFontProvider {
         // F-284: every region the preset plays must keep the oscillator inside the data.
         // rustysynth's getters add offsets in i32, which a crafted header can overflow (a
         // panic in debug builds), so the check runs under the same `catch_unwind`.
-        match catch_unwind(AssertUnwindSafe(|| regions::check(&font, bank, program))) {
-            Ok(Ok(())) => {}
+        let checked = catch_unwind(AssertUnwindSafe(|| regions::check(&font, bank, program)));
+        let playable = match checked {
+            Ok(Ok(playable)) => playable,
             Ok(Err(reason)) => return Err(unreadable(&reason)),
             Err(_) => return Err(unreadable("a zone's sample offsets overflow")),
-        }
+        };
         Ok(Arc::new(PreparedSoundFont {
             name: info.name.clone(),
             font: Arc::new(font),
             bank: info.bank,
             program: info.program,
+            playable,
         }))
     }
 }
@@ -339,6 +332,7 @@ pub struct PreparedSoundFont {
     font: Arc<SoundFont>,
     bank: u16,
     program: u16,
+    playable: regions::Playable,
 }
 
 impl PreparedSoundFont {
@@ -362,6 +356,7 @@ impl fmt::Debug for PreparedSoundFont {
             .field("bank", &self.bank)
             .field("program", &self.program)
             .field("presets", &self.font.get_presets().len())
+            .field("playable", &self.playable)
             .finish_non_exhaustive()
     }
 }
@@ -379,9 +374,15 @@ impl PreparedInstrument for PreparedSoundFont {
         Box::new(SoundFontVoices::new(
             &self.font,
             sample_rate,
-            self.bank,
-            self.program,
+            (self.bank, self.program),
+            self.playable.bend,
         ))
+    }
+
+    /// Whether every key the preset plays has a region that loops and does not decay to
+    /// silence. A piano-like preset does not hold, nor does a sample without a loop.
+    fn holds(&self) -> bool {
+        self.playable.holds
     }
 }
 

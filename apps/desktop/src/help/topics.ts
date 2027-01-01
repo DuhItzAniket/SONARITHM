@@ -22,7 +22,9 @@ export type HelpTopic =
   | "status"
   | "announcements"
   | "diagnostics"
+  | "checks"
   | "streams"
+  | "tutorial"
   | "dialog"
   | "palette";
 
@@ -94,6 +96,8 @@ export const HELP: Readonly<Record<HelpTopic, HelpContent>> = {
       "transport.playPause",
       "transport.stopAll",
       "transport.level",
+      "transport.louder",
+      "transport.softer",
       "transport.back",
       "transport.forward",
       "transport.goToTime",
@@ -166,7 +170,10 @@ export const HELP: Readonly<Record<HelpTopic, HelpContent>> = {
     ],
     commands: ["view.toggleRegion"],
   },
-  status: { keys: [TAB_KEY], commands: ["view.announcements"] },
+  status: {
+    keys: [TAB_KEY],
+    commands: ["view.announcements", "output.send", "output.stop"],
+  },
   announcements: { commands: ["view.announcements", "nav.repeat"] },
   diagnostics: {
     keys: [
@@ -174,8 +181,29 @@ export const HELP: Readonly<Record<HelpTopic, HelpContent>> = {
       { key: "ui-help-key-enter", does: "ui-help-diagnostics-enter" },
     ],
   },
+  checks: {
+    keys: [
+      { key: "ui-help-key-up-down", does: "ui-help-list-move" },
+      { key: "ui-help-key-enter", does: "ui-help-diagnostics-enter" },
+      { key: "ui-help-key-right", does: "ui-help-checks-buttons" },
+      { key: "ui-help-key-left", does: "ui-help-checks-to-row" },
+    ],
+    commands: ["view.checks"],
+  },
   streams: {
     commands: ["stream.connect", "stream.listen", "stream.setUp"],
+  },
+  tutorial: {
+    commands: [
+      "tutorial.sayStep",
+      "tutorial.show",
+      "tutorial.continue",
+      "tutorial.start",
+      "transport.playPause",
+      "transport.stopAll",
+      "transport.louder",
+      "transport.softer",
+    ],
   },
   dialog: {
     keys: [

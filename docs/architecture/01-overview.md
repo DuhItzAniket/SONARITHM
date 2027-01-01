@@ -209,7 +209,7 @@ The full rationale is in [engineering/tech-stack.md](../engineering/tech-stack.m
 | Export | hound (WAV), flacenc (FLAC), midly (SMF); symphonia for decoding |
 | Expressions/scripts | exmex (behind a facade), rhai |
 | Analytics | statrs, augurs, ndarray |
-| Desktop shell | Tauri 2.12 (Electron fallback per ADR-0002) |
+| Desktop shell | Tauri 2.13 (Electron fallback per ADR-0002) |
 | Frontend | React 19.2 + TypeScript + Vite; React Aria Components; Zustand + XState v5; CSS Modules + OKLCH tokens; uPlot + custom WebGL2; CodeMirror 6 |
 | Typed IPC | ts-rs-generated TypeScript + schemars JSON Schema |
 | Python | PyO3 0.29 + maturin (abi3, CPython 3.10 and later; F-101) |

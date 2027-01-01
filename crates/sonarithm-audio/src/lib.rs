@@ -36,7 +36,7 @@ pub use backend::{
 };
 pub use calibration::LatencyCalibration;
 pub use cpal_backend::CpalBackend;
-pub use null::{NullBackend, NullConfig};
+pub use null::{NullBackend, NullConfig, NullTimes};
 pub use player::{Player, PlayerError, PlayerEvent};
 pub use system::{SystemBackend, SystemMemory};
 #[cfg(windows)]

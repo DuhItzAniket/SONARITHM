@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use sonarithm_data::bundle::SourceKind;
 use sonarithm_data::{BundleId, DataBundle, Format, SourceDescriptor};
 
-use super::{App, Open, Stored, file_name, summarize};
+use super::{App, Open, OutputData, Stored, file_name, summarize};
 use crate::codes;
 use crate::history::History;
 use crate::ipc::{
@@ -18,10 +18,11 @@ use crate::ipc::{
     RecentProject, Reply, SettingsNotice, SettingsNoticeInfo,
 };
 use crate::project::{self, EXTENSION, Project, ProjectDataset};
+use crate::settings::RECENT_FILE;
 use crate::transport::Place;
 
 /// The name of a project that has none yet.
-const UNTITLED: &str = "Untitled";
+pub(super) const UNTITLED: &str = "Untitled";
 
 /// The name a project takes from its file.
 fn stem(path: &Path) -> Option<String> {
@@ -31,10 +32,6 @@ fn stem(path: &Path) -> Option<String> {
 
 /// The most projects the recent list keeps.
 const RECENT_KEPT: usize = 10;
-
-/// The recent list's file in the app-config folder: absolute paths, local only, never in a
-/// project and never sent over the protocol (ADR-0017 §7).
-const RECENT_FILE: &str = "recent-projects.json";
 
 /// The project the session belongs to.
 #[derive(Debug, Default)]
@@ -58,6 +55,9 @@ pub(super) struct ProjectState {
     /// Whether a save embeds data that is new to the project; `None` until the user has
     /// chosen (RFC-0002 §15).
     pub(super) embeds: Option<bool>,
+    /// The session is the tutorial's project as it was opened, not the user's work
+    /// (ADR-0017 "The tutorial").
+    pub(super) tutorial: bool,
 }
 
 impl ProjectState {
@@ -301,10 +301,19 @@ impl App {
     }
 
     /// Replaces the session with `opened`'s project, unsaved or saved at `path`.
-    fn load_project(&mut self, opened: project::Opened, path: Option<PathBuf>, numbers: &[u64]) {
+    pub(super) fn load_project(
+        &mut self,
+        opened: project::Opened,
+        path: Option<PathBuf>,
+        numbers: &[u64],
+    ) {
         // The user has answered for the session's own work by now, and a crash must not offer
         // the project that was replaced. An earlier session's work stays (RFC-0002 §15).
         self.autosaves.discard();
+        // Other programs were to get the notes of the data that was open, not of this (C04-T09).
+        self.output_offer = None;
+        self.output_data = OutputData::Any;
+        self.transport.outputs_end(true);
         // Live playback ends with the project it played; its worker holds the old data.
         self.live = None;
         self.live_heard = false;
@@ -314,6 +323,7 @@ impl App {
         self.tiles = sonarithm_data::TileCache::new(crate::views::TILE_CACHE);
         self.compiled = None;
         self.sounding = None;
+        self.checks.compiled(None);
         self.instruments = crate::transport::Instruments::new();
         // Another project's instrument warnings are said even if they read the same.
         self.instrument_notice.clear();
@@ -351,7 +361,7 @@ impl App {
         }
         for (id, text) in project.specs {
             if id == state.active_spec {
-                self.spec = Some(text);
+                self.replace_spec(Some(text));
             } else {
                 state.other_specs.push((id, text));
             }
@@ -403,6 +413,11 @@ impl App {
             }
         }
         self.project = state;
+        // The project's profile speaks for the outputs too (ADR-0020 §3), from now on and not
+        // only after the next change of a setting. A project cannot be refused for turning
+        // them all off, so speech stays on and that is said.
+        self.say_kept_speech();
+        let _ = self.transport.configure(self.output_config());
     }
 
     /// Opens the project at `path` (canonical, checked).
@@ -434,7 +449,7 @@ impl App {
             warnings: Vec::new(),
         };
         self.load_project(opened, None, &[]);
-        self.spec = None;
+        self.replace_spec(None);
         self.project_summary()
     }
 
@@ -553,6 +568,7 @@ impl App {
         self.project.name = project.name;
         self.project.path = Some(path.to_path_buf());
         self.project.unsaved = false;
+        self.project.tutorial = false;
         self.project.warnings = lost;
         self.autosaves.discard();
         self.remember(path);
@@ -640,6 +656,7 @@ impl App {
             unsaved_work: self.unsaved_work(),
             embeds_data: self.project.embeds,
             needs_data_choice: self.needs_data_choice(),
+            tutorial: self.project.tutorial,
             active_spec: self
                 .spec
                 .is_some()
@@ -662,6 +679,9 @@ impl App {
     /// Marks the session changed and hands it to the autosave thread, which writes it when
     /// due (RFC-0002 §15). A session without a spec has no autosave.
     pub(super) fn changed(&mut self) {
+        if std::mem::take(&mut self.project.tutorial) {
+            self.announce_own_tutorial();
+        }
         self.project.unsaved = true;
         self.project.changes += 1;
         if let Ok(project) = self.snapshot(|_| Stored::Embedded) {

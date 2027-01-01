@@ -28,8 +28,8 @@ fn monitor_with(mark: &str, salience: &str, spike: u32) -> Compiled {
     compile(mark, salience, &rows)
 }
 
-/// The Score of a Monitoring stream that has `rows`, lines of `t,v`.
-fn compile(mark: &str, salience: &str, rows: &[String]) -> Compiled {
+/// A stream that has `rows`, lines of `t,v`.
+fn stream(rows: &[String]) -> StreamTable {
     let csv = format!("t,v\n{}\n", rows.join("\n"));
     let options = ReadOptions::default();
     let loaded = sonarithm::read_bytes(csv.as_bytes(), Format::Csv, "live.csv", &options).unwrap();
@@ -39,10 +39,21 @@ fn compile(mark: &str, salience: &str, rows: &[String]) -> Compiled {
     for batch in table.batches() {
         stream.append(batch.clone()).unwrap();
     }
+    stream
+}
+
+/// The Score of a Monitoring stream that has `rows`, played with `mark`.
+fn compile(mark: &str, salience: &str, rows: &[String]) -> Compiled {
+    let stream = stream(rows);
     let mut track = json!({ "id": "v", "mark": mark });
     if mark != "audify" {
         track["channels"] = json!({ "pitch": { "field": "v" } });
     }
+    compile_track(&track, salience, &stream)
+}
+
+/// The Score of a Monitoring `stream` of `t` and `v` that `track` plays.
+fn compile_track(track: &Value, salience: &str, stream: &StreamTable) -> Compiled {
     let spec = json!({
         "specVersion": "0.1",
         "mode": "monitoring",
@@ -58,7 +69,7 @@ fn compile(mark: &str, salience: &str, rows: &[String]) -> Compiled {
             &Datasets::new(),
             &stream.snapshot(),
         )
-        .unwrap_or_else(|err| panic!("{mark}: {err}"))
+        .unwrap_or_else(|err| panic!("{track}: {err}"))
 }
 
 /// The earcons of `compiled`: kind, time and row.
@@ -109,6 +120,23 @@ fn sdr_35_an_alarm_sounds_however_its_series_plays() {
             "{mark}: {log:?}"
         );
     }
+}
+
+/// F-265, C05-T13: so does the alarm of an audification whose filter leaves a gap. It was
+/// silent, because the event names only its first and last rows.
+#[test]
+fn f_265_an_alarm_sounds_on_an_audification_with_a_gap() {
+    let rows: Vec<String> = (0..40)
+        .map(|t| format!("{t},{}", if t == 20 { 1_000 } else { t % 3 }))
+        .collect();
+    let track = json!({ "id": "v", "mark": "audify", "filter": { "expr": "t != 10" } });
+    let compiled = compile_track(&track, "high", &stream(&rows));
+    let found = earcons(&compiled);
+    assert!(
+        matches!(found.as_slice(), [(EarconKind::Alarm, _, Some(20))]),
+        "{found:?}"
+    );
+    assert_eq!(compiled.alarms().len(), 1);
 }
 
 /// F-320, RFC-0009 §3: an outlier with a robust z-score between 3.5 and 5 is no alarm, though

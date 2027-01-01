@@ -158,6 +158,20 @@ impl Numisona {
         }
     }
 
+    /// The mapping suggestions for `spec` over `data`, for this engine's listener
+    /// ([`crate::suggest::suggest`], C05-T09).
+    ///
+    /// # Errors
+    ///
+    /// As [`crate::suggest::suggest`].
+    pub fn suggest(
+        &self,
+        spec: &serde_json::Value,
+        data: &DataBundle,
+    ) -> Result<crate::suggest::Suggestions, crate::suggest::SuggestError> {
+        crate::suggest::suggest(spec, data, &self.profile)
+    }
+
     /// The engine's manifest.
     #[must_use]
     pub fn manifest() -> EngineManifest {

@@ -32,12 +32,12 @@
 | Live MIDI / OSC | midir; rosc | 0.11.2; 0.11.4 | Adopt | MIT/Apache | C04 | |
 | Speech | tts | 0.26.3 | Trial | MIT | B03 | Last release Jul 2024; repo active. Self-voicing only, behind `sonarithm_speech::Speaker` and the opt-in `system` feature (B03-T07); on Linux it binds speech-dispatcher (needs libspeechd-dev) |
 | Data model | arrow + parquet; bytes | 60; 1.12 | Adopt | Apache-2.0; MIT | A04 | The split crates (`arrow-array`, `-data`, `-schema`, `-select`, `-ipc`, `-ord`, `-row`) instead of the `arrow` umbrella; parquet without its async (tokio) default and with pure-Rust codecs. zstd (C) is the default-on `zstd` feature of `sonarithm-data`, off in the wasm32 build |
-| File formats | csv; encoding_rs + chardetng; calamine; jiff (+ chrono interop) | 1.4; 0.8.42 + 1.0.0; 0.39.0; 1.1.1 | Adopt | MIT/Unlicense; MIT/Apache (+ BSD-3-Clause data tables) | A04 | encoding_rs and chardetng (both by H. Sivonen) decode and guess non-UTF-8 CSV. calamine sits behind the default `xlsx` feature. jiff without default features: civil date-time parsing only, no time-zone database and no clock |
+| File formats | csv; encoding_rs + chardetng; calamine; jiff (+ chrono interop) | 1.4; 0.8.42 + 1.0.0; 0.40.0; 1.1.1 | Adopt | MIT/Unlicense; MIT/Apache (+ BSD-3-Clause data tables) | A04 | encoding_rs and chardetng (both by H. Sivonen) decode and guess non-UTF-8 CSV. calamine sits behind the default `xlsx` feature. jiff without default features: civil date-time parsing only, no time-zone database and no clock |
 | DataFrame adapter | polars | 0.55.2 | Trial (feature) | MIT | A04 | Rust API breaks without deprecation |
 | Streaming | tokio; tokio-tungstenite; serialport; rumqttc | 1.53; 0.30; 4.10.1; 0.25.1 | Adopt (rumqttc Trial) | MIT/Apache (serialport MPL-2.0) | B06 | |
-| Expressions | exmex (behind a facade) | 0.21 | Trial | MIT/Apache | C03 | Symbolic derivatives. Single maintainer, hence the facade |
+| Expressions | exmex (behind a facade) | 0.22 | Trial | MIT/Apache | C03 | Symbolic derivatives. Single maintainer, hence the facade |
 | Scripting | rhai | 1.26.1 | Adopt | MIT/Apache | A04 | Sandboxed spec expressions (`filter`, `derive`): a raw engine without default features (no runtime RNG, no time package), user functions, modules, closures and custom syntax compiled out, fuel-limited per row. Its dependency `smartstring` is unmaintained (RUSTSEC-2026-0249, ignored in `deny.toml`, tracked in #115) |
-| Analytics | statrs; ndarray; augurs | 0.19.1; 0.17.2; 0.10.2 | Adopt / Trial (augurs) | MIT/Apache | C05 | linfa 0.8, changepoint Assess |
+| Analytics | statrs; ndarray; augurs | 0.19.1; 0.17.2; 0.11.1 | Adopt / Trial (augurs) | MIT/Apache | C05 | linfa 0.8, changepoint Assess |
 | Chart ML | tract-onnx (default); ort (opt-in) | 0.23.9; 2.0.0-rc.14 | Trial | MIT/Apache | D04 | ort is still RC; use `load-dynamic` |
 | Python | pyo3 + arrow-pyarrow + maturin | 0.29.3; 60.0.0; 1.15 | Adopt | MIT/Apache; Apache-2.0; MIT/Apache | A07 | abi3 wheels (CPython 3.10+); Arrow PyCapsule interop through arrow-pyarrow, which fixes PyO3 at 0.29 (F-101); numpy is not needed |
 | WebAssembly | wasm-bindgen (+ cli) | 0.2.129 | Adopt | MIT/Apache | A01 (build check), D05 | wasm-pack 0.15 Assess (maintainer churn) |
@@ -54,7 +54,7 @@
 
 | Area | Choice | Version | Ring | Licence | Introduced | Notes |
 |---|---|---|---|---|---|---|
-| Shell | **Tauri** | 2.12.x (2.12.3 latest patch) | Adopt (provisional) | MIT/Apache | B01 | Confirmed at the A02 gate. **Electron 44/45** is the fallback |
+| Shell | **Tauri** | 2.13.x (2.13.1) | Adopt (provisional) | MIT/Apache | B01 | Confirmed at the A02 gate. **Electron 44/45** is the fallback |
 | Language / build | TypeScript (strict); Vite | — | Adopt | — | B01 | |
 | Framework | **React** + React Compiler | 19.2 | Adopt | MIT | B01 | |
 | Components | **React Aria Components** | RAC 1.17+ | Adopt | Apache-2.0 | B02 | Single primitive layer; Base UI only for trivial primitives if ever needed |
@@ -88,7 +88,8 @@
 | API compatibility | cargo-semver-checks | 0.51 | Adopt | A07 |
 | Unused deps | cargo-machete | 0.9.2 | Adopt | A01 |
 | Supply-chain review | cargo-vet | 0.10.2 | Assess | post-1.0 |
-| SBOM | cargo-cyclonedx; cargo-auditable | — | Adopt | C06 |
+| Documentation site | `cargo xtask docs-site` on pulldown-cmark ([ADR-0035](../decisions/0035-documentation-site.md)) | 0.13.6 | Adopt | C06 |
+| SBOM | cargo-cyclonedx; `pnpm sbom`; cargo-auditable | — | Adopt | C06 |
 | Release automation | release-plz (+ git-cliff) | — | Adopt | A07 |
 | Frontend unit / visual | Vitest 5 (browser mode) | 5.x | Adopt | B02 |
 | Component workbench + a11y | Storybook 10 + a11y addon (axe) | 10.x | Adopt | B02 |

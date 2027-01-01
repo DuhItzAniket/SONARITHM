@@ -36,8 +36,14 @@ import { HelpDialog } from "../help/HelpDialog.tsx";
 import { helpTopic } from "../help/topics.ts";
 import { useLocalizer } from "../i18n.ts";
 import { Preferences } from "../preferences/Preferences.tsx";
+import { flipTarget } from "../profiles/polarity.ts";
+import { ProfilesDialog } from "../profiles/ProfilesDialog.tsx";
+import { useFlip } from "../profiles/useFlip.ts";
 import { ChartImageDialog } from "../calibrate/ChartImageDialog.tsx";
 import { LevelCommand, OutputLevel } from "../transport/OutputLevel.tsx";
+import { OutputStatus } from "../outputs/OutputStatus.tsx";
+import { SendDialog } from "../outputs/SendDialog.tsx";
+import { useOutputs } from "../outputs/useOutputs.ts";
 import { TransportBar } from "../transport/TransportBar.tsx";
 import { CursorReadout } from "../cursor/CursorReadout.tsx";
 import { BrailleField } from "../braille/BrailleField.tsx";
@@ -74,6 +80,7 @@ import {
   useScores,
   useSpecPatches,
   useSpecText,
+  useInstruments,
 } from "../spec/context.ts";
 import { SpecCommands } from "../spec/SpecCommands.tsx";
 import { ModeCommands, ModeStatus } from "../spec/mode.tsx";
@@ -116,6 +123,13 @@ import { SUMMARY_CODE } from "../points/model.ts";
 import { usePlayheadClock } from "../transport/playhead.ts";
 import { useLevelClock } from "../transport/useLevelClock.ts";
 import { useTransport } from "../transport/useTransport.ts";
+import { VolumeCommands } from "../transport/VolumeCommands.tsx";
+import {
+  TutorialCommands,
+  TutorialOffer,
+  TutorialPanel,
+} from "../tutorial/TutorialPanel.tsx";
+import { useTutorial } from "../tutorial/useTutorial.ts";
 import styles from "./App.module.css";
 import { ChunkBoundary } from "./ChunkBoundary.tsx";
 import { Frame } from "./frame/Frame.tsx";
@@ -124,6 +138,7 @@ import { Frame } from "./frame/Frame.tsx";
 // and the JSON parser stay out of the start-up bundle (B05-T03, PB-07).
 const SpecEditor = lazy(() => import("../spec/SpecEditor.tsx"));
 const DiagnosticsPanel = lazy(() => import("../spec/DiagnosticsPanel.tsx"));
+const ChecksPanel = lazy(() => import("../checks/ChecksPanel.tsx"));
 
 /**
  * Start-up facts the host passes before the page loads (`src-tauri/src/gpu.rs`): whether
@@ -181,6 +196,8 @@ export function App({
   // meanwhile (A11Y-15).
   const recompiler = useRef<ReturnType<typeof specRecompiler> | null>(null);
   const stops = useRef(0);
+  // The tutorial's step about stopping hears of it once it has been done (B07-T01).
+  const silenced = useRef<() => void>(() => undefined);
   const beforePlay = useCallback(async () => {
     const before = stops.current;
     await recompiler.current?.settle();
@@ -219,7 +236,10 @@ export function App({
     stops.current += 1;
     void client
       ?.call({ command: "stop_all" })
-      .then(transportView.take)
+      .then((state) => {
+        transportView.take(state);
+        silenced.current();
+      })
       .catch(() => undefined);
   });
   // The dataset the workspace shows: the first open one at the start, then the one opened
@@ -278,6 +298,10 @@ export function App({
   const [speech, setSpeech] = useState(true);
   // Sonification (S): the level meter says when it is off.
   const [sonification, setSonification] = useState(true);
+  // The settings in effect as last read: what a profile makes of them can have changed.
+  const [inEffect, setInEffect] = useState<readonly EffectiveSetting[] | null>(
+    null,
+  );
   // The toggles as the app core has them, at the start and after each change. The UI's own
   // announcements follow speech (T) as the app core's do.
   const showEffective = useCallback(
@@ -288,6 +312,7 @@ export function App({
       const speaks = speechOn(settings);
       setSpeech(speaks);
       announcer.setSpeech(speaks);
+      setInEffect(settings);
     },
     [announcer],
   );
@@ -405,6 +430,29 @@ export function App({
   }, [monitoring]);
   // What stands between the data shown and its sound: Play and the explorer say it.
   const specText = useSpecText(spec?.store ?? null);
+  // The polarity flip that the listener's profile keeps (SDR-15, B05-T10).
+  const flip = useFlip({
+    client,
+    store: spec?.store ?? null,
+    announcer,
+    text: specText,
+    stamp: inEffect,
+    listening: monitoring,
+    onEffective: showEffective,
+  });
+  const flipCurrent = () => {
+    const target = flipTarget(specText, cursor);
+    if ("field" in target) {
+      flip.flip(target.field);
+      return;
+    }
+    announcer.announce({
+      text: t.format(`ui-flip-${target.none}`),
+      assertive: false,
+      error: true,
+      passing: true,
+    });
+  };
   // What is heard, by name: when it changes, the plot's playhead asks again which x value
   // plays when (B04-T04).
   const scores = useScores(spec?.store ?? null);
@@ -474,6 +522,10 @@ export function App({
   const [exportOpen, setExportOpen] = useState(false);
   useCommand("file.export", () => {
     setExportOpen(true);
+  });
+  const [profilesOpen, setProfilesOpen] = useState(false);
+  useCommand("app.profiles", () => {
+    setProfilesOpen(true);
   });
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   useCommand("app.preferences", () => {
@@ -577,6 +629,40 @@ export function App({
       setDataset((shown) => (shown?.id === id ? next : shown));
     },
   });
+  // The tutorial (B07-T01; ADR-0017 "The tutorial"): its data takes the session's place, and
+  // its steps are done in the app's own controls.
+  const tutorial = useTutorial({
+    client,
+    announcer,
+    projects: flow,
+    project: project.project,
+    status: transportView.status,
+    onDataGone: () => {
+      // The person's own data has taken the place of the tutorial's, and of its spec.
+      void spec?.store.refresh().catch(() => undefined);
+    },
+  });
+  const tutorialFlow = tutorial.flow;
+  useEffect(() => {
+    silenced.current = () => tutorialFlow?.silenced();
+  }, [tutorialFlow]);
+  const tutorialHeading = useRef<HTMLHeadingElement>(null);
+  const startTutorial = (resume: boolean) => {
+    const opening = resume ? tutorialFlow?.resume() : tutorialFlow?.start();
+    void opening?.then((opened) => {
+      // The button that started it may be gone; from the palette the focus stays.
+      if (!opened) return;
+      setStatusTab("tutorial");
+      keepFocusOn(tutorialHeading);
+    });
+  };
+  // A step's own buttons go with it: the focus then goes to the next one's title.
+  const tutorialStep = useRef(tutorial.step);
+  useEffect(() => {
+    if (tutorialStep.current === tutorial.step) return;
+    tutorialStep.current = tutorial.step;
+    keepFocusOn(tutorialHeading);
+  }, [tutorial.step]);
   // Nothing is loaded after listening has ended, nor after Undo has brought back the spec
   // that a live setup replaced. The spec is compiled once then, if its data is open, so
   // that Play works again.
@@ -774,6 +860,12 @@ export function App({
     sound: heard,
   });
   const [statusTab, setStatusTab] = useState<Key>("announcements");
+  // The Checks tab (C05-T11) loads when it first opens; its heading then takes the focus.
+  const checksHeading = useRef<HTMLHeadingElement>(null);
+  useCommand("view.checks", () => {
+    setStatusTab("checks");
+    focusAfterDialog(() => checksHeading.current);
+  });
   const liveNotices = useLiveNotice({ client, announcer, live: monitoring });
   const listening = useListening({
     client,
@@ -789,6 +881,15 @@ export function App({
   });
   const listenButton = (id: string) => () =>
     document.getElementById(listenButtonId(id));
+  const instruments = useInstruments(spec?.store ?? null);
+  const outputs = useOutputs(client, announcer);
+  const [sendOpen, setSendOpen] = useState(false);
+  useCommand("output.send", () => {
+    setSendOpen(true);
+  });
+  useCommand("output.stop", () => {
+    outputs.stop(null);
+  });
   const [connectOpen, setConnectOpen] = useState(false);
   useCommand("stream.connect", () => {
     setConnectOpen(true);
@@ -828,7 +929,8 @@ export function App({
   return (
     <SpecContext value={spec}>
       <Frame
-        startIn={start.state === "ready" ? "project" : null}
+        // The offer of the tutorial is the region's first control, so it has to be there.
+        startIn={start.state === "ready" && tutorial.ready ? "project" : null}
         top={
           <>
             <FileMenu
@@ -871,6 +973,14 @@ export function App({
             }}
             onRelink={relinking.start}
           >
+            <TutorialOffer
+              tutorial={tutorial}
+              onStart={startTutorial}
+              onRefuse={() => {
+                tutorialFlow?.refuse();
+                keepFocus();
+              }}
+            />
             <OpenDataList
               datasets={openData.datasets}
               labels={openData.labels}
@@ -1009,7 +1119,11 @@ export function App({
             <>
               {/* The spec's settings (B05-T02), then the shown dataset's sections: the
                   function and the audification calculator (C03-T08b). */}
-              <Inspector announcer={announcer} dataFields={dataFields} />
+              <Inspector
+                announcer={announcer}
+                dataFields={dataFields}
+                flip={flip}
+              />
               {dataset !== null && (
                 <FunctionInspector
                   client={client}
@@ -1031,6 +1145,7 @@ export function App({
                 <ModeStatus className={styles.status ?? ""} />
               </div>
               <OutputLevel clock={level} />
+              <OutputStatus outputs={outputs} listening={monitoring} />
             </div>
             <CursorReadout cursor={cursor} />
             <SettingsNoticeList
@@ -1044,7 +1159,9 @@ export function App({
               <TabList label={t.format("ui-region-status")}>
                 <Tab id="announcements">{t.format("ui-tab-announcements")}</Tab>
                 <Tab id="diagnostics">{t.format("ui-tab-diagnostics")}</Tab>
+                <Tab id="checks">{t.format("ui-tab-checks")}</Tab>
                 <Tab id="streams">{t.format("ui-tab-streams")}</Tab>
+                <Tab id="tutorial">{t.format("ui-tab-tutorial")}</Tab>
               </TabList>
               <TabPanel id="announcements" data-help="announcements">
                 <AnnouncementLog entries={log} />
@@ -1067,6 +1184,28 @@ export function App({
                   </Suspense>
                 </ChunkBoundary>
               </TabPanel>
+              <TabPanel id="checks" data-help="checks">
+                <ChunkBoundary
+                  fallback={chunkFailed(t.format("ui-tab-checks"))}
+                >
+                  <Suspense
+                    fallback={
+                      <p className={styles.status}>
+                        {t.format("ui-checks-none", { state: "loading" })}
+                      </p>
+                    }
+                  >
+                    {client !== null && (
+                      <ChecksPanel
+                        client={client}
+                        announcer={announcer}
+                        showSpec={showSpec}
+                        headingRef={checksHeading}
+                      />
+                    )}
+                  </Suspense>
+                </ChunkBoundary>
+              </TabPanel>
               <TabPanel id="streams" data-help="streams">
                 <StreamsPanel
                   client={client}
@@ -1078,16 +1217,45 @@ export function App({
                   announcer={announcer}
                 />
               </TabPanel>
+              <TabPanel id="tutorial" data-help="tutorial">
+                <TutorialPanel
+                  tutorial={tutorial}
+                  headingRef={tutorialHeading}
+                  onStart={startTutorial}
+                />
+              </TabPanel>
             </Tabs>
           </>
         }
+      />
+      <TutorialCommands
+        tutorial={tutorial}
+        onStart={startTutorial}
+        onShow={() => {
+          setStatusTab("tutorial");
+          focusAfterDialog(() => tutorialHeading.current);
+        }}
+      />
+      <VolumeCommands
+        client={client}
+        announcer={announcer}
+        onVolumeChange={() => {
+          level.volumeChanged(performance.now() / 1000);
+        }}
       />
       <ExplorerCommands
         client={client}
         announcer={announcer}
         onEffective={showEffective}
         onQueryMenu={openQueryMenu}
+        onFlip={flipCurrent}
         onRefused={exploreRefused}
+        onMoved={(result) => {
+          tutorialFlow?.moved(result);
+        }}
+        onWhere={() => {
+          tutorialFlow?.asked();
+        }}
         refusal={
           client === null
             ? t.format("ui-find-refused", { place: "not-started" })
@@ -1149,6 +1317,14 @@ export function App({
         isOpen={exportOpen}
         onOpenChange={setExportOpen}
         suggestedName={dataset?.name ?? t.format("ui-export-default-name")}
+      />
+      <SendDialog
+        client={client}
+        announcer={announcer}
+        outputs={outputs}
+        silent={transportView.state?.loaded !== true}
+        isOpen={sendOpen}
+        onOpenChange={setSendOpen}
       />
       <StreamConnectDialog
         client={client}
@@ -1249,6 +1425,26 @@ export function App({
         }}
         braille={braille}
         onEffective={showEffective}
+        onProfiles={() => {
+          setProfilesOpen(true);
+        }}
+        // The name beside the button follows a choice in the dialog over this one.
+        profilesOpen={profilesOpen}
+      />
+      {/* After Preferences, so that it opens over it. */}
+      <ProfilesDialog
+        client={client}
+        announcer={announcer}
+        isOpen={profilesOpen}
+        onOpenChange={setProfilesOpen}
+        instruments={instruments
+          .filter(({ kind }) => kind === "library")
+          .map(({ name }) => name)}
+        onEffective={showEffective}
+        onKeysChange={reloadKeys}
+        onSoundChange={() => {
+          recompiler.current?.request("change");
+        }}
       />
       {client !== null && (
         <ChartImageDialog

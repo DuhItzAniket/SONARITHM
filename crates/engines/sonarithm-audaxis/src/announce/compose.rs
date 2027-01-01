@@ -287,6 +287,17 @@ pub enum Query {
     Statistic(sonarithm_core::query::StatAnswer),
 }
 
+/// An insight in words, for a list ([`Composer::insight_line`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct InsightLine {
+    /// What it is, its value and where it is. It ends with `qualifier`, so whoever shows only
+    /// the text still says that a value is an estimate (AGENTS rule 7).
+    pub text: String,
+    /// That it rests on estimates, if it does.
+    pub qualifier: Option<String>,
+}
+
 /// Composes announcements for one localizer and settings.
 #[derive(Debug)]
 pub struct Composer<'l> {
@@ -495,6 +506,59 @@ impl<'l> Composer<'l> {
         Ok(announcement)
     }
 
+    /// Said where a node's own text could not be made: a point is never met with silence
+    /// (F-330, A11Y-08). It replaces a text that waits, as the node's own would.
+    ///
+    /// # Errors
+    ///
+    /// As [`Composer::outcome`]; only a broken catalogue has them.
+    pub fn not_worded(&self, node: Option<NavNodeId>) -> Result<Announcement, I18nError> {
+        let text = self.message("announce-not-worded", &Args::new())?;
+        Ok(Announcement {
+            class: Class::Navigation,
+            node,
+            ..Announcement::status(text.clone(), text)
+        })
+    }
+
+    /// The same for the answer to a question ([`Composer::query`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Composer::not_worded`].
+    pub fn answer_not_worded(&self) -> Result<Announcement, I18nError> {
+        let text = self.message("announce-answer-not-worded", &Args::new())?;
+        Ok(Announcement {
+            class: Class::Response,
+            ..Announcement::status(text.clone(), text)
+        })
+    }
+
+    /// The same for a line of a list of insights ([`Composer::insight_line`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Composer::not_worded`].
+    pub fn insight_not_worded(&self) -> Result<InsightLine, I18nError> {
+        Ok(InsightLine {
+            text: self.message("announce-insight-not-worded", &Args::new())?,
+            qualifier: None,
+        })
+    }
+
+    /// The same for an alarm ([`Composer::alarm`]), which is never dropped.
+    ///
+    /// # Errors
+    ///
+    /// As [`Composer::not_worded`].
+    pub fn alarm_not_worded(&self) -> Result<Announcement, I18nError> {
+        let text = self.message("announce-alarm-not-worded", &Args::new())?;
+        Ok(Announcement {
+            earcon: Some(EarconId::Alarm),
+            ..Announcement::error(text.clone(), text)
+        })
+    }
+
     /// The text of a configured alarm (`E-ALARM`; keyboard §11, 08 §4): "Alarm: outlier,
     /// humidity, 95 percent, estimated". The insight of `detector` that starts at `row` on
     /// the series of `track` says what happened, in which series and at which value, with
@@ -571,6 +635,45 @@ impl<'l> Composer<'l> {
         let mut announcement = Announcement::error(speech, text(UnitStyle::Symbol)?);
         announcement.earcon = Some(EarconId::Alarm);
         Ok(Some(announcement))
+    }
+
+    /// The insight `node` as a line of a list (A11Y-24, C05-T11): what it is, its value, where
+    /// it is, and whether it rests on estimates, verbose whatever the setting. It names no
+    /// series and no place in a group, which the list shows itself. `None` for another node.
+    ///
+    /// # Errors
+    ///
+    /// As [`Composer::outcome`].
+    pub fn insight_line(
+        &self,
+        tree: &NavTree,
+        node: NavNodeId,
+    ) -> Result<Option<InsightLine>, I18nError> {
+        let Some((found, insight)) = tree.node(node).and_then(|found| match &found.kind {
+            NavKind::Insight(insight) => Some((found, insight)),
+            _ => None,
+        }) else {
+            return Ok(None);
+        };
+        let plan = Plan {
+            verbosity: Verbosity::Verbose,
+            with_series: false,
+            with_hint: false,
+        };
+        let pieces = self.pieces(tree, node, found, None, plan, UnitStyle::Symbol)?;
+        let label = found
+            .label
+            .as_deref()
+            .map(|label| self.insight_label(insight.analyzer.as_str(), label))
+            .transpose()?;
+        let parts: Vec<String> = [label, pieces.value, pieces.x, pieces.provenance.clone()]
+            .into_iter()
+            .flatten()
+            .collect();
+        Ok(Some(InsightLine {
+            text: self.join(&parts)?,
+            qualifier: pieces.provenance,
+        }))
     }
 
     /// The spoken legend (SDR-18, sound-design §7.3), verbose whatever the setting: the
@@ -787,7 +890,7 @@ impl<'l> Composer<'l> {
                             "announce-position",
                             &Args::new()
                                 .number("index", count(p.index + 1))
-                                .number("total", count(1)),
+                                .number("total", count(len64(tree.points(series).len()))),
                         )?,
                     };
                     let id = match query {
@@ -1815,8 +1918,7 @@ impl<'l> Composer<'l> {
         pattern: DatePattern,
         length: DateLength,
     ) -> Result<String, I18nError> {
-        let (year, month, day) = civil_from_days(days);
-        self.localizer.date((year, month, day), pattern, length)
+        self.localizer.day(days, pattern, length)
     }
 
     /// Where a point or a segment is, when x is a date or an instant: the text "where am I"
@@ -1922,6 +2024,12 @@ fn names_level(kind: &NavKind, verbose: bool) -> bool {
 /// The points an insight covers: those of its target's series whose rows are in its range
 /// (the series plays them in its own order, so the range is in table order, RFC-0009 §1).
 fn insight_points(tree: &NavTree, target: NavNodeId, rows: RowRange) -> Vec<&PointNode> {
+    // One row is the target's own; the series need not be searched for it.
+    if rows.end.saturating_sub(rows.start) == 1
+        && let Some(NavKind::Point(point)) = tree.node(target).map(|n| &n.kind)
+    {
+        return vec![point];
+    }
     let mut series = Some(target);
     while let Some(id) = series {
         if matches!(tree.node(id).map(|n| &n.kind), Some(NavKind::Series(_))) {
@@ -2041,25 +2149,6 @@ fn days_floor(days: f64) -> i64 {
     days.floor() as i64
 }
 
-/// The proleptic Gregorian date of a day number (days since 1970-01-01), after Howard
-/// Hinnant's `civil_from_days`.
-fn civil_from_days(days: i64) -> (i32, u8, u8) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    (
-        i32::try_from(year).unwrap_or(i32::MAX),
-        u8::try_from(month).unwrap_or(1),
-        u8::try_from(day).unwrap_or(1),
-    )
-}
-
 fn edge_key(edge: Edge) -> &'static str {
     match edge {
         Edge::First => "first",
@@ -2090,18 +2179,5 @@ fn class_key(provenance: Provenance) -> &'static str {
         C::MlEstimate => "ml_estimate",
         C::CloudEstimate => "cloud_estimate",
         _ => "other",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::civil_from_days;
-
-    #[test]
-    fn day_numbers_become_civil_dates() {
-        assert_eq!(civil_from_days(0), (1970, 1, 1));
-        assert_eq!(civil_from_days(20_648), (2026, 7, 14));
-        assert_eq!(civil_from_days(-1), (1969, 12, 31));
-        assert_eq!(civil_from_days(11_016), (2000, 2, 29));
     }
 }

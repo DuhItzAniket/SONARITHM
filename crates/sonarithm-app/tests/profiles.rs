@@ -259,6 +259,78 @@ fn sdr_38_the_rate_comes_from_the_profile() {
     assert!(slower > 2.0 * default, "{slower} s against {default} s");
 }
 
+/// The hashes of the spec and of the Score, each of the canonical bytes (ADR-0013).
+fn hashes(report: &Value) -> [String; 2] {
+    ["specHash", "scoreHash"].map(|key| report["score"][key].as_str().unwrap().to_owned())
+}
+
+/// Compiles the quick spec of `y` along `x` as it is and with the template's own rate, 3
+/// points per second (SDR-19), written into it: the hashes of both.
+fn open_and_stated(h: &mut Harness, dataset: &str, x: &str, y: &str) -> [[String; 2]; 2] {
+    let quick = h.ok(&json!({ "command": "spec_quick",
+        "args": { "dataset": dataset, "x": x, "y": y } }));
+    let mut spec: Value = serde_json::from_str(quick["text"].as_str().unwrap()).unwrap();
+    assert_eq!(spec["substrate"]["time"], json!({ "field": x }));
+    let open = hashes(&h.ok(&json!({ "command": "compile" })));
+    spec["substrate"]["time"]["pace"] = json!({ "pointsPerSecond": 3 });
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec.to_string() } }));
+    [open, hashes(&h.ok(&json!({ "command": "compile" })))]
+}
+
+/// A quick spec leaves the rate open for the listener's own. Without a profile its whole Score
+/// is byte for byte the one of the rate written out, for data and for a function's values.
+#[test]
+fn sdr_19_a_quick_spec_without_its_rate_has_the_same_score() {
+    let mut h = Harness::new("quickrate");
+    let csv = h.csv();
+    h.ok(&json!({ "command": "dataset_open", "args": { "path": csv } }));
+    let [open, stated] = open_and_stated(&mut h, "d1", "day", "temp");
+    assert_eq!(open, stated);
+    let function = h.ok(&json!({ "command": "function_open",
+        "args": { "expr": "x^3 - 3*x", "domain": [-3, 3] } }));
+    let id = function["dataset"]["id"].as_str().unwrap().to_owned();
+    // Along x a function has a pace of its own, for its length as a whole, which stays written
+    // and which no rate of a profile changes.
+    let along_x = json!({ "command": "spec_quick",
+        "args": { "dataset": id, "x": "x", "y": "y" } });
+    let quick = h.ok(&along_x);
+    let spec: Value = serde_json::from_str(quick["text"].as_str().unwrap()).unwrap();
+    let pace = spec["substrate"]["time"]["pace"].as_object().unwrap();
+    assert!(!pace.contains_key("pointsPerSecond"), "{spec}");
+    let glide = hashes(&h.ok(&json!({ "command": "compile" })));
+    // Along another field it goes the way of data.
+    let [open, stated] = open_and_stated(&mut h, &id, "y", "x");
+    assert_eq!(open, stated);
+    h.activate(&profile(
+        &json!({ "pace": { "pointsPerSecond": 1 } }),
+        &json!({}),
+    ));
+    h.ok(&along_x);
+    assert_eq!(hashes(&h.ok(&json!({ "command": "compile" }))), glide);
+}
+
+/// The listener's own range, rate and instrument hold in a quick spec too, and not only in a
+/// spec written by hand.
+#[test]
+fn sdr_38_range_rate_and_timbre_reach_a_quick_spec() {
+    let mut h = Harness::new("quickprofile");
+    let csv = h.csv();
+    h.ok(&json!({ "command": "dataset_open", "args": { "path": csv } }));
+    h.activate(&profile(
+        &json!({
+            "pitchRange": { "hz": [300, 1200] },
+            "timbre": "square",
+            "pace": { "pointsPerSecond": 2 },
+        }),
+        &json!({}),
+    ));
+    h.ok(&json!({ "command": "spec_quick",
+        "args": { "dataset": "d1", "x": "day", "y": "temp" } }));
+    for key in ["sound.pitchRange.temp", "sound.timbre.temp", "sound.pace"] {
+        assert_eq!(h.effective(key).1, "profile", "{key}");
+    }
+}
+
 #[test]
 fn sdr_38_marks_follow_the_profile_in_quick_specs() {
     let mut h = Harness::new("marks");
@@ -280,6 +352,11 @@ fn sdr_38_marks_follow_the_profile_in_quick_specs() {
 /// C03-T08c: Quick spec over data that is not a function is exactly what it was before
 /// functions gained their critical-point analysis, so only function datasets changed. (Its
 /// name is the dataset's since 2026-12-26; it was "quick".)
+///
+/// Changed once since C03-T08c, with the coordinator's approval of 2026-12-28 (B05-T10): the
+/// spec no longer states the template's rate of 3 points per second. A stated rate wins over
+/// the listener's own (ADR-0020 §3), and without one the compiler takes the same 3 (SDR-19;
+/// `sdr_19_a_quick_spec_without_its_rate_has_the_same_score`).
 #[test]
 fn c03_t08c_quick_spec_on_data_is_unchanged() {
     let mut h = Harness::new("quick-unchanged");
@@ -542,4 +619,221 @@ fn keyboard_13_rule_6_a_hand_edited_profile_never_binds_tab() {
     let message = notices[0]["error"]["message"].as_str().unwrap();
     assert!(message.contains("app.preferences"), "{message}");
     assert!(!message.contains("Tab"), "{message}");
+}
+
+const SILENT: &str =
+    r#"{ "modalities": { "sonification": false, "speech": false, "braille": false } }"#;
+
+fn silent() -> Value {
+    serde_json::from_str(SILENT).unwrap()
+}
+
+fn toggle(modality: &str) -> Value {
+    json!({ "command": "modality_toggle", "args": { "modality": modality } })
+}
+
+fn activate(id: &str) -> Value {
+    json!({ "command": "profile_activate", "args": { "id": id } })
+}
+
+const SPEECH: &str = "interaction.modalities.speech";
+const SOUND: &str = "interaction.modalities.sonification";
+
+/// INFER (OD-30): with the sound off, the preset "Analyst" (no speech, no braille) would
+/// leave an app that says nothing. The refusal names the way out, and that way works.
+#[test]
+fn a11y_10_a_preset_that_would_leave_no_output_is_refused() {
+    let mut h = Harness::new("silentpreset");
+    h.ok(&toggle("sonification"));
+    let refused = h.send(&activate("preset:analyst")).unwrap_err();
+    assert_eq!(refused.code, "SNR-APP-094");
+    assert!(
+        refused.message.contains("Turn the sound on first."),
+        "{}",
+        refused.message
+    );
+    // Nothing changed: no profile is in use, and speech is as it was.
+    let list = h.ok(&json!({ "command": "profile_list" }));
+    assert!(
+        list["profiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["active"] == false)
+    );
+    assert_eq!(h.effective(SPEECH).0, json!(true));
+    h.ok(&toggle("sonification"));
+    h.ok(&activate("preset:analyst"));
+    assert_eq!(h.effective(SPEECH), (json!(false), "profile".to_owned()));
+}
+
+/// The same for a profile that turns everything off by itself, for saving such values into
+/// the profile in use, and for the settings.
+#[test]
+fn a11y_10_no_profile_or_setting_can_turn_every_output_off() {
+    let mut h = Harness::new("silentprofile");
+    let ids_before = ids(&h.ok(&json!({ "command": "profile_list" })));
+    let list = h.ok(&json!({ "command": "profile_save",
+        "args": { "profile": profile(&json!({}), &silent()) } }));
+    let id = ids(&list)
+        .into_iter()
+        .find(|id| !ids_before.contains(id))
+        .unwrap();
+    // It may lie in the list; it cannot be used.
+    let refused = h.send(&activate(&id)).unwrap_err();
+    assert_eq!(refused.code, "SNR-APP-094");
+    assert!(
+        refused.message.contains("Choose a profile"),
+        "{}",
+        refused.message
+    );
+
+    let mine = h.activate(&profile(&json!({}), &json!({ "verbosity": "verbose" })));
+    let refused = h
+        .send(&json!({ "command": "profile_save",
+            "args": { "id": mine, "profile": profile(&json!({}), &silent()) } }))
+        .unwrap_err();
+    assert_eq!(refused.code, "SNR-APP-094");
+    // The file is as it was.
+    let kept = h.ok(&json!({ "command": "profile_get", "args": { "id": mine } }));
+    assert_eq!(kept["profile"]["interaction"]["verbosity"], "verbose");
+
+    let mut settings = h.ok(&json!({ "command": "settings_get" }));
+    settings.as_object_mut().unwrap().remove("reply");
+    for output in ["sonification", "speech", "braille"] {
+        settings["modalities"][output] = json!(false);
+    }
+    let refused = h
+        .send(&json!({ "command": "settings_set", "args": { "settings": settings } }))
+        .unwrap_err();
+    assert_eq!(refused.code, "SNR-APP-094");
+    assert_eq!(h.effective(SPEECH).0, json!(true));
+}
+
+/// "Use the profile's choices" takes away the choice that keeps the sound on.
+#[test]
+fn a11y_10_the_reset_of_the_toggles_is_refused_when_it_would_silence_the_app() {
+    let mut h = Harness::new("silentreset");
+    // The sound off and on again is an explicit choice, above every profile.
+    h.ok(&toggle("sonification"));
+    h.ok(&toggle("sonification"));
+    h.activate(&profile(&json!({}), &silent()));
+    assert_eq!(h.effective(SPEECH).0, json!(false));
+    assert_eq!(h.effective(SOUND), (json!(true), "session".to_owned()));
+    let refused = h.send(&json!({ "command": "choices_reset" })).unwrap_err();
+    assert_eq!(refused.code, "SNR-APP-094");
+    assert!(
+        refused.message.contains("another profile"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(h.effective(SOUND), (json!(true), "session".to_owned()));
+}
+
+/// A project cannot be refused for its profile: speech stays on, that is said once, and
+/// speech does not go off as the sound comes back.
+#[test]
+fn a11y_10_a_project_that_turns_every_output_off_leaves_speech_on() {
+    let dir = Arc::new(TempDir::new("silentproject"));
+    let mut h = Harness::in_dir(Arc::clone(&dir));
+    h.compile(&spec(&json!({})));
+    // With speech as an explicit choice the project's profile may be saved.
+    h.ok(&toggle("speech"));
+    h.ok(&toggle("speech"));
+    h.ok(&json!({ "command": "profile_save",
+        "args": { "id": "project", "profile": profile(&json!({}), &silent()) } }));
+    let bundle = dir.path().join("silent.sonarithm");
+    h.ok(&json!({ "command": "project_save_as", "args": { "path": bundle, "embedData": true } }));
+    drop(h);
+
+    let sink = sonarithm_app::CollectingSink::new();
+    let config = AppConfig::new(dir.path().join("other")).with_audio(AudioOutput::null());
+    let app = App::new(config, Arc::new(sink.clone())).unwrap();
+    let mut h = Harness { app, dir };
+    let none = h.ok(&json!({ "command": "settings_notices" }));
+    assert_eq!(none["notices"], json!([]));
+    let open = json!({ "command": "project_open", "args": { "path": bundle } });
+    h.ok(&open);
+    let kept = || {
+        sink.events()
+            .into_iter()
+            .filter(|event| {
+                matches!(event, sonarithm_app::ipc::Event::SettingsNotice { error, notice }
+                    if error.code == "SNR-APP-094"
+                    && *notice == sonarithm_app::ipc::SettingsNotice::SpeechKept { project: true })
+            })
+            .count()
+    };
+    assert_eq!(kept(), 1);
+    assert_eq!(h.effective(SPEECH), (json!(true), "default".to_owned()));
+    // The transport follows the project at once: its sound is off.
+    let state = h.ok(&json!({ "command": "transport_state" }));
+    assert_eq!(state["muted"], true, "{state}");
+    // Not said again for the same project, nor by a change that leaves it so.
+    h.ok(&open);
+    h.ok(&toggle("visual"));
+    assert_eq!(kept(), 1);
+    // The highlight says nothing about speech: that stays on by the rule, not as a choice.
+    assert_eq!(h.effective(SPEECH), (json!(true), "default".to_owned()));
+    // Speech cannot be turned off, being the last output.
+    assert_eq!(h.send(&toggle("speech")).unwrap_err().code, "SNR-APP-094");
+    h.ok(&toggle("sonification"));
+    assert_eq!(h.effective(SOUND).0, json!(true));
+    assert_eq!(h.effective(SPEECH).0, json!(true));
+    h.ok(&toggle("speech"));
+    assert_eq!(h.effective(SPEECH).0, json!(false));
+}
+
+/// A settings file edited by hand: the app starts with speech on, and says so once.
+#[test]
+fn a11y_10_the_app_never_starts_without_an_output() {
+    let dir = Arc::new(TempDir::new("silentstart"));
+    let mut h = Harness::in_dir(Arc::clone(&dir));
+    h.ok(&toggle("visual"));
+    drop(h);
+    let file = dir.path().join("config").join("settings.json");
+    let mut settings: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    settings["choices"] = silent()["modalities"].clone();
+    std::fs::write(&file, settings.to_string()).unwrap();
+
+    let mut h = Harness::in_dir(dir);
+    assert_eq!(h.effective(SPEECH), (json!(true), "default".to_owned()));
+    let reply = h.ok(&json!({ "command": "settings_notices" }));
+    let notices = reply["notices"].as_array().unwrap();
+    assert_eq!(notices.len(), 1, "{reply}");
+    assert_eq!(
+        notices[0]["notice"],
+        json!({ "kind": "speech_kept", "project": false })
+    );
+    // Another setting can still be changed.
+    let mut settings = h.ok(&json!({ "command": "settings_get" }));
+    settings.as_object_mut().unwrap().remove("reply");
+    settings["theme"] = json!("dark");
+    h.ok(&json!({ "command": "settings_set", "args": { "settings": settings } }));
+}
+
+/// An import gets a file of its own. A damaged file with that name is kept too, and if it is
+/// the profile in use, the imported one does not take its place unasked.
+#[test]
+fn an_import_never_replaces_a_profile_file_that_cannot_be_read() {
+    let mut h = Harness::new("importdamaged");
+    let id = h.activate(&profile(&json!({}), &json!({})));
+    let profiles = h.dir.path().join("config").join("profiles");
+    let file = profiles.join(format!("{id}.json"));
+    std::fs::write(&file, "damaged").unwrap();
+    let incoming = h.dir.path().join("incoming.json");
+    std::fs::write(
+        &incoming,
+        profile(&json!({}), &json!({ "verbosity": "verbose" })).to_string(),
+    )
+    .unwrap();
+    let list = h.ok(&json!({ "command": "profile_import", "args": { "path": incoming } }));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "damaged");
+    assert!(ids(&list).contains(&format!("{id}-2")), "{list}");
+    assert_eq!(h.effective("interaction.verbosity").1, "default");
+    // The same when the file of the profile in use is gone.
+    std::fs::remove_file(&file).unwrap();
+    let list = h.ok(&json!({ "command": "profile_import", "args": { "path": incoming } }));
+    assert!(ids(&list).contains(&format!("{id}-3")), "{list}");
+    assert_eq!(h.effective("interaction.verbosity").1, "default");
 }

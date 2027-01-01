@@ -1,0 +1,112 @@
+---
+source: crates/engines/sonarithm-numisona/tests/erie_gallery.rs
+expression: "review(name, text)"
+---
+composition: Single
+
+spec:
+{
+  "data": {
+    "fields": {
+      "count": {
+        "type": "quantitative"
+      },
+      "mass__bin": {
+        "type": "quantitative"
+      }
+    },
+    "source": {
+      "kind": "inline",
+      "values": [
+        {
+          "mass": 3125
+        },
+        {
+          "mass": 3410
+        },
+        {
+          "mass": 3480
+        },
+        {
+          "mass": 3675
+        },
+        {
+          "mass": 3820
+        },
+        {
+          "mass": 3890
+        },
+        {
+          "mass": 4310
+        },
+        {
+          "mass": 4705
+        }
+      ]
+    }
+  },
+  "name": "Histogram without transforms",
+  "specVersion": "0.1",
+  "substrate": {
+    "time": {
+      "field": "mass__bin",
+      "pace": {
+        "secondsPerUnit": 0.002
+      }
+    }
+  },
+  "tracks": [
+    {
+      "channels": {
+        "duration": {
+          "value": {
+            "s": 1.0
+          }
+        },
+        "pitch": {
+          "field": "count",
+          "scale": {
+            "domain": "zero-based"
+          }
+        }
+      },
+      "id": "y",
+      "instrument": "square",
+      "mark": "tone"
+    }
+  ],
+  "transform": [
+    {
+      "as": "mass__bin",
+      "edges": [
+        3000.0,
+        3500.0,
+        4000.0,
+        4500.0,
+        5000.0
+      ],
+      "field": "mass",
+      "method": "edges",
+      "op": "bin"
+    },
+    {
+      "groupby": [
+        "mass__bin",
+        "mass__bin_end"
+      ],
+      "op": "aggregate",
+      "ops": [
+        {
+          "as": "count",
+          "field": "mass__bin",
+          "op": "count"
+        }
+      ]
+    }
+  ]
+}
+
+report:
+- approximated encoding.pitch.aggregate at /encoding/pitch/aggregate: Erie's documentation does not say how it groups the rows; here they are grouped by the fields of the other channels (`mass__bin`, `mass__bin_end`)
+- approximated transform.bin.nice at /encoding/time/bin: Erie's documentation does not say where its bins start; these run from 3000 to 5000, at multiples of the bin width 500
+- approximated encoding.time2 at /encoding/time/bin: Erie's documentation does not say whether the time scale spans the ends of the intervals; here it does, so that the last one ends with the stream

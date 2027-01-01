@@ -185,8 +185,8 @@ Each hypothesis is a testable claim that SONARITHM's defaults or papers depend o
 ### H-10 · The built-in 15-minute tutorial reduces novices' point-estimation error by at least 30%
 
 - **Statement:** Completing SONARITHM's built-in 15-minute interactive tutorial reduces novices' point-estimation RMS error by at least 30% relative to their pre-test.
-- **Rationale:** About 20 minutes of training can halve point-estimation error (F-013), and training and context effects were comparable but not additive (F-003). The tutorial is a product feature (SDR-37, A11Y-30), so its effect should be measured. Sources: `walker2011theory`, `smith2005effects`.
-- **Linked rules and findings:** SDR-37, A11Y-30 · F-003, F-013
+- **Rationale:** Twenty to thirty minutes of training with practice and feedback lowered sighted students' point-estimation error, tested at once (F-373, which corrects F-013), and training and context effects were comparable but not additive (F-003). That 15 minutes are enough is not known. The tutorial is a product feature (SDR-37, A11Y-30), so its effect should be measured. Sources: `walker2005training`, `smith2005effects`.
+- **Linked rules and findings:** SDR-37, A11Y-30 · F-003, F-013, F-373
 - **Operationalization:**
   - *Design:* pre-test / post-test with a control group that spends equal time on a non-training activity (between-subjects factor).
   - *IV:* tutorial = {tutorial, control}; group = {BLV, sighted}. Context cues stay at defaults; context on/off is exploratory, given the non-additivity result.

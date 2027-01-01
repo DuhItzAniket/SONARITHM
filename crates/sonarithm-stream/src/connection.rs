@@ -365,7 +365,7 @@ fn take(
         return;
     }
     if schema.is_none() {
-        let Ok(inferred) = MessageSchema::infer(&message.object) else {
+        let Ok(inferred) = MessageSchema::from_message(message) else {
             status.invalid += 1;
             return;
         };

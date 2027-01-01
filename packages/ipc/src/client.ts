@@ -36,8 +36,15 @@ export class ProtocolMismatchError extends Error {
 export interface Client {
   /** Sends a command and resolves with the reply type that command gives. */
   call<C extends JsonCommand>(request: RequestFor<C>): Promise<ReplyFor<C>>;
-  /** Calls `handler` for every event on `channel`; returns a function that unsubscribes. */
-  subscribe(channel: Channel, handler: (event: Event) => void): () => void;
+  /**
+   * Calls `handler` for every event on `channel`; returns a function that unsubscribes.
+   * `onReady` runs once the host has the subscription: from then on no event is missed.
+   */
+  subscribe(
+    channel: Channel,
+    handler: (event: Event) => void,
+    onReady?: () => void,
+  ): () => void;
   /** Sends a command whose reply is a binary view; read it with `readView`. */
   binary(request: RequestFor<BinaryCommand>): Promise<ArrayBuffer>;
   /** Calls `handler` for every meter frame; returns a function that unsubscribes. */
@@ -84,7 +91,8 @@ export async function connect(transport: IpcTransport): Promise<Client> {
       }
       return reply as ReplyFor<C>;
     },
-    subscribe: (channel, handler) => transport.subscribe(channel, handler),
+    subscribe: (channel, handler, onReady) =>
+      transport.subscribe(channel, handler, onReady),
     binary: (request) => transport.binary(request),
     meters: (handler) => transport.meters(handler),
   };

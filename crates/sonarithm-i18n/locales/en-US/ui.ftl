@@ -142,6 +142,14 @@ ui-table-provenance-plain =
        *[other] exact
     }
 ui-table-no-value = no value
+# A value that is there and that a cell cannot show. $kind is what it is.
+ui-table-not-shown =
+    { $kind ->
+        [list] list, not shown
+        [record] record, not shown
+        [raw] raw data, not shown
+       *[other] value of another type, not shown
+    }
 ui-table-yes = yes
 ui-table-no = no
 # Said after a sort; $field is the column header.
@@ -373,7 +381,9 @@ ui-resize-region = Resize { $name }
 ui-width-pixels = { $value } pixels
 ui-tab-announcements = Announcements
 ui-tab-diagnostics = Diagnostics
+ui-tab-checks = Checks
 ui-tab-streams = Streams
+ui-tab-tutorial = Tutorial
 # Two announcements spoken together, when the first ends its own sentence (announce-join
 # adds the stop otherwise).
 ui-announcements-join = { $first } { $rest }
@@ -425,11 +435,11 @@ ui-settings-restored =
     }
 ui-settings-reset =
     { $kept ->
-        [yes] Your settings file could not be used, so SONARITHM is using its default settings. Your old file was kept as { $name }.
-       *[no] Your settings file could not be used, so SONARITHM is using its default settings. SONARITHM could not keep a copy of your old file, so it has not replaced it. Changes you make to settings last only until SONARITHM closes.
+        [yes] Your settings file could not be used, so SONARITHM is using its default settings. The volume starts low. Your old file was kept as { $name }.
+       *[no] Your settings file could not be used, so SONARITHM is using its default settings. The volume starts low. SONARITHM could not keep a copy of your old file, so it has not replaced it. Changes you make to settings last only until SONARITHM closes.
     }
-ui-settings-newer = Your settings come from a newer version of SONARITHM. This version is using its default settings and has left your file alone. Changes you make to settings last only until SONARITHM closes. Update SONARITHM to use your own settings.
-ui-settings-unreadable = Your settings file could not be read, perhaps because another program is using it. SONARITHM is using its default settings and has left your file alone. Changes you make to settings last only until SONARITHM closes.
+ui-settings-newer = Your settings come from a newer version of SONARITHM. This version is using its default settings and has left your file alone. The volume starts low. Changes you make to settings last only until SONARITHM closes. Update SONARITHM to use your own settings.
+ui-settings-unreadable = Your settings file could not be read, perhaps because another program is using it. SONARITHM is using its default settings and has left your file alone. The volume starts low. Changes you make to settings last only until SONARITHM closes.
 # $commands is a list of command names and $count how many.
 ui-settings-keys-refused =
     { $count ->
@@ -437,6 +447,13 @@ ui-settings-keys-refused =
        *[other] These commands lost their own keys, because the keys are reserved: { $commands }. Set new keys in Preferences, Keyboard.
     }
 ui-settings-project-keys = This project sets its own keys. They are not used, because a project cannot change your keyboard. Set keys in Preferences, Keyboard.
+# A project, or the user's own settings and profile, turn speech, sound and braille all off
+# (SNR-APP-094). $project is yes or no.
+ui-settings-speech-kept =
+    { $project ->
+        [yes] This project turns speech, sound and braille all off.
+       *[no] Your settings and your profile turn speech, sound and braille all off.
+    } Speech stays on, so that the app can still tell you what it does. Turn the sound on to hear the data.
 ui-settings-not-saved = Your settings could not be saved. Changes you make to settings last only until SONARITHM closes.
 
 ## Functions (C03-T08b; ADR-0017 "Functions"). Expressions and numbers are data, shown as
@@ -560,6 +577,7 @@ command-view-pan-left = Pan left
 command-view-pan-right = Pan right
 command-view-focus-explorer = Go to the chart explorer
 command-view-announcements = Show the announcement history
+command-view-checks = Go to the checks
 command-transport-play-pause = Play or pause
 command-transport-stop = Stop
 command-transport-loop = Loop on or off
@@ -571,6 +589,12 @@ command-transport-slower = Play slower
 command-transport-normal-speed = Play at normal speed
 command-transport-stop-all = Stop all audio
 command-transport-level = Say whether sound goes out, and its level
+command-transport-louder = Louder
+command-transport-softer = Softer
+command-tutorial-start = Start the tutorial from its first step
+command-tutorial-continue = Continue the tutorial
+command-tutorial-show = Go to the tutorial
+command-tutorial-say-step = Say the step of the tutorial again
 command-view-next-region = Next region
 command-view-prev-region = Previous region
 command-view-menu-bar = Go to the menu bar
@@ -617,6 +641,8 @@ command-mod-reset = Reset the toggles to the profile's defaults
 command-stream-connect = Connect to a live stream…
 command-stream-listen = Listen live
 command-stream-set-up = Set up live listening…
+command-output-send = Send to other programs…
+command-output-stop = Stop sending
 # The palette's result count, announced as it filters; $count is a number.
 command-results =
     { $count ->
@@ -640,7 +666,7 @@ ui-help-all-shortcuts = After you close this help, { $keys } lists all shortcuts
 ui-help-reading-mode = If the arrow keys do not move through the chart, your screen reader is using them to read. In the chart explorer, use focus mode in NVDA or Orca or forms mode in JAWS, or turn off scan mode in Narrator or Quick Nav in VoiceOver.
 
 ui-help-app = SONARITHM
-ui-help-app-about = SONARITHM turns data into sound. The window has five regions: the top bar, Project, Workspace, Inspector and Status. The command palette lists everything you can do.
+ui-help-app-about = SONARITHM turns data into sound. The window has five regions: the top bar, Project, Workspace, Inspector and Status. The command palette lists everything you can do. The Tutorial tab of the Status region teaches how to hear a chart.
 ui-help-top = Top bar
 ui-help-top-about = The File menu opens, saves and exports your work. The transport beside it plays the sound.
 ui-help-transport = Transport
@@ -668,14 +694,18 @@ ui-help-function-about = For a function, this lists its critical points, such as
 ui-help-splitter = Region edge
 ui-help-splitter-about = This edge sets the width of the region beside it. You can also collapse the region. A collapsed region has an Expand button.
 ui-help-status = Status
-ui-help-status-about = This region says where you are and what happened. Its tabs are Announcements, which keeps the latest things that were said, Diagnostics, which lists problems in the spec, and Streams, which has the live streams.
+ui-help-status-about = This region says where you are and what happened. Its tabs are Announcements, which keeps the latest things that were said, Diagnostics, which lists problems in the spec, Checks, which says what makes a sound hard to understand, Streams, which has the live streams, and Tutorial, which teaches how to hear a chart.
 ui-help-announcements = Announcements
 # $limit is how many are kept.
 ui-help-announcements-about = The last { $limit } things that SONARITHM said are written here, the newest last, also while speech is off. Read them with your screen reader's reading keys.
 ui-help-diagnostics = Diagnostics
 ui-help-diagnostics-about = These are the errors, warnings and notes about the spec. Each one says what is wrong and where.
+ui-help-checks = Checks
+ui-help-checks-about = This tab compares the sound with design rules from research and says what can make it hard to understand. A finding says what is wrong. Its buttons explain the rule, turn it off, or fix it, and Undo takes each change back. Notes about default values are in the Diagnostics tab.
 ui-help-streams = Streams
 ui-help-streams-about = Each live stream you connected to is listed here. Listen live starts and ends its sound. Pause and Hide notices keep the connection, and Stop ends it.
+ui-help-tutorial = Tutorial
+ui-help-tutorial-about = The tutorial teaches how to hear a chart, step by step, in the real window. You can leave it at any time and go on later. No step has a time limit.
 ui-help-dialog = Dialog
 ui-help-dialog-about = A dialog is a small window over the app. The rest of the app waits until you close it. After this help is closed, you are back in the dialog.
 ui-help-palette = Command palette
@@ -684,6 +714,8 @@ ui-help-palette-about = The palette lists every command with its shortcut. Type 
 ui-help-key-arrows = Arrow keys
 ui-help-key-left-right = Left and Right
 ui-help-key-up-down = Up and Down
+ui-help-key-right = Right
+ui-help-key-left = Left
 ui-help-key-home-end = Home and End
 ui-help-key-page = Page Up and Page Down
 ui-help-key-primary-home-end = { $primary }+Home and { $primary }+End
@@ -711,6 +743,8 @@ ui-help-splitter-width = Move the edge; with Shift, in larger steps
 ui-help-splitter-ends = Narrowest or widest
 ui-help-splitter-enter = Collapse the region
 ui-help-diagnostics-enter = Go to its place in the spec
+ui-help-checks-buttons = Go to the finding's buttons
+ui-help-checks-to-row = Go back to the finding
 ui-help-dialog-tab = Next control
 ui-help-dialog-escape = Close the dialog
 ui-help-palette-enter = Run the command
@@ -943,11 +977,20 @@ ui-inspector-range-limits = { $from } to { $to }.
 ui-inspector-range-at-least = At least { $from }.
 ui-inspector-range-at-most = At most { $to }.
 ui-inspector-not-a-number = Not a number in { $unit }. Type a number, with or without its unit.
+# The same for a range without a unit, and for the pace.
+ui-inspector-not-a-number-plain = Not a number. Type a number, such as 0.5.
+ui-inspector-pace-not-a-number = Not a number of points per second. Type a number, with or without its unit.
 # A typed value outside the setting's limits, or not whole, was kept as this nearest value.
 ui-inspector-adjusted = Set to { $value }, the nearest allowed value.
 # A value that came from a default; $detail lists the design rules, such as SDR-08.
 ui-inspector-default = Default ({ $detail }).
 ui-inspector-default-plain = Default.
+# A value that the spec leaves open and a profile fills in: the listener's own, or the project's.
+ui-inspector-from-profile =
+    { $by ->
+        [project] From this project's profile.
+       *[you] From your profile.
+    }
 ui-inspector-reset = Reset { $name } to default
 ui-inspector-reset-done = Reset to default: { $name }.
 # The name of an edit in the undo history; $name is the setting.
@@ -1019,6 +1062,83 @@ ui-mode-music-removed =
        *[settings] The musical settings were removed, because only Presentation mode has them. Undo brings them back.
     }
 ui-mode-no-spec = There is no spec to set the mode of. Open a file, then choose what to hear.
+
+## The section "Music, AXONOTE" of the inspector (C04-T09; SDR-10, SDR-29): the instrument of a
+## track, and in Presentation mode the scale, with what it costs in words.
+
+ui-section-music = Music, AXONOTE
+ui-instrument = Instrument
+# With more than one track; $track is the ID of the one that is chosen in Mapping.
+ui-instrument-of = Instrument of { $track }
+ui-instrument-hear = Hear this instrument
+ui-instrument-about-mallet = A struck sound that fades within the note.
+ui-instrument-about-clarinet-like = A dark, sustained sound.
+ui-instrument-about-sine = A pure, soft tone.
+ui-instrument-about-square = A bright, buzzing tone, for reading charts by ear.
+ui-instrument-about-soft-pad = A dark sound that starts and ends slowly.
+# After the text about an instrument whose sound rests on no study.
+ui-instrument-proposal = A proposal that listeners have not tested yet.
+ui-instrument-from-spec = A SoundFont that the spec names.
+ui-instrument-unknown = SONARITHM does not know this instrument, so the mallet plays.
+# Said when "Hear this instrument" plays nothing.
+ui-instrument-silent =
+    { $reason ->
+        [playing] Pause first. An instrument is not played over other sound.
+        [live] Stop listening live first. An instrument is not played over a stream.
+        [sonification_off] Sonification is off, so nothing is played.
+       *[no_output] The instrument cannot be played, because no sound output opened.
+    }
+ui-instrument-failed = The instrument cannot be played: { $cause }
+# Where no scale can be chosen; $mode is the mode of the spec.
+ui-music-only-presentation =
+    { $mode ->
+        [monitoring] Monitoring mode keeps pitch continuous. A scale is for Presentation mode.
+       *[analysis] Analysis mode keeps pitch continuous, so that you can read exact values. A scale is for Presentation mode.
+    }
+ui-music-to-presentation = Change to Presentation mode
+ui-music-scale = Scale
+ui-music-scale-none = None: continuous pitch
+ui-music-scale-none-note = Every value keeps its own pitch.
+ui-music-scale-custom = Custom, from the spec
+# A scale in the list; $pitches is how many different pitches it leaves in the track's range.
+ui-music-scale-option =
+    { $pitches ->
+        [one] { $name }, { $pitches } pitch
+       *[other] { $name }, { $pitches } pitches
+    }
+ui-music-scale-major = Major
+ui-music-scale-minor = Minor
+ui-music-scale-harmonic-minor = Harmonic minor
+ui-music-scale-melodic-minor = Melodic minor
+ui-music-scale-dorian = Dorian
+ui-music-scale-phrygian = Phrygian
+ui-music-scale-lydian = Lydian
+ui-music-scale-mixolydian = Mixolydian
+ui-music-scale-locrian = Locrian
+ui-music-scale-major-pentatonic = Major pentatonic
+ui-music-scale-minor-pentatonic = Minor pentatonic
+ui-music-scale-blues = Blues
+ui-music-scale-whole-tone = Whole tone
+ui-music-scale-chromatic = Chromatic
+# What the chosen scale costs: three sentences, one after another. $low and $high are the ends
+# of the track's pitch range in hertz.
+ui-music-cost =
+    { $pitches ->
+        [one] { $pitches } pitch between { $low } and { $high } hertz.
+       *[other] { $pitches } different pitches between { $low } and { $high } hertz.
+    }
+ui-music-cost-same = Values can sound the same if they lie closer together than { $percent } percent of the range.
+ui-music-cost-shift = Each pitch moves by up to { $cents } cents.
+ui-music-cost-none = No pitch of this scale lies between { $low } and { $high } hertz, so nothing changes.
+# The note a scale starts on, C to B.
+ui-music-tonic = Starts on
+# A black key; $sharp and $flat are the letters of the notes below and above it.
+ui-music-tonic-black = { $sharp } sharp, { $flat } flat
+ui-music-tuning =
+    { $kind ->
+        [custom] Tuning: custom, from the spec.
+       *[equal] Tuning: twelve equal steps in an octave.
+    }
 
 ## The output level in the Status region (F-239), and the answer of "Say whether sound goes
 ## out, and its level". It is what SONARITHM sends to the output device, not what is heard.
@@ -1117,6 +1237,15 @@ ui-export-started = Exporting { $name }.
 # integrated loudness with its unit or the word for silence.
 ui-export-done = Exported { $name }: { $duration }, { $rate }, { $loudness }.
 ui-export-done-cues = Cues in { $cues }.
+# What the render warned about, after the result: the first is said and each one is shown.
+# $message is a sentence of its own, with its full stop.
+ui-export-warning = Warning: { $message }
+# Said after the first warning. $count is how many there are besides it.
+ui-export-more-warnings =
+    { $count ->
+        [one] { $count } more warning is listed in the dialog.
+       *[other] { $count } more warnings are listed in the dialog.
+    }
 ui-export-silent = silent
 ui-export-failed = Export failed: { $cause }
 ui-export-refused = Export not started: { $cause }
@@ -1291,6 +1420,64 @@ ui-stream-control-failed =
         [stop-listening] stop listening to
        *[stop] stop
     } { $target }. { $detail }
+
+## Sending the notes to other programs (C04-T09; ADR-0012, ADR-0017 "Live output"). $kind is midi
+## or osc. $target, a port's name or an address, is shown in the dialog and never said elsewhere.
+
+ui-output-title = Send to other programs
+ui-output-about = While your sound plays, its notes can also go to another program, such as a synthesizer. Nothing is sent before you start it here, and nothing is kept for the next time.
+ui-output-volume = The volume in SONARITHM does not reach the other program. Turn that one down first. It goes on getting the notes when sonification is off here.
+ui-output-midi = MIDI
+ui-output-port = MIDI port of this computer
+ui-output-port-note = Some ports belong to a network driver and pass the notes on to other computers. SONARITHM cannot tell which.
+ui-output-no-ports = No MIDI port was found. Connect a device, or start a program that makes a port, then look again.
+ui-output-look = Look for ports again
+ui-output-start-midi = Start sending MIDI
+ui-output-osc = OSC
+ui-output-address = Address and port
+ui-output-address-note = An IP address and a port, for example 127.0.0.1:57120 for this computer.
+ui-output-continue = Continue
+# The question before anything is opened (ADR-0012).
+ui-output-question-title = Send the notes there?
+ui-output-question =
+    { $where ->
+        [network] SONARITHM will send every note over the network to { $target } while the sound plays. Whoever receives them can work out your data from the pitches. Nothing is sent before you start.
+       *[here] SONARITHM will send every note to { $target }, on this computer, while the sound plays. Nothing is sent before you start.
+    }
+# After the question while there is no sound: the consent is for the data of the next one.
+ui-output-question-silent = Nothing plays yet. The next sound you make is sent there.
+ui-output-start = Start sending
+ui-output-started =
+    { $kind ->
+        [osc] OSC output started.
+       *[midi] MIDI output started.
+    }
+ui-output-sending-to = Sending to { $target }.
+ui-output-stop-one =
+    { $kind ->
+        [osc] Stop sending OSC
+       *[midi] Stop sending MIDI
+    }
+# In the Status region while an output is open: what is sent, not where to.
+ui-output-sending =
+    { $kind ->
+        [osc] { $where ->
+            [network] Sending notes as OSC over the network.
+           *[here] Sending notes as OSC on this computer.
+        }
+       *[midi] Sending notes as MIDI.
+    }
+ui-output-not-live = Not while you listen live.
+ui-output-stop = Stop sending
+# Said after "Stop sending"; $what is all when every output ended.
+ui-output-stopped =
+    { $what ->
+        [midi] MIDI output stopped.
+        [osc] OSC output stopped.
+       *[all] Nothing is sent to other programs any more.
+    }
+ui-output-stop-failed = Sending did not stop: { $cause }
+ui-output-none = Nothing is being sent to other programs.
 
 ## Setting up "Listen live" (ADR-0017). $name is the stream, $field the value to hear and $x
 ## the time field; both are data.
@@ -1595,3 +1782,241 @@ ui-recovery-discard-now = Discard
 ui-recovery-recovered = The work is recovered. Save it to keep it.
 ui-recovery-discarded = The recovered work is deleted.
 ui-recovery-failed = The work could not be recovered. { $cause }
+
+## Profiles (B05-T10; ADR-0020, SDR-15, SDR-38, A11Y-12): the listener's own preferences.
+## $name is a profile's name, which is data, and so is $field.
+
+command-app-profiles = Profiles
+ui-profiles = Profiles
+ui-profiles-open = Profiles…
+ui-profile = Profile
+ui-profile-none = None
+ui-profile-preset = { $name } (preset)
+ui-profile-now = Profile: { $name }
+ui-profile-now-none = No profile is in use.
+ui-profile-presets-note = The presets are proposals. They will change once blind and low-vision people have tested them.
+ui-profile-none-note = Without a profile, everything is as the project and your settings have it.
+ui-profile-speech-off-hint = Turns speech off
+ui-profile-speech-off-note = This profile turns speech off: SONARITHM then says problems only.
+ui-profile-sets = What it sets
+ui-profile-sets-nothing = It sets nothing yet.
+ui-profile-line = { $setting }: { $value }
+# A value that something above the profile overrides. $by is you, project or spec, and
+# $actual is what holds.
+ui-profile-line-overridden =
+    { $setting }: { $value }. { $by ->
+        [you] Not in effect: you chose { $actual } yourself.
+        [project] Not in effect: this project sets { $actual }.
+       *[spec] Not in effect: the project's spec sets its own.
+    }
+ui-profile-use-its-choices = Use the profile's choices
+ui-profile-copy = Make my own copy
+ui-profile-copy-name = { $name } (mine)
+ui-profile-first-name = My profile
+ui-profile-settings = Its settings
+ui-profile-saved-at-once = Each change is saved at once.
+ui-profile-name = Name
+ui-profile-as-spec = As the spec has it
+ui-profile-instrument = Instrument
+ui-profile-instrument-mallet = Mallet
+ui-profile-instrument-clarinet-like = Clarinet-like
+ui-profile-instrument-sine = Sine
+ui-profile-instrument-square = Square
+ui-profile-instrument-soft-pad = Soft pad
+ui-profile-marks = Marks
+ui-profile-marks-note = For new sounds, where the spec leaves the choice.
+ui-profile-marks-discrete = Single notes
+ui-profile-marks-continuous = One continuous sound
+ui-profile-range = Pitch range
+ui-profile-range-own = My own pitch range
+ui-profile-range-low = Lowest pitch
+ui-profile-range-high = Highest pitch
+ui-profile-range-value = { $low } to { $high }
+ui-profile-rate = Rate
+ui-profile-rate-own = My own rate
+ui-profile-rate-field = Points per second
+ui-profile-order-terse = Order in short announcements
+ui-profile-order-verbose = Order in long announcements
+ui-profile-order-usual = Use the usual order
+ui-part-level = Level
+ui-part-x = Position on the x axis
+ui-part-tags = Markers, such as "maximum"
+ui-part-provenance = Where the value comes from
+ui-part-hint = Key hint
+ui-profile-flipped = Always flipped
+ui-profile-flipped-note = Higher values of every field with one of these names sound the other way round, in every project.
+ui-profile-flipped-remove = No longer flip { $field }
+ui-profile-unflipped = “{ $field }” is no longer flipped. Saved in “{ $name }”.
+ui-profile-verbosity = Announcements
+ui-profile-verbosity-terse = short
+ui-profile-verbosity-verbose = long
+ui-profile-sound = Sound
+ui-profile-speech = Speech
+ui-profile-braille = Braille
+ui-profile-visual = Visual highlight
+ui-profile-on = on
+ui-profile-off = off
+ui-profile-ticks = Tick marks
+ui-profile-reference = Reference tone
+ui-profile-legend = Spoken legend before playback
+ui-profile-voice = Spoken by
+ui-profile-voice-screenReader = the screen reader
+ui-profile-voice-selfVoicing = SONARITHM's own voice
+ui-profile-duck = During speech
+ui-profile-duck-yes = the sound gets quieter
+ui-profile-duck-no = the sound pauses
+ui-profile-voice-rate = Speaking rate
+ui-profile-voice-rate-value = { $count } words per minute
+ui-profile-keys = Own keys
+ui-profile-keys-value =
+    { $count ->
+        [one] for one command
+       *[other] for { $count } commands
+    }
+ui-profile-concept = Values of the concept { $name }
+ui-profile-concept-positive = higher values sound higher
+ui-profile-concept-negative = higher values sound lower
+# Said once for each change. $speech is off when speech goes off with it, on when it comes
+# back, and same when it stays.
+ui-profile-in-use =
+    { $speech ->
+        [off] “{ $name }” is in use. Speech off.
+        [on] “{ $name }” is in use. Speech on.
+       *[same] “{ $name }” is in use.
+    }
+ui-profile-out-of-use =
+    { $speech ->
+        [off] No profile is in use. Speech off.
+        [on] No profile is in use. Speech on.
+       *[same] No profile is in use.
+    }
+ui-profile-copied = “{ $name }” is made and in use. Change it as you like.
+ui-profile-saved = { $setting }: { $value }. Saved in “{ $name }”.
+ui-profile-renamed = The profile is now called “{ $name }”.
+ui-profile-part-moved = { $setting } is now { $position } of { $count }. Saved in “{ $name }”.
+# Import and export through the system's dialogs: $file is a file's name, never its folder.
+ui-profile-files = SONARITHM profiles
+ui-profile-import = Import…
+ui-profile-export = Export…
+ui-profile-import-title = Import a profile
+ui-profile-export-title = Export “{ $name }”
+ui-profile-imported = “{ $name }” is imported. Choose it under Profile to use it.
+ui-profile-exported = “{ $name }” is exported to { $file }.
+# The flip that a profile keeps (SDR-15), beside the Inspector's choice for one spec. It goes
+# by the field's name alone, so the text always says "every field named". $sounds and $says
+# are higher or lower: what higher values sound like, and what the spec asks for.
+command-map-flip-polarity = Flip polarity of the current series
+ui-flip = Always flip “{ $field }” for me
+ui-flip-note = For every field named “{ $field }”, in every project. Kept in your profile.
+ui-flip-project = This project flips “{ $field }”. This switch cannot turn that off.
+ui-flip-effect =
+    Higher values sound { $sounds ->
+        [higher] higher
+       *[lower] lower
+    }. The spec says { $says ->
+        [higher] higher
+       *[lower] lower
+    }, and { $by ->
+        [project] this project flips
+       *[you] your profile flips
+    } “{ $field }”.
+ui-flip-concept =
+    Higher values sound { $sounds ->
+        [higher] higher
+       *[lower] lower
+    }, as { $by ->
+        [project] this project
+       *[you] your profile
+    } sets it for the field's concept.
+ui-flip-on =
+    “{ $field }” is flipped: higher values sound { $sounds ->
+        [higher] higher
+       *[lower] lower
+    }. { $copied ->
+        [yes] This is kept in the new profile “{ $name }”, which is now in use, for every field named “{ $field }”.
+       *[no] Kept in “{ $name }” for every field named “{ $field }”.
+    }
+ui-flip-off = “{ $field }” is no longer flipped. Saved in “{ $name }”.
+ui-flip-live = You are listening to a live stream. Stop listening, then flip.
+ui-flip-which = More than one series plays. Move to one of them first, or use the switch in the Inspector.
+ui-flip-nothing = There is no pitch to flip yet.
+ui-profile-failed = Nothing was changed. { $cause }
+ui-profile-unread = The profiles could not be read. { $cause }
+
+## The Checks tab (C05-T11; keyboard §5.10): what the perceptual lint found, and what can be
+## done about it. $rules is a design rule's ID and $track a track's; $kind says whether a rule
+## is turned off for the "track" or for the whole "spec". $what is the name of a fix
+## (checks.ftl).
+
+ui-checks-findings = Findings
+# $state is "ready" when there are none, and "loading" or "notCompiled" when nobody knows yet.
+ui-checks-none =
+    { $state ->
+        [loading] Checking…
+        [notCompiled] Nothing is checked yet.
+       *[ready] No findings.
+    }
+ui-checks-no-spec = There is no spec to check yet.
+ui-checks-failed = The findings could not be read: { $cause }
+ui-checks-not-compiled = The spec is checked when it is compiled.
+ui-checks-stale = The spec has changed since it was compiled. These findings are from before.
+ui-checks-check-now = Check now
+ui-checks-about-rule = About { $rules }
+ui-checks-fix = Fix: { $what }
+# While the app tries the fix on a copy of the spec, and when no single change settles it.
+ui-checks-fix-state =
+    { $state ->
+        [none] No automatic fix.
+       *[looking] Looking for a fix…
+    }
+# Said when it is done; what came of the compile follows.
+ui-checks-fixed = Fixed: { $what }.
+ui-checks-refused = Not changed: { $cause }
+
+# The button, the dialog's title, the edit's name in Undo, and what is said when it is done.
+ui-checks-turn-off =
+    { $kind ->
+        [track] Turn off { $rules } for track { $track }…
+       *[spec] Turn off { $rules } for this spec…
+    }
+ui-checks-turn-off-title =
+    { $kind ->
+        [track] Turn off { $rules } for track { $track }
+       *[spec] Turn off { $rules } for this spec
+    }
+ui-checks-turn-off-edit =
+    { $kind ->
+        [track] Turn off { $rules } for track { $track }
+       *[spec] Turn off { $rules } for this spec
+    }
+ui-checks-turned-off =
+    { $kind ->
+        [track] { $rules } is off for track { $track }.
+       *[spec] { $rules } is off for this spec.
+    }
+ui-checks-reason = Reason
+ui-checks-reason-about = The reason is written into the spec. Whoever gets the spec or the project can read it.
+# Follows the sentence before it, only for a spec of version 0.1, which has no lint settings.
+ui-checks-raises-version = This also raises the spec to version 0.2.
+ui-checks-reason-missing = Say why, in a few words.
+ui-checks-turn-off-action = Turn off
+
+ui-checks-experimental = Experimental rules
+ui-checks-experimental-about = They are inferences and were not tested with listeners.
+ui-checks-experimental-set =
+    { $on ->
+        [yes] Experimental rules are on.
+       *[no] Experimental rules are off.
+    }
+
+ui-checks-rule-title = Design rule { $rules }
+# $kind is how binding the rule is, as the project's list of rules has it.
+ui-checks-rule-strength =
+    { $kind ->
+        [MUST] Strength: must. A standard, or strong evidence from several studies.
+        [SHOULD] Strength: should. Evidence from studies.
+        [DEFAULT] Strength: default. A starting value that you can change.
+        [RETIRED] This rule is retired.
+       *[INFER] Strength: inference. It was not tested with listeners.
+    }
+ui-checks-rule-evidence = Based on:

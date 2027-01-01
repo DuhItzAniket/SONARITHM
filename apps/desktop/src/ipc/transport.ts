@@ -66,13 +66,21 @@ export function createTauriTransport(core: TauriCore): IpcTransport {
       }
       return body;
     },
-    subscribe(channel: Channel, handler: (event: Event) => void): () => void {
+    subscribe(
+      channel: Channel,
+      handler: (event: Event) => void,
+      onReady?: () => void,
+    ): () => void {
       // JSON events only: binary frames have their own readers (`meters`).
-      return listen(channel, (message) => {
-        if (!(message instanceof ArrayBuffer)) {
-          handler(message as Event);
-        }
-      });
+      return listen(
+        channel,
+        (message) => {
+          if (!(message instanceof ArrayBuffer)) {
+            handler(message as Event);
+          }
+        },
+        onReady,
+      );
     },
     meters(handler: (frame: MeterFrame) => void): () => void {
       return listen("meters", (message) => {
@@ -94,6 +102,7 @@ export function createTauriTransport(core: TauriCore): IpcTransport {
   function listen(
     channel: Channel,
     deliver: (message: unknown) => void,
+    onReady?: () => void,
   ): () => void {
     let active = true;
     const onEvent = core.channel((message) => {
@@ -105,6 +114,9 @@ export function createTauriTransport(core: TauriCore): IpcTransport {
       .invoke(COMMANDS.subscribe, { channel, onEvent })
       .then((value) => (typeof value === "number" ? value : null))
       .catch(() => null);
+    void id.then((value) => {
+      if (active && value !== null) onReady?.();
+    });
     return () => {
       active = false;
       void id.then((value) =>

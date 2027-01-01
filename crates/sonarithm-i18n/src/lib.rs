@@ -22,7 +22,8 @@
 //!   hard-coded strings, concatenated messages and truncation.
 //!
 //! Message IDs are kebab-case with an area prefix: `unit-` for units, `common-` for shared
-//! phrases, `ui-` for UI text and `announce-` for AUDAXIS announcement templates (B03).
+//! phrases, `ui-` for UI text, `announce-` for AUDAXIS announcement templates (B03) and
+//! `describe-` for ECHOMETRIC's descriptions (C05).
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]

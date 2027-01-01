@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+import type { InstrumentInfo } from "@sonarithm/ipc";
 import type { CodeEditorHandle } from "@sonarithm/ui/code-editor";
 import { createContext, use, useSyncExternalStore } from "react";
 
@@ -60,12 +61,20 @@ export class EditorBridge {
     this.lastStep = null;
   }
 
-  /** Called by the editor when it mounts. */
+  /**
+   * Called by the editor when it mounts. What waited for it runs a moment later, and in the
+   * editor there is then: in development StrictMode mounts each view twice in one go, and the
+   * first editor took the focus and the selection with it.
+   */
   attach(handle: CodeEditorHandle): void {
     this.handle = handle;
-    const waiting = this.pending;
-    this.pending = [];
-    for (const { action } of waiting) action(handle);
+    if (this.pending.length === 0) return;
+    queueMicrotask(() => {
+      if (this.handle === null) return;
+      const waiting = this.pending;
+      this.pending = [];
+      for (const { action } of waiting) action(this.handle);
+    });
   }
 
   /** Called by the editor when it unmounts. */
@@ -125,6 +134,8 @@ const NO_SPEC: SpecSnapshot = {
   applied: null,
   session: 0,
   scores: 0,
+  compiles: 0,
+  compiledText: null,
   checked: null,
   checking: false,
   effective: null,
@@ -139,6 +150,17 @@ export function useSpecText(store: SpecStore | null): string | null {
     () => store?.snapshot().text ?? null,
   );
 }
+
+/** The instruments that `spec_effective` lists; none before the app core has answered. */
+export function useInstruments(
+  store: SpecStore | null,
+): readonly InstrumentInfo[] {
+  return useSyncExternalStore(
+    store?.subscribe ?? noop,
+    () => store?.snapshot().effective?.instruments ?? NO_INSTRUMENTS,
+  );
+}
+const NO_INSTRUMENTS: readonly InstrumentInfo[] = [];
 
 /** How many Scores the session has made ({@link SpecSnapshot.scores}). */
 export function useScores(store: SpecStore | null): number {

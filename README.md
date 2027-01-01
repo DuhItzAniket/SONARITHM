@@ -6,7 +6,7 @@
 
 SONARITHM turns charts, spreadsheets, mathematical functions and live data streams into **structured, navigable sound**. A declarative spec describes how data becomes sound, and the engine compiles it into a reproducible score. That score plays in real time, can be explored point by point from the keyboard, and exports to audio and MIDI with a full provenance record. It is designed from the start for blind and low-vision screen-reader users, as well as for analysts, scientists, educators and researchers.
 
-> **Project status: alpha.** [v0.1.0-alpha](https://github.com/DuhItzAniket/SONARITHM/releases/tag/v0.1.0-alpha) has the Rust core, the `sonarithm` command line tool and the `sonarithm` Python package: they compile specs to Scores, play them, and render them to WAV and FLAC with a provenance manifest. The **desktop app** has its first preview, [v0.4.0](https://github.com/DuhItzAniket/SONARITHM/releases/tag/desktop-v0.4.0), for Windows and for Macs with Apple silicon. It is not signed, and nobody has used it on a Mac yet; the release page lists its known issues ([status](docs/sdlc/status.md), [roadmap](docs/planning/roadmap.md#where-we-are-2026-12-28)).
+> **Project status: alpha.** [v0.1.0-alpha](https://github.com/DuhItzAniket/SONARITHM/releases/tag/v0.1.0-alpha) has the Rust core, the `sonarithm` command line tool and the `sonarithm` Python package: they compile specs to Scores, play them, and render them to WAV and FLAC with a provenance manifest. The **desktop app** has its first preview, [v0.4.0](https://github.com/DuhItzAniket/SONARITHM/releases/tag/desktop-v0.4.0), for Windows and for Macs with Apple silicon. It is not signed, and nobody has used it on a Mac yet; the release page lists its known issues ([status](docs/sdlc/status.md), [roadmap](docs/planning/roadmap.md#where-we-are-2027-01-01)).
 
 **Try it:** the [quickstart](docs/tutorials/quickstart.md) takes you from install to your first FLAC in about five minutes, and the [examples gallery](examples/README.md) has five datasets to listen to.
 
@@ -88,7 +88,7 @@ Contributions are welcome, from code, sound design, research and documentation t
 
 ## Citing
 
-Citation metadata is in [CITATION.cff](CITATION.cff). A Zenodo DOI will be minted with the first release.
+Citation metadata is in [CITATION.cff](CITATION.cff). The DOI [10.5281/zenodo.23816602](https://doi.org/10.5281/zenodo.23816602) leads to the newest release; to cite the version you used, take its own DOI from the list of versions there.
 
 ## Licence
 

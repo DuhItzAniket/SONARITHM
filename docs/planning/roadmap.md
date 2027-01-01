@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Status:** Baseline v1 (2026-10-18); Stage B re-estimated 2026-10-21; Stage C re-estimated 2026-10-26; progress updated 2026-12-28. **Owner:** Project lead.
+> **Status:** Baseline v1 (2026-10-18); Stage B re-estimated 2026-10-21; Stage C re-estimated 2026-10-26; progress updated 2027-01-01. **Owner:** Project lead.
 > **Live progress:** [docs/sdlc/status.md](../sdlc/status.md). **Task-level plan:** [implementation-plan.md](implementation-plan.md). **Risks:** [risk-register.md](risk-register.md).
 
 ## 1. Shape of the plan
@@ -58,15 +58,15 @@ gantt
 
 The chart is the baseline v1 and is re-baselined at Gate A. Stage A's code was complete on 2026-10-21, months ahead of it; the [Stage B re-estimate](#stage-b-re-estimate) explains what that means for Stage B, whose dates now depend on owner and human-paced items. The [Stage C re-estimate](#stage-c-re-estimate) does the same for Stage C.
 
-### Where we are (2026-12-28)
+### Where we are (2027-01-01)
 
-163 of the 221 planned tasks of stages A to C are done, about 74 %. This is a count of tasks, which differ in size. A task that is built and tested counts as done; checks by a person are listed apart ([how it is counted](../sdlc/status.md#2-phase-board)).
+173 of the 224 planned tasks of stages A to C are done, about 77 %. This is a count of tasks, which differ in size. A task that is built and tested counts as done; checks by a person are listed apart ([how it is counted](../sdlc/status.md#2-phase-board)).
 
 | Stage | Baseline window | What happened | Tasks done | Gate |
 |---|---|---|---|---|
 | **A** | Nov 2026 – Feb 2027 | Code complete on 2026-10-21; `v0.1.0-alpha` on 2026-10-31 | 72 of 77 | Open: owner steps only |
-| **B** | Mar – Jun 2027 | Started on 2026-10-21, months ahead; `v0.4.0`, the first desktop preview, on 2026-12-28 | 48 of 72 | Open: B07 with co-design, then `v0.5.0-beta` |
-| **C** | Jul – Oct 2027 | Started on 2026-10-25, in parallel with B | 43 of 72 | Open: C06 is started, nothing of it is merged |
+| **B** | Mar – Jun 2027 | Started on 2026-10-21, months ahead; `v0.4.0`, the first desktop preview, on 2026-12-28 | 49 of 73 | Open: B07 with co-design, then `v0.5.0-beta` |
+| **C** | Jul – Oct 2027 | Started on 2026-10-25, in parallel with B | 52 of 74 | Open: C06, whose first two tasks are merged and wait for their first runs |
 | **D** | Nov 2027 – 2028 | Not started | — | — |
 
 | Phase | Done | State |
@@ -75,26 +75,28 @@ The chart is the baseline v1 and is re-baselined at Gate A. Stage A's code was c
 | A05 | 12 of 13 | Done but for the owner's cable test |
 | A02 | 5 of 8 | Waiting on the owner: the Narrator walkthrough and a Linux session |
 | A08 | 4 of 5 | Waiting on the owner: paper P01. v0.2.0-alpha is skipped |
-| B01 | 9 of 10 | Built; Tauri 2.13 is started |
+| B01 | 9 of 10 | Built; Tauri 2.13 is merged, its checks in CI and in the real app are open |
 | B02 | 9 of 12 | Built; component checks by a person open; Storybook 11 is started |
 | B03 | 10 of 13 | Built but for the last checks of the explorer (T09); task suite open. v0.3.0 is skipped |
-| B04 | 7 of 9 | Built; plot performance (PB-08) open; values the table leaves out are started |
-| B05 | 7 of 10 | **v0.4.0 released** on 2026-12-28 for Windows and macOS ([release](https://github.com/DuhItzAniket/SONARITHM/releases/tag/desktop-v0.4.0)). Profiles are built and not merged |
+| B04 | 7 of 9 | Built; plot performance (PB-08) open; dates of any year are heard and the table shows every value; lengths of time in speech follow |
+| B05 | 8 of 11 | **v0.4.0 released** on 2026-12-28 for Windows and macOS ([release](https://github.com/DuhItzAniket/SONARITHM/releases/tag/desktop-v0.4.0)). Profiles are merged for the next version; deleting one is a new task (T11) |
 | B06 | 6 of 7 | Live listening is built; checks open |
-| B07 | 0 of 11 | The help on F1 is merged. The tutorial has all its steps and is not merged |
-| C01, C02 | 24 of 24 | Built; checks by a person open (HP-22) |
+| B07 | 0 of 11 | The help on F1 and the tutorial are merged; the owner's timed run through the tutorial is open |
+| C01, C02 | 24 of 25 | Built, with area charts from an image; checks by a person open (HP-22). Stacked areas are a new task (C02-T12) |
 | C03 | 8 of 9 | Functions and audification work in the app, with variables and the step; the screen-reader checks (HP-22) and the teacher pilot are open |
-| C04 | 5 of 11 | Scales, instruments, SoundFonts, stems and live MIDI/OSC built. SoundFont glides are built and not merged; the music settings in the app are started. MIDI files wait for a licence decision |
-| C05 | 6 of 15 | Detectors, insights and lint built. Seven more tasks are built and not merged, among them descriptions and suggestions. Their screens in the app are started |
-| C06 | 0 of 13 | Started: provenance of the builds and the documentation site, neither merged |
+| C04 | 7 of 12 | Scales, instruments, SoundFonts with glides, stems, live MIDI and OSC, and their settings in the app are built; checks by a person open (HP-21, HP-22). Live streams to other programs are a new task (T12), started. MIDI files wait for a licence decision |
+| C05 | 13 of 15 | Detectors, insights, lint, descriptions, questions and suggestions built. In the app, the Checks tab shows the lint; suggestions and insights follow (T11). Paper P05 waits for the owner |
+| C06 | 0 of 13 | Started: provenance of the builds and the documentation site are merged and wait for their first runs |
 
-**Built, in the next update (not counted as done).** v0.4.0 does not have them yet. They are joined on one branch, which is merged once it passes all checks together:
+**Merged after v0.4.0 and in no release yet:** profiles (B05-T10), the tutorial (B07-T01), the Checks tab (C05-T11, parts 1 and 2), music settings and notes to other programs (C04-T09), glides on a SoundFont (C04-T11), descriptions, questions, suggestions and experimental lint rules (C05-T05, T06, T08, T09), more of Erie's format (C05-T10), area charts from an image ([#519](https://github.com/DuhItzAniket/SONARITHM/issues/519)) and repairs ([changelog](../../CHANGELOG.md)).
+
+**Merged or started, and not counted as done:**
 
 | What is missing | Tasks |
 |---|---|
-| Only the merge | Descriptions of the data (C05-T05), the query menu's questions on the command line (C05-T06), experimental lint rules (C05-T08), suggestions for what to hear (C05-T09), more of Erie's format (C05-T10), marks in audifications that skip rows (C05-T13), stream fields in the order they are sent (C05-T15), glides on a SoundFont (C04-T11), area charts from an image ([#519](https://github.com/DuhItzAniket/SONARITHM/issues/519), not a task of its own) |
-| A last check, then the merge | Profiles in the app (B05-T10): one full run of the browser tests. The tutorial (B07-T01), which has all seven steps: the last of its browser tests; the owner's timed run through it stays open too |
-| Started, not finished | Values the table shows as "no value" (B04-T09); Tauri 2.13 (B01-T10); Storybook 11 (B02-T12); music settings in the app (C04-T09), whose first part is built; insights, queries, lint and suggestions in the app (C05-T11); SBOM and provenance of the builds (C06-T04); the documentation site (C06-T05) |
+| First runs in CI or by hand | Tauri 2.13 (B01-T10): the night of `desktop-msrv`, three systems, the dialogs in the real app. SBOM and provenance of the builds (C06-T04): a rehearsal and the first tag. The documentation site (C06-T05): its workflow |
+| A person | The tutorial (B07-T01): the owner's timed run |
+| More work | Lengths of time and infinite values in speech (B04-T09), part 3; live streams to other programs (C04-T12), parts 3 and 4; suggestions, insights and the query menu's scope in the app (C05-T11), parts 3 and 4; Storybook 11 (B02-T12) |
 
 The building runs months ahead of the baseline. That does not move the gates by itself: what is left at each gate depends mostly on people (screen-reader checks, co-design participants, signing) and on fixed dates for the papers. So no gate date is given here.
 

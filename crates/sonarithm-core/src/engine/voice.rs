@@ -152,6 +152,12 @@ pub trait PreparedInstrument: Send + Sync + fmt::Debug {
     /// The player for one track at `sample_rate` frames per second. Allocates everything it
     /// will need: call it off the audio thread.
     fn voices(&self, sample_rate: u32) -> Box<dyn InstrumentVoices>;
+
+    /// Whether a held note goes on sounding until it is released. `false` when it fades out
+    /// or ends by itself, so a long glide would fall silent part-way.
+    fn holds(&self) -> bool {
+        true
+    }
 }
 
 /// One track's player, driven by the render graph on the audio thread. Notes live in slots
@@ -167,8 +173,14 @@ pub trait InstrumentVoices: Send {
     /// first.
     fn note_on(&mut self, slot: usize, frequency: f64, gain: f32, pan: f32);
 
-    /// Moves the note in `slot` to `frequency` hertz.
+    /// Moves the note in `slot` to `frequency` hertz, as a glide does (SDR-10). The note goes
+    /// on sounding; an instrument that cannot bend that far may start it again at the new
+    /// pitch.
     fn set_frequency(&mut self, slot: usize, frequency: f64);
+
+    /// Moves the note in `slot` to linear `gain` and `pan` in [−1, 1], without a new onset and
+    /// without a click: the voices smooth the change. Does nothing for a slot with no note.
+    fn set_level(&mut self, slot: usize, gain: f32, pan: f32);
 
     /// Releases the note in `slot`.
     fn note_off(&mut self, slot: usize);

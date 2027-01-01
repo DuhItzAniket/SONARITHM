@@ -42,6 +42,7 @@ exclude = [
     "crates/engines/sonarithm-plotsona/fuzz",
     "crates/engines/sonarithm-curvasona/fuzz",
     "crates/engines/sonarithm-axonote/fuzz",
+    "crates/engines/sonarithm-numisona/fuzz",
 ]
 
 [workspace.package]
@@ -88,13 +89,13 @@ sonarithm-axonote-live = { path = "crates/engines/sonarithm-axonote-live", versi
 
 # Third-party crates. Each addition needs a justification in its PR and must pass
 # `cargo deny check` (docs/engineering/supply-chain-and-licensing.md).
-# The desktop host (B01-T03, ADR-0002): only sonarithm-desktop. Tauri 2.12 is the version
-# the A02 prototype measured; @tauri-apps/api and @tauri-apps/cli match its minor version.
-tauri = "2.12.4"
-tauri-build = "2.7.3"
+# The desktop host (B01-T03, ADR-0002): only sonarithm-desktop. Tauri 2.13 (B01-T10); 2.12 is
+# what the A02 prototype measured. @tauri-apps/api and @tauri-apps/cli match its minor version.
+tauri = "2.13.1"
+tauri-build = "2.8.1"
 # The OS save dialog for exports (B05-T05, ADR-0033): save only; its npm side,
 # @tauri-apps/plugin-dialog, has the same version.
-tauri-plugin-dialog = "2.8.4"
+tauri-plugin-dialog = "2.9.0"
 # WebView2's COM interfaces for the settings Tauri does not expose (ADR-0025); the version
 # Tauri's own wry uses.
 webview2-com = "0.39.1"
@@ -120,7 +121,7 @@ arrow-select = "60.2.0"
 arrow-pyarrow = "60.2.0"
 bytes = "1.12.1"            # Parquet input buffers
 cargo_metadata = "0.23.1"   # xtask check-deps
-calamine = "0.39.0"         # XLSX, XLSM, XLSB, XLS and ODS (sonarithm-data `xlsx` feature); 0.39 fixes RUSTSEC-2026-0628 (ADR-0034)
+calamine = "0.40.0"         # XLSX, XLSM, XLSB, XLS and ODS (sonarithm-data `xlsx` feature); 0.39 fixed RUSTSEC-2026-0628 (ADR-0034)
 chardetng = "1.0.0"         # encoding guess for CSV that is not UTF-8
 csv = "1.4.0"
 encoding_rs = "0.8.42"
@@ -133,7 +134,7 @@ cpal = { version = "0.18.2", features = ["realtime"] }
 # version cpal's `realtime` feature uses.
 audio_thread_priority = { version = "0.35", default-features = false }
 # The Windows WASAPI backend of ADR-0016 (RAW and exclusive mode); only sonarithm-audio.
-wasapi = "0.26.0"
+wasapi = "0.28.0"
 # The performance counter for latency measurement (the clock WASAPI timestamps use); the
 # version cpal and wasapi already use.
 windows = { version = "0.62.2", default-features = false, features = ["Win32_Foundation", "Win32_System_Performance"] }
@@ -171,6 +172,9 @@ miette = { version = "7.6.0", default-features = false }
 # Sandboxed transform expressions (03 §6): no default features, so no runtime RNG (wasm32)
 # and no time package; user functions, modules, closures and custom syntax are compiled out.
 rhai = { version = "1.26.1", default-features = false, features = ["std", "no_time", "no_function", "no_module", "no_closure", "no_custom_syntax"] }
+# Markdown for the documentation site (ADR-0035): xtask only, so it ships in nothing. MIT;
+# rustdoc's parser. Its own command-line program (`getopts`) is off.
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 # Parquet through Arrow, without the async (tokio) default. Pure-Rust codecs only; zstd is
 # a sonarithm-data feature because it builds C code.
 parquet = { version = "60.2.0", default-features = false, features = ["arrow", "snap", "brotli", "flate2-zlib-rs", "lz4", "simdutf8"] }
@@ -227,7 +231,7 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 # of the lowered form only; `partial` is off because it overflows the stack (F-192).
 # MIT OR Apache-2.0; its dependencies (regex, smallvec) are already in the tree. evalexpr is
 # banned (AGPL since 12.0).
-exmex = { version = "0.21.0", default-features = false }
+exmex = { version = "0.22.0", default-features = false }
 # SVG path data, transforms, lengths and colours (PLOTSONA's SVG tier, C01-T02, C01-T07).
 svgtypes = "0.16.1"
 # TOML for engine data tables (NUMISONA's concepts.toml, 03 §3.3); parsing only, no writer.

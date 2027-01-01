@@ -744,6 +744,38 @@ mod tests {
         write_ipc(&table.unwrap()).unwrap()
     }
 
+    /// F-371: files whose reserved columns hold no value load as if every row were exact, in
+    /// every text format; a data column without a value keeps the type it had.
+    #[test]
+    fn f_371_files_with_reserved_columns_of_nulls_load() {
+        let conf = "__snr_conf";
+        let prov = "__snr_prov";
+        let json = format!(
+            r#"[{{"x":1,"gap":null,"{conf}":null,"{prov}":null}},{{"x":2,"gap":null,"{conf}":null,"{prov}":null}}]"#
+        );
+        let ndjson = format!(
+            "{{\"x\":1,\"gap\":null,\"{conf}\":null,\"{prov}\":null}}\n{{\"x\":2,\"gap\":null,\"{conf}\":null,\"{prov}\":null}}\n"
+        );
+        let csv = format!("x,gap,{conf},{prov}\n1,,,\n2,,,\n");
+        for (text, format, name) in [
+            (json, Format::Json, "t.json"),
+            (ndjson, Format::Ndjson, "t.ndjson"),
+            (csv, Format::Csv, "t.csv"),
+        ] {
+            let loaded =
+                read_bytes(text.as_bytes(), format, name, &ReadOptions::new()).expect(name);
+            let table = loaded.bundle.primary().unwrap();
+            let rows = crate::RowProvenance::read(table).unwrap();
+            assert!(rows.len() == 2 && rows.is_all_exact(), "{name}");
+            assert_eq!(
+                table.column("gap").unwrap().data_type(),
+                &arrow_schema::DataType::Utf8,
+                "{name}: a data column of nulls is as before"
+            );
+            crate::bundle_fingerprint(&loaded.bundle).unwrap();
+        }
+    }
+
     #[test]
     fn arrow_in_memory_is_read_like_a_file() {
         use std::sync::Arc;

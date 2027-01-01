@@ -204,6 +204,12 @@ impl AnnouncementQueue {
         self.pending.iter().map(|p| &p.announcement)
     }
 
+    /// Whether the announcement with the order `seq` still waits here.
+    #[must_use]
+    pub fn waits(&self, seq: u64) -> bool {
+        self.pending.iter().any(|p| p.seq == seq)
+    }
+
     /// Every announcement so far, oldest first (up to [`HISTORY_LIMIT`]).
     pub fn history(&self) -> impl Iterator<Item = &HistoryEntry> {
         self.history.iter()

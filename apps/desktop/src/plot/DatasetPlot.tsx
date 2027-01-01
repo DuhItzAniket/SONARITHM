@@ -15,7 +15,7 @@ import { headingOf } from "../table/paging.ts";
 import type { PlayheadSource } from "../transport/playhead.ts";
 import { axesOf, nearest } from "./axes.ts";
 import type { XKind } from "./calendar.ts";
-import { parseX, ticksOf, xKindOf, xText } from "./calendar.ts";
+import { readX, ticksOf, xKindOf, xText } from "./calendar.ts";
 import { usePlayheadPath } from "./usePlayheadPath.ts";
 import type { Range } from "./zoom.ts";
 import { isFull, pan, zoom } from "./zoom.ts";
@@ -42,6 +42,8 @@ function valueAt(
     const value = column.values[row];
     return value === undefined ? null : Number(value);
   }
+  // Every digit is in the table; a place in the plot needs no more than a float has.
+  if (column.dataType === "number") return Number(column.values[row]);
   return null;
 }
 
@@ -188,7 +190,7 @@ export function DatasetPlot({
           // The table writes a date as text; the plot has it as a number.
           const x =
             column?.dataType === "utf8"
-              ? parseX(xKind, column.values[0] ?? "")
+              ? readX(xKind, column.values[0] ?? "")
               : valueAt(column, 0);
           const y = valueAt(
             view.columns.find((c) => c.name === axes.y.name),

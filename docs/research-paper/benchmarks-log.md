@@ -103,6 +103,7 @@ PLOTSONA's accuracy on the DS-007 corpus, scored by the harness in `crates/engin
 | C01 (exact and vector tiers) | 2026-10-26 | [#385](https://github.com/DuhItzAniket/SONARITHM/pull/385) | DS-007 Office, chart JSON, SVG, vector PDF | 67 | 0.147 % (largest error, vector) | 0.9986 | 0.5 % per value | [F-167](findings-log.md#f-167--all-67-corpus-charts-extract-with-the-right-class-within-015--and-an-rms-f1-of-at-least-0998) |
 | C02 (raster tier, clean renders) | 2026-10-30 | C02-T08 PR | DS-007 raster: line and bar charts at 1x, 1.5x, 2x and 1x crisp | 24 renders | 0.14 % (median per render) | 0.994 | 2 % median | [F-183](findings-log.md#f-183--clean-raster-line-and-bar-charts-read-within-014--median-error-at-every-resolution-but-jpeg-artefacts-break-automatic-series-colours) |
 | C02 (raster tier, JPEG q90 and q60) | 2026-10-30 | C02-T08 PR | The same renders re-encoded in memory | 36 renders | bars mostly within 0.12 %; most line renders lose series | down to 0 | reported only | F-183 |
+| C02 (raster tier, area charts, clean renders) | 2026-12-28 | #519, local | DS-007 raster: four area charts at 1x, 1.5x, 2x and 1x crisp | 16 renders | 1.48 % (median per render; 0.38 % without the steep chart) | 0.986 | 2 % median | [F-355](findings-log.md#f-355--area-charts-in-an-image-are-read-along-their-edge-within-15--median-error-before-half-their-values-were-missing-or-half-as-high) |
 
 ## Continuous integration
 

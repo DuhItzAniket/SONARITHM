@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import type { EffectiveSetting } from "@sonarithm/ipc";
+
 import type { EffectiveInput, Json } from "../src/inspector/model.ts";
 import {
   MARKS,
@@ -22,6 +24,7 @@ import {
   resetPatch,
   setPatch,
 } from "../src/inspector/model.ts";
+import { withProfile } from "../src/inspector/profiled.ts";
 
 /** A session spec that writes little, as an author would. */
 const SESSION: Json = {
@@ -58,7 +61,15 @@ function effectiveOf(session: Json): EffectiveInput {
       defaults.push({ pointer: path, rules });
     }
   }
-  return { text: JSON.stringify(spec), defaults, migrated: false };
+  return {
+    text: JSON.stringify(spec),
+    defaults,
+    migrated: false,
+    instruments: [
+      { name: "mallet", rules: ["SDR-29"], default: true },
+      { name: "sine", rules: ["SDR-29"], default: false },
+    ],
+  };
 }
 
 const model = (session: Json) => {
@@ -94,6 +105,29 @@ test("overriding a default adds the key, and resetting removes it again", () => 
   const reset = applyPatch(set, resetPatch(set, range));
   assert.deepEqual(reset, SESSION);
   assert.deepEqual(resetPatch(SESSION, range), []);
+});
+
+test("sdr_29_a_track_without_an_instrument_has_the_default_one", () => {
+  const path = "/tracks/0/instrument";
+  const usual = model(SESSION).tracks[0]?.instrument;
+  assert.equal(usual?.value, "mallet");
+  assert.deepEqual(usual.defaultRules, ["SDR-29"]);
+  const set = applyPatch(SESSION, setPatch(SESSION, path, "sine"));
+  const own = model(set).tracks[0]?.instrument;
+  assert.equal(own?.value, "sine");
+  assert.equal(own.defaultRules, null);
+  assert.deepEqual(applyPatch(set, resetPatch(set, own.whole)), SESSION);
+  // A profile's instrument plays where the spec names none, and only there.
+  const effective: EffectiveSetting[] = [
+    { key: "sound.timbre.t", value: "soft-pad", layer: "profile" },
+  ];
+  const profiled = withProfile(model(SESSION), effective).tracks[0]?.instrument;
+  assert.equal(profiled?.value, "soft-pad");
+  assert.equal(profiled.profile, "you");
+  assert.equal(
+    withProfile(model(set), effective).tracks[0]?.instrument.value,
+    "sine",
+  );
 });
 
 test("a value under parents the spec does not write is added in one operation", () => {
@@ -134,6 +168,47 @@ test("sdr_17_sdr_19_a_reset_leaves_no_empty_pace_or_reference_behind", () => {
     assert.equal(at(reset, whole), undefined);
     assert.notEqual(of(model(reset))?.defaultRules, null);
   }
+});
+
+test("sdr_38_a_value_that_a_profile_fills_in_is_shown_as_the_profiles", () => {
+  const effective: EffectiveSetting[] = [
+    { key: "sound.pace", value: { pointsPerSecond: 2 }, layer: "profile" },
+    {
+      key: "sound.pitchRange.t",
+      value: { hz: [300, 1200] },
+      layer: "project",
+    },
+    { key: "sound.context.ticks", value: false, layer: "profile" },
+    { key: "sound.context.referenceTone", value: "none", layer: "profile" },
+  ];
+  const shown = withProfile(model(SESSION), effective);
+  const range = shown.tracks[0]?.channels[0]?.range;
+  assert.ok(range !== undefined && range !== null);
+  assert.deepEqual(range.value, { unit: "hz", low: 300, high: 1200 });
+  assert.equal(range.profile, "project");
+  for (const [setting, value] of [
+    [shown.pointsPerSecond, 2],
+    [shown.ticks, "off"],
+    [shown.reference, "none"],
+  ] as const) {
+    assert.equal(setting?.value, value);
+    assert.equal(setting.profile, "you");
+  }
+  // What the spec writes wins, and is not called the profile's.
+  const path = "/substrate/time/pace/pointsPerSecond";
+  const own = withProfile(
+    model(applyPatch(SESSION, setPatch(SESSION, path, 5))),
+    effective,
+  ).pointsPerSecond;
+  assert.equal(own?.value, 5);
+  assert.equal(own.profile, undefined);
+  // Without a profile it is the default.
+  const none = withProfile(model(SESSION), [
+    { key: "sound.pace", value: null, layer: "default" },
+  ]).pointsPerSecond;
+  assert.equal(none?.value, 3);
+  assert.equal(none.profile, undefined);
+  assert.deepEqual(none.defaultRules, ["SDR-19"]);
 });
 
 test("b05_t02 inspector to spec to inspector loses nothing (property)", () => {
@@ -221,7 +296,10 @@ test("a spec migrated in memory is shown but not edited", () => {
   const m = inspectorModel({ ...effectiveOf(SESSION), migrated: true }, []);
   assert.equal(m?.editable, false);
   assert.equal(
-    inspectorModel({ text: null, defaults: [], migrated: false }, []),
+    inspectorModel(
+      { text: null, defaults: [], migrated: false, instruments: [] },
+      [],
+    ),
     null,
   );
 });

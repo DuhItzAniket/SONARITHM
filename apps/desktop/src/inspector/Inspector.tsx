@@ -16,6 +16,7 @@ import {
   Radio,
   RadioGroup,
   Select,
+  Switch,
   ToggleButton,
   ToggleButtonGroup,
   UnitNumberField,
@@ -28,6 +29,8 @@ import type { RoutedAnnouncer } from "../announcer/announcer.ts";
 import { useCommands } from "../commands/context.tsx";
 import { useLocalizer } from "../i18n.ts";
 import { shownNumber } from "../number-text.ts";
+import { effectText, polarityOf } from "../profiles/polarity.ts";
+import type { Flip } from "../profiles/useFlip.ts";
 import { useSpecContext, useSpecSnapshot } from "../spec/context.ts";
 import type { SpecModeName } from "../spec/mode-patch.ts";
 import { MODES } from "../spec/mode-patch.ts";
@@ -41,6 +44,7 @@ import type {
   RangeValue,
   Setting,
 } from "./model.ts";
+import { MusicControls } from "./MusicControls.tsx";
 import {
   MARKS,
   PITCH_SPACES,
@@ -50,11 +54,14 @@ import {
   TOGGLES,
   inspectorModel,
   markPatch,
+  noScalePatch,
   rangeJson,
   resetPatch,
   setPatch,
   toggleJson,
 } from "./model.ts";
+import { withProfile } from "./profiled.ts";
+import { QUANTIZE } from "./scales.ts";
 
 /**
  * The unit messages for the spec's unit keys, in symbol form for the eye and verbose form for
@@ -99,11 +106,17 @@ function ipcPatch(patch: readonly PatchOp[]): IpcPatchOp[] {
   return patch.map((op) => ({ ...op }) as IpcPatchOp);
 }
 
-/** "Default (SDR-08)." for a value that came from a default, else nothing. */
+/**
+ * "Default (SDR-08)." for a value that came from a default, "From your profile." for one that
+ * a profile fills in, else nothing: the spec has it.
+ */
 function defaultNote(
   t: Localizer,
   setting: Setting<unknown> | null,
 ): string | undefined {
+  if (setting?.profile !== undefined) {
+    return t.format("ui-inspector-from-profile", { by: setting.profile });
+  }
   const rules = setting?.defaultRules;
   if (rules === null || rules === undefined) return undefined;
   return rules.length === 0
@@ -151,8 +164,9 @@ function joined(...parts: readonly (string | undefined)[]): string | undefined {
  * The Inspector region (B05-T02; keyboard-and-navigation §5.8, design-language §11): the
  * spec's settings grouped by engine in disclosure sections, each title saying what it holds
  * first and the engine second ("Mapping, NUMISONA"; engine-identity §7). Every value shows and
- * says its unit and range; a value that came from a default says so with its rule, and can be
- * reset to it. Each change is one labelled, undoable `spec_apply` patch, so Undo names it.
+ * says its unit and range; a value that came from a default says so with its rule, one that a
+ * profile fills in says that, and one of the spec can be reset. Each change is one labelled,
+ * undoable `spec_apply` patch, so Undo names it.
  *
  * What it shows is the spec as the compiler reads it (`spec_effective`), so it matches what
  * will sound; the controls speak for themselves, and the inspector adds speech only for a
@@ -161,19 +175,25 @@ function joined(...parts: readonly (string | undefined)[]): string | undefined {
 export function Inspector({
   announcer,
   dataFields,
+  flip,
 }: {
   readonly announcer: RoutedAnnouncer;
   readonly dataFields: readonly string[];
+  /** The flip that the listener's profile keeps (SDR-15; B05-T10). */
+  readonly flip: Flip;
 }) {
   const t = useLocalizer();
   const registry = useCommands();
   const context = useSpecContext();
   const snapshot = useSpecSnapshot(context?.store ?? null);
   const effective = snapshot.effective;
-  const model = useMemo(
-    () => (effective === null ? null : inspectorModel(effective, dataFields)),
-    [effective, dataFields],
-  );
+  const model = useMemo(() => {
+    const spec =
+      effective === null ? null : inspectorModel(effective, dataFields);
+    return spec === null
+      ? null
+      : withProfile(spec, flip.inUse?.effective ?? []);
+  }, [effective, dataFields, flip.inUse]);
   const session = useMemo((): Json => {
     try {
       return snapshot.text === null
@@ -254,6 +274,28 @@ export function Inspector({
           );
         },
       );
+  };
+  /** Sets the scale by its name, or takes it away with `null` (SDR-10; C04-T09). */
+  const writeScale = (scale: string | null) => {
+    const store = context?.store;
+    if (store === undefined || session === null) return;
+    store
+      .patch(
+        ipcPatch(
+          scale === null
+            ? noScalePatch(session)
+            : setPatch(session, `${QUANTIZE}/scale`, scale),
+        ),
+        t.format("ui-edit-set", { name: t.format("ui-music-scale") }),
+      )
+      .catch((error: unknown) => {
+        say(
+          t.format("ui-inspector-refused", {
+            cause: error instanceof IpcFailure ? error.message : String(error),
+          }),
+          true,
+        );
+      });
   };
   const reset = (setting: Setting<unknown>, name: string) => {
     const store = context?.store;
@@ -358,6 +400,7 @@ export function Inspector({
                   resetButton={resetButton}
                   problem={problem}
                   say={say}
+                  flip={flip}
                 />
               ))}
             </>
@@ -484,9 +527,7 @@ export function Inspector({
                   "errorMessage",
                   problem(model.pointsPerSecond.whole),
                 )}
-                invalidMessage={t.format("ui-inspector-not-a-number", {
-                  unit: "points/s",
-                })}
+                invalidMessage={t.format("ui-inspector-pace-not-a-number")}
                 onChange={(value) => {
                   if (model.pointsPerSecond !== null) {
                     write(
@@ -503,6 +544,30 @@ export function Inspector({
               )}
             </div>
           )}
+        </Disclosure>
+        <Disclosure id="music" title={t.format("ui-section-music")}>
+          <MusicControls
+            store={context?.store ?? null}
+            track={track}
+            model={model}
+            instruments={effective.instruments}
+            editable={editable}
+            note={(setting) => defaultNote(t, setting)}
+            writeInstrument={(name) => {
+              if (track !== undefined) {
+                write(track.instrument, t.format("ui-instrument"), name);
+              }
+            }}
+            resetInstrument={resetButton(
+              track?.instrument ?? null,
+              t.format("ui-instrument"),
+            )}
+            writeScale={writeScale}
+            toPresentation={() => {
+              writeMode("presentation");
+            }}
+            say={say}
+          />
         </Disclosure>
         <Disclosure id="mode" title={t.format("ui-section-mode")}>
           {/* The mode switch (B05-T06; SDR-36): one undoable edit, which the app core says
@@ -560,8 +625,10 @@ function ChannelControls({
   resetButton,
   problem,
   say,
+  flip,
 }: {
   readonly channel: ChannelModel;
+  readonly flip: Flip;
   readonly model: InspectorModel;
   readonly concepts: readonly ConceptInfo[];
   readonly limits: ChannelLimitsInfo | undefined;
@@ -586,6 +653,15 @@ function ChannelControls({
     ?.concept.value;
   const auto =
     concepts.find((c) => c.id === fieldConcept)?.autoPolarity ?? "positive";
+  // Only the pitch follows a profile's polarity (ADR-0020 §3).
+  const flipField = channel.name === "pitch" ? channel.field.value : null;
+  const profiled =
+    flipField === null ? null : polarityOf(flip.inUse, flipField);
+  const stated =
+    (channel.polarity?.value === "auto" ? auto : channel.polarity?.value) ===
+    "negative"
+      ? "negative"
+      : "positive";
   return (
     <section
       className={styles.channel}
@@ -666,15 +742,37 @@ function ChannelControls({
           </ToggleButtonGroup>
           <p className={styles.note}>
             {joined(
-              channel.polarity.value === "auto"
-                ? t.format(`ui-polarity-effect-auto-${auto}`)
-                : t.format(`ui-polarity-effect-${channel.polarity.value}`),
+              (flipField === null || profiled === null
+                ? null
+                : effectText(t, flipField, stated, profiled)) ??
+                (channel.polarity.value === "auto"
+                  ? t.format(`ui-polarity-effect-auto-${auto}`)
+                  : t.format(`ui-polarity-effect-${channel.polarity.value}`)),
               defaultNote(t, channel.polarity),
             )}
           </p>
           {resetButton(
             channel.polarity,
             t.format("ui-inspector-polarity", { name }),
+          )}
+          {flipField !== null && profiled !== null && (
+            <Switch
+              isSelected={profiled.flipped}
+              description={
+                joined(
+                  t.format("ui-flip-note", { field: flipField }),
+                  profiled.decided?.by === "project" &&
+                    profiled.decided.direction !== stated
+                    ? t.format("ui-flip-project", { field: flipField })
+                    : undefined,
+                ) ?? ""
+              }
+              onChange={() => {
+                flip.flip(flipField);
+              }}
+            >
+              {t.format("ui-flip", { field: flipField })}
+            </Switch>
           )}
         </div>
       )}
@@ -786,9 +884,12 @@ function RangeControls({
           ? t.format("ui-inspector-range-at-most", { to: format(max) })
           : undefined;
   const description = joined(limitText, defaultNote(t, range));
-  const invalid = t.format("ui-inspector-not-a-number", {
-    unit: unit === null ? "" : (UNIT_SYMBOLS[unit] ?? unit),
-  });
+  const invalid =
+    unit === null
+      ? t.format("ui-inspector-not-a-number-plain")
+      : t.format("ui-inspector-not-a-number", {
+          unit: UNIT_SYMBOLS[unit] ?? unit,
+        });
   const shared = {
     unit: unit as "hz" | "midi" | "cents" | "s" | "ms" | "db" | null,
     formatValue: format,

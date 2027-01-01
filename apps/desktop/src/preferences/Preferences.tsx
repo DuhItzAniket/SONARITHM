@@ -73,6 +73,8 @@ export function Preferences({
   onVolumeChange,
   braille = false,
   onEffective,
+  onProfiles,
+  profilesOpen = false,
 }: {
   readonly client: Client | null;
   readonly announcer: Announcer;
@@ -88,6 +90,10 @@ export function Preferences({
   readonly braille?: boolean;
   /** Gets the effective settings after the braille switch changed them. */
   readonly onEffective?: (settings: readonly EffectiveSetting[]) => void;
+  /** Opens the profiles, which have a dialog of their own (B05-T10). */
+  readonly onProfiles?: () => void;
+  /** Whether that dialog is open over this one; the profile in use is read after it. */
+  readonly profilesOpen?: boolean;
 }) {
   const t = useLocalizer();
   const registry = useCommands();
@@ -118,6 +124,24 @@ export function Preferences({
       live = false;
     };
   }, [isOpen, client]);
+
+  /** The name of the profile in use; `null` for none, or before it is read. */
+  const [profile, setProfile] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isOpen || profilesOpen || client === null) return;
+    let live = true;
+    client.call({ command: "profile_list" }).then(
+      ({ profiles }) => {
+        if (live) {
+          setProfile(profiles.find(({ active }) => active)?.name ?? null);
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [isOpen, profilesOpen, client]);
 
   // The first control is disabled until the settings are read, so it cannot take the focus
   // when the dialog opens: it takes it then, unless the user has moved on (F-236).
@@ -374,6 +398,29 @@ export function Preferences({
               isDisabled={latencyDevice === null}
               onChange={saveLatency}
             />
+          </section>
+          <section
+            aria-labelledby="preferences-profile"
+            className={styles.section}
+          >
+            <h3 id="preferences-profile" className={styles.heading}>
+              {t.format("ui-profile")}
+            </h3>
+            <p id="preferences-profile-now" className={styles.note}>
+              {profile === null
+                ? t.format("ui-profile-now-none")
+                : t.format("ui-profile-now", { name: profile })}
+            </p>
+            <div className={styles.row}>
+              <Button
+                aria-describedby="preferences-profile-now"
+                onPress={() => {
+                  onProfiles?.();
+                }}
+              >
+                {t.format("ui-profiles-open")}
+              </Button>
+            </div>
           </section>
           <section
             aria-labelledby="preferences-display"

@@ -142,6 +142,7 @@ Columns give Windows and Linux bindings, then macOS where it differs. Command ID
 | `view.zoomIn` / `zoomOut` / `zoomReset` | UI zoom | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Cmd+Plus / Cmd+Minus / Cmd+0 |
 | `view.focusExplorer` | Move focus to the chart explorer | Ctrl+Shift+C | Cmd+Shift+C |
 | `view.announcements` | Show and focus the announcement history | Ctrl+Shift+H | Cmd+Shift+H |
+| `view.checks` | Go to the checks: what the perceptual lint found (§5.10) | — | — |
 | `transport.playPause` | Play or pause from the cursor | Ctrl+Shift+Space | Cmd+Shift+Space [CHECK] |
 | `transport.stopAll` | Stop all audio: sonification, earcons, self-voicing | Ctrl+Period | Cmd+Period |
 
@@ -170,6 +171,7 @@ Splitters follow the APG window-splitter pattern: arrows resize in 8 px steps, E
 | `transport.normalSpeed` | Playback speed back to normal | Toolbar menu, palette | (unbound) |
 | `transport.legend` | Play the auditory legend: axes, ranges, units, polarity (SDR-18) | Chart explorer | L |
 | `transport.loop` | Loop on or off | Toolbar, menu, palette | (unbound) |
+| `transport.louder` / `transport.softer` | SONARITHM's own volume up or down by 2 dB (HS-06); each says the volume it gave (B07-T01) | Tutorial tab, palette | (unbound; a key waits for the B07 key matrix) |
 | `stream.connect` | Connect to a live stream: the source, then the consent prompt, before anything opens (ADR-0012; B06-T06) | Palette | (unbound) |
 | `stream.listen` | Listen live: start or end listening to a stream (§5.16) | Streams tab, palette | (unbound) |
 | `stream.setUp` | Set up live listening: choose again what to hear of a stream (§5.16) | Palette | (unbound) |
@@ -194,7 +196,7 @@ Movement keys are in section 4.2. The remaining explorer commands:
 | `nav.repeat` | Repeat the last announcement | R |
 | `nav.compare` | Compare: read every series at the current x | C |
 | `query.menu` | Open the query menu (section 7) | Q |
-| `map.flipPolarity` | Flip polarity of the current series (undoable; SDR-15) | P |
+| `map.flipPolarity` | Flip polarity of the current series; P again flips it back (SDR-15). The profile keeps it (§5.19), so Undo does not reach it | P |
 | `plot.zoomToNode` / `plot.zoomOut` | Zoom the plot to the current node or selection / zoom out one step (keyboard alternative to drag zoom; A11Y-26) | Z / Shift+Z |
 | `help.explorer` | Explorer help, the same as F1 here (§5.17) | H |
 | — | Leave the explorer (reserved; not remappable) | Tab / Shift+Tab |
@@ -277,9 +279,19 @@ The plan for the tree: APG tree pattern via React Aria `Tree`.
 
 Slider announcements always include value, unit and range ("Pitch range maximum, 1400 hertz, 65 to 1480") following Ableton Live's option to speak slider minimum and maximum ([notes 05 §8](../research/notes/05-desktop-frontend-stack.md)).
 
-**As built (B05-T02).** The inspector's ranges and pace are number fields, not sliders (a slider over 20 Hz to 20 kHz is coarse by keyboard and chatty in speech; coordinator, 2026-11-26). Each is a spin button that says its name, its value with the unit in words ("Pitch range high, spin button, 1,400 hertz"), then its description: the limits and any default ("20 Hz to 20,000 Hz. Default (SDR-08)."). Up and Down step, PageUp and PageDown take ten steps, Home and End move the caret; typing takes the unit and SI prefixes ("1.2 kHz" is heard as "1,200 hertz" once committed); Enter or leaving the field commits. An entry that is not a number keeps the last valid value and says why. Polarity is a toggle group: arrows move between Automatic, Positive and Negative, and Space or Enter picks one. Primary+Z in a number field undoes its typing; elsewhere in the inspector it undoes the last spec change, by name.
+**As built (B05-T02).** The inspector's ranges and pace are number fields, not sliders (a slider over 20 Hz to 20 kHz is coarse by keyboard and chatty in speech; coordinator, 2026-11-26). Each is a spin button that says its name, its value with the unit in words ("Pitch range high, spin button, 1,400 hertz"), then its description: the limits and any default ("20 Hz to 20,000 Hz. Default (SDR-08)."). Up and Down step, PageUp and PageDown take ten steps, Home and End move the caret; typing takes the unit and SI prefixes ("1.2 kHz" is heard as "1,200 hertz" once committed), and the words the field shows or says, so that only the number need be changed (F-391); Enter or leaving the field commits. An entry that is not a number keeps the last valid value and says why. Polarity is a toggle group: arrows move between Automatic, Positive and Negative, and Space or Enter picks one. Primary+Z in a number field undoes its typing; elsewhere in the inspector it undoes the last spec change, by name.
 
 **Leaving Presentation mode (F-341).** A scale and the other musical settings are allowed only there (SDR-10). Another mode, chosen in the Inspector, by its reset or from the palette, removes them with the same edit. After "Analysis mode." this is said: "The scale was removed, because only Presentation mode has one. Undo brings it back."
+
+**Music, AXONOTE (C04-T09).** The section after "Context cues". Every change in it is one undoable edit of the spec.
+
+- **Instrument** is a select for the track that is chosen in Mapping, in every mode, since an instrument changes no value. Its description says what the instrument sounds like, that it is a proposal if no rule backs it, and where the value comes from.
+- **Hear this instrument** plays three notes. Nothing is played on focus or while the arrows go through the list (A11Y-15). While something plays, while a stream is listened to and with sonification off nothing sounds, and the reason is said.
+- **Scale** is there in Presentation mode only (SDR-10). In the other modes a sentence says why, with the button "Change to Presentation mode"; after it the focus is on the scale (KB-05). There is no disabled control that nobody would find.
+- **What a scale costs** is said before it is chosen: "Major pentatonic, 9 pitches". The description of the chosen one goes on: "9 different pitches between 400 and 1,400 hertz. Values can sound the same if they lie closer together than 15 percent of the range. Each pitch moves by up to 165 cents."
+- **Starts on** has the twelve notes in words, "C" and "C sharp, D flat". A scale or tuning that only the spec can state is shown as "Custom, from the spec" and stays until another scale is chosen; a tuning stays also then.
+
+**Where a value comes from (B05-T10, F-340).** The description ends with "Default (SDR-19)." for a value that the spec leaves open, "From your profile." or "From this project's profile." for one that a profile fills in there (pitch range, pace, ticks, reference tone), and nothing for one that the spec has. Only the last can be reset. A change in the Inspector goes into the spec, which wins over every profile.
 
 **The mark "Audification" (F-324)** takes no channel but loudness. Choosing it removes the others with the same edit and says which: "Removed, because the new mark does not take it: Pitch." Choosing another mark for an audification removes its speed-up in the same way.
 
@@ -314,7 +326,26 @@ The Spec tab uses CodeMirror 6 with its standard editing keys.
 | Enter on a diagnostic | Go to its source (spec range in the editor, or the data node) |
 | Primary+C | Copy the entry text |
 
+**Checks tab (C05-T11).** What the perceptual lint found in the last compile, with what can be done about each finding. `view.checks` ("Go to the checks", no default key) opens the tab and focuses its heading.
+
+| Key | Action |
+|---|---|
+| Up / Down, Home / End | Move through the findings; the list is one Tab stop |
+| Enter | Go to the finding's place in the spec, as in Diagnostics |
+| Right / Left | Go to the finding's buttons and back |
+
+- **The buttons:** "About SDR-27" for each rule it cites (the text of the rule, how binding it is and what it rests on); "Turn off SDR-27 for track rain…", or for this spec, which asks for the reason that the spec then keeps (and says when it also raises a spec of version 0.1 to 0.2; one Undo takes back both); and last, on a line of its own, the fix.
+- **The fix** names its outcome: "Fix: pitch range back to the default (400 to 1,400 hertz)". The app tries it on a copy of the spec first, so the line says "Looking for a fix…" until then, and "No automatic fix." when no single edit settles the finding. A finding that needs a decision about the data has no such line.
+- **When the fix comes,** nothing is announced, no row moves and the focus stays. The row's name for a screen reader takes the new words only when the focus has left the row, because NVDA reads a changed name of the focused element aloud.
+- **Every change is one undoable edit,** compiled at once and said once: "Fixed: pitch range back to the default (400 to 1,400 hertz). Spec applied. Compiled 1 track, 12.5 seconds." The focus goes to the row that takes the finding's place, else to the heading.
+- **Too late:** the app core refuses a fix for a spec that has changed or was compiled again since. "Not changed: …" is said, and the list is read again.
+- **After an edit elsewhere** the findings are of the compile before. The tab says so and has "Check now", which compiles.
+- Notes about defaults stay in Diagnostics.
+- F6 goes from region to region and does not stop inside this tab. The list is one Tab stop, so Tab leaves it for the next control without passing the rows.
+
 **Streams tab (B06-T06).** Each open live stream is a group named by its address, with its status in words and four controls: Listen live (§5.16), Pause and Hide notices (toggle buttons with a pressed state) and Stop. After a connection the tab is shown and the focus is on the new stream's Listen live. Tab and Shift+Tab move between them; Space or Enter presses one (A11Y-16, T-14). Turning Pause or Hide notices off leaves the other as it is. After Stop the focus moves to the next stream's Listen live, else the previous one's, else the "No live stream is open" text, so it is never lost. A control that fails says why, assertively.
+
+**Tutorial tab (B07-T01).** The tab is always there. It holds the step, what to do, its text and its buttons; the step itself is done in the app's own controls, from anywhere. No step has a time limit, and nothing starts a sound by itself. When a step's button goes away with the step, the focus goes to the next step's heading; otherwise the focus stays where it is. What a step says waits until nothing sounds (§9.2 item 5). In the two steps of practice the tab has the question and a field or three choices for the answer; Enter in the field answers, and the focus stays there. When "Answer" goes away, the focus goes to "Next one" or "Go on" in its place; when "Next one" goes, to the next round's field. An answer that cannot be read is asked again. Two steps are done in the chart explorer, with its own keys: in "Move through the chart" the person goes down to a month and on past the last or first one; in "Ask the chart" they go to the warmest month, ask "Where am I" and go to month 3. The next thing to do is said after the value, and the focus stays in the explorer. "Skip this step" is in every step but the last, so it keeps the focus; a key that is held down skips one step. Four commands, all unbound: `tutorial.start`, `tutorial.continue` (only when there is a step to go on with), `tutorial.show` and `tutorial.sayStep`. The Project region offers the tutorial, without a dialog and without an announcement, until the person ends or refuses it.
 
 **Scrubbing (B06-T06; A11Y-26).** Scrubbing means moving the playhead to another point in time. Its non-drag alternatives are the transport toolbar's Back 5 seconds and Forward 5 seconds (`transport.back`, `transport.forward`) and Go to time… (`transport.goToTime`), which takes seconds (75) or minutes and seconds (1:15), with a point or the locale's decimal separator. Back and Forward move 5 seconds from where the playhead really is, not from the last position the UI was told about, and quick repeated presses add up. Every seek stays inside the Score; while playback is live, it stays inside the band the app core keeps behind the newest data, from 4 s to 0.5 s before it, which the app core reports as `TransportState.liveBand` (ADR-0017). Go to time shows that range rounded inwards to a tenth of a second; a time outside it is refused in the field and nothing moves. Each seek says, once and politely, the position the app core reports after it ("At 42 seconds"). Seeks have the live kind `transport-position`, so repeated ones keep one history entry (§9.1). None has a default key (§13 rule 10).
 
@@ -499,7 +530,7 @@ A refusal keeps the focus, is polite, and is spoken with speech off too, since i
 
 **"Find in the table"** (`table.find`) searches the whole table, not only the rows loaded, in the order it is sorted in ([ADR-0017 "Finding a cell"](../decisions/0017-ipc-protocol-v1.md#finding-a-cell)). The dialog has **Find**, **Look in** (all fields, or one by its heading), Cancel and Find. It starts with the last search, its text selected, also after another tab or other data was shown; a field that the data does not have becomes all fields.
 
-- **What matches:** text and dates when the cell contains what was typed, ignoring case; numbers when the whole value is the number typed, as the locale writes it, with the six decimals the table shows; "yes", "no" and "no value" the cells that say so. Row numbers and provenance are not searched. The field's description gives the main rules.
+- **What matches:** text and dates when the cell contains what was typed, ignoring case; numbers when the whole value is the number typed, as the locale writes it, with the six decimals the table shows; decimals and very large whole numbers in every digit (B04-T09); "yes", "no" and "no value" the cells that say so. A cell that names what it does not show, such as "list, not shown", is not found. Row numbers and provenance are not searched. The field's description gives the main rules.
 - **Where it starts:** after the focused cell. From a column heading it starts at the top; from elsewhere in the tab at the cursor's row if that is loaded, else at the top. It goes on from the other end.
 - **Found:** the dialog closes and the focus goes to the cell, which the screen reader reads. Then "Match 3 of 37." is said, politely, with "from the top again" or "from the end again" after going around. The range of rows is not said as well. The cell's row becomes the cursor, as with the arrows.
 - **Nothing found:** the dialog stays, the focus stays where it is, and an alert in it says "No cell in temperature (°C) matches 28.", again for each press. So do an empty field, a text over 256 characters and a table that could not be searched.
@@ -509,6 +540,32 @@ A refusal keeps the focus, is polite, and is spoken with speech off too, since i
 
 [CHECK] in B07: that the old cell is not read before the found one, since the closing dialog gives the focus back to it for a moment, and that no screen reader takes F3.
 
+### 5.19 Profiles (B05-T10)
+
+`app.profiles` ("Profiles", palette, no default key) and the button **Profiles…** in Preferences open one dialog. From Preferences it opens over it, and the focus returns to the button. Designed by the Lane U session and approved by the coordinator, 2026-12-27.
+
+- **Profile** is a select, with the focus at the start: "None", the presets with "(preset)", then the listener's own. A choice counts on Enter, not while the arrows move, since it changes the sound and may turn speech off. An option that does so has the description "Turns speech off". The spec is compiled once after a choice that changes the sound; while a live stream is heard, that waits.
+- **What it sets** has one line for each value. Where the listener's own toggle, the project or its spec holds instead, the line says so, and **Use the profile's choices** (`mod.reset`) takes the toggles back.
+- **Make my own copy** is there for a preset and for "None". The copy is in use at once, with the focus on its name.
+- **Its settings**, for a profile of one's own: name, instrument, marks, pitch range, rate, the order of the announcement parts (Move up and Move down, or the drag handle), and the fields it always flips, each with a button to stop that. Each change is saved at once and said once, with the profile's name.
+- **Import…** and **Export…** use the system's dialogs. An imported profile is not used until it is chosen. A file name without ".json" is refused: an ending added by the app could name a file that the system did not ask about.
+- **Never silent (`SNR-APP-094`; INFER, OD-30).** A profile, or the reset to its choices, that would leave speech, sound and braille all off is refused, and the refusal says what to do first. A project cannot be refused: speech stays on, and a notice says so.
+
+**The flip (SDR-15).** The Inspector's Automatic, Positive and Negative are for one spec, and Undo works on them. The switch below them, "Always flip “temp” for me", is kept in the listener's profile, for every field with that name in every project; the text beside it says so. P in the chart explorer and "Flip polarity of the current series" in the palette do the same for the current series. A profile's flip also reverses a direction that the spec states, so the text under the choice says what sounds, and why. The first flip without a profile of one's own makes one and uses it; one sentence says both. A flip compiles the spec, which would end live listening, so it is refused while a stream is heard.
+
+### 5.20 Sending to other programs (C04-T09b)
+
+`output.send`, "Send to other programs…" in the palette, opens a dialog; `output.stop`, "Stop sending", ends every output. Neither has a default key.
+
+1. **The dialog says first** what is sent, that nothing is kept for the next time, and that the volume in SONARITHM does not reach the other program: "Turn that one down first." (HS-02, HS-03).
+2. **MIDI** has the ports of this computer in a select, "Look for ports again" and "Start sending MIDI". The ports are looked for as the dialog opens. If the devices have changed since, nothing is opened, and the reason is with the select, which has the focus.
+3. **OSC** has a field for an address and a port, empty at first, and "Continue". Then a question (`alertdialog`) names the address, and says "over the network" for every one that is not this computer. Without a sound it adds "Nothing plays yet. The next sound you make is sent there." The focus is on **Cancel**, so Enter opens nothing; only "Start sending" does (ADR-0012). An address that is refused, by SONARITHM or by the system, leads back to the field with the reason.
+4. **After a start** the dialog closes and "OSC output started." or "MIDI output started." is said. Opened again, it names what is being sent to, with "Stop sending OSC" or "Stop sending MIDI"; after it the focus is on the first control that takes its place (KB-05).
+
+**While an output is open** the first line of the Status region says so, also with sonification off: "Sending notes as OSC over the network." Beside it is "Stop sending"; after it the region has the focus. The line does not say where to. During live listening it adds "Not while you listen live.", since a live stream is not sent.
+
+**An output that ends by itself** is said once by the app core, as an error: "MIDI output stopped, because its device does not answer.", or "OSC output stopped, because this is other data than before." when the consent does not cover what would be sent.
+
 ## 6. Where am I
 
 W speaks a full orientation report regardless of the verbosity setting (A11Y-07). It reports position, level and neighbours:
@@ -517,7 +574,7 @@ W speaks a full orientation report regardless of the verbosity setting (A11Y-07)
 
 The visual equivalent is the breadcrumb above the plot and the persistent cursor readout. On a braille display the review line shows the same path in compact form.
 
-**Dates are dates wherever the place is shown or said:** in the breadcrumb, the explorer's surface, the braille line, the answers of §7, and the plot's axis and shown range, which is also said after a zoom. The number behind a date (days, or seconds, since 1970) is never shown. A year is written without a thousands separator. On an x axis of dates, "Go to x" (G) and "Value at x" take a date such as 2026-01-31, or 2026-01-31 14:30 where x has a time; anything else is refused in the field and nothing moves.
+**Dates are dates wherever the place is shown or said:** in the breadcrumb, the explorer's surface, the braille line, the answers of §7, and the plot's axis and shown range, which is also said after a zoom. The number behind a date (days, or seconds, since 1970) is never shown. A year is written without a thousands separator. A short announcement leaves the year of a date out, except outside the years -9999 to 9999, where the year is what is odd about it (B04-T09, INFER): "Jan 1, 10000". Beyond the year 999,999, where the calendar data end, the year is said apart: "July 11, year 5,881,580". Where a text cannot be made for whatever reason, "This place cannot be put into words." is said and stands on the braille line; an answer and an alarm say so in their own words. On an x axis of dates, "Go to x" (G) and "Value at x" take a date such as 2026-01-31, or 2026-01-31 14:30 where x has a time; anything else is refused in the field and nothing moves.
 
 ## 7. Query commands
 
@@ -541,7 +598,7 @@ Q opens a query menu (a React Aria `Menu`; type-ahead works). Answers are announ
 
 *As built (C05-T06), the app core's answers:*
 - **Scope:** every row the series plays (after its track's filter). With no series of the explorer's own, or one the filters took out, it is the first series the filters keep.
-- **Mode:** it is answered for nominal and ordinal fields only. A quantitative, temporal or untyped field gives "not meaningful for continuous values", counts and bins included. Discrete values that never repeat give "no value repeats". At most three tied values are named, then "and N other values".
+- **Mode:** it is answered for nominal and ordinal fields only, by the type the spec declares for the field (`data.fields`), else the data's own. A quantitative, temporal or untyped field gives "not meaningful for continuous values", counts and bins included. Discrete values that never repeat give "no value repeats". At most three tied values are named, then "and N other values".
 - **Standard deviation:** fewer than two values gives "needs at least two values". Of dates or instants, it is a duration ("14 days").
 - **Sum:** of dates, instants or temperatures in °C or °F, it gives "not meaningful, these values do not add up". A result too large to compute says so.
 - **Count:** with every row missing, it reads "Count of Temperature: no values (365 missing)".
@@ -628,7 +685,8 @@ The announcer delivers through the user's screen reader by default (A11Y-19), us
 2. **Key repeat.** While an arrow key auto-repeats, only cues play; the position is announced when the key is released (proposal).
 3. **During playback** the cursor follows the playhead silently. Landmarks crossed during playback play the landmark earcon and are logged, not spoken. On pause, the current value is announced (A11Y-09). Status and stream messages wait for the pause, or until nothing sounds: a live stream that waits for its first data, or has run dry (INFER, 2026-12-26). Errors and alarms never wait. Nor does a message about the live sound itself, which nobody would hear otherwise while it plays: that many values are outside the range that is heard, at most once for each end, track and listening, and that some were not played, once for a listening. They are polite, interrupt nothing, and the sound is ducked under them (INFER, 2026-12-26).
 4. **Responses during playback.** A user command that speaks (W, R, Q) pauses playback by default; "duck instead of pause" is a preference. When ducking, sonification sits about 20 dB below speech (A11Y-20). One exception (INFER, 2026-12-27): the answer of `transport.level` is said over the sound, which neither pauses nor ducks, because it is about the sound that plays and the UI cannot duck. A later version asks the app core, which can.
-5. **Self-voicing.** With optional self-voicing, SONARITHM controls both streams and enforces the same order directly.
+5. **Texts of the UI for after the sound** (the tutorial's, B07-T01) go through the app core's queue and wait until nothing sounds. The UI's other texts are still said at once, also during playback, and the sound is not ducked under them ([ADR-0017 "Announcements from the UI"](../decisions/0017-ipc-protocol-v1.md#announcements-from-the-ui) says what has to come first).
+6. **Self-voicing.** With optional self-voicing, SONARITHM controls both streams and enforces the same order directly.
 
 ## 10. Braille
 
@@ -764,5 +822,10 @@ Navigation is built on discrete commands (`nav.move(verb, direction)`), not on c
 | 2026-12-27 | §5.3: `transport.level`, without a default key. §9.2 item 4: its answer is said over the sound (INFER). Approved by the coordinator. | PLOTSONA lane |
 | 2026-12-27 | §5.18 and §5.6: "Find in the table", with F3 and Shift+F3 (macOS also Cmd+G and Shift+Cmd+G) as new default keys, [CHECK] with every screen reader. Approved by the coordinator. | Lane U session |
 | 2026-12-27 | §5.8: "Make an audification", Apply is heard, and the mark "Audification" removes what it cannot take; §5.15: what is said of a sound that is too long (F-324). Approved by the coordinator. | CURVASONA session |
+| 2026-12-27 | §5.19 added: the profiles, and the polarity flip that a profile keeps. §5.4: P flips back too and is not undoable, since a profile is not part of the project's history. Approved by the coordinator. | Lane U session |
 | 2026-12-28 | §5.8: leaving Presentation mode removes the musical settings, and says so (F-341). Approved by the coordinator. | Lane U session |
 | 2026-12-28 | §2: a dialog's field has the focus as the dialog opens (F-342). Asked for by the coordinator. | Lane U session |
+| 2026-12-28 | §5.10: the Checks tab, and `view.checks` in §5.1 (C05-T11, part 2). Approved by the coordinator. | ECHOMETRIC session |
+| 2026-12-28 | §6: dates of any year have a text, and a place without one is never met with silence (B04-T09, F-330). Approved by the coordinator under the owner's delegation. | C05-T05 session |
+| 2026-12-28 | §5.8: the section "Music, AXONOTE" (C04-T09): instrument, hearing it, and the scale with its cost. Design approved by the coordinator. | Lane U session |
+| 2026-12-28 | §5.20 added: sending the notes to other programs (C04-T09b). Wording and design approved by the coordinator. | Lane U session |

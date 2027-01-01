@@ -93,7 +93,7 @@ fn list_inputs() {
         eprintln!("cannot list devices");
         return;
     };
-    let Ok(collection) = enumerator.get_device_collection(&wasapi::Direction::Capture) else {
+    let Ok(collection) = enumerator.get_device_collection(wasapi::Direction::Capture) else {
         return;
     };
     for index in 0..collection.get_nbr_devices().unwrap_or(0) {

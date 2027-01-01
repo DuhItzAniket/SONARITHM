@@ -27,13 +27,28 @@ const HALF_SHOWN: f64 = 5.000_001e-7;
 
 /// A number to find, read from plain decimal text: digits, with a minus sign or a fraction
 /// if it has them.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Decimal {
     /// What a float cell is compared with.
     float: f64,
     /// What an integer cell is compared with: `None` for a number with a fraction, or
     /// beyond 64 bits. Kept apart, because an `f64` cannot hold every 64-bit integer.
     integer: Option<i64>,
+    /// What a number that a page has as text is compared with, every digit of it.
+    text: String,
+}
+
+/// The parts of plain decimal text that make its value: its sign, and its digits before and
+/// after the point without the zeros that change nothing. `-0` is zero.
+fn parts(text: &str) -> (bool, &str, &str) {
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    let (whole, fraction) = (
+        whole.trim_start_matches('0'),
+        fraction.trim_end_matches('0'),
+    );
+    let zero = whole.is_empty() && fraction.is_empty();
+    (text.starts_with('-') && !zero, whole, fraction)
 }
 
 impl Decimal {
@@ -55,6 +70,7 @@ impl Decimal {
         Some(Self {
             float: text.parse().ok()?,
             integer,
+            text: text.to_owned(),
         })
     }
 }
@@ -65,12 +81,13 @@ pub struct CellQuery {
     /// Text and dates match when they contain this, ignoring case. Blank text finds nothing,
     /// whatever the other parts are.
     pub text: String,
-    /// Integers match when they are equal, floats when they are shown the same (six
-    /// decimals).
+    /// Integers and decimals match when they are equal, in every digit; floats when they are
+    /// shown the same (six decimals).
     pub number: Option<Decimal>,
     /// Booleans match when they are equal.
     pub truth: Option<bool>,
-    /// Whether missing values match.
+    /// Whether missing values match. A value that the table cannot show is not missing
+    /// (F-330).
     pub missing: bool,
 }
 
@@ -280,14 +297,25 @@ fn mark(query: &CellQuery, text: &str, page: &PageValues, marks: &mut Vec<bool>)
             cell.map_or(query.missing, |value| {
                 query
                     .number
+                    .as_ref()
                     .is_some_and(|number| (value - number.float).abs() <= HALF_SHOWN)
             })
         })),
         PageValues::I64(cells) => marks.extend(cells.iter().map(|cell| {
             cell.map_or(query.missing, |value| {
-                query.number.and_then(|number| number.integer) == Some(value)
+                query.number.as_ref().and_then(|number| number.integer) == Some(value)
             })
         })),
+        PageValues::Number(cells) => {
+            let wanted = query.number.as_ref().map(|number| parts(&number.text));
+            marks.extend(cells.iter().map(|cell| {
+                cell.as_ref()
+                    .map_or(query.missing, |value| wanted == Some(parts(value)))
+            }));
+        }
+        PageValues::NotShown(_, there) => {
+            marks.extend(there.iter().map(|there| !there && query.missing));
+        }
         PageValues::Text(cells) => marks.extend(cells.iter().map(|cell| {
             cell.as_ref()
                 .map_or(query.missing, |value| folded(value).contains(text))
@@ -307,8 +335,8 @@ mod tests {
     use std::sync::Arc;
 
     use arrow_array::{
-        ArrayRef, Date32Array, DurationSecondArray, Float64Array, Int64Array, RecordBatch,
-        StringArray, UInt64Array,
+        ArrayRef, BinaryArray, Date32Array, Decimal128Array, DurationSecondArray, Float64Array,
+        Int64Array, RecordBatch, StringArray, UInt64Array,
     };
     use proptest::prelude::*;
     use sonarithm_core::TableId;
@@ -420,6 +448,40 @@ mod tests {
         assert_eq!(search(&tie, &text("0.123457")).1, 1);
     }
 
+    /// F-330: a decimal is found by its value, whatever zeros either of them has, and what a
+    /// cell cannot show is not found as missing.
+    #[test]
+    fn f_330_decimals_match_exactly_and_what_is_not_shown_is_not_missing() {
+        let decimals = Decimal128Array::from(vec![Some(123_450), Some(-5), None, Some(0)])
+            .with_precision_and_scale(38, 2)
+            .unwrap();
+        let typed = table(vec![
+            ("price", col(decimals)),
+            (
+                "raw",
+                col(BinaryArray::from_opt_vec(vec![
+                    Some(b"ab"),
+                    Some(b"c"),
+                    None,
+                    Some(b"d"),
+                ])),
+            ),
+        ]);
+        for shown in ["1234.5", "1234.50", "1234.500"] {
+            assert_eq!(search(&typed, &text(shown)), (at(0, "price"), 1), "{shown}");
+        }
+        for other in ["1234", "1234.51", "1234.5000001", "-1234.5", "5", "0.5"] {
+            assert_eq!(search(&typed, &text(other)), (None, 0), "{other}");
+        }
+        assert_eq!(search(&typed, &text("-0.05")), (at(1, "price"), 1));
+        assert_eq!(search(&typed, &text("-0")), (at(3, "price"), 1));
+        let missing = CellQuery {
+            missing: true,
+            ..text("no value")
+        };
+        assert_eq!(search(&typed, &missing), (at(2, "price"), 2));
+    }
+
     #[test]
     fn every_column_type_is_searched_as_a_page_shows_it() {
         let every = table(vec![
@@ -440,7 +502,6 @@ mod tests {
                 "long",
                 col(DurationSecondArray::from(vec![Some(90), None, Some(5)])),
             ),
-            // Beyond 64 signed bits a page has no value.
             (
                 "big",
                 col(UInt64Array::from(vec![Some(7), Some(u64::MAX), Some(8)])),
@@ -460,7 +521,11 @@ mod tests {
             missing: true,
             ..text("no value")
         };
-        assert_eq!(search(&every, &missing), (at(1, "long"), 5));
+        assert_eq!(search(&every, &missing), (at(1, "long"), 4));
+        // Beyond 64 signed bits, every digit counts.
+        let most = text("18446744073709551615");
+        assert_eq!(search(&every, &most), (at(1, "big"), 1));
+        assert_eq!(search(&every, &text("18446744073709551614")).1, 0);
         // Blank text finds nothing, though every text contains it.
         for blank in ["", "  "] {
             let query = CellQuery {

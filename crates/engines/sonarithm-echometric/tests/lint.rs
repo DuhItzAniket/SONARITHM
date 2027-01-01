@@ -170,6 +170,88 @@ fn a11y_14_pan_alone_is_linted() {
     assert!(!has(&constant, "SNR-LINT-004"));
 }
 
+/// A11Y-14 (issue #500, was AUDAXIS's `SNR-ENG-100`): a track along which only pan varies is
+/// said to carry nothing in mono, once, in place of the finding about the field; a pitch or a
+/// duration that varies too keeps the information.
+#[test]
+fn a11y_14_a_track_that_only_pans_is_linted_once() {
+    let constant = json!({ "value": { "hz": 600 } });
+    let only = compile(&plain(
+        &json!({ "pitch": constant, "pan": { "field": "y" } }),
+    ));
+    let found: Vec<_> = only
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.as_str() == "SNR-LINT-004")
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].message.contains("only the stereo position"),
+        "{}",
+        found[0].message
+    );
+    assert_eq!(found[0].severity, Severity::Warning);
+    let longer = compile(&plain(&json!({
+        "pitch": constant, "pan": { "field": "y" }, "duration": { "field": "y" }
+    })));
+    assert!(!has(&longer, "SNR-LINT-004"));
+}
+
+/// A11Y-14 (issue #500, was `SNR-ENG-101`): timbre alone is linted; with pitch it is not.
+#[test]
+fn a11y_14_timbre_alone_is_linted() {
+    let only = compile(&plain(
+        &json!({ "pitch": { "value": { "hz": 600 } }, "timbre": { "field": "kind" } }),
+    ));
+    assert!(has(&only, "SNR-LINT-011"));
+    let both = compile(&plain(
+        &json!({ "pitch": { "field": "y" }, "timbre": { "field": "kind" } }),
+    ));
+    assert!(!has(&both, "SNR-LINT-011"));
+}
+
+/// A11Y-14, SDR-08 (issue #500, was `SNR-ENG-102`): data pitches outside 65 to 1480 Hz are
+/// linted; a constant pitch out there is not data.
+#[test]
+fn a11y_14_sdr_08_pitch_extremes_are_linted() {
+    let range = |low: u32, high: u32| {
+        compile(&plain(
+            &json!({ "pitch": { "field": "y", "range": { "hz": [low, high] } } }),
+        ))
+    };
+    assert!(has(&range(400, 1760), "SNR-LINT-012"));
+    assert!(!has(&range(400, 1400), "SNR-LINT-012"));
+    let constant = compile(&plain(
+        &json!({ "pitch": { "value": { "hz": 1760 } }, "duration": { "field": "y" } }),
+    ));
+    assert!(!has(&constant, "SNR-LINT-012"));
+}
+
+/// SDR-17 (issue #500, was `SNR-ENG-104`): a static reference tone is linted, a dynamic one
+/// is not, and since the move the spec can suppress it.
+#[test]
+fn sdr_17_a_static_reference_is_linted() {
+    let with = |reference: &Value, lint: &Value| {
+        compile(&spec(
+            &json!({ "pitch": { "field": "y" } }),
+            2,
+            &json!({ "context": { "reference": reference }, "lint": lint }),
+        ))
+    };
+    let fixed = json!({ "kind": "static-value", "value": 3 });
+    let linted = with(&fixed, &json!({}));
+    let found = finding(&linted, "SNR-LINT-013").unwrap();
+    assert_eq!(found.severity, Severity::Warning);
+    assert!(found.rules.iter().any(|r| r.as_str() == "SDR-17"));
+    let dynamic = with(&json!({ "kind": "dynamic-extreme" }), &json!({}));
+    assert!(!has(&dynamic, "SNR-LINT-013"));
+    let suppressed = with(
+        &fixed,
+        &json!({ "suppress": [{ "rule": "SDR-17", "reason": "0 is the lesson" }] }),
+    );
+    assert!(!has(&suppressed, "SNR-LINT-013") && has(&suppressed, "SNR-LINT-007"));
+}
+
 /// SDR-27 (SHOULD): pan repeating the pitch field is linted in Analysis mode only.
 #[test]
 fn sdr_27_pan_repeating_pitch_is_linted_in_analysis_mode() {
@@ -198,6 +280,175 @@ fn a11y_14_repeating_timbres_are_linted() {
     let mut filtered = spec(&channels, 9, &json!({}));
     filtered["tracks"][0]["filter"] = json!({ "expr": "t < 3" });
     assert!(!has(&compile(&filtered), "SNR-LINT-006"));
+}
+
+/// `count` tone tracks over ten rows, each on its own pitch range: `gap` cents apart, or all
+/// on the same one for 0.
+fn many(count: u32, gap: f64, lint: &Value) -> Value {
+    let rows: Vec<Value> = (0..10_u32)
+        .map(|i| json!({ "t": i, "y": f64::from(i) }))
+        .collect();
+    let tracks: Vec<Value> = (0..count)
+        .map(|k| {
+            // Two notes a semitone apart, then `gap` cents up for the next track.
+            let low = 300.0 * sonarithm_core::math::pow(2.0, f64::from(k) * gap / 1200.0);
+            json!({
+                "id": format!("t{k}"),
+                "mark": "tone",
+                "channels": { "pitch": {
+                    "field": "y",
+                    "range": { "hz": [low, low * sonarithm_core::math::pow(2.0, 1.0 / 12.0)] },
+                } },
+            })
+        })
+        .collect();
+    json!({
+        "specVersion": "0.4",
+        "data": { "source": { "kind": "inline", "values": rows } },
+        "substrate": { "time": { "field": "t", "pace": { "pointsPerSecond": 3 } } },
+        "tracks": tracks,
+        "lint": lint,
+    })
+}
+
+fn finding<'a>(
+    compiled: &'a Compiled,
+    code: &str,
+) -> Option<&'a sonarithm_core::diagnostic::Diagnostic> {
+    compiled
+        .diagnostics
+        .iter()
+        .find(|d| d.code.as_str() == code)
+}
+
+/// SDR-26 (INFER): five series at once are linted, four are not; the message says that the
+/// rule is experimental, and it is information.
+#[test]
+fn sdr_26_more_than_four_streams_at_once_are_linted() {
+    let on = json!({ "experimental": true });
+    let five = compile(&many(5, 400.0, &on));
+    let crowd = finding(&five, "SNR-LINT-008").unwrap();
+    assert_eq!(crowd.severity, Severity::Info);
+    assert!(crowd.message.contains("5 data tracks"), "{}", crowd.message);
+    assert!(crowd.message.contains("experimental"), "{}", crowd.message);
+    assert!(crowd.rules.iter().any(|r| r.as_str() == "SDR-26"));
+    assert!(finding(&compile(&many(4, 400.0, &on)), "SNR-LINT-008").is_none());
+}
+
+/// SDR-28 (INFER): tones in the same pitch range are linted, tones four semitones apart
+/// (more than 1 ERB there) are not.
+#[test]
+fn sdr_28_tones_within_a_critical_band_are_linted() {
+    let on = json!({ "experimental": true });
+    let same = compile(&many(3, 0.0, &on));
+    let close: Vec<_> = same
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.as_str() == "SNR-LINT-009")
+        .collect();
+    assert_eq!(close.len(), 2, "one for each later track: {close:?}");
+    for d in &close {
+        assert_eq!(d.severity, Severity::Info);
+        assert!(d.message.contains("experimental"), "{}", d.message);
+        assert!(d.message.contains("(100 %)"), "{}", d.message);
+        assert!(d.rules.iter().any(|r| r.as_str() == "SDR-28"));
+    }
+    assert!(
+        close[1].message.contains("`t0`") && close[1].message.contains("`t1`"),
+        "{}",
+        close[1].message
+    );
+    assert!(finding(&compile(&many(3, 400.0, &on)), "SNR-LINT-009").is_none());
+    // One track alone is never too close to itself.
+    assert!(finding(&compile(&many(1, 0.0, &on)), "SNR-LINT-009").is_none());
+}
+
+/// SDR-28 on glides: two lines that cross are close only around the crossing.
+#[test]
+fn sdr_28_crossing_glides_are_close_for_part_of_the_time() {
+    let rows: Vec<Value> = (0..20_u32)
+        .map(|i| json!({ "t": i, "up": i, "down": 19 - i }))
+        .collect();
+    let track =
+        |id: &str| json!({ "id": id, "mark": "glide", "channels": { "pitch": { "field": id } } });
+    let crossing = compile(&json!({
+        "specVersion": "0.4",
+        "data": { "source": { "kind": "inline", "values": rows } },
+        "substrate": { "time": { "field": "t" } },
+        "tracks": [track("up"), track("down")],
+        "lint": { "rules": { "SDR-28": "warning" } },
+    }));
+    let found = finding(&crossing, "SNR-LINT-009").unwrap();
+    assert_eq!(found.severity, Severity::Warning, "the spec's level");
+    assert!(!found.message.contains("(100 %)"), "{}", found.message);
+    assert!(
+        !found.message.contains("first at 0.0 s"),
+        "{}",
+        found.message
+    );
+}
+
+/// SDR-39 (INFER): a Score longer than 45 minutes is reported with its two figures; a
+/// shorter one is not. The message says what the 45 minutes are and that nothing was
+/// measured in the sound.
+#[test]
+fn sdr_39_a_long_session_is_reported_as_information() {
+    // Ten rows: the last one sounds nine spacings after the first.
+    let lasting = |minutes: f64| {
+        let mut spec = many(2, 0.0, &json!({ "experimental": true }));
+        spec["substrate"]["time"]["pace"] = json!({ "secondsPerUnit": minutes * 60.0 / 9.0 });
+        spec["tracks"][0]["mark"] = json!("glide");
+        spec["tracks"][1]["mark"] = json!("glide");
+        spec
+    };
+    let long = compile(&lasting(50.0));
+    let found = finding(&long, "SNR-LINT-010").unwrap();
+    assert_eq!(found.severity, Severity::Info);
+    for part in [
+        "experimental",
+        "not a measured limit",
+        "not measured in the sound",
+        "within 1 ERB of each other for 100 %",
+        "brighter than 0.5 for 0 %",
+    ] {
+        assert!(found.message.contains(part), "{part}: {}", found.message);
+    }
+    assert!(found.rules.iter().any(|r| r.as_str() == "SDR-39"));
+    assert!(finding(&compile(&lasting(30.0)), "SNR-LINT-010").is_none());
+}
+
+/// RFC-0004 §4, ADR-0032: the experimental rules are silent by default; the spec turns them
+/// on together, or one by naming it, and a suppression for either track covers a pair.
+#[test]
+fn c05_t08_experimental_rules_run_only_when_asked_for() {
+    let quiet = |compiled: &Compiled| {
+        codes(compiled)
+            .iter()
+            .all(|c| !["SNR-LINT-007", "SNR-LINT-008", "SNR-LINT-009"].contains(&c.as_str()))
+    };
+    assert!(quiet(&compile(&many(5, 0.0, &json!({})))));
+    assert!(quiet(&compile(&many(
+        5,
+        0.0,
+        &json!({ "experimental": false })
+    ))));
+    let named = compile(&many(5, 0.0, &json!({ "rules": { "SDR-26": "info" } })));
+    assert!(has(&named, "SNR-LINT-008") && !has(&named, "SNR-LINT-009"));
+    let off = compile(&many(
+        5,
+        0.0,
+        &json!({ "experimental": true, "rules": { "SDR-26": "off" } }),
+    ));
+    assert!(!has(&off, "SNR-LINT-008") && has(&off, "SNR-LINT-007"));
+    let suppressed = compile(&many(
+        2,
+        0.0,
+        &json!({ "experimental": true, "suppress": [
+            { "rule": "SDR-28", "track": "t0", "reason": "a duet" } ] }),
+    ));
+    assert!(!has(&suppressed, "SNR-LINT-009"));
+    let note = finding(&suppressed, "SNR-LINT-007").unwrap();
+    assert!(note.message.contains("a duet"), "{}", note.message);
 }
 
 /// RFC-0004 §4: a rule's level comes from `lint.rules`; an off or suppressed rule is

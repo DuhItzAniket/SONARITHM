@@ -20,14 +20,15 @@ use sonarithm_speech::WordsPerMinute;
 use crate::codes;
 use crate::events::EventSink;
 use crate::history::History;
-use crate::ipc::StreamOfferInfo;
 use crate::ipc::{
     ChannelLimitsInfo, CompileReport, ConceptInfo, Counts, DatasetSummary, DefaultInfo,
     DeviceSummary, DiagnosticInfo, Event, ExportRequest, ExportResult, FieldSummary, HistoryState,
     IpcError, JobKind, PROTOCOL_VERSION, PlaybackStatus, ProjectSummary, Reply, Request, ScoreInfo,
     SettingsNotice, SettingsNoticeInfo, SpecEffective, SpecPatchResult, SpecState, TrackInfo,
 };
+use crate::ipc::{LiveOutputInfo, LiveOutputOfferInfo, StreamOfferInfo};
 use crate::jobs::{Failure, JobQueue, Output, Work};
+use crate::outputs::Opener;
 use crate::settings::{Settings, SettingsStore};
 use crate::speech::{SequencerConfig, SpeakerSource};
 use crate::streams::StreamConnector;
@@ -35,6 +36,7 @@ use crate::streams::{self, StreamAction};
 use crate::transport::{Action, AudioOutput, LiveStart, OutputConfig, Place, Transport};
 
 mod braille;
+mod checks;
 mod corrections;
 pub(crate) mod cue;
 mod cursor;
@@ -45,6 +47,7 @@ mod listen;
 mod live_tests;
 mod modalities;
 mod mode;
+mod music;
 mod nav;
 #[cfg(test)]
 mod place_tests;
@@ -54,7 +57,9 @@ mod profiles;
 mod projects;
 mod raster;
 mod relink;
+mod tutorial;
 
+pub use checks::LintFixes;
 pub use find::TableSearch;
 
 /// How the app core starts.
@@ -71,6 +76,9 @@ pub struct AppConfig {
     pub speaker: Option<SpeakerSource>,
     /// Opens approved live streams (ADR-0012): `sonarithm_stream::connect` by default.
     pub streams: StreamConnector,
+    /// Opens the live outputs that a person chose (ADR-0012): the system's MIDI ports and a
+    /// UDP socket by default.
+    pub outputs: Opener,
     /// The shortest gap between two autosaves: 30 s (RFC-0002 §8), shorter in tests.
     #[doc(hidden)]
     pub autosave_gap: Duration,
@@ -86,6 +94,7 @@ impl AppConfig {
             data_dir: None,
             speaker: None,
             streams: StreamConnector::default(),
+            outputs: Opener::default(),
             autosave_gap: crate::autosave::AUTOSAVE_GAP,
         }
     }
@@ -103,6 +112,14 @@ impl AppConfig {
     #[must_use]
     pub fn with_stream_connector(mut self, streams: StreamConnector) -> Self {
         self.streams = streams;
+        self
+    }
+
+    /// The same configuration with another opener of live outputs, such as a recording one in
+    /// a test of the consent (C04-T09).
+    #[must_use]
+    pub fn with_output_opener(mut self, outputs: Opener) -> Self {
+        self.outputs = outputs;
         self
     }
 
@@ -173,16 +190,25 @@ enum Snapshot {
 /// and its undo history), the transport, the job queue and the settings.
 ///
 /// Every operation is a [`Request`] through [`App::dispatch`] (ADR-0017), except that a host
-/// searches a table with [`App::table_search`]. `App` is `Send`; a host keeps it behind one
+/// searches a table with [`App::table_search`] and hands on the UI's texts with
+/// [`App::ui_texts`]. `App` is `Send`; a host keeps it behind one
 /// lock. Its threads report through the [`EventSink`].
 pub struct App {
     snr: Sonarithm,
     /// Opens approved streams (`stream_connect` only; ADR-0012).
     connector: StreamConnector,
+    /// Opens live outputs (`live_output_open` only; ADR-0012).
+    opener: Opener,
+    /// The live output described last and not yet chosen, with its token.
+    output_offer: Option<(u64, LiveOutputInfo)>,
+    /// The data that a person agreed to send over the network.
+    output_data: OutputData,
     /// Formats announcements; `None` only if the embedded catalogue is broken.
     localizer: Option<Localizer>,
     /// Interaction choices made in this session: the explicit-UI-action layer (12 §3).
     session_prefs: crate::profile::InteractionPrefs,
+    /// Whether the user knows that speech stays on against the layers (`SNR-APP-094`).
+    told_kept_speech: bool,
     /// Stream sources described to the user and not yet approved, by token.
     offers: BTreeMap<u64, sonarithm_stream::Endpoint>,
     next_offer: u64,
@@ -204,6 +230,9 @@ pub struct App {
     /// The data that `compiled` is of: the sound of other data starts at its beginning
     /// (F-327).
     sounding: Option<Source>,
+    /// The lint findings of the last compile, and what ends the work on their fixes
+    /// (C05-T11).
+    checks: checks::Checks,
     /// The compiled Score's prepared instruments (C04-T04), read once per compile and
     /// handed to the transport with every load.
     instruments: crate::transport::Instruments,
@@ -256,6 +285,7 @@ impl App {
             data_dir,
             speaker,
             streams: connector,
+            outputs: opener,
             autosave_gap,
         } = config;
         let data_dir = data_dir.unwrap_or_else(|| config_dir.clone());
@@ -272,13 +302,19 @@ impl App {
         let snr = Sonarithm::builder()
             .with_default_engines()
             .with_navigation()
+            // The app is over its memory budget (PB-10, F-231) and describes from the tree.
+            .without_data()
             .build()
             .unwrap_or_else(|_| Sonarithm::new());
         let mut app = Self {
             snr,
             connector,
+            opener,
+            output_offer: None,
+            output_data: OutputData::Any,
             localizer: Localizer::new(LOCALE).ok(),
             session_prefs,
+            told_kept_speech: false,
             offers: BTreeMap::new(),
             next_offer: 1,
             next_stream: 1,
@@ -293,6 +329,7 @@ impl App {
             spec: None,
             compiled: None,
             sounding: None,
+            checks: checks::Checks::default(),
             instruments: crate::transport::Instruments::new(),
             instrument_notice: String::new(),
             history: History::default(),
@@ -311,6 +348,9 @@ impl App {
         };
         // Nothing has changed yet: the first `project_changed` is of a real change.
         app.project_sent = app.project_info();
+        // Choices and a profile that together turn every output off, such as from a file
+        // edited by hand, leave speech on, and that is said (`SNR-APP-094`).
+        app.say_kept_speech();
         // The active profile's speech preferences (ADR-0020 §3).
         app.transport.configure(app.output_config())?;
         // A reserved binding edited into the active profile's file is said once (#513).
@@ -371,7 +411,11 @@ impl App {
             | Request::PlayheadMap { .. }) => self.datasets_request(request),
             Request::SpecGet => Ok(self.spec_get()),
             Request::SpecSet { text } => self.edit(|app| app.spec_set(text)),
-            Request::SpecApply { patch, label } => self.edit(|app| app.spec_apply(&patch, label)),
+            Request::SpecApply {
+                patch,
+                label,
+                generation,
+            } => self.edit(|app| app.spec_apply(&patch, label, generation)),
             Request::SpecValidate { text } => Ok(validation(&text)),
             Request::SpecEffective => Ok(spec_effective(self.spec.as_deref())),
             Request::Compile => self.compile(),
@@ -429,6 +473,7 @@ impl App {
             Request::ProjectGet => Ok(self.project_summary()),
             Request::ProjectNew => Ok(self.project_new()),
             Request::ProjectOpen { path } => self.project_open(Path::new(&path)),
+            Request::TutorialOpen { data } => self.tutorial_open(data),
             Request::ProjectOpenRecent { index } => self.project_open_recent(index),
             Request::ProjectSave => self.project_save(),
             Request::ProjectDataChoice { embed_data } => Ok(self.project_data_choice(embed_data)),
@@ -460,9 +505,29 @@ impl App {
             Request::ModalityToggle { modality } => self.modality_toggle(modality),
             Request::ChoicesReset => self.choices_reset(),
             Request::BrailleRoute { cell } => self.braille_route(cell),
-            Request::NavQuery { query } => self.nav_query(&query),
+            Request::NavQuery { query, series } => self.nav_query(&query, series.as_deref()),
+            Request::LintList => self.lint_list(),
+            Request::LintFixes => self.lint_fixes()?.run(),
+            Request::SuggestMappings => self.suggest_mappings(),
+            Request::InsightList => self.insight_list(),
             request @ Request::TableFind { .. } => self.table_search(request)?.run(),
+            request @ Request::Announce { .. } => self.ui_texts().announce(request),
+            request @ (Request::MusicScales { .. } | Request::InstrumentPreview { .. }) => {
+                self.music_request(request)
+            }
+            request @ (Request::LiveOutputs { .. }
+            | Request::LiveOutputOffer { .. }
+            | Request::LiveOutputOpen { .. }
+            | Request::LiveOutputClose { .. }) => self.outputs_request(request),
         }
+    }
+
+    /// Takes the texts of the UI without a lock on the app core, so that a long compile holds
+    /// none of them back (ADR-0017 "Announcements from the UI"). A host keeps it beside its
+    /// lock.
+    #[must_use]
+    pub fn ui_texts(&self) -> crate::UiTexts {
+        self.transport.ui_texts()
     }
 
     /// Runs an editing command and, when it succeeds, marks the session changed (and
@@ -566,6 +631,88 @@ impl App {
         self.next_stream += 1;
         self.transport.stream_open(id, endpoint, connection);
         Ok(self.streams_reply(self.transport.stream_list()?))
+    }
+
+    /// The commands of live output to other programs (C04-T09; ADR-0017 "Live output").
+    fn outputs_request(&mut self, request: Request) -> Result<Reply, IpcError> {
+        let (outputs, ports) = match request {
+            Request::LiveOutputOffer { target } => {
+                let output = crate::outputs::describe(target)?;
+                let token = self.next_offer;
+                self.next_offer += 1;
+                // One question at a time: an older one cannot be answered any more.
+                let offer = LiveOutputOfferInfo {
+                    token,
+                    target: output.target.clone(),
+                    network: output.network,
+                };
+                self.output_offer = Some((token, output));
+                return Ok(Reply::LiveOutputOffer(offer));
+            }
+            // The person's choice, and the only way to an open output (ADR-0012). The token
+            // is used up, whether it opens or not.
+            Request::LiveOutputOpen { token } => {
+                let output = self
+                    .output_offer
+                    .take_if(|(offered, _)| *offered == token)
+                    .map(|(_, output)| output)
+                    .ok_or_else(|| {
+                        IpcError::new(
+                            &codes::LIVE_OUTPUT,
+                            "This choice was used already, or there is a newer one.",
+                        )
+                    })?;
+                let network = output.network;
+                let opened = self.transport.output_open(self.opener.clone(), output)?;
+                if network {
+                    self.output_data = match (&self.compiled, &self.sounding) {
+                        (Some(_), Some(data)) => OutputData::Agreed(data.clone()),
+                        // Nothing plays yet, and the question said so.
+                        _ => OutputData::Next,
+                    };
+                }
+                (opened, None)
+            }
+            Request::LiveOutputClose { kind } => (self.transport.output_close(kind)?, None),
+            Request::LiveOutputs { ports } => (
+                self.transport.output_list()?,
+                ports.then(|| self.opener.ports()),
+            ),
+            other => {
+                return Err(IpcError::new(
+                    &codes::BAD_REQUEST,
+                    format!("{} is not a command of live output.", other.name()),
+                ));
+            }
+        };
+        let (ports, ports_error) = match ports {
+            None => (None, None),
+            Some(Ok(ports)) => (Some(ports), None),
+            Some(Err(error)) => (None, Some(error)),
+        };
+        Ok(Reply::LiveOutputs {
+            outputs,
+            ports,
+            ports_error,
+        })
+    }
+
+    /// A Score of `data` is about to be loaded: what is sent over the network ends first if a
+    /// person agreed to send other data (ADR-0012, C04-T09b).
+    fn end_output_of_other_data(&mut self, data: Option<&Source>) {
+        let agreed = match (&self.output_data, data) {
+            (OutputData::Any, _) => return,
+            (OutputData::Next, Some(data)) => {
+                self.output_data = OutputData::Agreed(data.clone());
+                return;
+            }
+            (OutputData::Agreed(before), Some(now)) => same_data(before, now),
+            (_, None) => false,
+        };
+        if !agreed {
+            self.output_data = OutputData::Any;
+            self.transport.outputs_end(false);
+        }
     }
 
     /// Plays stream `stream` live through the session's spec (B06-T07): a worker compiles
@@ -720,8 +867,10 @@ impl App {
         let tree = self.compiled.as_ref()?.nav()?;
         let localizer = self.localizer.as_ref()?;
         let node = point_at(tree, position_s)?;
-        Composer::new(localizer, self.composer_settings())
+        let mut composer = Composer::new(localizer, self.composer_settings());
+        composer
             .paused(tree, node)
+            .or_else(|_| composer.not_worded(Some(node)))
             .ok()
     }
 
@@ -817,6 +966,14 @@ impl App {
     fn datasets_request(&mut self, request: Request) -> Result<Reply, IpcError> {
         match request {
             Request::DatasetOpen { path } => self.edit(|app| app.dataset_open(Path::new(&path))),
+            // The tutorial's data goes with its project: an empty one is left.
+            Request::DatasetClose { id }
+                if self.project.tutorial
+                    && self.datasets.values().any(|open| open.summary.id == id) =>
+            {
+                self.leave_tutorial();
+                Ok(self.datasets())
+            }
             Request::DatasetClose { id } => {
                 // A dataset closed straight after the read that opened it, with nothing in
                 // between, leaves the project as unsaved as it was before (#517 review).
@@ -883,6 +1040,7 @@ impl App {
             unsettled = loaded.unsettled_numbers;
             (loaded.bundle, loaded.diagnostics)
         };
+        self.leave_tutorial();
         self.next_dataset += 1;
         let id = format!("d{number}");
         let summary = summarize(&id, &name, &bundle, &diagnostics);
@@ -960,6 +1118,12 @@ impl App {
             self.tiles
                 .retain_generation(table.id(), sonarithm_core::Generation(u64::MAX));
         }
+        // Its notes are not sent on over the network once somebody has closed it.
+        if matches!(&self.output_data, OutputData::Agreed(Source::Dataset { id: sent }) if sent == id)
+        {
+            self.output_data = OutputData::Any;
+            self.transport.outputs_end(false);
+        }
         self.project.reserved.remove(&corrections::member(id));
         self.history.forget(
             |state| matches!(state, Snapshot::Corrections { dataset, .. } if *dataset == number),
@@ -989,7 +1153,7 @@ impl App {
                 undo_token: None,
             }));
         }
-        let before = self.spec.replace(text.clone());
+        let before = self.replace_spec(Some(text.clone()));
         let token = self.history.record(
             "Set spec",
             Snapshot::Spec(before),
@@ -1001,11 +1165,25 @@ impl App {
         }))
     }
 
+    /// Sets the session's spec, the one place that does: fixes worked out for the spec before
+    /// are not for this one. Returns the spec before.
+    fn replace_spec(&mut self, text: Option<String>) -> Option<String> {
+        self.checks.move_on();
+        std::mem::replace(&mut self.spec, text)
+    }
+
     fn spec_apply(
         &mut self,
         patch: &[crate::patch::PatchOp],
         label: Option<String>,
+        generation: Option<u64>,
     ) -> Result<Reply, IpcError> {
+        if generation.is_some_and(|generation| !self.checks.is_current(generation)) {
+            return Err(IpcError::new(
+                &codes::SPEC_PATCH,
+                "The spec or its Score has changed since this edit was worked out.",
+            ));
+        }
         let text = self
             .spec
             .clone()
@@ -1034,7 +1212,7 @@ impl App {
             Snapshot::Spec(Some(text)),
             Snapshot::Spec(Some(new_text.clone())),
         );
-        self.spec = Some(new_text.clone());
+        self.replace_spec(Some(new_text.clone()));
         let (diagnostics, counts) = diagnose(&new_text);
         Ok(Reply::SpecPatch(SpecPatchResult {
             undo_token: token,
@@ -1054,6 +1232,7 @@ impl App {
     }
 
     fn compile(&mut self) -> Result<Reply, IpcError> {
+        self.checks.move_on();
         let text = self
             .spec
             .as_deref()
@@ -1072,6 +1251,7 @@ impl App {
             .ok()
             .map(|spec| spec.data.source);
         let compiled = self.snr.compile_with(&spec, &datasets);
+        self.checks.compiled(Some(checks::findings(&compiled)));
         if listening && compiled.is_err() {
             self.forget_score();
             self.transport.live(None)?;
@@ -1083,6 +1263,7 @@ impl App {
                     (Some(before), Some(now)) if same_data(before, now) => Place::Keep,
                     _ => Place::Start,
                 };
+                self.end_output_of_other_data(source.as_ref());
                 self.sounding = source;
                 // The filters' excluded series carry over by label (B03-T09), so the
                 // transport plays the new Score without them. Not to other data, whose track
@@ -1094,15 +1275,7 @@ impl App {
                 let series = self.nav_series_track();
                 let (instruments, notices) = self.prepare_instruments(&compiled);
                 self.instruments = instruments;
-                // Glides on a SoundFont track also play the mallet live (`SNR-ENG-523`). The
-                // compile's own warning is in the report already, so it is only said.
-                let glides = report
-                    .diagnostics
-                    .iter()
-                    .filter(|d| d.code == sonarithm::SOUNDFONT_GLIDES.code)
-                    .cloned();
-                let said: Vec<DiagnosticInfo> = notices.iter().cloned().chain(glides).collect();
-                self.say_instrument_notices(&said);
+                self.say_instrument_notices(&notices);
                 report.diagnostics.extend(notices);
                 report.counts = count(&report.diagnostics);
                 self.compiled = Some(compiled);
@@ -1138,7 +1311,10 @@ impl App {
     ) -> Result<Reply, IpcError> {
         let plan = crate::live::plan(effective)?;
         let window = self.played_rows()?.map(|rows| plan.window(&rows));
-        let mut report = match window.map(|rows| self.snr.compile_stream(spec, datasets, &rows)) {
+        let compiled = window.map(|rows| self.snr.compile_stream(spec, datasets, &rows));
+        self.checks
+            .compiled(compiled.as_ref().map(checks::findings));
+        let mut report = match compiled {
             None => {
                 let diagnostics = spec.validate();
                 let ok = !diagnostics.iter().any(sonarithm::Diagnostic::is_error);
@@ -1182,7 +1358,8 @@ impl App {
     /// The instruments `compiled` names, prepared for live playback (C04-T04), on this
     /// thread as the compile itself runs, never on the audio thread; and a warning for each
     /// one not prepared, naming its tracks (never a folder), and for each name that does not
-    /// exist. Their tracks play the mallet.
+    /// exist. Their tracks play the mallet. Also a warning for each track whose glides can fall
+    /// silent, because its `SoundFont` fades out by itself (C04-T11).
     fn prepare_instruments(
         &self,
         compiled: &Compiled,
@@ -1216,6 +1393,8 @@ impl App {
         let (table, mut notices) = match sonarithm::prepare_instruments_in(compiled, dir.as_deref())
         {
             Ok(prepared) => {
+                // Glides on a SoundFont that fades out by itself (`SNR-ENG-525`).
+                let fading = prepared.diagnostics.iter().map(DiagnosticInfo::from);
                 let notices = prepared
                     .unresolved
                     .iter()
@@ -1230,6 +1409,7 @@ impl App {
                             ),
                         )
                     })
+                    .chain(fading)
                     .collect();
                 (prepared.table, notices)
             }
@@ -1330,11 +1510,7 @@ impl App {
                         "Save the project, then export: its SoundFonts are read from the \
                          project's folder. Nothing was written."
                             .to_owned()
-                    } else if matches!(
-                        err,
-                        sonarithm::Error::UnknownInstruments(_)
-                            | sonarithm::Error::InstrumentGlides(_)
-                    ) {
+                    } else if matches!(err, sonarithm::Error::UnknownInstruments(_)) {
                         let reasons: Vec<String> = err
                             .diagnostics()
                             .iter()
@@ -1365,6 +1541,13 @@ impl App {
                 sample_rate: rendered.manifest.render.sample_rate,
                 integrated_lufs: output.integrated_lufs,
                 true_peak_dbtp: output.true_peak_dbtp,
+                // The render's own; the compile's are in its report.
+                diagnostics: rendered
+                    .diagnostics
+                    .iter()
+                    .filter(|found| found.severity == sonarithm_core::Severity::Warning)
+                    .map(DiagnosticInfo::from)
+                    .collect(),
             }))
         });
         let reply = self.jobs.submit(JobKind::Export, work).map(Reply::Job)?;
@@ -1383,7 +1566,9 @@ impl App {
         let (token, label) = match edit {
             Some(edit) => {
                 match if back { edit.before } else { edit.after } {
-                    Snapshot::Spec(spec) => self.spec = spec,
+                    Snapshot::Spec(spec) => {
+                        self.replace_spec(spec);
+                    }
                     Snapshot::Corrections { dataset, text } => {
                         corrections = self.restore_corrections(dataset, &text);
                     }
@@ -1449,9 +1634,24 @@ impl App {
         Ok(())
     }
 
-    fn settings_set(&mut self, settings: Settings) -> Result<Reply, IpcError> {
+    fn settings_set(&mut self, mut settings: Settings) -> Result<Reply, IpcError> {
+        // A person who sets the volume knows that it can be set (HS-03).
+        if settings.audio.volume_db.to_bits() != self.settings.audio.volume_db.to_bits() {
+            settings.audio.first_level = false;
+        }
+        let active = settings
+            .active_profile
+            .as_deref()
+            .and_then(|id| self.find_profile(id));
+        self.refuse_silence(
+            modalities::Silencer::Settings,
+            &settings,
+            active.as_ref(),
+            self.project_profile().as_ref(),
+        )?;
         self.change_settings(settings)?;
         self.session_prefs = crate::profile::choices_layer(&self.settings.choices);
+        self.say_kept_speech();
         self.transport.configure(self.output_config())?;
         // The braille line follows its mode, cell count and modality at once (B03-T10).
         self.send_cursor(None, false);
@@ -1514,6 +1714,13 @@ fn spec_effective(text: Option<&str>) -> Reply {
     let concepts = concept_rows();
     let channels = channel_limits();
     let effective = text.map(sonarithm_spec::prepare::effective);
+    let instruments = music::instruments(
+        match &effective {
+            Some(Ok(effective)) => serde_json::from_str(&effective.canonical).ok(),
+            _ => None,
+        }
+        .as_ref(),
+    );
     let reply = match effective {
         None => SpecEffective {
             text: None,
@@ -1522,6 +1729,7 @@ fn spec_effective(text: Option<&str>) -> Reply {
             diagnostics: Vec::new(),
             concepts,
             channels,
+            instruments,
         },
         Some(Ok(effective)) => SpecEffective {
             text: Some(effective.canonical),
@@ -1539,6 +1747,7 @@ fn spec_effective(text: Option<&str>) -> Reply {
             diagnostics: Vec::new(),
             concepts,
             channels,
+            instruments,
         },
         Some(Err(diagnostics)) => SpecEffective {
             text: None,
@@ -1547,6 +1756,7 @@ fn spec_effective(text: Option<&str>) -> Reply {
             diagnostics: diagnostics.iter().map(DiagnosticInfo::from).collect(),
             concepts,
             channels,
+            instruments,
         },
     };
     Reply::SpecEffective(reply)
@@ -1655,6 +1865,16 @@ fn output(settings: &Settings) -> OutputConfig {
 
 /// The locale announcements are composed in until the UI language is a setting (12 §5).
 const LOCALE: &str = "en-US";
+
+/// The data that may be sent over the network (C04-T09b): the consent was given for it.
+enum OutputData {
+    /// Nothing is sent over the network, so there is nothing to compare.
+    Any,
+    /// Nothing was compiled when the person agreed: the next Score's.
+    Next,
+    /// This one.
+    Agreed(Source),
+}
 
 /// Whether two specs read the same data, whatever else they say of it: the same open dataset,
 /// the same file or chart, or the same function over the same range. How a file is read, how a

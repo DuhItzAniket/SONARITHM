@@ -96,10 +96,11 @@ export function createMockTransport(
       requests.push(request);
       return answer(request);
     },
-    subscribe(channel, handler) {
+    subscribe(channel, handler, onReady) {
       const set = subscribers.get(channel) ?? new Set();
       set.add(handler);
       subscribers.set(channel, set);
+      onReady?.();
       return () => {
         set.delete(handler);
       };

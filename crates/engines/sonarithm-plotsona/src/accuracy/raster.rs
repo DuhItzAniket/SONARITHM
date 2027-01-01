@@ -13,9 +13,11 @@
 //! largest absolute truth value, as for the vector tiers (a digitizing error is measured
 //! against the axis); a truth value with no matching point counts as a full error.
 //!
-//! Area charts are scored and reported, not held to the bar (#516).
+//! A curve on a number or date axis, which the raster tier reads every few pixels, is compared
+//! at the truth's x values: its value there is interpolated between the points either side.
+//! An x value beyond the ends of what was read has no value, except within 1 % of the span.
 //!
-//! The test fails if a **clean** line or bar render (PNG, any resolution, with or without
+//! The test fails if a **clean** line, bar or area render (PNG, any resolution, with or without
 //! anti-aliasing) has the wrong class, a median error above the C02 bar of 2 %
 //! (notes/06 §8, SDR-42), or an RMS-F1 below 0.95. JPEG renders are reported, not held to
 //! the bar. The report goes to `SONARITHM_ACCURACY_REPORT` with `-raster` before its
@@ -27,8 +29,9 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use super::{Entry, error, found_entries, percent, rms_f1, truth_entries};
-use crate::corpus::folder;
+use super::{Entry, error, found_entries, interpolate, percent, rms_f1, truth_entries, x_number};
+use crate::corpus::{drawing, folder};
+use crate::model::XValue;
 use crate::{ExtractOptions, extract};
 
 /// The C02 bar: a median relative error of 2 % (notes/06 §8).
@@ -36,11 +39,7 @@ const BAR: f64 = 0.02;
 /// The structure bar for clean renders.
 const F1_BAR: f64 = 0.95;
 /// The chart types the C02 bar covers.
-const KINDS: [&str; 2] = ["line", "bar"];
-/// The chart types scored and reported but not held to the bar (#516): an area chart's fill
-/// is a dark shape the axis finder once read as both axes, so it stays in the report to
-/// show that it is not.
-const REPORTED: [&str; 1] = ["area"];
+const KINDS: [&str; 3] = ["line", "bar", "area"];
 /// The JPEG qualities measured.
 const QUALITIES: [u8; 2] = [90, 60];
 
@@ -50,8 +49,6 @@ struct Score {
     name: String,
     variant: String,
     clean: bool,
-    /// Whether the chart type is held to the bar ([`KINDS`]), not only reported.
-    held: bool,
     class_ok: bool,
     points: usize,
     median: f64,
@@ -127,6 +124,46 @@ fn pair_series(truth: &[Entry], found: &[Entry], top: f64) -> Vec<Entry> {
         .collect()
 }
 
+/// The found curves at the truth's x values, for a number or date axis; other entries as they
+/// are. A bar or a point is not a curve, but the corpus has those on category axes only.
+fn at_truth(truth: &[Entry], found: &[Entry]) -> Vec<Entry> {
+    let xs: Vec<(&XValue, f64)> = truth
+        .iter()
+        .filter_map(|(_, x, _)| Some((x, x_number(x)?)))
+        .collect();
+    if xs.is_empty() {
+        return found.to_vec();
+    }
+    let ends = |v: &[f64]| {
+        v.iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
+                (lo.min(*x), hi.max(*x))
+            })
+    };
+    let (first, last) = ends(&xs.iter().map(|(_, n)| *n).collect::<Vec<f64>>());
+    let slack = (last - first) * 0.01;
+    let names: BTreeSet<&String> = found.iter().map(|e| &e.0).collect();
+    let mut out = Vec::new();
+    for name in names {
+        let mut curve: Vec<(f64, f64)> = found
+            .iter()
+            .filter(|e| &e.0 == name)
+            .filter_map(|(_, x, y)| Some((x_number(x)?, *y)))
+            .collect();
+        curve.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (from, to) = ends(&curve.iter().map(|p| p.0).collect::<Vec<f64>>());
+        let mut done: Vec<f64> = Vec::new();
+        for (x, n) in &xs {
+            if done.contains(n) || *n < from - slack || *n > to + slack {
+                continue;
+            }
+            done.push(*n);
+            out.push((name.clone(), (*x).clone(), interpolate(&curve, *n)));
+        }
+    }
+    out
+}
+
 /// One render's scores. With `anchors_first`, the area read is the anchors' box, as the
 /// app's calibration dialog reads it, instead of the plot area the axis lines bound (#518).
 fn score(
@@ -141,7 +178,6 @@ fn score(
         name: stem.to_owned(),
         variant: variant.to_owned(),
         clean,
-        held: true,
         class_ok: false,
         points: 0,
         median: f64::INFINITY,
@@ -151,7 +187,7 @@ fn score(
     let Some((svg, scale)) = parse_name(stem) else {
         return out;
     };
-    let Ok(drawing) = std::fs::read(folder("svg").join(format!("{svg}.svg"))) else {
+    let Ok(drawing) = std::fs::read(drawing(svg)) else {
         return out;
     };
     let Some(hand) = crate::svg::hand_calibration(&drawing, scale) else {
@@ -175,7 +211,11 @@ fn score(
     };
     let truth_entries = truth_entries(truth);
     let top = truth_entries.iter().fold(0.0_f64, |m, e| m.max(e.2.abs()));
-    let found = pair_series(&truth_entries, &found_entries(&read.chart), top);
+    let found = pair_series(
+        &truth_entries,
+        &at_truth(&truth_entries, &found_entries(&read.chart)),
+        top,
+    );
     let mut errors: Vec<f64> = truth_entries
         .iter()
         .map(|(s, x, y)| {
@@ -213,10 +253,9 @@ fn scores(anchors_first: bool) -> Vec<Score> {
             continue;
         };
         let kind = truth["chart_type"].as_str().unwrap_or_default();
-        if !KINDS.contains(&kind) && !REPORTED.contains(&kind) {
+        if !KINDS.contains(&kind) {
             continue;
         }
-        let held = KINDS.contains(&kind);
         let file = path
             .file_name()
             .map(|f| f.to_string_lossy().into_owned())
@@ -226,7 +265,7 @@ fn scores(anchors_first: bool) -> Vec<Score> {
             continue;
         };
         let crisp = stem.ends_with("-crisp");
-        let mut clean = score(
+        let clean = score(
             &stem,
             if crisp { "PNG, crisp" } else { "PNG" },
             true,
@@ -234,14 +273,13 @@ fn scores(anchors_first: bool) -> Vec<Score> {
             &truth,
             anchors_first,
         );
-        clean.held = held;
         out.push(clean);
         if crisp {
             continue;
         }
         for quality in QUALITIES {
             if let Some(bytes) = jpeg(&png, quality) {
-                let mut lossy = score(
+                let lossy = score(
                     &stem,
                     &format!("JPEG q{quality}"),
                     false,
@@ -249,7 +287,6 @@ fn scores(anchors_first: bool) -> Vec<Score> {
                     &truth,
                     anchors_first,
                 );
-                lossy.held = held;
                 out.push(lossy);
             }
         }
@@ -259,7 +296,7 @@ fn scores(anchors_first: bool) -> Vec<Score> {
 
 fn report(scores: &[Score]) -> String {
     let mut text = String::from(
-        "# C02 raster chart accuracy (DS-007, raster part)\n\nClean line and bar renders are held to a median error of 2 % and an RMS-F1 of 0.95; JPEG renders and area charts are reported only.\n\n| Chart | Variant | Held | Class | Points | Median error | Worst error | RMS-F1 |\n|---|---|---|---|---|---|---|---|\n",
+        "# C02 raster chart accuracy (DS-007, raster part)\n\nClean line, bar and area renders are held to a median error of 2 % and an RMS-F1 of 0.95; JPEG renders are reported only.\n\n| Chart | Variant | Held | Class | Points | Median error | Worst error | RMS-F1 |\n|---|---|---|---|---|---|---|---|\n",
     );
     for s in scores {
         let _ = writeln!(
@@ -267,7 +304,7 @@ fn report(scores: &[Score]) -> String {
             "| {} | {} | {} | {} | {} | {} | {} | {:.4} |",
             s.name,
             s.variant,
-            if s.held && s.clean { "yes" } else { "reported" },
+            if s.clean { "yes" } else { "reported" },
             if s.class_ok { "cv_estimate" } else { "wrong" },
             s.points,
             percent(s.median),
@@ -293,7 +330,7 @@ fn report(scores: &[Score]) -> String {
     text
 }
 
-/// C02-T08 acceptance (C02 exit, SDR-42): every clean raster line and bar render, at 1x,
+/// C02-T08 acceptance (C02 exit, SDR-42): every clean raster line, bar and area render, at 1x,
 /// 1.5x and 2x and without anti-aliasing, reads as `cv_estimate` with a confidence, a
 /// median error of at most 2 % and an RMS-F1 of at least 0.95; JPEG renders are reported.
 #[test]
@@ -311,8 +348,8 @@ fn the_raster_corpus_meets_the_c02_accuracy_bar() {
         let _ = std::fs::write(raster, &text);
     }
     println!("{text}");
-    let clean: Vec<&Score> = scores.iter().filter(|s| s.clean && s.held).collect();
-    assert!(clean.len() >= 24, "only {} clean renders", clean.len());
+    let clean: Vec<&Score> = scores.iter().filter(|s| s.clean).collect();
+    assert!(clean.len() >= 40, "only {} clean renders", clean.len());
     for s in clean {
         assert!(s.class_ok, "{} ({}): provenance class", s.name, s.variant);
         assert!(

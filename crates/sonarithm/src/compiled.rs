@@ -5,14 +5,17 @@
 //! deterministic text description.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::{self, Write as _};
+use std::sync::Arc;
 
 use serde::Serialize;
+use sonarithm_compiler::Inputs;
 use sonarithm_core::score::review::ReviewOptions;
 use sonarithm_core::score::{Mode, ScoreEvent, ScoreTrack, TrackRole};
-use sonarithm_core::{Cents, Diagnostics, Score, Severity, TrackId};
+use sonarithm_core::{Diagnostics, Score, Severity, TrackId};
+use sonarithm_data::DataBundle;
+use sonarithm_echometric::describe::{self, Described, Description, FactList, Writer};
+use sonarithm_i18n::{I18nError, Localizer, SOURCE_LOCALE};
 use sonarithm_sonotrace::monitor;
-use sonarithm_spec::track::ChannelName;
 
 use crate::error::Error;
 
@@ -24,6 +27,8 @@ pub struct Compiled {
     spec_name: String,
     /// Where the spec's relative files are, for its `instruments` (C04-T04).
     base_dir: Option<std::path::PathBuf>,
+    /// What [`Compiled::describe`] needs beside the Score, when it was kept.
+    inputs: Option<Arc<Inputs<DataBundle>>>,
 }
 
 impl Compiled {
@@ -31,11 +36,13 @@ impl Compiled {
         inner: sonarithm_compiler::Compiled,
         spec_name: &str,
         base_dir: Option<&std::path::Path>,
+        inputs: Option<Inputs<DataBundle>>,
     ) -> Self {
         Self {
             inner,
             spec_name: spec_name.to_owned(),
             base_dir: base_dir.map(std::path::Path::to_path_buf),
+            inputs: inputs.map(Arc::new),
         }
     }
 
@@ -64,6 +71,15 @@ impl Compiled {
     #[must_use]
     pub fn nav(&self) -> Option<&sonarithm_core::nav::NavTree> {
         self.inner.nav.as_ref()
+    }
+
+    /// What the values of `track`'s series are, for the statistics over them.
+    pub(crate) fn value_kind(&self, track: &TrackId) -> sonarithm_core::query::ValueKind {
+        self.inner
+            .value_kinds
+            .get(track)
+            .copied()
+            .unwrap_or_default()
     }
 
     /// Every analyzer's annotations, with the field each is about and the parameters that
@@ -242,71 +258,73 @@ impl Compiled {
         }
     }
 
-    /// A deterministic text description of the sonification: L1 encoding facts (what maps
-    /// to what) and L2 facts about the Score (extremes and estimates), in the sense of
-    /// Lundgard & Satyanarayan (A11Y-02). The same Score always gives the same text.
+    /// The description of the sonification in English: L1, what is encoded and how, and L2,
+    /// the statistics and trends of the data after the spec's transforms (A11Y-02; Lundgard
+    /// & Satyanarayan 2021), at the levels `analysis.describe.levels` asks for. The same
+    /// compile always gives the same text; its wording may change between versions.
     ///
-    /// Statistics of the data itself, and L3 trends, come from ECHOMETRIC's descriptions
-    /// (C05); this description stays at what the Score shows.
+    /// It is worded from [`Compiled::facts`] alone. Values that are not `exact`, `vector` or
+    /// `user_edited` are never stated without saying what they are (03 §4 rule 3). When the
+    /// data were not kept ([`Compiled::keeps_data`]) there is no L2.
     #[must_use]
     pub fn describe(&self) -> Description {
-        let spec = sonarithm_spec::parse(&self.inner.canonical_spec).ok();
-        let score = &self.inner.score;
-        let data: Vec<&ScoreTrack> = score
-            .tracks
-            .iter()
-            .filter(|track| track.role == TrackRole::Data)
-            .collect();
-        let title = spec
-            .as_ref()
-            .and_then(|spec| spec.name.clone())
-            .unwrap_or_else(|| self.spec_name.clone());
-        let mut l1 = vec![format!(
-            "{title}: {} data {}, {} seconds, {} mode.",
-            data.len(),
-            plural(data.len(), "track", "tracks"),
-            seconds(score.header.duration.0),
-            mode_name(score.header.mode),
-        )];
-        if let Some(text) = spec.as_ref().and_then(|spec| spec.description.clone()) {
-            l1.push(text);
-        }
-        // RFC-0006 §4: no listener hears an experiment without being told.
-        for key in &self.inner.experiments {
-            if let Some(experiment) = sonarithm_spec::experimental::experiment(key) {
-                l1.push(format!("Experimental: {}.", experiment.summary));
-            }
-        }
-        let time_field = spec
-            .as_ref()
-            .and_then(|spec| spec.substrate.as_ref())
-            .and_then(|substrate| substrate.time.as_ref())
-            .and_then(|time| time.field.clone());
-        let mut l2 = Vec::new();
-        for track in &data {
-            let track_spec = spec
-                .as_ref()
-                .and_then(|spec| spec.tracks.iter().find(|t| t.id == track.id.as_str()));
-            let name = spec_name(track, track_spec);
-            l1.push(encoding_line(
-                track,
-                name,
-                track_spec,
-                time_field.as_deref(),
-            ));
-            l2.extend(extremes_line(track, name));
-            l2.extend(estimates_line(track, name));
-        }
-        Description { l1, l2 }
+        Localizer::new(SOURCE_LOCALE)
+            .and_then(|localizer| self.describe_in(&localizer))
+            // The catalogue tests rule this out; if it happens, it is said, not hidden.
+            .unwrap_or_else(|err| Description::new(vec![err.to_string()], Vec::new()))
     }
-}
 
-/// What a description calls `track`, which `spec` designs.
-fn spec_name<'a>(track: &'a ScoreTrack, spec: Option<&'a sonarithm_spec::TrackSpec>) -> &'a str {
-    let field = spec
-        .and_then(|spec| spec.channels.pitch.as_ref())
-        .and_then(|pitch| pitch.field.as_deref());
-    sonarithm_spec::track_name(track.id.as_str(), field)
+    /// [`Compiled::describe`] in the locale of `localizer`.
+    ///
+    /// # Errors
+    ///
+    /// [`I18nError`] when a message is missing from the catalogue or cannot be formatted.
+    pub fn describe_in(&self, localizer: &Localizer) -> Result<Description, I18nError> {
+        self.with_described(|described| {
+            Writer::new(localizer).describe(&describe::facts(described), &described.levels())
+        })
+        .unwrap_or_else(|| Ok(Description::default()))
+    }
+
+    /// Everything a description may say, as data: each fact with its numbers, the rows it
+    /// cites, whether it rests on estimates, and the thresholds behind it (10 §4). It has
+    /// every level, whatever `analysis.describe.levels` asks for.
+    ///
+    /// **Experimental:** the format `sonarithm-facts/0` may change until phase D04 has used
+    /// it. Rows are counted from 0; the app's table counts from 1.
+    #[must_use]
+    pub fn facts(&self) -> FactList {
+        self.with_described(describe::facts)
+            .unwrap_or_else(|| FactList::new(Vec::new()))
+    }
+
+    /// Whether the data were kept for [`Compiled::describe`] and [`Compiled::facts`]: always,
+    /// except in a window of a live stream and in compiles by a
+    /// [`Builder::without_data`](crate::Builder::without_data) build.
+    #[must_use]
+    pub const fn keeps_data(&self) -> bool {
+        self.inputs.is_some()
+    }
+
+    /// `None` only if the canonical spec did not parse, which a compile rules out.
+    fn with_described<T>(&self, then: impl FnOnce(&Described<'_>) -> T) -> Option<T> {
+        let kept = self.inputs.as_deref();
+        let fields = kept.map(Inputs::analyzed_fields).unwrap_or_default();
+        // Without the inputs, the spec as it was before its template was expanded.
+        let parsed = match kept {
+            Some(_) => None,
+            None => sonarithm_spec::parse(&self.inner.canonical_spec).ok(),
+        };
+        Some(then(&Described {
+            spec: kept.map(|kept| &kept.spec).or(parsed.as_ref())?,
+            title: &self.spec_name,
+            score: &self.inner.score,
+            data: kept.map(|kept| &kept.data),
+            annotations: &self.inner.annotations,
+            fields: &fields,
+            experiments: &self.inner.experiments,
+        }))
+    }
 }
 
 /// Microsecond resolution, as in the review form.
@@ -317,172 +335,6 @@ fn micro(seconds: f64) -> f64 {
 /// Hundredths of a hertz.
 fn centi(hz: f64) -> f64 {
     (hz * 100.0).round() / 100.0
-}
-
-/// Seconds to the hundredth, as the summary rounds them.
-fn seconds(value: f64) -> String {
-    format!("{:.2}", micro(value))
-}
-
-fn hz(pitch: Cents) -> String {
-    format!("{:.0}", pitch.to_hz().0)
-}
-
-fn plural<'a>(count: usize, one: &'a str, many: &'a str) -> &'a str {
-    if count == 1 { one } else { many }
-}
-
-fn mode_name(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Analysis => "analysis",
-        Mode::Presentation => "presentation",
-        Mode::Monitoring => "monitoring",
-    }
-}
-
-/// "Track temps: 120 tones from 0.0 to 40.0 seconds. Pitch follows temp, 400 to 1400 Hz;
-/// time follows day."
-fn encoding_line(
-    track: &ScoreTrack,
-    name: &str,
-    spec: Option<&sonarithm_spec::TrackSpec>,
-    time_field: Option<&str>,
-) -> String {
-    let counts = EventCounts::of(track);
-    let mut sounds = Vec::new();
-    if counts.notes > 0 {
-        sounds.push(format!(
-            "{} {}",
-            counts.notes,
-            plural(counts.notes, "tone", "tones")
-        ));
-    }
-    if counts.glides > 0 {
-        sounds.push(format!(
-            "{} {}",
-            counts.glides,
-            plural(counts.glides, "glide", "glides")
-        ));
-    }
-    if sounds.is_empty() {
-        sounds.push("no sounds".to_owned());
-    }
-    let mut line = format!("Track {name}: {}", sounds.join(" and "));
-    if let Some((start, end)) = span(track) {
-        let _ = write!(line, " from {} to {} seconds", seconds(start), seconds(end));
-    }
-    line.push('.');
-    let mut mapped = Vec::new();
-    if let Some(spec) = spec {
-        for (key, channel) in spec.channels.present() {
-            let Some(field) = &channel.field else {
-                continue;
-            };
-            let mut fact = format!("{} follows {field}", key.key());
-            if key == ChannelName::Pitch
-                && let Some(range) = track.pitch_range
-            {
-                let _ = write!(fact, ", {} to {} Hz", hz(range.low), hz(range.high));
-            }
-            mapped.push(fact);
-        }
-    }
-    if let Some(field) = time_field {
-        mapped.push(format!("time follows {field}"));
-    }
-    if !mapped.is_empty() {
-        line.push(' ');
-        // Every fact starts with a channel name ("pitch", "time"), never a field name, so
-        // capitalizing the first letter never changes a name from the data.
-        let facts = mapped.join("; ");
-        if let Some(first) = facts.get(..1) {
-            line.push_str(&first.to_uppercase());
-            line.push_str(facts.get(1..).unwrap_or_default());
-        }
-        line.push('.');
-    }
-    line
-}
-
-/// "In temps, the highest pitch, 1400 Hz, is at 12.0 seconds (row 36); the lowest, 400 Hz,
-/// at 1.0 seconds (row 3)."
-fn extremes_line(track: &ScoreTrack, name: &str) -> Option<String> {
-    let mut high: Option<(f64, f64, Option<u64>)> = None;
-    let mut low: Option<(f64, f64, Option<u64>)> = None;
-    for event in &track.events {
-        let points: Vec<(f64, f64, Option<u64>)> = match event {
-            ScoreEvent::Note(note) => vec![(note.pitch.0, note.t.0, note.src.map(|r| r.row))],
-            ScoreEvent::Glide(glide) => glide
-                .curve
-                .iter()
-                .map(|point| (point.pitch.0, point.t.0, None))
-                .collect(),
-            _ => Vec::new(),
-        };
-        for point in points {
-            // Strict comparisons keep the earliest of equal extremes.
-            if high.is_none_or(|h| point.0 > h.0) {
-                high = Some(point);
-            }
-            if low.is_none_or(|l| point.0 < l.0) {
-                low = Some(point);
-            }
-        }
-    }
-    let (high, low) = (high?, low?);
-    let at = |(_, t, row): (f64, f64, Option<u64>)| match row {
-        Some(row) => format!("{} seconds (row {row})", seconds(t)),
-        None => format!("{} seconds", seconds(t)),
-    };
-    Some(format!(
-        "In {name}, the highest pitch, {} Hz, is at {}; the lowest, {} Hz, at {}.",
-        hz(Cents(high.0)),
-        at(high),
-        hz(Cents(low.0)),
-        at(low),
-    ))
-}
-
-/// "In temps, 3 of 10 tones are estimates; the lowest confidence is 0.75." (03 §4), and
-/// when confidence varies, where it is lowest relative to the track (C02-T09, OD-07):
-/// "Confidence is lowest around 4.2 seconds (row 17), median 0.41."
-fn estimates_line(track: &ScoreTrack, name: &str) -> Option<String> {
-    let mut notes = 0_usize;
-    let mut lowest = f32::INFINITY;
-    let mut rated: Vec<(f32, f64, Option<u64>)> = Vec::new();
-    for event in &track.events {
-        if let ScoreEvent::Note(note) = event {
-            notes += 1;
-            if let Some(conf) = note.conf {
-                let value = f32::from(conf);
-                if value < 1.0 {
-                    lowest = lowest.min(value);
-                    rated.push((value, note.t.0, note.src.map(|r| r.row)));
-                }
-            }
-        }
-    }
-    let estimated = rated.len();
-    (estimated > 0).then(|| {
-        let mut line = format!(
-            "In {name}, {estimated} of {notes} tones are estimates; the lowest confidence is {lowest:.2}."
-        );
-        let confidences: Vec<f32> = rated.iter().map(|r| r.0).collect();
-        if let Some(stretch) = sonarithm_core::lowest_confidence_stretch(&confidences)
-            && let Some((_, t, row)) = rated.get(stretch.middle())
-        {
-            let at = row.map_or_else(
-                || format!("{} seconds", seconds(*t)),
-                |row| format!("{} seconds (row {row})", seconds(*t)),
-            );
-            let _ = write!(
-                line,
-                " Confidence is lowest around {at}, median {:.2}.",
-                stretch.median
-            );
-        }
-        line
-    })
 }
 
 /// When a track's first event starts and its last ends.
@@ -653,23 +505,56 @@ pub struct DiagnosticCounts {
     pub info: usize,
 }
 
-/// A text description of a sonification ([`Compiled::describe`]): one sentence per line,
-/// readable by a screen reader in order.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[non_exhaustive]
-pub struct Description {
-    /// L1: what is encoded and how.
-    pub l1: Vec<String>,
-    /// L2: facts about the sound, such as where the extremes are.
-    pub l2: Vec<String>,
-}
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::print_stdout,
+        reason = "a measurement prints its result"
+    )]
 
-impl fmt::Display for Description {
-    /// The L1 lines, then the L2 lines, one per line.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for line in self.l1.iter().chain(&self.l2) {
-            writeln!(f, "{line}")?;
+    use std::fmt::Write as _;
+
+    use arrow_array::RecordBatch;
+    use sonarithm_data::{DataBundle, Table};
+
+    use crate::{Datasets, Format, ReadOptions, Sonarithm, Spec};
+
+    fn bytes(data: &DataBundle) -> usize {
+        data.tables()
+            .iter()
+            .flat_map(Table::batches)
+            .map(RecordBatch::get_array_memory_size)
+            .sum()
+    }
+
+    /// The memory that keeping the data costs, once: 1 million rows of two numbers, and a
+    /// filter that keeps all of them, so that its table is as large as the source's. Run
+    /// with `--ignored --nocapture`; the result is in 07 ECHOMETRIC.
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn measure_the_data_a_transformed_compile_keeps() {
+        let mut csv = String::from("x,y\n");
+        for x in 0..1_000_000_u32 {
+            writeln!(csv, "{x},{}", f64::from(x % 1000) * 0.5).unwrap();
         }
-        Ok(())
+        let options = ReadOptions::default();
+        let loaded = crate::read_bytes(csv.as_bytes(), Format::Csv, "big.csv", &options).unwrap();
+        drop(csv);
+        let source = bytes(&loaded.bundle);
+        let spec = Spec::from_json_str(
+            r#"{ "specVersion": "0.4",
+              "data": { "source": { "kind": "dataset", "id": "main" } },
+              "transform": [{ "op": "filter", "expr": "x >= 0" }],
+              "substrate": { "time": { "field": "x", "pace": { "duration": { "s": 60 } } } },
+              "tracks": [{ "id": "y", "mark": "glide",
+                "channels": { "pitch": { "field": "y" } } }] }"#,
+        )
+        .unwrap();
+        let compiled = Sonarithm::new()
+            .compile_with(&spec, &Datasets::new().with("main", loaded.bundle))
+            .unwrap();
+        let kept = bytes(&compiled.inputs.as_ref().unwrap().data);
+        println!("source: {source} bytes; kept beside it: {kept} bytes");
     }
 }

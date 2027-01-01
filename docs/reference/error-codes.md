@@ -19,7 +19,7 @@ Owner: `sonarithm-app`.
 | `SNR-APP-006` | error | Audio output is not available | Check that an output device is connected and not in exclusive use by another application, or choose another device with device_select. | — |
 | `SNR-APP-007` | error | The playback control thread is not responding | Restart SONARITHM. If it happens again, report it with the log file. | — |
 | `SNR-APP-008` | error | The compile failed | Check the spec and its data source, then compile again. If it happens again, report it with the spec. | — |
-| `SNR-APP-009` | error | Invalid IPC request | Send a request generated from the protocol types: {"command": "<name>", "args": {...}}. | — |
+| `SNR-APP-009` | error | Invalid IPC request | Send a request generated from the protocol types: {"command": "\<name>", "args": {...}}. | — |
 | `SNR-APP-010` | error | Settings could not be saved | Check that the settings folder is writable and the disk is not full. The file stays as it was. | — |
 | `SNR-APP-011` | warning | Settings were recovered | The settings file could not be used, so the last good copy or the default settings are in use. A damaged file is kept beside it as settings.damaged.json before it is replaced; a file that could not be read is left as it is. | — |
 | `SNR-APP-012` | warning | Settings come from a newer version | This version uses its defaults and does not overwrite the newer file. Update SONARITHM to use those settings. | — |
@@ -69,6 +69,11 @@ Owner: `sonarithm-app`.
 | `SNR-APP-104` | warning | Some values of the live stream were not played | The sound was further behind than the spec's window is long. Close other programs, or write a longer `data.source.window`. | — |
 | `SNR-APP-105` | error | The text to find is too long | Search for at most 256 characters: a part of the text in the cell is enough. | — |
 | `SNR-APP-106` | info | A newer search has taken the place of this one | One search runs at a time. Use the answer of the newest one. | — |
+| `SNR-APP-107` | error | The text to announce is too long | Announce at most 2,000 characters. The user interface says a longer text itself. | — |
+| `SNR-APP-108` | error | There is no such series to ask about | Name the track of a series of the compiled Score that no filter has taken out, or leave the series out to ask about the one the explorer is in. | — |
+| `SNR-APP-109` | info | The fixes are being worked out for something newer | Fixes are for one spec and its last compile. A change of the spec, a compile or a newer call ends the work on them. Ask again when the spec is compiled. | — |
+| `SNR-APP-110` | error | The address to send to is not valid | Type the IP address of one computer and a port, such as 127.0.0.1:57120, or localhost:57120. Names are not looked up, and addresses that reach many computers are not taken. | — |
+| `SNR-APP-111` | error | Live output is not open | Choose the MIDI port or type the address again, and start sending. The sound of SONARITHM itself does not need it. | — |
 
 ## SNR-COMP
 
@@ -195,11 +200,11 @@ Owner: `sonarithm-audaxis`. Numbers SNR-ENG-100 to SNR-ENG-199.
 
 | Code | Severity | Meaning | How to fix | Rules |
 |---|---|---|---|---|
-| `SNR-ENG-100` | warning | Only pan varies | Map the field to pitch or duration as well, so it survives mono output, NVDA sound split and one-ear listening. | A11Y-14 |
-| `SNR-ENG-101` | warning | Only timbre varies | Map the field to pitch, duration or taps as well, or announce the categories. | A11Y-14, SDR-25 |
-| `SNR-ENG-102` | warning | Pitches outside the expanded range | Keep data pitches within 65 to 1480 Hz (SDR-08), so they survive high-frequency hearing loss and small speakers. | A11Y-14, SDR-08 |
+| `SNR-ENG-100` | warning | RETIRED: Only pan varies | Retired: see SNR-LINT-004, which the lint pass reports for the same rule. | A11Y-14 |
+| `SNR-ENG-101` | warning | RETIRED: Only timbre varies | Retired: see SNR-LINT-011, which the lint pass reports for the same rule. | A11Y-14, SDR-25 |
+| `SNR-ENG-102` | warning | RETIRED: Pitches outside the expanded range | Retired: see SNR-LINT-012, which the lint pass reports for the same rule. | A11Y-14, SDR-08 |
 | `SNR-ENG-103` | warning | Spatial mode not available | Binaural and multichannel output arrive in D03; this build plays stereo. | SDR-30 |
-| `SNR-ENG-104` | warning | Static reference tone | Use the default dynamic-extreme reference (`context.reference.kind: dynamic-extreme`); a static reference did not help listeners (SDR-17). | SDR-17 |
+| `SNR-ENG-104` | warning | RETIRED: Static reference tone | Retired: see SNR-LINT-013, which the lint pass reports for the same rule. | SDR-17 |
 | `SNR-ENG-105` | warning | Reference tone left out | Point `context.reference.track` at a data track with at least two different values, and keep a reference value inside the data's range. | SDR-17 |
 | `SNR-ENG-106` | warning | Ticks left out | Ticks need a data track with at least two points at different x positions, and a positive `context.ticks.every`. | SDR-16 |
 | `SNR-ENG-107` | info | Ticks chosen automatically | Set `context.ticks.enabled` to `true` or `false`, and `context.ticks.every` to choose the interval. | SDR-16 |
@@ -242,6 +247,7 @@ Owner: `sonarithm-plotsona`. Numbers SNR-ENG-300 to SNR-ENG-399.
 | `SNR-ENG-329` | warning | The series found differ from the legend | Series are told apart by colour. Two series in similar colours may have merged, or a marked line split; check the extracted series against the chart (10 §3.1). | — |
 | `SNR-ENG-330` | warning | Anchors lie outside the detected plot area | The plot area found from the axis lines may be wrong, as on an area chart's fill. Read the area the anchors span, or the whole image, instead of the detected one. | — |
 | `SNR-ENG-331` | warning | A series reaches past the area read | Anything beyond the outermost anchors is not read. Place anchors on the outermost ticks, or read the plot area or the whole image instead. | — |
+| `SNR-ENG-332` | warning | Stacked areas were not read | The height of each band is its value, and an image does not give that reliably yet. Use the chart's data, or its SVG, PDF or Office file, if there is one. | — |
 | `SNR-ENG-340` | warning | Only the first of several charts was read | A chart source reads one chart. Save the chart you want in a file of its own. | — |
 | `SNR-ENG-341` | error | A chart series has no stored values | Office charts keep a cache of the values they show. Open the file in the program that made it and save it again to rebuild the cache. | — |
 | `SNR-ENG-342` | warning | An external data link was not followed | PLOTSONA never opens files or addresses a document points to (12 §6). The values cached in the chart are used. | — |
@@ -300,8 +306,9 @@ Owner: `sonarithm-axonote`. Numbers SNR-ENG-500 to SNR-ENG-599.
 | `SNR-ENG-520` | error | Too many notes at once for MIDI-channel playback | A SoundFont instrument plays at most 15 notes at once on one track, and live MIDI output at most 15 across the Score, so every pitch keeps a MIDI channel of its own and stays continuous (SDR-10). Shorten the notes, slow the pace, or use a built-in preset for this track. | SDR-10 |
 | `SNR-ENG-521` | error | The SoundFont file cannot be read | The file is not a SoundFont 2 (SF2) file, or it is damaged or truncated. Compressed SoundFont 3 (SF3) files are not supported. Check the instrument's `path`, or export the SoundFont again as SF2. | — |
 | `SNR-ENG-522` | error | The SoundFont file is too large | The file is larger, or has more presets, instruments, zones or samples, than SONARITHM loads. The message names the limit. Use a smaller SoundFont, or one with only the presets you need. | — |
-| `SNR-ENG-523` | warning | A SoundFont track has glides, which a SoundFont cannot play yet | SoundFont voices play notes only. Live playback plays the track's glides with the mallet preset. A render to a file is refused with this code as an error, because a file never holds another instrument than the spec names. Use notes on this track (`"mark": "tone"`), or a built-in preset. | SDR-29 |
+| `SNR-ENG-523` | warning | RETIRED: A SoundFont track has glides (no longer reported) | Retired: SoundFont instruments play their glides themselves. | SDR-29 |
 | `SNR-ENG-524` | error | The SoundFont has no preset at this bank and program | Set the instrument's `bank` and `program` to a preset the file has; the message lists the first few. Both default to 0. | — |
+| `SNR-ENG-525` | warning | A glide can fall silent on this SoundFont instrument | The instrument fades out while a note is held, as a piano does, and a glide is one held note. Choose a preset that keeps sounding, such as strings or an organ, use notes on this track (`"mark": "tone"`), or use a built-in preset. | — |
 | `SNR-ENG-540` | warning | Live MIDI output released a note early | One MIDI port has 15 channels for notes, one per sounding note so each pitch stays continuous (SDR-10). More notes sounded at once, so the oldest was released. Slow the stream's pace or shorten its notes. | SDR-10 |
 
 Owner: `sonarithm-echometric`. Numbers SNR-ENG-600 to SNR-ENG-699.
@@ -333,6 +340,12 @@ Owner: `sonarithm-echometric`.
 | `SNR-LINT-005` | warning | Pan repeats the pitch field | Map pan to another field or to a constant in Analysis mode. | SDR-27 |
 | `SNR-LINT-006` | warning | Timbres repeat | Split the track by category, or announce the categories. | SDR-25, A11Y-14 |
 | `SNR-LINT-007` | info | A lint rule is off or suppressed | This is a record of the spec's `lint` settings; remove the level or the suppression to hear the rule again. | — |
+| `SNR-LINT-008` | info | Many series at once (experimental) | Play the tracks one after the other, or take some out. The rule is an inference (INFER) and runs only when the spec asks for it. | SDR-26 |
+| `SNR-LINT-009` | info | Tones close together (experimental) | Give the tracks separate pitch ranges, or play them one after the other. The rule is an inference (INFER) and runs only when the spec asks for it. | SDR-28 |
+| `SNR-LINT-010` | info | Long session (experimental) | Consider playing the Score in parts. The 45 minutes are the project's own proposal, not a measured limit; the rule is an inference (INFER) and runs only when the spec asks for it. | SDR-39 |
+| `SNR-LINT-011` | warning | Only timbre varies | Map the field to pitch, duration or taps as well, or announce the categories. | A11Y-14, SDR-25 |
+| `SNR-LINT-012` | warning | Pitches outside the expanded range | Keep data pitches within 65 to 1480 Hz (SDR-08), so they survive high-frequency hearing loss and small speakers. | A11Y-14, SDR-08 |
+| `SNR-LINT-013` | warning | Static reference tone | Use the default dynamic-extreme reference (`context.reference.kind: dynamic-extreme`); a static reference did not help listeners (SDR-17). | SDR-17 |
 
 ## SNR-RENDER
 

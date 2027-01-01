@@ -109,12 +109,25 @@ pub fn typescript() -> String {
     declare::<DatasetSummary>(&mut out, &cfg);
     declare::<FieldSummary>(&mut out, &cfg);
     declare::<DiagnosticInfo>(&mut out, &cfg);
+    declare::<crate::ipc::SpecEditInfo>(&mut out, &cfg);
+    declare::<crate::ipc::FindingInfo>(&mut out, &cfg);
+    declare::<crate::ipc::FixInfo>(&mut out, &cfg);
+    declare::<crate::ipc::SuggestionInfo>(&mut out, &cfg);
+    declare::<crate::ipc::InsightInfo>(&mut out, &cfg);
     declare::<SpecState>(&mut out, &cfg);
     declare::<SpecPatchResult>(&mut out, &cfg);
     declare::<crate::ipc::SpecEffective>(&mut out, &cfg);
     declare::<crate::ipc::DefaultInfo>(&mut out, &cfg);
     declare::<crate::ipc::ConceptInfo>(&mut out, &cfg);
     declare::<crate::ipc::ChannelLimitsInfo>(&mut out, &cfg);
+    declare::<crate::ipc::InstrumentInfo>(&mut out, &cfg);
+    declare::<crate::ipc::ScaleInfo>(&mut out, &cfg);
+    declare::<crate::ipc::PreviewRefusal>(&mut out, &cfg);
+    declare::<crate::ipc::LiveOutputKind>(&mut out, &cfg);
+    declare::<crate::ipc::LiveOutputTarget>(&mut out, &cfg);
+    declare::<crate::ipc::LiveOutputInfo>(&mut out, &cfg);
+    declare::<crate::ipc::LiveOutputOfferInfo>(&mut out, &cfg);
+    declare::<crate::ipc::LiveOutputEnd>(&mut out, &cfg);
     declare::<crate::patch::PatchOp>(&mut out, &cfg);
     declare::<serde_json::Value>(&mut out, &cfg);
     declare::<CompileReport>(&mut out, &cfg);
@@ -141,6 +154,8 @@ pub fn typescript() -> String {
     declare::<crate::ipc::ToggleTarget>(&mut out, &cfg);
     declare::<crate::settings::UiChoices>(&mut out, &cfg);
     declare::<crate::ipc::NavQuery>(&mut out, &cfg);
+    declare::<crate::ipc::TextKind>(&mut out, &cfg);
+    declare::<crate::ipc::TutorialData>(&mut out, &cfg);
     declare::<crate::ipc::NavX>(&mut out, &cfg);
     declare::<crate::ipc::NavOutcome>(&mut out, &cfg);
     declare::<crate::ipc::NavResult>(&mut out, &cfg);
@@ -193,6 +208,9 @@ pub fn typescript() -> String {
     declare::<crate::settings::GpuPreference>(&mut out, &cfg);
     declare::<crate::settings::BrailleSettings>(&mut out, &cfg);
     declare::<crate::settings::EditorSettings>(&mut out, &cfg);
+    declare::<crate::settings::TutorialSettings>(&mut out, &cfg);
+    declare::<crate::settings::TutorialState>(&mut out, &cfg);
+    declare::<crate::settings::TutorialStep>(&mut out, &cfg);
     declare::<crate::speech::SpeechRoute>(&mut out, &cfg);
     declare::<crate::ipc::AnnouncementInfo>(&mut out, &cfg);
     declare::<crate::ipc::AnnouncementClass>(&mut out, &cfg);
@@ -270,6 +288,8 @@ pub fn fixtures() -> String {
             Values::Bool(v) => (4, join(v.iter().map(ToString::to_string))),
             Values::Provenance(v) => (5, join(v.iter().map(ToString::to_string))),
             Values::Confidence(v) => (6, join(v.iter().map(|x| format!("{x:?}")))),
+            Values::Number(v) => (7, join(v.iter().map(|x| format!("{x:?}")))),
+            Values::NotShown(v) => (8, join(v.iter().map(ToString::to_string))),
         };
         let validity = column.validity.as_ref().map_or_else(
             || "null".to_owned(),
@@ -411,6 +431,16 @@ fn binary_constants(out: &mut String) {
         .collect();
     out.push_str(&names.join(", "));
     out.push_str("] as const;\n\n");
+    let kinds: Vec<String> = sonarithm_data::view::Unshown::ALL
+        .iter()
+        .map(|kind| format!("\"{}\"", kind.name()))
+        .collect();
+    let _ = write!(
+        out,
+        "/** What a value is that a page does not write, by code, for `notShown` columns. */\n\
+         export const NOT_SHOWN = [{}] as const;\n\n",
+        kinds.join(", ")
+    );
     let _ = write!(
         out,
         "/** The code a strict reader reports for a buffer it cannot read (ADR-0017 §6). */

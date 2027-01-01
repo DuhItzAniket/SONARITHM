@@ -109,6 +109,10 @@ export function noticeText(t: Localizer, notice: SettingsNotice): string {
       });
     case "project_keys":
       return t.format("ui-settings-project-keys");
+    case "speech_kept":
+      return t.format("ui-settings-speech-kept", {
+        project: notice.project ? "yes" : "no",
+      });
     case "not_saved":
       return t.format("ui-settings-not-saved");
   }
@@ -117,9 +121,11 @@ export function noticeText(t: Localizer, notice: SettingsNotice): string {
 /**
  * Whether a notice is about the user's own settings: something was lost, or will be. It is
  * then an error, spoken with speech off too, and stays on the page until it is dismissed. A
- * project's keys that are not used are neither: nothing of the user's has changed.
+ * project's keys that are not used are neither: nothing of the user's has changed. Nor is a
+ * project that turns every output off: speech is on, so that is heard.
  */
 export function aboutOwnSettings(notice: SettingsNotice): boolean {
+  if (notice.kind === "speech_kept") return !notice.project;
   return notice.kind !== "project_keys";
 }
 

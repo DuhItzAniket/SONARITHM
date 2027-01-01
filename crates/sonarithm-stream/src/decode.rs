@@ -12,6 +12,9 @@
 //! | Serial | One line: a JSON object, or numbers separated by commas, semicolons, tabs or spaces | As sent, or `v0`, `v1`, … |
 //! | File tail | CSV by the file importer's rules ([`crate::tail`]), or a line as from a serial port | The columns' names |
 
+use std::fmt;
+
+use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use serde_json::{Map, Number, Value};
 
 use crate::StreamError;
@@ -43,6 +46,9 @@ pub enum Cell {
 pub struct Message {
     /// Its values by field name.
     pub object: Map<String, Value>,
+    /// The names in the order they were sent, which `object` does not keep; empty when that
+    /// is not known ([`json_message`]).
+    pub names: Vec<String>,
     /// Something was changed to fit the columns: a value that does not fit is missing, or
     /// fields were added or left out.
     pub repaired: bool,
@@ -52,6 +58,7 @@ impl From<Map<String, Value>> for Message {
     fn from(object: Map<String, Value>) -> Self {
         Self {
             object,
+            names: Vec::new(),
             repaired: false,
         }
     }
@@ -89,19 +96,28 @@ impl Received {
     /// Adds one line ([`line()`]), or counts it as unreadable. Numbers without names give the
     /// stream its fields, so that a cell that is empty in the first line has one too.
     pub fn push_line(&mut self, text: &str) {
-        let Ok(object) = line(text) else {
+        let Ok(message) = line_message(text) else {
             self.unreadable += 1;
             return;
         };
         if self.messages.is_empty() && self.fields.is_none() && !text.trim_start().starts_with('{')
         {
             self.fields = Some(
-                (0..object.len())
+                (0..message.object.len())
                     .map(|index| (positional(index), FieldKind::Number))
                     .collect(),
             );
         }
-        self.messages.push(Message::from(object));
+        self.messages.push(message);
+    }
+}
+
+impl From<Vec<Message>> for Received {
+    fn from(messages: Vec<Message>) -> Self {
+        Self {
+            messages,
+            ..Self::default()
+        }
     }
 }
 
@@ -134,11 +150,51 @@ fn check_size(bytes: &[u8]) -> Result<(), StreamError> {
 ///
 /// [`StreamError::Decode`] for oversized input, invalid JSON or JSON that is not an object.
 pub fn json_object(bytes: &[u8]) -> Result<Map<String, Value>, StreamError> {
+    json_message(bytes).map(|message| message.object)
+}
+
+/// A JSON object message with its names in the order they were sent, which a [`Map`] does
+/// not keep. A name sent twice keeps its first place and its last value.
+///
+/// # Errors
+///
+/// As [`json_object`].
+pub fn json_message(bytes: &[u8]) -> Result<Message, StreamError> {
     check_size(bytes)?;
-    match serde_json::from_slice::<Value>(bytes) {
-        Ok(Value::Object(map)) => Ok(map),
-        Ok(_) => Err(decode_error("the message is JSON but not an object")),
+    match serde_json::from_slice::<Sent>(bytes) {
+        Ok(Sent(message)) => Ok(message),
+        // Valid so far, but of another type than an object.
+        Err(err) if err.is_data() => Err(decode_error("the message is JSON but not an object")),
         Err(err) => Err(decode_error(format!("the message is not JSON: {err}"))),
+    }
+}
+
+/// Reads a JSON object into a [`Message`].
+struct Sent(Message);
+
+impl<'de> Deserialize<'de> for Sent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Object;
+
+        impl<'de> Visitor<'de> for Object {
+            type Value = Sent;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut entries: A) -> Result<Sent, A::Error> {
+                let mut message = Message::from(Map::new());
+                while let Some((name, value)) = entries.next_entry::<String, Value>()? {
+                    if message.object.insert(name.clone(), value).is_none() {
+                        message.names.push(name);
+                    }
+                }
+                Ok(Sent(message))
+            }
+        }
+
+        deserializer.deserialize_map(Object)
     }
 }
 
@@ -151,12 +207,16 @@ pub fn json_object(bytes: &[u8]) -> Result<Map<String, Value>, StreamError> {
 /// [`StreamError::Decode`] for an oversized or empty line, a line that is neither a JSON
 /// object nor separated numbers, one without any number, or a number that is not finite.
 pub fn line(text: &str) -> Result<Map<String, Value>, StreamError> {
+    line_message(text).map(|message| message.object)
+}
+
+fn line_message(text: &str) -> Result<Message, StreamError> {
     check_size(text.as_bytes())?;
     if text.trim().is_empty() {
         return Err(decode_error("the line is empty"));
     }
     if text.trim_start().starts_with('{') {
-        return json_object(text.trim().as_bytes());
+        return json_message(text.trim().as_bytes());
     }
     let mut values = Vec::new();
     // A tab at either end is a separator too, so only line breaks go.
@@ -176,11 +236,11 @@ pub fn line(text: &str) -> Result<Map<String, Value>, StreamError> {
     if values.iter().all(Value::is_null) {
         return Err(decode_error("the line has no number"));
     }
-    Ok(values
-        .into_iter()
-        .enumerate()
+    let values = values.into_iter().enumerate();
+    let object: Map<String, Value> = values
         .map(|(index, value)| (positional(index), value))
-        .collect())
+        .collect();
+    Ok(Message::from(object))
 }
 
 /// The messages of one OSC packet.
@@ -272,6 +332,25 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn json_messages_keep_the_order_they_were_sent_in() {
+        let sent = json_message(br#"{"time": 1, "temp": 2, "hum": 3, "temp": 4}"#).unwrap();
+        assert_eq!(sent.names, ["time", "temp", "hum"]);
+        assert_eq!(sent.object["temp"], json!(4), "the last value, as in a Map");
+        // Only the message's own names, and none in an empty one.
+        let nested = json_message(br#"{"b": {"z": 1, "y": 2}, "a": [{"x": 1}]}"#).unwrap();
+        assert_eq!(nested.names, ["b", "a"]);
+        assert_eq!(json_message(b"{}").unwrap().names, Vec::<String>::new());
+        // What is no JSON object says which of the two is wrong.
+        let why = |text: &str| json_message(text.as_bytes()).unwrap_err().to_string();
+        for other in ["[1, 2]", "3", r#""a""#, "null", "true"] {
+            assert!(why(other).contains("not an object"), "{other}");
+        }
+        for broken in ["{ nope", "", "{} {}", r#"{"a": 1e999}"#] {
+            assert!(why(broken).contains("not JSON"), "{broken}");
+        }
+    }
 
     fn schema() -> MessageSchema {
         MessageSchema::from_json_schema(&json!({

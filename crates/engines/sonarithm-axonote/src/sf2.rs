@@ -32,6 +32,22 @@ const FALLBACK_HZ: f64 = 440.0;
 /// taken as 1; a `frequency_hz` that is not finite and positive is taken as 440 Hz.
 #[must_use]
 pub fn sine_sf2(sample_rate: u32, frequency_hz: f64, periods: u32) -> Vec<u8> {
+    sine_sf2_with(sample_rate, frequency_hz, periods, &[LOOPS])
+}
+
+/// The generator `sampleModes` = 1: the sample loops for as long as the note sounds.
+pub const LOOPS: (u16, i16) = (54, 1);
+
+/// As [`sine_sf2`], with `generators` (SF2 generator number and amount) in the instrument's
+/// zone, so that tests can write presets that fade out: without [`LOOPS`] the sample plays
+/// once, and `(36, …)` and `(37, …)` set the decay and sustain of the volume envelope.
+#[must_use]
+pub fn sine_sf2_with(
+    sample_rate: u32,
+    frequency_hz: f64,
+    periods: u32,
+    generators: &[(u16, i16)],
+) -> Vec<u8> {
     let rate = sample_rate.max(1);
     let periods = periods.max(1);
     let frequency = if frequency_hz.is_finite() && frequency_hz > 0.0 {
@@ -75,11 +91,17 @@ pub fn sine_sf2(sample_rate: u32, frequency_hz: f64, periods: u32) -> Vec<u8> {
     inst.extend(u16s(&[0]));
     inst.extend(name20("EOI"));
     inst.extend(u16s(&[1]));
-    // One instrument zone (generators 0..2), then the terminal bag.
-    let ibag = u16s(&[0, 0, 2, 0]);
+    // One instrument zone (the generators and sampleID), then the terminal bag.
+    let count = u16::try_from(generators.len() + 1).unwrap_or(u16::MAX);
+    let ibag = u16s(&[0, 0, count, 0]);
     let imod = vec![0; 10];
-    // sampleModes (54) = 1, loop continuously; sampleID (53) = 0, last; terminal.
-    let igen = u16s(&[54, 1, 53, 0, 0, 0]);
+    let mut igen = Vec::new();
+    for &(generator, amount) in generators {
+        igen.extend(generator.to_le_bytes());
+        igen.extend(amount.to_le_bytes());
+    }
+    // sampleID (53) = 0, last; terminal.
+    igen.extend(u16s(&[53, 0, 0, 0]));
     let root = u8_of(root);
     let correction = i8_of(correction);
     let mut shdr = sample_header("sine", length, rate, root, correction, 1);

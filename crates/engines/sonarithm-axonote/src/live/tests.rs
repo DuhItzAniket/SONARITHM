@@ -3,11 +3,13 @@
 
 #![allow(clippy::panic, reason = "unit tests panic on the wrong variant")]
 
+use proptest::prelude::*;
 use sonarithm_core::ids::EngineId;
 use sonarithm_core::score::{
-    Breakpoint, Earcon, EarconKind, Glide, InstrumentRef, Mode, Note, ScoreHeader, SpecVersion,
-    TrackRole,
+    Breakpoint, Earcon, EarconKind, Glide, InstrumentRef, Mode, Note, ScoreEvent, ScoreHeader,
+    ScoreTrack, SpecVersion, TrackRole,
 };
+use sonarithm_core::units::Cents;
 
 use super::*;
 
@@ -173,4 +175,60 @@ fn setup_and_all_notes_off_skip_the_percussion_channel() {
     let off = midi_all_notes_off();
     assert_eq!(off.len(), POLYPHONY);
     assert!(off.iter().all(|m| m[0] & 0x0F != 9 && m[1] == 123));
+}
+
+/// A note, or a glide through points 0.1 s apart, on one of three tracks.
+fn event() -> impl Strategy<Value = (usize, ScoreEvent)> {
+    let cents = -2_400.0..2_400.0_f64;
+    let start = (0_u32..40).prop_map(|n| f64::from(n) * 0.05);
+    let note = (start.clone(), 1_u32..20, cents.clone())
+        .prop_map(|(t, length, cents)| note(t, f64::from(length) * 0.05, cents));
+    let glide = (start, proptest::collection::vec(cents, 2..6)).prop_map(|(t, points)| {
+        let curve: Vec<Breakpoint> = points
+            .iter()
+            .zip(0_u32..)
+            .map(|(cents, n)| Breakpoint::new(Seconds(t + f64::from(n) * 0.1), Cents(*cents)))
+            .collect();
+        let end = curve.last().map_or(t, |point| point.t.0);
+        ScoreEvent::Glide(Glide::new(Seconds(t), Seconds(end), curve))
+    });
+    (0_usize..3, prop_oneof![note, glide])
+}
+
+fn any_score() -> impl Strategy<Value = Score> {
+    proptest::collection::vec(event(), 1..30).prop_map(|events| {
+        let mut tracks = vec![track("a", vec![]), track("b", vec![]), track("c", vec![])];
+        for (index, event) in events {
+            tracks[index].events.push(event);
+        }
+        for track in &mut tracks {
+            track
+                .events
+                .sort_by(|a, b| a.start().0.total_cmp(&b.start().0));
+        }
+        score(tracks)
+    })
+}
+
+proptest! {
+    /// C04-T12: taken in steps of any length, the messages are those of the whole Score at once.
+    #[test]
+    fn c04_t12_steps_give_the_messages_of_the_whole_score(
+        score in any_score(),
+        steps in proptest::collection::vec(0.0..0.3_f64, 0..40),
+    ) {
+        let mut midi = MidiVoices::for_stream(&score);
+        let mut osc = OscVoices::new(&score);
+        let (mut all_midi, mut all_osc) = (Vec::new(), Vec::new());
+        let mut position = 0.0;
+        for step in steps.into_iter().chain([100.0]) {
+            position += step;
+            all_midi.extend(midi.due(Seconds(position)));
+            all_osc.extend(osc.due(Seconds(position)));
+        }
+        let whole = midi_schedule(&score, Overflow::Steal).unwrap_or_default();
+        prop_assert_eq!(all_midi, whole.events);
+        prop_assert_eq!(midi.stolen(), &whole.stolen);
+        prop_assert_eq!(all_osc, osc_schedule(&score));
+    }
 }

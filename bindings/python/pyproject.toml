@@ -7,7 +7,7 @@
 # CPython from 3.10.
 
 [build-system]
-requires = ["maturin>=1.9,<2"]
+requires = ["maturin>=1.12.1,<2"] # reads [tool.maturin.sbom]
 build-backend = "maturin"
 
 [project]
@@ -54,6 +54,11 @@ module-name = "sonarithm._core"
 python-source = "python"
 # Extension modules must not link libpython.
 features = ["extension-module"]
+
+# maturin's own SBOM names our crates by the path of the checkout, which would put the user's
+# folder into a wheel (AGENTS.md rule 9). Release builds add a cleaned one (release-build.yml).
+[tool.maturin.sbom]
+rust = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

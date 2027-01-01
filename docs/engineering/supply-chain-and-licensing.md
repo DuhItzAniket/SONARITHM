@@ -244,7 +244,7 @@ Checked with `cargo info` against crates.io on 2026-10-31. `sonarithm-curvasona`
 
 | Crate | Version | Licence | MSRV | For | Decision |
 |---|---|---|---|---|---|
-| exmex | 0.21.0 | MIT OR Apache-2.0 | 1.80.1 | Expression evaluation behind CURVASONA's `expr` facade (C03-T01) | **Use** with default features off. Its `partial` feature (symbolic derivatives) was used in C03-T01 and dropped in C03-T03, because it overflows the stack on allowed input (F-192); CURVASONA differentiates on its own tree. Its dependencies, regex and smallvec, are already in the lockfile, so it adds no other crate. Single maintainer (tech-stack: Trial), hence the facade: CURVASONA parses the expression itself and hands exmex only a fully parenthesized form |
+| exmex | 0.22.0 | MIT OR Apache-2.0 | 1.80.1 | Expression evaluation behind CURVASONA's `expr` facade (C03-T01) | **Use** with default features off. Its `partial` feature (symbolic derivatives) was used in C03-T01 and dropped in C03-T03, because it overflows the stack on allowed input (F-192); CURVASONA differentiates on its own tree. Its dependencies, regex and smallvec, are already in the lockfile, so it adds no other crate. Single maintainer (tech-stack: Trial), hence the facade: CURVASONA parses the expression itself and hands exmex only a fully parenthesized form |
 | rubato | 5.0.1 | MIT OR Apache-2.0 | 1.87 | Resampling in the audifier voice (C03-T05) | Allowed; added by C03-T05, not T01. New transitive crates: audioadapter 5.0.0 and audioadapter-buffers 5.2.0 (MIT OR Apache-2.0), visibility 0.1.1 (Zlib OR MIT OR Apache-2.0), windowfunctions 0.1.1 (MIT); through the default `fft_resampler` feature also realfft 3.5.1 (MIT), rustfft 6.4.1, primal-check 0.3.4, strength_reduce 0.2.4 and transpose 0.2.3 (all MIT OR Apache-2.0). num-traits, num-integer and num-complex are already in the lockfile |
 | evalexpr | ≥ 12.0.0 | AGPL-3.0-only | — | — | **Banned** in `deny.toml` (see [Known traps](#known-traps)). A branch that adds it fails `cargo deny check bans` (checked in C03-T01) |
 
@@ -352,21 +352,37 @@ The release workflows run these tools as CI binaries; none is a dependency of a 
 | release-plz/git-config (GitHub Action) | v0.1.2 | Apache-2.0 | `release-plz.yml` `release-pr` and `release` jobs: sets the git user from the token |
 | git-cliff | 2.14 (through release-plz) | MIT OR Apache-2.0 (relicensed from GPL-3.0 in 2023, so the GPL caution that applied earlier no longer does) | `release-plz.yml` |
 | cargo-semver-checks | 0.51 (install-action; run by release-plz) | Apache-2.0 OR MIT | `release-plz.yml` `release-pr` job |
-| maturin | 1.15 | MIT OR Apache-2.0 | `wheels.yml`, build backend in `bindings/python/pyproject.toml` |
-| cargo-auditable | 0.7 | MIT OR Apache-2.0 | `release-binaries.yml` |
-| cargo-cyclonedx | 0.5 | Apache-2.0 | `release-binaries.yml` |
-| cargo-about | latest through install-action | MIT OR Apache-2.0 | `release-binaries.yml` (`about.toml`, `about.hbs`) |
+| maturin | 1.15 | MIT OR Apache-2.0 | `release-build.yml`, build backend in `bindings/python/pyproject.toml` |
+| cargo-auditable | 0.7 | MIT OR Apache-2.0 | `release-build.yml`, `desktop-nightly.yml` |
+| cargo-cyclonedx | 0.5 | Apache-2.0 | `release-build.yml` |
+| cargo-about | latest through install-action | MIT OR Apache-2.0 | `release-build.yml`, `desktop-nightly.yml` (`about.toml`, `about.hbs`) |
 
 ## SBOM, auditable binaries and provenance
 
 | Control | Tool | Applies to | From |
 |---|---|---|---|
-| SBOM (CycloneDX) | `cargo-cyclonedx` for Rust; a CycloneDX tool for the frontend (chosen in B07) | CLI, Python extension, desktop app | First binary release (A07); desktop from B07 |
-| Auditable binaries | `cargo auditable build` embeds the dependency tree so that cargo-audit, Trivy, Syft/Grype and osv-scanner can audit shipped binaries | CLI and desktop binaries | A07 (CLI); check integration with tauri-action in C06 |
+| SBOM (CycloneDX 1.5) | `cargo-cyclonedx` for the CLI and the desktop host; `pnpm sbom`, which is part of pnpm, for the desktop UI. The wheels carry theirs inside (PEP 770) | CLI, Python extension, desktop app | First binary release (A07); desktop and wheels from C06-T04 |
+| Auditable binaries | `cargo auditable build` embeds the dependency tree so that cargo-audit, Trivy, Syft/Grype and osv-scanner can audit shipped binaries. For the desktop app, `tauri build --runner .github/scripts/cargo-auditable-runner` (on Windows with `.cmd`); tauri-action takes the option in `args` | CLI and desktop binaries | A07 (CLI); C06-T04 (desktop, in the nightly bundles) |
 | Build provenance | `actions/attest-build-provenance` (SLSA provenance signed with Sigstore; verify with `gh attestation verify`) | Every released binary, wheel, installer and SBOM | A07 |
 | Immutable releases | GitHub repository setting | Stable releases | C06, or the first stable release |
 
-**SLSA.** GitHub artifact attestations reach SLSA Build Level 2, and Level 3 when built with reusable workflows ([notes 07 §4](../research/notes/07-engineering-publication.md)). The target is Build L2 at the first binary release (A07) and Build L3 by v1.0 (C06), by moving release builds into a reusable workflow. SLSA v1.2's Source Track is assessed later.
+**SLSA.** GitHub artifact attestations reach SLSA Build Level 2, and Level 3 when built with reusable workflows ([notes 07 §4](../research/notes/07-engineering-publication.md)). The CLI, the SBOMs and the Python package are built and attested by the reusable workflow `release-build.yml` (C06-T04), so releases from then on have Build L3. The desktop bundles join with C06-T03; until then the nightly attests them itself, which is Build L2. SLSA v1.2's Source Track is assessed later.
+
+**To verify a file**, name the workflow that signed it. A file that any other workflow attested is then refused:
+
+```bash
+gh attestation verify FILE --repo DuhItzAniket/SONARITHM --signer-workflow DuhItzAniket/SONARITHM/.github/workflows/release-build.yml
+```
+
+For a desktop bundle the signer is `…/.github/workflows/desktop-nightly.yml`, also on a preview's release page: `release-desktop.yml` calls that workflow and checks its name before it makes the draft. For releases before C06-T04, `--repo` alone is enough.
+
+**How the SBOMs are checked** (`.github/scripts/release_files.py`; a failure stops the release build):
+
+- **CLI:** the SBOM names every package that is linked into the binary, by the dependency tree that `cargo auditable` put there.
+- **Desktop UI:** the SBOM names exactly the packages that `pnpm licenses` reports as shipped, and our own. It also names every npm package whose code is in the bundle. For that, the UI is built with source maps, and each module in them is traced to the `package.json` it belongs to. The reverse does not hold: on 2026-12-27, 31 of the 38 packages had code in the bundle, because the bundler leaves out what is not used.
+- **No path or user name gets in.** cargo-cyclonedx names our own crates by the path of the checkout (`path+file:///home/…`). `release_files.py clean` makes these names relative to the repository, and every SBOM that is then read, also those in the wheels, is refused if any text in it holds an absolute path. maturin's own SBOM has the same paths and is written straight into the wheel, so it is turned off (`bindings/python/pyproject.toml`), and the release build adds a cleaned one.
+
+**What the SBOMs leave out.** They list packages. Vite adds a few lines of its own code, which load the parts of the bundle; no source map shows them, and the SBOM does not list Vite. Styles are not in the source maps either; the only package whose styles are used is uPlot, which is listed. The IBM Plex fonts in the desktop UI are files of this repository, not packages; their licences are in the [third-party notices](#third-party-notices). The host's SBOM covers every target Cargo knows, so it lists more than one platform's app contains; the dependency tree in the binary is exact.
 
 ## Advisories and audits
 
@@ -399,7 +415,7 @@ Read in the source of `flacenc` 0.5.1, not tested. Read it again when `flacenc` 
 |---|---|---|
 | heapless to 0.9.4, where all nine are repaired | A `flacenc` that takes it: 0.5.1, the newest (2025-12-18), asks for `^0.8.0`, so Dependabot cannot do it. Look before v0.5.0-beta. If there is none, propose it to `flacenc`; opening an issue or a pull request there is the owner's decision | Remove this part |
 
-The others are not in the desktop app for Windows and macOS: `glib` 0.18 is in Linux builds only, through Tauri's GTK bindings (RUSTSEC-2024-0429, [#514](https://github.com/DuhItzAniket/SONARITHM/issues/514)), and `rustix` 1.1.5 (RUSTSEC-2026-0486) on Linux and macOS, through crossterm (the command line tool) and tempfile. Neither calls the functions for extended attributes that the advisory names. `tao` (RUSTSEC-2026-0717) is repaired in the version we ship; only a spike has the older one.
+Another one is not in the desktop app for Windows and macOS: `rustix` 1.1.5 (RUSTSEC-2026-0486) is there on Linux and macOS, through crossterm (the command line tool) and tempfile. Neither calls the functions for extended attributes that the advisory names. With Tauri 2.13 (B01-T10), `glib` is 0.22, which has the repair of RUSTSEC-2024-0429, and proc-macro-error (RUSTSEC-2024-0370) is gone; only a spike still has both, and the older `tao` (RUSTSEC-2026-0717).
 
 ## Dependency updates: Dependabot or Renovate
 

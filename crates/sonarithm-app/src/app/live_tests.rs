@@ -1100,6 +1100,20 @@ fn listen_live_a_stall_of_the_output_loses_nothing() {
     assert_eq!((&state["live"], state["xruns"] != 0), (&json!(true), true));
 }
 
+/// F-332: the silent output makes up a late wake of its thread by rendering what is due at once.
+/// With 195 ms about once a second, no row is lost, none is played twice and no window is
+/// refused.
+#[test]
+fn listen_live_an_output_that_renders_200_ms_at_once_loses_nothing() {
+    static TIMES: sonarithm_audio::NullTimes = sonarithm_audio::NullTimes::new();
+    let mut null = sonarithm_audio::NullConfig::new(48_000, 256);
+    null.late = Some((190, Duration::from_millis(195)));
+    null.times = Some(&TIMES);
+    let mut live = Live::with_audio("live-late-output", AudioOutput::Null(null));
+    follow_rows(&mut live, 90, 1, |_, _| {});
+    assert!(TIMES.made_up() >= Duration::from_millis(195), "{TIMES}");
+}
+
 /// The spec the setup writes, with its window of 30 seconds.
 #[test]
 fn listen_live_a_slow_sensor_is_heard_as_the_setup_writes_it() {

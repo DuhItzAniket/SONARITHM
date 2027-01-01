@@ -10,6 +10,8 @@
 //! loudness, peaks, RMS and the spectral centroid per second. CI renders every case on
 //! Linux, Windows and macOS, checks each against its manifest, and compares the three sets
 //! with each other (PB-06); the renders are kept as workflow artifacts for listening.
+//! The references are release renders, as CI makes them: a `SoundFont` case has another hash
+//! in a debug build, within the tolerances (F-335).
 //!
 //! | Command | Does |
 //! |---|---|
@@ -382,6 +384,18 @@ fn verdict(
     ))
 }
 
+/// Said when a `SoundFont` case has another hash in a debug build, which is expected (F-335).
+fn debug_build(case: &Case, reference: &Reference, actual: &Reference) -> &'static str {
+    let expected = cfg!(debug_assertions)
+        && case.sine_soundfont.is_some()
+        && actual.sha256 != reference.sha256;
+    if expected {
+        "; expected of a SoundFont in a debug build (F-335), check it with --release"
+    } else {
+        ""
+    }
+}
+
 fn check_all(root: &Path) -> Result<()> {
     let mut failures = Vec::new();
     for (name, (dir, case)) in cases(root)? {
@@ -393,7 +407,10 @@ fn check_all(root: &Path) -> Result<()> {
             continue;
         };
         match verdict(reference, &rendered.reference, case.tolerances) {
-            Ok(note) => println!("golden {name}: {note}"),
+            Ok(note) => println!(
+                "golden {name}: {note}{}",
+                debug_build(&case, reference, &rendered.reference)
+            ),
             Err(problem) => failures.push(format!("{name}: {problem}")),
         }
         for block in INVARIANCE_BLOCKS {
@@ -431,6 +448,12 @@ fn update(root: &Path, args: &[String]) -> Result<()> {
     for (name, (dir, mut case)) in cases(root)? {
         if !names.is_empty() && !names.contains(&name) {
             continue;
+        }
+        if cfg!(debug_assertions) && case.sine_soundfont.is_some() {
+            bail!(
+                "{name}: the reference of a SoundFont case is a release render (F-335); \
+                 use `cargo run --release -p xtask -- golden --update …`"
+            );
         }
         let rendered = render(&dir, &case, case.block_size)?;
         match &case.reference {

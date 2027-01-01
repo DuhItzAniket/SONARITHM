@@ -14,6 +14,8 @@ export function projectPort(client: Client): ProjectPort {
     open: (path) => client.call({ command: "project_open", args: { path } }),
     openRecent: (index) =>
       client.call({ command: "project_open_recent", args: { index } }),
+    tutorial: (data) =>
+      client.call({ command: "tutorial_open", args: { data } }),
     recover: (id) => client.call({ command: "project_recover", args: { id } }),
     chooseData: (embed) =>
       client.call({

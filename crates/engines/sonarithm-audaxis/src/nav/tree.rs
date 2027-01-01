@@ -32,7 +32,7 @@ use arrow_array::{ArrayRef, Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema};
 use sonarithm_core::diagnostic::Diagnostics;
 use sonarithm_core::engine::{Annotation, CompileContext, CompileError};
-use sonarithm_core::ids::{AnalyzerId, RowRef, TrackId};
+use sonarithm_core::ids::{AnalyzerId, Generation, RowRef, TableId, TrackId};
 use sonarithm_core::nav::{
     AxisName, AxisNode, DatasetNode, FilterNode, InsightGroupNode, InsightNode, NavKind, NavNode,
     NavNodeId, NavTree, PointNode, Polarity, SegmentNode, SeriesNode, ValueRange, XSpan, XType,
@@ -718,6 +718,19 @@ fn add_axes(tree: &mut NavTree, all: &[Series]) {
     }
 }
 
+/// The first place of each row among a series' points, so that an insight's point is looked
+/// up and not searched for: a long series can have thousands of insights.
+type RowPlaces = BTreeMap<(TableId, Generation, u64), usize>;
+
+fn row_places(series: &Series) -> RowPlaces {
+    let mut places = RowPlaces::new();
+    for (index, point) in series.points.iter().enumerate() {
+        let row = (point.row.table, point.row.generation, point.row.row);
+        places.entry(row).or_insert(index);
+    }
+    places
+}
+
 /// One group per analyzer; each insight points at the first point it covers.
 fn add_insights(
     tree: &mut NavTree,
@@ -726,6 +739,7 @@ fn add_insights(
     annotations: &[Annotation],
 ) {
     let insights = tree.push(tree.root(), NavNode::new(NavKind::Insights));
+    let by_row: Vec<RowPlaces> = all.iter().map(row_places).collect();
     let mut groups: BTreeMap<&AnalyzerId, Vec<&Annotation>> = BTreeMap::new();
     for annotation in annotations {
         groups
@@ -741,7 +755,7 @@ fn add_insights(
         let group_id = tree.push(insights, group);
         let mut located: Vec<(Option<(NavNodeId, f64)>, &Annotation)> = members
             .into_iter()
-            .map(|a| (target(all, placed, a), a))
+            .map(|a| (target(all, placed, &by_row, a), a))
             .collect();
         located.sort_by(|(a, x), (b, y)| {
             let key = |t: &Option<(NavNodeId, f64)>| t.map_or(f64::INFINITY, |(_, p)| p);
@@ -773,24 +787,24 @@ fn add_insights(
 fn target(
     all: &[Series],
     placed: &[(NavNodeId, Vec<NavNodeId>)],
+    by_row: &[RowPlaces],
     annotation: &Annotation,
 ) -> Option<(NavNodeId, f64)> {
     let range = annotation.range;
+    if range.start >= range.end {
+        return None;
+    }
+    let at = |row| (range.table, range.generation, row);
     let first_point = |keep: &dyn Fn(&Series) -> bool| {
         all.iter()
             .zip(placed)
-            .filter(|(series, _)| keep(series))
-            .find_map(|(series, (_, ids))| {
-                series
-                    .points
-                    .iter()
-                    .zip(ids)
-                    .find(|(p, _)| {
-                        p.row.table == range.table
-                            && p.row.generation == range.generation
-                            && (range.start..range.end).contains(&p.row.row)
-                    })
-                    .map(|(p, &id)| (id, p.position))
+            .zip(by_row)
+            .filter(|((series, _), _)| keep(series))
+            .find_map(|((series, (_, ids)), rows)| {
+                let (_, &first) = rows
+                    .range(at(range.start)..at(range.end))
+                    .min_by_key(|(_, index)| **index)?;
+                Some((*ids.get(first)?, series.points.get(first)?.position))
             })
     };
     let by_track = annotation

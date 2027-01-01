@@ -27,7 +27,7 @@ export interface CommandSpec {
  * scoped to the explorer: its single keys work only there (KB-02, WCAG 2.1.4), Jump is Ctrl
  * on Windows and Linux and Option on macOS, and no binding takes a screen reader's keys
  * (§12: never Insert, CapsLock, the numpad or Ctrl+Option). Compare (C), selection
- * (Shift+arrows), polarity (P), the legend (L) and zoom to the node (Z, Shift+Z) join
+ * (Shift+arrows), the legend (L) and zoom to the node (Z, Shift+Z) join
  * with their features; A, J, K, M, O and U stay free and E reserved. The modality and
  * verbosity toggles (T, S, B, V, Shift+T) flip the effective value in the app core
  * (`modality_toggle`), which saves and announces it. Shift+B switches the braille line
@@ -156,6 +156,13 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     macKeys: ["Meta+Comma"],
   },
   {
+    // B05-T10: from the palette and from Preferences.
+    id: "app.profiles",
+    name: "command-app-profiles",
+    scope: "global",
+    keys: [],
+  },
+  {
     // KB-09, keyboard §5.17: also in a dialog. The explorer has its own command for F1.
     id: "help.context",
     name: "command-help-context",
@@ -202,6 +209,12 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     scope: "global",
     keys: ["Ctrl+Shift+H"],
     macKeys: ["Shift+Meta+H"],
+  },
+  {
+    id: "view.checks",
+    name: "command-view-checks",
+    scope: "global",
+    keys: [],
   },
   {
     id: "transport.playPause",
@@ -275,6 +288,44 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     // Keyboard §5.3 (F-239): from the palette; a default key waits for the keymap review.
     id: "transport.level",
     name: "command-transport-level",
+    scope: "global",
+    keys: [],
+  },
+  {
+    // B07-T01 (HS-06): 2 dB a step; default keys wait for the B07 key matrix.
+    id: "transport.louder",
+    name: "command-transport-louder",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "transport.softer",
+    name: "command-transport-softer",
+    scope: "global",
+    keys: [],
+  },
+  {
+    // B07-T01: the tutorial, from the Project region, its tab and the palette.
+    id: "tutorial.start",
+    name: "command-tutorial-start",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "tutorial.continue",
+    name: "command-tutorial-continue",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "tutorial.show",
+    name: "command-tutorial-show",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "tutorial.sayStep",
+    name: "command-tutorial-say-step",
     scope: "global",
     keys: [],
   },
@@ -454,6 +505,13 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
     keys: ["W"],
   },
   {
+    // SDR-15: P again flips back. The profile keeps it, so undo does not reach it.
+    id: "map.flipPolarity",
+    name: "command-map-flip-polarity",
+    scope: "explorer",
+    keys: ["P"],
+  },
+  {
     id: "nav.repeat",
     name: "command-nav-repeat",
     scope: "explorer",
@@ -525,6 +583,19 @@ export const DEFAULT_KEYMAP: readonly CommandSpec[] = [
   {
     id: "stream.setUp",
     name: "command-stream-set-up",
+    scope: "global",
+    keys: [],
+  },
+  {
+    // C04-T09: the dialog that sends the notes to other programs, and the end of it.
+    id: "output.send",
+    name: "command-output-send",
+    scope: "global",
+    keys: [],
+  },
+  {
+    id: "output.stop",
+    name: "command-output-stop",
     scope: "global",
     keys: [],
   },

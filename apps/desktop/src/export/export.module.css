@@ -26,6 +26,16 @@
   color: var(--text-2);
 }
 
+/* Each warning begins with the word, so the marker is not the only sign (DL-X08). */
+.warnings {
+  margin: 0;
+  padding: 0;
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--focus-ring-width) solid var(--signal-warning);
+  color: var(--text-1);
+  list-style: none;
+}
+
 /* A failure is a message in words with a marker, never colour alone (DL-X08). */
 .error {
   padding-inline-start: var(--space-2);

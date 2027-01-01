@@ -8,6 +8,7 @@ import {
   GridListItem,
   useDragAndDrop,
 } from "react-aria-components";
+import { useLayoutEffect, useRef } from "react";
 
 import styles from "./controls.module.css";
 import { cx } from "./cx.ts";
@@ -36,8 +37,8 @@ export interface ReorderableListProps {
   readonly label: string;
   /** The items in their current order. */
   readonly items: readonly ReorderableItem[];
-  /** Called with the new order of IDs. */
-  readonly onReorder: (order: Key[]) => void;
+  /** Called with the new order of IDs, and the one that was moved. */
+  readonly onReorder: (order: Key[], moved: Key) => void;
   readonly labels: ReorderLabels;
 }
 
@@ -56,6 +57,69 @@ export function moveBy(
   order.splice(from, 1);
   order.splice(to, 0, id);
   return order;
+}
+
+/**
+ * "Move up" and "Move down" of one row. At an end of the list one of them goes away, and with
+ * it the focus, if it was the one pressed: the other one takes it, so that the listener stays
+ * on the item just moved.
+ */
+function MoveButtons({
+  name,
+  labels,
+  index,
+  last,
+  onMove,
+}: {
+  readonly name: string;
+  readonly labels: ReorderLabels;
+  readonly index: number;
+  readonly last: number;
+  readonly onMove: (delta: -1 | 1) => void;
+}) {
+  const up = useRef<HTMLButtonElement>(null);
+  const down = useRef<HTMLButtonElement>(null);
+  const pressed = useRef<-1 | 1 | null>(null);
+  useLayoutEffect(() => {
+    const delta = pressed.current;
+    pressed.current = null;
+    // The focus is on the page's body only when the button that had it was taken away: a
+    // listener who has moved on keeps their place.
+    if (delta === null || document.activeElement !== document.body) return;
+    const [same, other] =
+      delta < 0 ? [up.current, down.current] : [down.current, up.current];
+    (same ?? other)?.focus();
+  }, [index]);
+  const move = (delta: -1 | 1) => {
+    pressed.current = delta;
+    onMove(delta);
+  };
+  return (
+    <span className={cx(list.actions)}>
+      {index > 0 && (
+        <AriaButton
+          ref={up}
+          className={cx(styles.control, styles.quiet)}
+          onPress={() => {
+            move(-1);
+          }}
+        >
+          {labels.moveUp(name)}
+        </AriaButton>
+      )}
+      {index < last && (
+        <AriaButton
+          ref={down}
+          className={cx(styles.control, styles.quiet)}
+          onPress={() => {
+            move(1);
+          }}
+        >
+          {labels.moveDown(name)}
+        </AriaButton>
+      )}
+    </span>
+  );
 }
 
 /**
@@ -80,7 +144,8 @@ export function ReorderableList({
       const at = order.indexOf(event.target.key);
       const index = event.target.dropPosition === "after" ? at + 1 : at;
       order.splice(index, 0, ...moving);
-      onReorder(order);
+      const [moved] = moving;
+      if (moved !== undefined) onReorder(order, moved);
     },
   });
   return (
@@ -88,6 +153,9 @@ export function ReorderableList({
       ref={ownScrollKeys}
       aria-label={label}
       items={items}
+      // A row depends on its place too: React Aria would keep a drawn row while its item is
+      // the same object, with the buttons and the order from before the move.
+      dependencies={[items]}
       dragAndDropHooks={dragAndDropHooks}
       className={cx(list.list)}
     >
@@ -106,28 +174,15 @@ export function ReorderableList({
               </span>
             </AriaButton>
             <span className={cx(list.name)}>{item.name}</span>
-            <span className={cx(list.actions)}>
-              {index > 0 && (
-                <AriaButton
-                  className={cx(styles.control, styles.quiet)}
-                  onPress={() => {
-                    onReorder(moveBy(items, item.id, -1));
-                  }}
-                >
-                  {labels.moveUp(item.name)}
-                </AriaButton>
-              )}
-              {index < items.length - 1 && (
-                <AriaButton
-                  className={cx(styles.control, styles.quiet)}
-                  onPress={() => {
-                    onReorder(moveBy(items, item.id, 1));
-                  }}
-                >
-                  {labels.moveDown(item.name)}
-                </AriaButton>
-              )}
-            </span>
+            <MoveButtons
+              name={item.name}
+              labels={labels}
+              index={index}
+              last={items.length - 1}
+              onMove={(delta) => {
+                onReorder(moveBy(items, item.id, delta), item.id);
+              }}
+            />
           </GridListItem>
         );
       }}

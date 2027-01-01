@@ -23,6 +23,7 @@ import html
 import json
 import math
 import os
+import warnings
 from collections.abc import Mapping, Sequence
 from typing import Any, Union
 
@@ -143,13 +144,23 @@ class Compiled:
         return self._inner.summary()
 
     def describe(self) -> str:
-        """The L1/L2 description, one sentence per line. The same Score always gives the
-        same text."""
+        """The L1/L2 description, one sentence per line: what is encoded, then the
+        statistics and trends of the data after the spec's transforms. The same spec and
+        data always give the same text; its wording may change between versions. Empty when
+        ``analysis.describe.levels`` asks for neither L1 nor L2."""
         return self._inner.describe()
 
     def description(self) -> dict[str, list[str]]:
         """The description as ``{"l1": [...], "l2": [...]}``."""
         return self._inner.description()
+
+    def facts(self) -> dict[str, Any]:
+        """Everything the description may say, as data: each fact with its numbers, the rows
+        it cites (counted from 0), whether it rests on estimates, and the thresholds behind
+        it.
+
+        Experimental: the format ``sonarithm-facts/0`` may change without notice."""
+        return self._inner.facts()
 
     def score(self) -> dict[str, Any]:
         """The Score IR as a dict (05 §4)."""
@@ -176,19 +187,25 @@ class Compiled:
         bytes, here and in the ``sonarithm render`` command.
 
         Raises ``SonarithmError``, and writes nothing, when a SoundFont instrument cannot be
-        read: another instrument is never played in its place.
+        read: another instrument is never played in its place. What the render warns about,
+        such as a glide that can fall silent on a SoundFont that fades out by itself
+        (``SNR-ENG-525``), is a Python ``UserWarning``; the files are written.
         """
-        return self._inner.render(
+        manifest, found = self._inner.render(
             os.fspath(path),
             sample_rate=sample_rate,
             preserve_level=preserve_level,
             cues=cues,
             stems=stems,
         )
+        _warn(found, stacklevel=3)
+        return manifest
 
     def wav(self, *, sample_rate: int | None = None, preserve_level: bool = False) -> bytes:
-        """The 24-bit WAV bytes a ``.wav`` render would write, rendered in memory."""
-        data, _rate = self._inner.wav(sample_rate=sample_rate, preserve_level=preserve_level)
+        """The 24-bit WAV bytes a ``.wav`` render would write, rendered in memory. It warns
+        as ``render`` does."""
+        data, _rate, found = self._inner.wav(sample_rate=sample_rate, preserve_level=preserve_level)
+        _warn(found, stacklevel=3)
         return data
 
     def play(self) -> Any:
@@ -242,6 +259,13 @@ class Compiled:
 #: Scores up to this length embed their audio in the notebook display (about 290 kB per
 #: second of 48 kHz 24-bit stereo WAV); longer ones point at ``play()``.
 _EMBED_SECONDS = 30.0
+
+
+def _warn(diagnostics: Sequence[Mapping[str, Any]], *, stacklevel: int) -> None:
+    """Raises each warning of a render as a ``UserWarning``, so that it is not lost."""
+    for found in diagnostics:
+        if found["severity"] == "warning":
+            warnings.warn(f"{found['message']} ({found['code']})", UserWarning, stacklevel=stacklevel)
 
 
 def _is_pandas(value: object) -> bool:

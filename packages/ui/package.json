@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./code-editor": "./src/editor/index.ts",
     "./diagnostic-list": "./src/components/DiagnosticList.tsx",
+    "./finding-list": "./src/components/FindingList.tsx",
     "./tokens.css": "./src/generated/tokens.css",
     "./fonts.css": "./src/generated/fonts.css",
     "./licenses.json": "./src/generated/licenses.json",

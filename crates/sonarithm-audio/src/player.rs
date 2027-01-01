@@ -338,8 +338,12 @@ impl<B: AudioBackend> Player<B> {
         Ok(Some(PlayerEvent::DeviceChanged { device }))
     }
 
-    /// Where the transport is, or is on its way to.
-    fn resume_at(&self) -> Option<Seconds> {
+    /// Where the transport is, or is on its way to, as the last [`Player::tick`] found it;
+    /// `None` before the first block. After [`PlayerEvent::DeviceChanged`] it is the place
+    /// where the lost device stopped, which [`Player::state`] does not know until the new one
+    /// has asked for a block.
+    #[must_use]
+    pub fn resume_at(&self) -> Option<Seconds> {
         self.sought.map(|(target, _)| target).or(self.reached)
     }
 

@@ -44,6 +44,7 @@ export const REPLY_KINDS = {
   project_get: "project",
   project_new: "project",
   project_open: "project",
+  tutorial_open: "project",
   project_open_recent: "project",
   project_save: "project",
   project_data_choice: "project",
@@ -96,7 +97,18 @@ export const REPLY_KINDS = {
   choices_reset: "effective",
   braille_route: "cursor",
   nav_query: "announce",
+  lint_list: "lint",
+  lint_fixes: "lint_fixes",
+  suggest_mappings: "suggestions",
+  insight_list: "insights",
   table_find: "table_match",
+  announce: "announce",
+  music_scales: "music_scales",
+  instrument_preview: "instrument_preview",
+  live_outputs: "live_outputs",
+  live_output_offer: "live_output_offer",
+  live_output_open: "live_outputs",
+  live_output_close: "live_outputs",
 } as const;
 
 /** The channel that carries each event. */
@@ -115,6 +127,7 @@ export const EVENT_CHANNELS = {
   files_dropped: "app",
   project_changed: "app",
   close_requested: "app",
+  live_output_closed: "app",
 } as const;
 
 /** The commands whose reply is a binary view (ADR-0017 §6). */
@@ -141,7 +154,7 @@ export type ReplyFor<C extends JsonCommand> = Extract<Reply, { reply: ReplyKinds
 /** The binary view layout (ADR-0017 §6); see crates/sonarithm-app/src/ipc/binary.rs. */
 export const BINARY = {
   magic: "SNRV",
-  headerVersion: 2,
+  headerVersion: 3,
   headerBytes: 32,
   columnEntryBytes: 16,
   align: 8,
@@ -173,11 +186,16 @@ export const BINARY = {
     bool: 4,
     provenance: 5,
     confidence: 6,
+    number: 7,
+    notShown: 8,
   },
 } as const;
 
 /** Provenance class names by code (03 §4), for `provenance` columns. */
 export const PROVENANCE_CLASSES = ["exact", "vector", "cv_estimate", "ml_estimate", "cloud_estimate", "user_edited", "derived", "synthetic"] as const;
+
+/** What a value is that a page does not write, by code, for `notShown` columns. */
+export const NOT_SHOWN = ["list", "record", "raw", "other"] as const;
 
 /** The code a strict reader reports for a buffer it cannot read (ADR-0017 §6). */
          export const BINARY_VIEW_ERROR = "SNR-APP-050";
@@ -235,7 +253,13 @@ patch: Array<PatchOp>,
 /**
  * A name for the edit in the history, such as `Set pitch range`.
  */
-label: string | null, } } | { "command": "spec_validate", "args": { 
+label: string | null, 
+/**
+ * The generation an edit was worked out for ([`Reply::LintFixes`]). When the spec has
+ * changed or was compiled since, it is refused with `SNR-APP-040`. Without it the
+ * patch applies to the spec there is (C05-T11, additive).
+ */
+generation?: number | null, } } | { "command": "spec_validate", "args": { 
 /**
  * The spec as JSON text.
  */
@@ -279,7 +303,11 @@ id: string | null, } } | { "command": "project_get" } | { "command": "project_ne
 /**
  * The project file.
  */
-path: string, } } | { "command": "project_open_recent", "args": { 
+path: string, } } | { "command": "tutorial_open", "args": { 
+/**
+ * Which data.
+ */
+data: TutorialData, } } | { "command": "project_open_recent", "args": { 
 /**
  * The position in `project_recent`'s list.
  */
@@ -620,7 +648,25 @@ cell: number, } } | { "command": "nav_query", "args": {
 /**
  * The question.
  */
-query: NavQuery, } } | { "command": "table_find", "args": { 
+query: NavQuery, 
+/**
+ * The track of the series to answer about; by default the cursor's series, as
+ * before (C05-T11, additive).
+ */
+series?: string | null, } } | { "command": "announce", "args": { 
+/**
+ * The text, already localized, of at most 2,000 characters. It can hold a file's
+ * name, never a path, and is not written to diagnostics logs.
+ */
+text: string, 
+/**
+ * What it is, which decides when it is said.
+ */
+kind: TextKind, 
+/**
+ * A number the UI counts up, to know its texts again.
+ */
+ticket: number, } } | { "command": "lint_list" } | { "command": "lint_fixes" } | { "command": "suggest_mappings" } | { "command": "insight_list" } | { "command": "table_find", "args": { 
 /**
  * The dataset's ID.
  */
@@ -645,7 +691,36 @@ from: TableCell | null,
 /**
  * Whether to find the previous match.
  */
-backward: boolean, } } | { "command": "view_get", "args": { 
+backward: boolean, } } | { "command": "music_scales", "args": { 
+/**
+ * The track's ID.
+ */
+track: string, 
+/**
+ * The note the scales start on, such as `C` or `F#`.
+ */
+tonic: string, } } | { "command": "instrument_preview", "args": { 
+/**
+ * The track's ID.
+ */
+track: string, } } | { "command": "live_outputs", "args": { 
+/**
+ * Also list the names of the MIDI ports. It asks the system's MIDI service and opens
+ * no port; a UI does it only when somebody is choosing one.
+ */
+ports: boolean, } } | { "command": "live_output_offer", "args": { 
+/**
+ * Where the notes would go.
+ */
+target: LiveOutputTarget, } } | { "command": "live_output_open", "args": { 
+/**
+ * The offer's token.
+ */
+token: number, } } | { "command": "live_output_close", "args": { 
+/**
+ * Which one; `null` for both.
+ */
+kind: LiveOutputKind | null, } } | { "command": "view_get", "args": { 
 /**
  * The dataset's ID.
  */
@@ -723,7 +798,40 @@ appVersion: string, } | { "reply": "dataset" } & DatasetSummary | { "reply": "da
 /**
  * The datasets.
  */
-datasets: Array<DatasetSummary>, } | { "reply": "spec" } & SpecState | { "reply": "spec_patch" } & SpecPatchResult | { "reply": "spec_effective" } & SpecEffective | { "reply": "validation", 
+datasets: Array<DatasetSummary>, } | { "reply": "spec" } & SpecState | { "reply": "spec_patch" } & SpecPatchResult | { "reply": "spec_effective" } & SpecEffective | { "reply": "lint", 
+/**
+ * The findings, in the compile's order.
+ */
+findings: Array<FindingInfo>, 
+/**
+ * Whether the spec turns the experimental rules on (`lint.experimental`).
+ */
+experimental: boolean, 
+/**
+ * The generation of the spec and its last compile, as [`Reply::LintFixes`] has it.
+ */
+generation: number, } | { "reply": "lint_fixes", 
+/**
+ * One for each finding that has a fix. A fixable finding without one has none.
+ */
+fixes: Array<FixInfo>, 
+/**
+ * The generation they are for: `spec_apply` takes it and refuses an older one. A
+ * change of the spec and a compile each begin a new one.
+ */
+generation: number, } | { "reply": "suggestions", 
+/**
+ * The suggestions, in a fixed order that says nothing about importance.
+ */
+list: Array<SuggestionInfo>, 
+/**
+ * What to say about the list as a whole.
+ */
+notes: Array<string>, } | { "reply": "insights", 
+/**
+ * The insights, series by series.
+ */
+list: Array<InsightInfo>, } | { "reply": "validation", 
 /**
  * Every diagnostic, in the validator's order.
  */
@@ -893,7 +1001,7 @@ projects: Array<RecentProject>, } | { "reply": "recovery",
  */
 autosaves: Array<AutosaveInfo>, } | { "reply": "announce", 
 /**
- * `false` when there was nothing to repeat.
+ * `false` when there was nothing to repeat, or the app core is closing.
  */
 queued: boolean, } | { "reply": "stream_offer" } & StreamOfferInfo | { "reply": "streams", 
 /**
@@ -927,7 +1035,49 @@ found: FoundCell | null,
 /**
  * How many cells match.
  */
-matches: number, };
+matches: number, } | { "reply": "music_scales", 
+/**
+ * The lowest pitch of the range, in Hz.
+ */
+lowHz: number, 
+/**
+ * The highest pitch of the range, in Hz.
+ */
+highHz: number, 
+/**
+ * The modes of RFC-0004 §7 on the tonic that was asked for, in the table's order; a
+ * name is the mode's, such as `major pentatonic`.
+ */
+scales: Array<ScaleInfo>, 
+/**
+ * The scale that the spec has, by its whole name; `null` without one.
+ */
+current: ScaleInfo | null, } | { "reply": "instrument_preview", 
+/**
+ * Whether it sounds.
+ */
+played: boolean, 
+/**
+ * Why it does not.
+ */
+reason: PreviewRefusal | null, 
+/**
+ * What is different from what the spec says, such as a `SoundFont` that could not be
+ * read, for which the mallet plays.
+ */
+diagnostics: Array<DiagnosticInfo>, } | { "reply": "live_outputs", 
+/**
+ * The open ones, at most one of each kind.
+ */
+outputs: Array<LiveOutputInfo>, 
+/**
+ * The names of the MIDI ports in the system's order, if they were asked for.
+ */
+ports: Array<string> | null, 
+/**
+ * Why they are not there, if they were asked for.
+ */
+portsError: IpcError | null, } | { "reply": "live_output_offer" } & LiveOutputOfferInfo;
 
 /**
  * A command that could not run (ADR-0017 §3, 12 §1). Spec and data problems are not
@@ -998,7 +1148,19 @@ paths: Array<string>, } | { "event": "project_changed",
 /**
  * The project now.
  */
-project: ProjectSummary, } | { "event": "close_requested" };
+project: ProjectSummary, } | { "event": "close_requested" } | { "event": "live_output_closed", 
+/**
+ * Which one.
+ */
+kind: LiveOutputKind, 
+/**
+ * Why.
+ */
+reason: LiveOutputEnd, 
+/**
+ * The reason with its code.
+ */
+error: IpcError, };
 
 /**
  * One notice about the settings, as in the `settings_notice` event.
@@ -1041,7 +1203,11 @@ source: KeySource,
 /**
  * The commands' IDs.
  */
-commands: Array<string>, } | { "kind": "project_keys" } | { "kind": "not_saved" };
+commands: Array<string>, } | { "kind": "project_keys" } | { "kind": "speech_kept", 
+/**
+ * Whether it is the project that does so, not the user's own settings.
+ */
+project: boolean, } | { "kind": "not_saved" };
 
 /**
  * Where refused keys were set.
@@ -1140,6 +1306,112 @@ message: string,
 pointer: string | null, };
 
 /**
+ * One edit of the spec with its name (C05-T11). A host sends `patch` with `spec_apply` when
+ * a person says so; it tests what it changes, so a spec edited there since refuses it.
+ */
+export type SpecEditInfo = { 
+/**
+ * What will be true afterwards, in the user's language.
+ */
+label: string, 
+/**
+ * The edit.
+ */
+patch: Array<PatchOp>, };
+
+/**
+ * A finding of the perceptual lint (C05-T11, ADR-0017 "Checks").
+ */
+export type FindingInfo = { 
+/**
+ * The finding, with its rules.
+ */
+diagnostic: DiagnosticInfo, 
+/**
+ * Whether there is an edit to try: `lint_fixes` says whether it settles the finding.
+ */
+fixable: boolean, 
+/**
+ * The rule that `lint.suppress` names to turn the finding off, one of those it cites;
+ * `null` for a note of another engine, an error, and a rule that is off already.
+ */
+rule: string | null, 
+/**
+ * Where the value comes from when it is not the spec's but a profile's, so there is
+ * nothing in the spec to fix (ADR-0020).
+ */
+note: string | null, };
+
+/**
+ * The fix of a finding (C05-T11): compiled with it, the finding is gone and no other has
+ * come.
+ */
+export type FixInfo = { 
+/**
+ * The finding's place in the list of `lint_list` with the same generation, from 0.
+ */
+finding: number, 
+/**
+ * The edit.
+ */
+edit: SpecEditInfo, };
+
+/**
+ * A mapping suggestion in words (C05-T11, FR-132).
+ */
+export type SuggestionInfo = { 
+/**
+ * What it would do.
+ */
+title: string, 
+/**
+ * Why, one sentence each, with the rule IDs.
+ */
+reasons: Array<string>, 
+/**
+ * The design rules it rests on.
+ */
+rules: Array<string>, 
+/**
+ * Whether one of them is an inference that no study with listeners has tested.
+ */
+experimental: boolean, 
+/**
+ * The ways to follow it, none of them the default.
+ */
+options: Array<SpecEditInfo>, };
+
+/**
+ * An insight in words (C05-T11, A11Y-24).
+ */
+export type InsightInfo = { 
+/**
+ * The detector, such as `extrema`.
+ */
+kind: string, 
+/**
+ * The series it is in, shown as it is; `null` when it is about no point of one.
+ */
+series: string | null, 
+/**
+ * What it is, its value and its place, ending with `qualifier` when there is one.
+ */
+text: string, 
+/**
+ * That it rests on estimates, if it does (AGENTS rule 7).
+ */
+qualifier: string | null, 
+/**
+ * The open dataset its point is in, for `cursor_set`; `null` for a spec that holds its
+ * own data.
+ */
+dataset: string | null, 
+/**
+ * The row of its point now; `null` without one, or when the point was deleted since.
+ */
+row: number | null, };
+
+/**
  * The session's spec.
  */
 export type SpecState = { 
@@ -1208,7 +1480,12 @@ concepts: Array<ConceptInfo>,
  * The values each channel accepts, from the validator's own table, so an inspector
  * states a range without copying it.
  */
-channels: Array<ChannelLimitsInfo>, };
+channels: Array<ChannelLimitsInfo>, 
+/**
+ * The instruments a track can name (C04-T09): the library's, then those the spec
+ * defines.
+ */
+instruments: Array<InstrumentInfo>, };
 
 /**
  * A value that came from a default (`SNR-SPEC-080`).
@@ -1280,6 +1557,117 @@ minExclusive: boolean,
  * Whether only whole numbers are accepted.
  */
 integer: boolean, };
+
+/**
+ * An instrument that a track can name (C04-T09).
+ */
+export type InstrumentInfo = { 
+/**
+ * The name the spec writes, such as `mallet`.
+ */
+name: string, 
+/**
+ * `library`, or the kind of the spec's own definition, such as `soundfont`.
+ */
+kind: string, 
+/**
+ * The design rules behind a library instrument.
+ */
+rules: Array<string>, 
+/**
+ * Whether it is a sound-design proposal that nobody has tested yet.
+ */
+proposal: boolean, 
+/**
+ * Whether it plays for a track that names none.
+ */
+default: boolean, };
+
+/**
+ * What a scale costs in one pitch range (SDR-10).
+ */
+export type ScaleInfo = { 
+/**
+ * The scale's name.
+ */
+name: string, 
+/**
+ * How many different pitches are left. With 0 no pitch of the scale lies in the range,
+ * and the pitches stay as they are.
+ */
+pitches: number, 
+/**
+ * The largest shift of a pitch, in cents.
+ */
+largestShiftCents: number, 
+/**
+ * Values closer together than this part of the range (0 to 1) can get the same pitch.
+ * `null` when the mapping is not even, so that no one number holds for all of it.
+ */
+sameWithin: number | null, };
+
+/**
+ * Why an instrument was not played.
+ */
+export type PreviewRefusal = "playing" | "live" | "sonification_off" | "no_output";
+
+/**
+ * The kind of an output to other programs.
+ */
+export type LiveOutputKind = "midi" | "osc";
+
+/**
+ * Where an output sends. Shown in the dialog alone: never in an event, an announcement, a
+ * log, a project or the settings.
+ */
+export type LiveOutputTarget = { "kind": "midi", 
+/**
+ * Its place in the list, from 0.
+ */
+port: number, 
+/**
+ * Its name there. A port that has another name by now is not opened.
+ */
+name: string, } | { "kind": "osc", 
+/**
+ * An IP address and a port, such as `127.0.0.1:57120`, or `localhost:57120`.
+ */
+address: string, };
+
+/**
+ * An output to other programs.
+ */
+export type LiveOutputInfo = { 
+/**
+ * Where it sends.
+ */
+target: LiveOutputTarget, 
+/**
+ * Whether that is another computer, so that the question says "over the network".
+ */
+network: boolean, };
+
+/**
+ * An output described for the question, before anything is opened.
+ */
+export type LiveOutputOfferInfo = { 
+/**
+ * The one-time token for `live_output_open`.
+ */
+token: number, 
+/**
+ * Where it would send, as it was understood.
+ */
+target: LiveOutputTarget, 
+/**
+ * Whether that is another computer.
+ */
+network: boolean, };
+
+/**
+ * Why an output closed without `live_output_close`.
+ */
+export type LiveOutputEnd = "failed" | "too_many_notes" | "other_data";
 
 /**
  * One JSON Patch operation (RFC 6902 §4). Paths are JSON pointers (RFC 6901), the same
@@ -1794,6 +2182,20 @@ export type NavQuery = { "query": "summary" } | { "query": "minimum" } | { "quer
 x: NavX, } | { "query": "mean" } | { "query": "median" } | { "query": "mode" } | { "query": "standardDeviation" } | { "query": "sum" } | { "query": "count" };
 
 /**
+ * What a text of the UI is (ADR-0017 "Announcements from the UI"; keyboard §9.1).
+ */
+export type TextKind = "message" | "afterSound" | "passing" | "refusal" | "failure" | "alert";
+
+/**
+ * The tutorial's data (ADR-0017 "The tutorial").
+ */
+export type TutorialData = "year" | { "practice": { 
+/**
+ * Any whole number of 32 bits. The caller chooses it; the app core draws none.
+ */
+seed: number, } };
+
+/**
  * Where [`NavVerb::GoTo`] goes.
  */
 export type NavX = { "number": number } | { "category": string };
@@ -1917,7 +2319,12 @@ integratedLufs: number | null,
 /**
  * True peak in dBTP.
  */
-truePeakDbtp: number, };
+truePeakDbtp: number, 
+/**
+ * What the render warned about, in the order reported; empty when nothing. Not what the
+ * compile said already (C04-T11).
+ */
+diagnostics: Array<DiagnosticInfo>, };
 
 /**
  * What kind of work a job does.
@@ -2106,6 +2513,12 @@ embedsData: boolean | null,
  * Whether a save must ask first: there is new data and no choice.
  */
 needsDataChoice: boolean, 
+/**
+ * Whether the session is the tutorial's project as it was opened, which is not the
+ * user's work (ADR-0017 "The tutorial"): it is never unsaved, autosaved or asked about.
+ * It ends with the first own data, edit or save.
+ */
+tutorial: boolean, 
 /**
  * The spec IDs, in order.
  */
@@ -2614,7 +3027,12 @@ braille: BrailleSettings,
  * The spec editor's behaviour (B05-T03). Added after settings version 1 was written,
  * so files without it read the default.
  */
-editor: EditorSettings, };
+editor: EditorSettings, 
+/**
+ * Where the person is in the tutorial (B07-T01). Added after settings version 1 was
+ * written, so files without it read the default.
+ */
+tutorial: TutorialSettings, };
 
 /**
  * Audio output settings.
@@ -2632,6 +3050,11 @@ bufferFrames: number | null,
  * The sonification volume in dB, independent of the system volume (A11Y-15).
  */
 volumeDb: number, 
+/**
+ * Whether the volume is the app's own low one ([`FIRST_VOLUME_DB`]) and the person has
+ * not been told so yet (HS-03; ADR-0017 "The tutorial"). A change of the volume ends it.
+ */
+firstLevel: boolean, 
 /**
  * The measured output latency of each device, in seconds, by device ID (ADR-0016,
  * per-device latency calibration; B04-T04). For a device listed here, clock anchors
@@ -2761,6 +3184,31 @@ export type EditorSettings = {
 autoComplete: boolean, };
 
 /**
+ * Where the person is in the tutorial (ADR-0017 "The tutorial"). How they did is never
+ * stored: no answers, no times and no number of tries.
+ */
+export type TutorialSettings = { 
+/**
+ * Whether it was started or ended.
+ */
+state: TutorialState, 
+/**
+ * The step the person is at, or `None` for the first. A name in the file that this
+ * version does not know reads as `None`, so it never makes the settings unusable.
+ */
+step: TutorialStep | null, };
+
+/**
+ * Whether the tutorial was started or ended.
+ */
+export type TutorialState = "new" | "running" | "ended" | "finished";
+
+/**
+ * A step of the tutorial, by name, so that steps can be added and moved.
+ */
+export type TutorialStep = "level" | "startStop" | "highIsMore" | "readValue" | "move" | "ask" | "yourData";
+
+/**
  * Where announcements are spoken (A11Y-19).
  */
 export type SpeechRoute = "screenReader" | "selfVoicing";
@@ -2808,7 +3256,12 @@ node: number | null,
  * that is still on, or its stream's notices are hidden (keyboard §9.1). Errors and an
  * alarm's first announcement are never muted (INFER, OD-30).
  */
-muted: boolean, };
+muted: boolean, 
+/**
+ * The [`Request::Announce`] ticket of a text the UI composed: the UI says it now, and has
+ * it in its history already. `None` for the app core's own announcements.
+ */
+ticket: number | null, };
 
 /**
  * The class of an announcement (keyboard §9.1).

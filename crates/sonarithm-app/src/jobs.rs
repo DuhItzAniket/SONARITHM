@@ -274,6 +274,7 @@ mod tests {
             sample_rate: 48_000,
             integrated_lufs: None,
             true_peak_dbtp: -1.0,
+            diagnostics: Vec::new(),
         }
     }
 

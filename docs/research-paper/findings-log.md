@@ -143,12 +143,13 @@ These entries record the kickoff research of 2026-10-18 as citable findings. All
 
 ### F-013 · About 20 minutes of training can halve point-estimation error
 
-- **Date:** 2026-10-18 · **Phase:** Kickoff · **Type:** literature · **Status:** triaged
+- **Date:** 2026-10-18 · **Phase:** Kickoff · **Type:** literature · **Status:** superseded
 - **Statement:** "A brief training period (around 20 min) can reduce performance error by 50% on a point estimation sonification task."
 - **Evidence:** Walker & Nees (2011), *The Sonification Handbook* ch. 2, citing Walker & Nees (2005b), [URL](https://sonification.de/handbook/chapters/chapter2/) (`walker2011theory`)
 - **Evidence level / confidence:** EV-L (secondary citation of the 2005b study) / Moderate
 - **Affects:** SDR-37, A11Y-30; H-10
 - **Papers:** P05
+- **Superseded by:** F-373 (the study itself says which training helped, and whom it tested)
 
 ### F-014 · Continuous soundscapes support peripheral monitoring, on thin evidence
 
@@ -1210,7 +1211,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-265 · A configured alarm on a glide or an audification makes no sound and no text
 
-- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** accessibility (monitoring) · **Status:** resolved on 2026-12-26 (#545), confirmed by a run first: the alarm of a glide was only a landmark. An alarm whose detector was not in `analysis.detect` was silent too, and now warns (`SNR-SPEC-048`). Still silent: an alarm on an audification whose filter leaves gaps (C05-T13)
+- **Date:** 2026-12-26 · **Phase:** C05 (affects B06-T04) · **Type:** accessibility (monitoring) · **Status:** resolved on 2026-12-26 (#545), confirmed by a run first: the alarm of a glide was only a landmark. An alarm whose detector was not in `analysis.detect` was silent too, and now warns (`SNR-SPEC-048`). An alarm on an audification whose filter leaves gaps stayed silent until C05-T13 (2026-12-28)
 - **Statement:** SONOTRACE gives an event an earcon only when a note plays the event's first row. A person who sets an alarm on a series played as a glide or an audification gets no `E-ALARM`, and nothing says so.
 - **Consequence:** the alarm cannot be trusted. The spoken alarms (keyboard §9.1) come from the same events, so it is not said either. With `analysis.detect`, the insight's calm `E-LANDMARK` still plays (RFC-0009 §3).
 - **Why the tests pass:** the soundscape's tests and golden case use notes.
@@ -2469,7 +2470,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-306 · The question before a live stream is opened is not read by NVDA
 
-- **Date:** 2026-12-28 · **Phase:** B06 (B06-T06 code) · **Type:** accessibility (screen reader), consent · **Status:** repaired in the next batch; the live stream's question, closing data and Save changes heard with NVDA in an agent's run (2026-12-28, 7734c84b), the other questions not
+- **Date:** 2026-12-28 · **Phase:** B06 (B06-T06 code) · **Type:** accessibility (screen reader), consent · **Status:** repaired in the next batch; the live stream's question, closing data and Save changes heard with NVDA in an agent's run (2026-12-28, 7734c84b), relinking checked by keyboard in the real app, not with NVDA; the other questions not
 - **Statement:** "Connect to a live stream" first asks for the source, then shows in the same dialog what will be opened, with Cancel and Connect. NVDA said only "Cancel button" there. A listener isn't told what is about to be opened, nor that they are being asked.
 - **Why it matters:** this is the consent step of ADR-0012. The safe answer, Cancel, has the focus, so nothing opens by a mere Enter. But whoever goes on to Connect agrees to something that they haven't heard.
 - **Cause:** the question takes the form's place inside the open dialog. The dialog's title and the text change, but no dialog opens, and nothing ties the text to the button that gets the focus.
@@ -2562,7 +2563,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-330 · A value beyond the calendar or beyond 64 signed bits is shown as missing, and such a date stops the sound or the speech
 
-- **Date:** 2026-12-27 · **Phase:** Maintenance (affects A04, B03, B04) · **Type:** engineering (data, accessibility) · **Status:** open, planned after v0.4.0 (B04-T09)
+- **Date:** 2026-12-27 · **Phase:** Maintenance (affects A04, B03, B04) · **Type:** engineering (data, accessibility) · **Status:** in repair (B04-T09): done for dates in sound and speech and for the table, its search and the plot; lengths of time and infinite values in speech are open
 - **Statement:** The data layer has no text for a date or a timestamp outside the years -9999 to 9999, and no value in a page for an unsigned integer above 9,223,372,036,854,775,807. Both are there, and both are shown as missing. AUDAXIS has no words for a date after the year 9999 either. What happens then depends on where the value is used:
 
 | Where | What happens |
@@ -2576,8 +2577,24 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Why it matters:** "no value" for a value that is there is a wrong statement about the data. A point without any speech is worse for a blind user than an error, because nothing says that something is wrong.
 - **Proposal:** never "missing" and never silence for a value that is there. Beyond the calendar, show and say the number with its unit since 1970, or the year alone; for large integers, carry them to the page as text. An announcement that cannot be composed says so. The IPC has no unsigned 64-bit column (ADR-0017 §6), so the integers may need an addition there.
 - **Evidence:** a Parquet file with values on both sides of each limit, opened in the app core at ff7761f0 (Windows): `table_page`, `compile`, `cursor_set`, `nav_move` and `nav_where`. The search was read from the code. Not tried in the desktop window or with a screen reader. Dates before the year -9999 were not tried in sound or speech.
+- **Wider than first seen (2026-12-28):** in the table, decimals, times of day, categories stored as numbers or dates, lists, nested records and raw bytes are "no value" in every row. Decimals of up to 38 digits are the serious case: they are common in files from databases, and they can be heard and are said right in the explorer. For lengths of time and infinite values the table is right, and the explorer says "no value". In a probe file, the search for "no value" found 66 cells, and 18 of them have none. The same in v0.4.0 (1de1ff1a) and in the branches joined after it (d0d789d5): one Parquet file written by our own code, in the app core.
+- **Descriptions (2026-12-28):** since C05-T05, one date outside the years -9999 to 9999 replaced the whole text of `describe` with the error message. Never released: v0.4.0 has the older descriptions, which name no dates.
+- **The repair of dates and speech:** one function in `sonarithm-i18n` writes every day a column can hold; ICU's own check stops at the year 9999, but its calendar goes to 999,999, and beyond that the year is written apart. What still has no text says so: `nav_move`, `nav_where`, `nav_query`, `cursor_set`, the pause, the braille line, the list of insights and a live alarm dropped the error before.
+- **The repair of the table:** a cell is empty only where its row has no value. Large integers and decimals go to the page as text with all their digits, and lists, records and raw bytes are named ("list, not shown"). Both are new column types of the binary views (ADR-0017 §6, header version 3). Test: `f_330_only_a_row_without_a_value_is_missing`, one column of each type.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** 03 §7, 08 §4, ADR-0017, A11Y-08, A11Y-10, FR-046
+- **Papers:** none
+
+### F-331 · Live MIDI output keeps the loudness and position of a glide where they began
+
+- **Date:** 2026-12-28 · **Phase:** C04 (affects C04-T06) · **Type:** engineering (live output) · **Status:** resolved on 2027-01-01 (C04-T12, part 2): volume and pan are sent at each point where their 14-bit value changed; the equal-loudness correction still does not reach MIDI
+- **Statement:** `sonarithm play --midi-out` sends the gain and pan of a glide only when it starts a note. At a glide's further points inside ±2 semitones it sends the pitch bend alone. A change of loudness or position along the glide is therefore not sent, until the glide moves past ±2 semitones and its note starts again: then both jump to where the data are.
+- **Who meets it:** a glide track with loudness or pan mapped to data, on live MIDI. A steady gain is touched too: the player adds the equal-loudness compensation in its render plan, not in the Score, so it never reaches MIDI at all.
+- **Not touched:** OSC, which sends pitch, gain, pan and brightness at every point; the built-in presets; SoundFont glides (C04-T11).
+- **Proposal:** send channel volume (CC 7 and 39) and pan (CC 10 and 42) with the bend, when they changed.
+- **Evidence:** read from `midi_schedule` in `crates/engines/sonarithm-axonote/src/live.rs` (`Step::Move`) at becfb2c1. Shown on 2027-01-01 by `f_331_loudness_and_position_follow_a_glide`, which fails on the code before: a point at −12 dB still sounded at 0 dB
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 07 AXONOTE, C04-T06, SDR-10
 - **Papers:** none
 
 ### F-322 · Two repairs of `changepoints` for spikes each lost real steps in exact data, so PELT stays as it is
@@ -2793,7 +2810,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-340 · The Inspector showed the default rate and the default reference tone as if the spec had set them, and could not reset either
 
-- **Date:** 2026-12-28 · **Phase:** B05 (affects B05-T02) · **Type:** engineering (accessibility, a mock host that differs) · **Status:** fixed; not yet tried in the real app
+- **Date:** 2026-12-28 · **Phase:** B05 (affects B05-T02) · **Type:** engineering (accessibility, a mock host that differs) · **Status:** fixed; the rate seen in the real app (2026-12-28, Windows debug build of 44af43dd, driven by keyboard), the reference tone not
 - **Statement:** the compiler fills in the rate and the reference tone as whole objects and reports the default at `/substrate/time/pace` and `/context/reference`. The Inspector looked for it one step deeper, at `…/pace/pointsPerSecond` and `…/reference/kind`, and found none. So for a spec that leaves them open:
   - "Default (SDR-19)" and "Default (SDR-17)" were missing, and a button "Reset … to default" was there that did nothing.
   - After a change, the reset took only the inner value away. An empty `pace` or `reference` does not compile, so somebody who changed the rate and reset it lost the sound.
@@ -2807,7 +2824,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-341 · Leaving Presentation mode with a scale in the spec left a spec that does not compile
 
-- **Date:** 2026-12-28 · **Phase:** B05 (affects B05-T06, C04-T09) · **Type:** engineering (integration gap) · **Status:** fixed; not yet tried in the real app
+- **Date:** 2026-12-28 · **Phase:** B05 (affects B05-T06, C04-T09) · **Type:** engineering (integration gap) · **Status:** fixed; the Inspector's switch and Undo seen in the real app (2026-12-28, Windows debug build of 44af43dd, driven by keyboard)
 - **Statement:** `music` is refused outside Presentation (SDR-10, `SNR-SPEC-040`). The Inspector's mode switch, its reset and the palette's three mode commands changed the mode alone. So a spec with a scale or a tempo stopped compiling as soon as another mode was chosen.
 - **Who could meet it:** only somebody whose spec has `music`, which nothing in the app writes yet. It takes a spec from elsewhere or typed by hand. With C04-T09 everybody could.
 - **How it was found:** by reading, for the design of C04-T09.
@@ -2820,7 +2837,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-342 · What was typed as a dialog opened was lost after a press by a screen reader
 
-- **Date:** 2026-12-28 · **Phase:** B02 (affects B02-T07, B06-T06) · **Type:** accessibility · **Status:** fixed; not yet tried in the real app or with a screen reader
+- **Date:** 2026-12-28 · **Phase:** B02 (affects B02-T07, B06-T06) · **Type:** accessibility · **Status:** fixed; seen in the real app (2026-12-28, Windows debug build of 44af43dd, driven by keyboard), with a screen reader's press imitated; not yet tried with a screen reader
 - **Statement:** React Aria (3.54.0) gives the field of a new dialog its focus one frame late, and only after every CSS transition on the page, if it takes the last input for a screen reader's: a press or a focus that came from no key and no mouse. A shortcut with Ctrl or Cmd does not change that. In that time the dialog itself had the focus. Somebody who pressed the shortcut of the command palette and typed a command's name and Enter at once lost all of it, and the palette stood there empty with every command listed. The same went for a path typed right after Primary+O, and for every dialog of ours that starts in a field.
 - **Who meets it:** people who press buttons through a screen reader. After Enter or Space on a button nothing was lost, in the same test.
 - **Not affected:** the button behind the dialog. The dialog has had the focus at once since F-298, so the Enter did nothing.
@@ -2864,4 +2881,340 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** an agent's run with NVDA 2026.3.3 on a Windows debug build of 7734c84b ([worklog](../sdlc/worklog/2026-12-28-nvda-run-of-the-repairs.md)): two of two exports; `apps/desktop/src/export/ExportDialog.tsx`; `f_309_the_export_tells_which_file_and_where_it_is_as_it_starts`
 - **Evidence level / confidence:** EV-C / Strong for what NVDA was given to say, Weak for the cause
 - **Affects:** A11Y-17, B05-T05, F-309
+- **Papers:** none
+
+### F-391 · The rate field in the Inspector refuses the text that it shows itself
+
+- **Date:** 2026-12-28 · **Phase:** B05-T02 · **Type:** accessibility, engineering · **Status:** repaired after v0.4.0; low; the repair not yet tried in the real app
+- **Statement:** Pace shows "8.5 points per second". Somebody who changes only the number, to "7 points per second", and presses Enter gets "Not a number in points/s. Type a number, with or without its unit.", and the spec keeps its value. The field takes the number alone.
+- **Who meets it:** those who move the caret into the text. After Tab the whole text is selected, so a typed number replaces it, and Up and Down work. The error is tied to the field and says that the number was not taken; what it says about the unit is wrong.
+- **Cause:** the field has no unit (`unit={null}`), so `parseQuantity` takes nothing after the number, while the shown text comes from a message with the words in it.
+- **The other fields:** a range in MIDI had the same fault: it shows "84 MIDI" and refused it. No field took the words that a screen reader says, such as "1,400 hertz". A range without a unit gave the error "Not a number in . Type a number, with or without its unit.". The latency in Preferences, the only other field that shows a unit, takes "85 ms".
+- **The repair:** a field takes the words around the number in the texts that it writes and says itself, in the form for the old value and for the new one ("7 point per second" where "1 point per second" stood). That holds for every language, also where words stand before the number. The errors name the same words, and a range without a unit has its own.
+- **Tests:** `f_391_*` in `packages/ui/test/quantity.test.ts` and `e2e/inspector.spec.ts`, and the story `OwnWords`. Without the repair the tests for the pace and for MIDI and the story fail; with it all pass, in Chromium and WebKit (the story in Chromium)
+- **Evidence:** in the real app on Windows (debug build of 44af43dd), one time ([worklog](../sdlc/worklog/2026-12-28-keyboard-walk-before-v040.md)); `apps/desktop/src/inspector/Inspector.tsx`, `packages/ui/src/components/quantity.ts`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** B05-T02, WCAG 3.3.1, 3.3.3
+- **Papers:** none
+
+### F-374 · Lost settings ended in the loudest sound
+
+- **Date:** 2026-12-28 · **Phase:** B07 (B07-T01 part 2) · **Type:** engineering (hearing safety) · **Status:** fixed; not yet heard by a person
+- **Statement:** The default volume is 0 dB, the highest there is. A settings file that was damaged without a good copy, came from a newer version, or could not be read gave these defaults. Somebody who had set −30 dB heard the next sound 30 dB louder, without a word about the volume.
+- **How it was found:** by reading how settings are loaded, while the quiet first start (HS-03) was designed.
+- **The fix:** these starts have −20 dB too, and their notice says that the volume starts low. The last good copy keeps the person's own level. −20 dB is INFER: no study gives the number.
+- **Evidence:** `f_374_lost_settings_start_quietly` in `crates/sonarithm-app/src/settings.rs`
+- **Evidence level / confidence:** EV-D / Moderate
+- **Affects:** HS-03, F-286
+- **Papers:** none
+
+### F-375 · A text of the UI is not noticeably later when it goes through the app core's queue
+
+- **Date:** 2026-12-28 · **Phase:** B07 (B07-T01 part 1) · **Type:** engineering (measurement, accessibility) · **Status:** new
+- **Statement:** With nothing playing, a text sent with `announce` was in the live region a median of 0.4 ms later than the 50 ms that every text waits there anyway. 95 % were at most 11.1 ms later, and the largest difference was 16.5 ms. None of 200 was more than 50 ms later, and none was lost. The limit was more than 50 ms in 5 % of cases (INFER).
+- **Method:** the real app on Windows, a debug build of 6a7f0a1e with a settings folder of its own, on the owner's laptop after 10 minutes without input or builds. 200 pairs, one way right after the other and in changing order: a 50 ms timer in the page, as the announcer has one, and `announce` until the text was in the live region. The timer alone took a median of 55.4 ms (95 %: 66.0), the whole way through the app core 54.6 ms (95 %: 66.2)
+- **What it does not say:** one run on one machine, with no data open, no sound and no screen reader. When a screen reader speaks the text was not measured. The first way is a timer and not a whole announcement, so the difference is an upper bound of what the queue adds, within the timer's own variation
+- **Evidence level / confidence:** EV-C / Moderate
+- **Affects:** ADR-0017 "Announcements from the UI", B07-T01, B07-T11, A11Y-17
+- **Papers:** none
+
+### F-370 · A cargo target folder shared by worktrees can test another branch's code
+
+- **Date:** 2026-12-28 · **Phase:** C05 · **Type:** engineering · **Status:** new
+- **Statement:** With one `CARGO_TARGET_DIR` for several git worktrees, cargo counted a workspace library that another worktree had built as up to date, because it names workspace crates by relative path and compares file times. A build at 00:27 used the `sonarithm-i18n` built at 00:12 from another branch, since this branch's sources were last changed at 23:48.
+- **Evidence:** C05-T05: `civil_from_days`, present in the source, was "not in the root" of the crate; `debug/deps/sonarithm_i18n-*.d` names `crates\sonarithm-i18n\src\lib.rs` without its worktree. After touching every tracked file under `crates`, `apps`, `bindings` and `xtask`, the same command built this branch's crates. Cargo 1.99.0, Windows. When the branches differ only inside a function, nothing fails, so green results from such a folder prove nothing without that step
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** local verification with shared target folders; CI builds each branch in its own folder and is not affected
+- **Papers:** none
+
+### F-371 · A confidence column of nothing but nulls in JSON is refused
+
+- **Date:** 2026-12-28 · **Phase:** C05 · **Type:** engineering · **Status:** new
+- **Statement:** Inline or file JSON whose `__snr_conf` is null in every row fails to compile with `SNR-DATA-041` ("must be Float32 or Float64, not Utf8"), although null means "not applicable" (03 §4): the JSON reader gives a column of nulls the type text.
+- **Evidence:** the property test of C05-T05 (`crates/engines/sonarithm-echometric/tests/describe.rs`) with two `exact` rows; its data now leaves the key out. Not repaired: it belongs to the data layer
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 03 §4
+- **Papers:** none
+
+### F-372 · Reserved provenance columns without a value load in every format
+
+- **Date:** 2026-12-28 · **Phase:** maintenance · **Type:** engineering · **Status:** new
+- **Statement:** The repair of F-371: a `__snr_conf` or `__snr_prov` column of nothing but nulls is now read as "no confidence" or `exact` in every row, whatever type the reader gave it. Before, a confidence column of nulls was refused in JSON, NDJSON and CSV, and a class column was refused in Arrow when its type was null or a number.
+- **Evidence:** `f_371_a_reserved_column_of_nulls_is_read_whatever_its_type` (five Arrow types, one canonical form) and `f_371_files_with_reserved_columns_of_nulls_load` in `sonarithm-data`. Only tables that stopped with `SNR-DATA-041` before are read differently, so no fingerprint of a file that loaded before changes. A confidence written as text still stops loading, a data column of nulls keeps its type, and in a table without rows the type of the column is checked as before (the fuzz input `ipc-empty-union.arrow` is still refused)
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 03 §4
+- **Papers:** none
+
+### F-373 · Practice with feedback, not training as such, lowered the error in reading values by ear
+
+- **Date:** 2026-12-28 · **Phase:** B07 · **Type:** literature · **Status:** new
+- **Statement:** Of four kinds of training for reading values from a sonified graph (20–25 minutes, 40 sighted students in five groups, tested at once), only practice with feedback did significantly better than an unrelated task: adjusted RMS error 8.45 against 25.04 dollars. Practice alone (22.47), visual prompts (14.38) and an explanation of the task (18.00) did not differ significantly. In a second study, 150 students with explanation and practice with feedback (25–30 minutes) had an error of 10.50 against 17.64 dollars without training.
+- **Evidence:** Walker & Nees (2005), ICAD 2005, [PDF of the authors' laboratory](https://sonify.psych.gatech.edu/publications/pdfs/2005ICAD-WalkerNees-training.pdf) (`walker2005training`), read in full; Smith & Walker (2005), study 2, *Applied Cognitive Psychology* 19(8):1065–1087, [doi:10.1002/acp.1146](https://doi.org/10.1002/acp.1146) (`smith2005effects`), its study 2 read. The first paper was still gathering data. Neither shows an effect for blind listeners, for another task, after days, or for a shorter training. In the second, a dynamic reference tone helped untrained listeners and not trained ones; SONARITHM has that tone on by default, so its tutorial may gain less
+- **Evidence level / confidence:** EV-L / Moderate (two studies of one laboratory, sighted students)
+- **Affects:** SDR-37, A11Y-30; H-10; B07-T01. Corrects F-013, which quoted a handbook's summary
+- **Papers:** P05
+
+### F-360 · Whole numbers written in a spec are read as decimals, so the rules for years, identifiers and small scales do not reach them
+
+- **Date:** 2026-12-28 · **Phase:** C05 (affects A04) · **Type:** engineering (data typing) · **Status:** open; found while building C05-T09 and not part of it
+- **Statement:** the same five rows give other field types when they stand in the spec (`"kind": "inline"`) than when they come from a CSV file. The rules that need whole numbers (03 §3.1) apply only to the file.
+
+| Column | Values | From a CSV file | Inline in the spec |
+|---|---|---|---|
+| `year` | 2020 to 2024 | temporal; role x as the first date or time field | quantitative; role x as the first increasing number field |
+| `station_id` | 7000 to 7004 | nominal, role id | quantitative, no role |
+| `rating` | 1 and 2 | ordinal | quantitative |
+| `height` | 3.5 to 7.2 | quantitative | quantitative |
+
+- **Cause:** a spec's numbers are kept as `f64` (`JsonValue::Number`, as RFC 8785 treats them for hashing). The inline source writes them out as JSON again for the reader, where 7000 has become `7000.0`, and a column of such values is read as decimals.
+- **What it means:** `sonarithm suggest` offers an identifier as pitch when the table is inline. Everything else that reads a field's type or role meets the same difference. In this example the sound itself was not compared.
+- **What helps today:** declare the field's type in `data.fields`. Declarations are merged before the types are inferred (03 §3.1), whatever the source. The test for this uses a file, not an inline table.
+- **Ways to repair it,** none chosen; each needs a decision and a review of the Score snapshots:
+  1. **The inline source writes a number without a fraction as a whole number.** The smallest change, and both sources then agree. The column's type is part of the data fingerprint (RFC-0008 §3), so every spec with an inline column of whole numbers gets another fingerprint, and it no longer matches manifests, projects and replication records made before. Its types and roles change too, and with them its Score where a default rests on them.
+  2. **The same, only from the next spec version on.** Existing specs keep their fingerprints and Scores. The cost is an RFC for the spec language, and two behaviours to keep and test for good.
+  3. **The type rules also look at inline decimals that are all whole.** The table stays as it is, and so do the fingerprints. Types, roles and some Scores change as in the first way, so the same fingerprint can then belong to two Scores, told apart only by the version. A column that is decimal by nature and holds only whole values by chance is then read as whole numbers.
+- **Evidence:** `sonarithm --json inspect` at 63fe32a9 on two specs that differ only in the source; `InlineSource` in `crates/sonarithm-compiler/src/data.rs` and `JsonValue` in `crates/sonarithm-spec/src/json.rs`
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 03 §3.1, FR-132, C05-T09, A04
+- **Papers:** none
+
+### F-361 · Trying the lint's fixes takes a compile each: about 1.5 seconds on 100,000 rows
+
+- **Date:** 2026-12-28 · **Phase:** C05 (T11) · **Type:** engineering (performance) · **Status:** answered by the design: the list comes first, and the fixes are worked out outside the lock on the app core
+- **Statement:** the app offers a fix for a lint finding only after it has compiled the spec with it. On small data nobody notices; on 100,000 rows the work is far above the 100 ms that a list may take to appear. Listing the findings alone takes 0.1 ms at either size.
+
+| Two tracks, six edits to try | 100 rows | 100,000 rows |
+|---|---|---|
+| `lint_list` (the findings) | 0.1 ms | 0.1 ms |
+| `lint_fixes` (the fixes) | 12 to 18 ms | 1,404 to 1,543 ms |
+| one `compile` | 2 to 3 ms | 401 to 474 ms |
+
+- **How:** medians of three runs, each with 20 calls (100 rows) or 5 calls (100,000 rows) through `App::dispatch_json`; `crates/sonarithm-app/tests/checks_timing.rs`, an ignored test. The longest single `lint_fixes` was 2,072 ms.
+- **Machine and build:** HW-01 (i7-14650HX, Windows 11), nobody at it, other sessions open but no other build or browser running; release build at fb198a0a, Rust 1.99.0, no audio device.
+- **One edit of the six fails on the large data:** at the default 3 points per second 100,000 rows would play for more than nine hours, and a Score may last six. So there is no fix for a pace that is too fast there, and the row says so.
+- **Limits:** one laptop, one kind of data (numbers), and a spec made for this. `compile` here is the app's, with the navigation tree and the profiles, so it does not compare with PB-04, which is measured on the compiler alone.
+- **Evidence level / confidence:** EV-C / Strong for the order of size, Weak for the exact figures
+- **Affects:** ADR-0017 "Checks", C05-T11
+- **Papers:** none
+
+### F-362 · Every insight was searched for among all points of its series, so long data with many insights were slow
+
+- **Date:** 2027-01-01 · **Phase:** C05 (T11; affects B03-T01, B03-T09) · **Type:** engineering (performance) · **Status:** repaired in AUDAXIS; what is left of the compile time is open
+- **Statement:** the detectors have no limit, and a noisy series of 100,000 rows has thousands of turning points. AUDAXIS went through the points of the series for each of them: when it built the navigation tree, when the next-insight key or the list of insights asked for their order, and when an insight was put into words. The time grew with rows times insights. Now each is looked up by its row. The insights and their order are the same, and no snapshot moved.
+
+| Rows | Insights | `compile`, before | after | `insight_list`, before | after |
+|---|---|---|---|---|---|
+| 1,000 | 105 | 3.8 to 4.0 ms | 4.1 to 4.2 ms | 1.2 ms | 0.9 to 1.0 ms |
+| 10,000 | 869 | 56 to 58 ms | 53 to 54 ms | 33 to 38 ms | 10 to 11 ms |
+| 100,000 | 7,692 | 3,382 to 3,446 ms | 2,273 to 2,327 ms | 6,441 to 6,568 ms | 702 to 710 ms |
+
+- **How:** one track of a slow wave with noise, all five detectors on; medians of three runs of 20, 10 and 5 calls through `App::dispatch_json`, both versions in one session (`crates/sonarithm-app/tests/checks_timing.rs`, an ignored test).
+- **Machine and build:** HW-01 (i7-14650HX, Windows 11), release build, Rust 1.99.0, no other build running, other sessions open.
+- **That nothing else changed:** a property test compares each insight's point with a search from the first point, over rows in another order than they play, filtered series and insights that cover several rows.
+- **Still open:** ten times the rows still take about 43 times the compile time (53 ms to 2.3 s). Which detector or step takes it was not measured. An insight that covers several rows, such as a trend segment, still goes through its series when it is put into words.
+- **Limits:** one laptop and one kind of data, made to have many insights. An earlier round on the same day gave 4.6 to 4.7 s for the compile before the repair of the tree; only figures of one session are compared here.
+- **Evidence level / confidence:** EV-C / Strong for the order of size, Weak for the exact figures
+- **Affects:** 08 §2, ADR-0017 "Checks", C05-T11
+- **Papers:** none
+
+### F-350 · With the same spec language the Erie importer reaches 10 of 15 channels; most of what is left needs new transforms or speech for single notes
+
+- **Date:** 2026-12-28 · **Phase:** C05-T10 · **Type:** engineering · **Status:** new
+- **Statement:** F-081 said that seven of Erie's 15 documented encoding channels had no equivalent. Two of them, `repeat` and `time2`, need nothing new in the spec language, only an importer that looks at the data: the importer now maps 10 of 15. On 15 fixtures (20 specs) the report has 31 approximated and 15 unmapped constructs.
+- **Now imported:** `repeat` over one or several fields, as one spec per value or one track per value; `time2`, as durations; `bin` and `aggregate` inside a channel; `variance`, `stdev` and their population forms, from the mean of the values and of their squares; the counts of valid values and the quantiles 0, 0.5 and 1; the scale types `log`, `symlog`, `sqrt` and `pow`; `scale.times`; a time domain; tick intervals; times in beats; rounded bins and bin widths; a `fold` whose names a `repeat` runs over.
+- **Still not, and what it would take:**
+
+| Construct | Why |
+|---|---|
+| `speechBefore`, `speechAfter` | no channel speaks at a single note |
+| `postReverb`, `modulation`, `harmonicity`, tone filters, samples, synths, waves | sounds the renderer does not have |
+| `density`, `quantile`, `boxplot`, `diffing`, and a `fold` that no `repeat` reads | no transform. The importer could compute them, but the result would stand in the spec as `inline` data and lose its provenance (03 §4) |
+| 3D pan | the spatial engine (D03) |
+| `roundToNote` | not in Analysis mode (SDR-10) |
+| `condition` | the expression language has no choice between two values |
+| simultaneous timing | a track places its rows one after another |
+| the order of categories in a `domain` | a scale domain is two numbers |
+| streaming playback, `ordering`, spoken `config` | belong to a player, not to a spec |
+
+- **What the parts of a repeat need:** a SONARITHM scale spans the rows its track plays. Without a written domain every part of a repeat would be stretched over the whole pitch range, and a group with small values would sound as high as one with large values. The importer writes the span of all parts into each. This holds for any spec written by hand that splits one series into tracks with `filter`.
+- **Six readings of the documentation** are reported as approximated each time, because the documentation does not say: how an inline aggregate groups its rows, where rounded bins start, whether a repeat's parts share a scale, whether the time scale spans the ends of `time2`, the constant of `symlog`, and what a tick counts from.
+- **Evidence:** `crates/engines/sonarithm-numisona/src/import/erie/`, `tests/erie/` (seven new fixtures, written from the documentation) and the snapshots `erie_gallery__*`; `sdr_05_the_erie_gallery_subset_imports_and_renders` compiles and renders 18 of the 20 specs. The other two are the density fixture's, which have nothing to play without that transform, as the report says. [Erie documentation](https://see-mike-out.github.io/erie-documentation), read on 2026-12-27 and 28; no page states a version. The editor's gallery was used for the names of its examples only
+- **The replication gallery** changes with it, in two of its eight Erie examples, which are now eleven specs instead of nine: `frequency` is one spec for each island, and the tones of `interval` last as long as their intervals. Before, the first played three islands as one series and the second gave every tone 0.25 s. The report on these eight has 20 constructs (19 before): a repeat that is imported has more to say than one that is left out.
+- **Not checked:** against Erie's own sound. Nobody listened to the results
+- **Evidence level / confidence:** EV-C / Moderate (as F-081: the documentation leaves defaults open)
+- **Affects:** SDR-05, FR-024, 04 §9, F-081; candidates for the spec: the missing transforms, categories in a domain, speech at a note
+- **Papers:** none yet (P01 quotes F-081's numbers for its own commit)
+
+### F-333 · A SoundFont glide stays within about one cent of its curve, over four octaves too
+
+- **Date:** 2026-12-28 · **Phase:** C04 · **Type:** engineering · **Status:** new
+- **Statement:** In eight glides on a generated sine SoundFont, up to 4 octaves and up to 2,400 cents per second, the pitch of each period was at most 1.05 cents from the curve. The bound derived from rustysynth's 64-frame block and from half a bend step is 0.95 to 3.49 cents for the same glides.
+- **What was measured:** distances in cents, at 48 kHz.
+
+| Glide | Steepest slope | Bend range | Largest distance | Bound | The method's own error |
+|---|---|---|---|---|---|
+| Inside ±2 semitones, up and down 180 cents | 1,200 cents/s | ±2 | 0.44 | 1.61 | 0.02 |
+| 2 octaves up | 1,200 cents/s | ±24 | 0.23 | 1.75 | 0.03 |
+| 4 octaves up | 1,200 cents/s | ±48 | 0.69 | 1.89 | 0.10 |
+| 4 octaves up | 2,400 cents/s | ±48 | 1.05 | 3.49 | 0.10 |
+| 4 octaves down | 2,400 cents/s | ±48 | 0.82 | 3.49 | 0.10 |
+| 2 octaves up, at half speed | 600 cents/s heard | ±24 | 0.18 | 0.95 | 0.03 |
+| 2 octaves up, at double speed | 2,400 cents/s heard | ±24 | 0.31 | 3.35 | 0.03 |
+| 2 octaves up, a loop so short that the note starts again twice | 1,200 cents/s | ±9 | 0.59 | 1.66 | 0.46 |
+
+- **The bound:** `slope × 64 / rate + range / 16,384 × 100` cents, with the slope as it is heard, in cents per second, and the bend range in semitones. rustysynth reads the bend once per block, and one bend step is `range / 8,192` semitones. The test allows the bound plus the method's own error, but every distance was within the bound alone.
+- **The method:** the time between two rising zero crossings, interpolated linearly, compared with the curve at the middle of the period. Its own error is the largest distance on held notes over the same pitches.
+- **What it does not show:** only a sine was measured, because a period is not found this way in a real instrument. In the last row the periods around the two new starts (35 ms each) are left out: there the old note rings out over the new one. Nobody has listened to a glide on a real instrument (HP-21), and it plays the sample of its first key throughout.
+- **Evidence:** `crates/sonarithm/tests/soundfont_glides.rs`, which prints these numbers with `--no-capture`; Windows, rustysynth 1.3.8, debug build
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** C04-T11, SDR-10, FR-071, ADR-0014, F-284, F-287
+- **Papers:** none
+
+### F-355 · Area charts in an image are read along their edge within 1.5 % median error; before, half their values were missing or half as high
+
+- **Date:** 2026-12-28 · **Phase:** C02 (maintenance, #519) · **Type:** benchmark (accuracy) · **Status:** recorded; v0.4.0 has the old reader
+- **Statement:** an area's fill is one solid shape on the zero line, and the raster reader took it for a wide bar, or for a curve through the middle of the fill. It now reads the edge. Median error per clean render, relative to the largest value, over 1x, 1.5x, 2x and 1x without anti-aliasing:
+
+| Chart (20 weekly values) | Before | Now | Worst single value now |
+|---|---|---|---|
+| Plain | nothing to compare: one point | 0.09 to 0.15 % | 0.27 % |
+| Half transparent | 48 % | 0.10 to 0.15 % | 0.26 % |
+| Values of both signs | 3.6 to 4.2 %, 4 of 20 values missing | 0.25 to 0.38 % | 1.4 % |
+| Steep: every fourth value a tenth | 47 to 48 % | 1.2 to 1.5 % | 3.6 % |
+
+- **Lines and bars did not move:** all 60 rows of the report, JPEG included, are the same with the old and the new reader.
+- **Steep edges** lose the most. The steep chart climbs about 10 pixels a column, so half a column beside a tip is 1 %. A mean over 4 columns, as a curve is read, gave 1.5 to 3.0 % there and failed the bar at 1x and 1.5x; a steep window now gives its turning point.
+- **JPEG** (reported, not held to the bar): median 0.06 to 1.6 % at quality 90 and 60. In the half transparent chart at quality 60 single values fail: one of 20 is missing at 1x, and one is off by 40 % at 1.5x.
+- **What it does not show:** all four charts are drawn by Vega-Lite from the same 20 values. No area from another tool, no photo or screenshot, no area on a category axis and no two areas in one corpus chart were measured; the last two and stacked areas have drawn unit tests only. An area that is level over most of its width reads as a bar, and a fill so pale that it is nearly grey is not found.
+- **Method:** `accuracy::raster` compares a curve on a number axis at the known x values, interpolated between the points read. Before, it wanted equal x values, which no curve read from pixels has. The figures "before" are the old reader under this harness and on this corpus.
+- **Evidence:** `crates/engines/sonarithm-plotsona/src/raster/areas.rs`, `accuracy::raster::the_raster_corpus_meets_the_c02_accuracy_bar`; Windows, debug build
+- **Evidence level / confidence:** EV-C / Moderate (one drawing tool)
+- **Affects:** C02-T04, C02-T08, C02-T12, DS-007, F-242, FR-007
+- **Papers:** none
+
+### F-356 · On steep curves the vector reader misses its 0.5 % curve bar, because Vega draws its axes up to a pixel beside the marks
+
+- **Date:** 2026-12-28 · **Phase:** C01 (affects C01-T07) · **Type:** engineering (accuracy) · **Status:** closed, left as it is
+- **Statement:** two of the area charts drawn for F-355 were also scored as SVG. Every value was within 0.25 %, but the error along the curve was 0.76 % (values of both signs) and 1.22 % (steep), against a bar of 0.5 %. The plain and the pale chart had 0.21 %.
+- **Where the axes are:** a tick's position minus that of a data point of the same value, measured in the corpus drawings. The first version of this finding said half a pixel for Vega; its ticks are rounded as well.
+
+| Tool | Tick minus data, in pixels | Why |
+|---|---|---|
+| Vega-Lite 6 (vl-convert 1.9.0) | 0.04 to 0.96, half a pixel on average | It moves the axis by half a pixel and rounds each tick to a whole one, both by default |
+| D3 7.9.0 (jsdom) | 0.5 | `axis.offset`; by its documentation 0 on a high-resolution display |
+| Plotly (Kaleido 1.5.0) | 0, within 0.006 | No offset |
+
+- **Reading:** on a curve that climbs 10 pixels per pixel, half a pixel is 5 pixels, or 1 % of a plot 480 pixels high. That this is the whole error is inferred from its size, not tested.
+- **Why it is left:** the tools differ, so one correction for all would make Plotly's charts worse. An SVG mostly shows which tool drew it, but a PDF and an image do not, and a value must not depend on whether the same chart comes as SVG or as PDF. Every value is well within the bar; the error shows only between the points of steep curves.
+- **What was done:** the three new drawings are in `tests/corpus/svg-raster`, which only the raster part reads, so the C01 report and its snapshots are unchanged. The raster figures of F-355 contain the same offset.
+- **Evidence:** a run with the drawings in `tests/corpus/svg`, not committed
+- **Evidence level / confidence:** EV-C / Strong for the error, Moderate for the cause
+- **Affects:** C01-T07, C01-T08, DS-007, F-167
+- **Papers:** none
+
+### F-357 · In a chart image, a line that stays at zero beside a larger one was read as one bar
+
+- **Date:** 2026-12-28 · **Phase:** C02 (affects C02-T04) · **Type:** engineering (accuracy) · **Status:** fixed after v0.4.0; **v0.4.0 has it**
+- **Statement:** the raster reader takes a colour for bars when level pieces that stand on the zero line hold at least 80 % of its pixels. A line that stays at zero, but for a small hill, meets that: it lies on the row where bars stand. In a drawn chart of two lines with 20 values each, v0.4.0's reader gave one single point for the line at zero (0.18 at week 9.5) and lost its hill of 1.2, without a warning. The larger line was read rightly.
+- **Who meets it:** a chart image in which one line stays near zero while another sets the scale, such as a rare event beside a frequent one. A line alone in its chart is hardly concerned: one steep peak over the height of the plot holds more than 20 % of the pixels.
+- **How it was found:** a unit test for the area charts (F-355) drew such a line and got a histogram.
+- **The fix:** a colour is a line at zero, not bars, when it runs across at least half the plot without gaps and leaves the zero line where it rises; bars rise from it. Bars that all touch and are all as low as a line is thick cannot be told from one, and are now read as a line.
+- **Measured** on that chart, rendered by Vega-Lite at 1x, 1.5x, 2x and 1x without anti-aliasing:
+
+| Reader | Points compared, of 40 | Median error | RMS-F1 |
+|---|---|---|---|
+| v0.4.0, and before the fix | 20 | missing | 0.67 |
+| Fixed | 40 | 0.08 % | 0.999 |
+
+- **Nothing else moved:** the 100 other rows of the accuracy report are the same.
+- **What stays:** as JPEG the smaller line is still lost in 4 of 6 renders, as other lines are (F-183).
+- **Evidence:** `f_357_a_line_at_zero_is_a_line` and `f_357_low_bars_stay_bars` in `crates/engines/sonarithm-plotsona/src/raster/extract/tests.rs`; `vl-line-zero` in DS-007's raster part; the first test and the corpus chart fail with the reader of v0.4.0 (1de1ff1a)
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** C02-T04, C02-T08, DS-007, F-183, F-355, FR-007
+- **Papers:** none
+
+### F-334 · After Pause and Play inside a glide, live MIDI output is silent until the glide has moved 2 semitones
+
+- **Date:** 2026-12-28 · **Phase:** C04 (affects C04-T06, C04-T09, C04-T12) · **Type:** engineering (live output) · **Status:** resolved on 2027-01-01 (C04-T12, part 2): the glide is started again at its last point
+- **Statement:** On Pause, Play and a seek, the player sends "all notes off" to a MIDI port. When playback goes on inside a glide, it sends only that glide's next pitch bends. A bend starts no note, so the glide stays silent until it is more than 2 semitones from its key and its note starts again. A glide that stays within 2 semitones is silent to its end.
+- **Why it matters:** a line chart is often one glide, so one pause can silence the rest of it. The sound engine does start a glide again part-way, for this reason.
+- **Who meets it:** `sonarithm play --midi-out` today, and the desktop app with C04-T09b.
+- **Not touched:** OSC, where each point of a glide is a whole message with pitch, gain and pan; single notes, which are not started again part-way after a pause or a seek, as with a SoundFont.
+- **Repair (approved 2026-12-28, together with F-331):** the player keeps what sounds in the other program, and starts the glides at the playhead again after Play or a seek.
+- **Evidence:** read in `LivePlayer::advance` (`crates/engines/sonarithm-axonote-live/src/lib.rs`) and `Step::Move` in `midi_schedule` (`crates/engines/sonarithm-axonote/src/live.rs`) at 25b30bce. Shown on 2027-01-01 by `f_334_a_glide_sounds_on_after_a_pause_and_a_seek`, which fails on the code before: after Play the pitch bend stands at 50 cents and no note sounds
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 07 AXONOTE, C04-T06, C04-T09, C04-T12, SDR-10, FR-072
+- **Papers:** none
+
+### F-335 · A SoundFont sounds the same in every render of one build, and differs by a fifty-millionth of full scale between a debug and a release build
+
+- **Date:** 2027-01-01 · **Phase:** C04 (affects C04-T04, C04-T11) · **Type:** engineering (determinism) · **Status:** explained; no reference changed
+- **Statement:** the golden case `soundfont-glide` reported a changed hash on the same Windows machine and the same code. The reference is a release render, as in CI, and the check was a debug build. Every release render is identical to the reference. Every debug render has one other hash, and the two differ by at most −154 dBFS.
+- **Cause:** rustysynth works out a voice's pitch with `2_f32.powf(x)` of the standard library. An optimised build turns that into `exp2(x)`. Of 48,001 values from −2 to 2, 27 differ between the two; at the optimisation levels 1, 2 and 3 all are equal.
+- **Not a render that differs from one time to the next (ADR-0013):** three renders one after the other, eight at once, and the block sizes 64, 256 and 1,024 gave one hash in each build. The render uses one thread.
+- **What is touched:** the sound of SoundFont tracks alone. The other SoundFont case, with a few plain notes, happens to be equal in both builds. The other 18 cases use `sonarithm_core::math` and are equal.
+- **Consequence:** ADR-0013's row of 2026-12-07 says that SoundFont audio is deterministic "on one platform". It is so for one platform and one kind of build, as its row of 2027-01-01 says. `cargo xtask golden` now says so in a debug build; the references are checked with `--release`.
+- **Evidence:** f297849a on HW-01, Windows, Rust 1.99.0, rustysynth 1.3.8; `xtask golden` and `--render-set` in both builds, `--compare` between them
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** ADR-0013, C04-T04, C04-T11, testing-strategy §5
+- **Papers:** none
+
+### F-332 · On GitHub's Macs a sleeping thread wakes so late that the silent test output plays at a third to a half of real time
+
+- **Date:** 2026-12-28 · **Phase:** B06 (affects A05-T10, B06-T07) · **Type:** engineering (test device, soaks) · **Status:** resolved on 2027-01-01: the null output makes up a late wake of up to 200 ms, and both soaks keep time on the same kind of machine
+- **Statement:** the null output, a thread that sleeps from block to block, does not keep time on GitHub's macOS machines. Its thread wakes late: a sleep of 10 ms with no audio at all lasts 36 ms there. Lost time is never made up, so the nightly `stream-soak` fell 10 s behind the data (limit 5 s) and failed. Rendering is not the cause: in the stream soak no block took longer than 1.4 ms, of the 5.3 ms it had.
+- **How it was found:** the null output now counts its xruns by cause (`NullTimes`). A late wake: the block would have been ready if its thread had woken on time. A slow render: it took longer than a period by itself. That is measured by the clock, so it includes time in which the system ran something else. Both are xruns, as before.
+- **The two soaks, 120 s each:** one run on 2026-12-28, an `Apple M1 (Virtual)` with 3 cores, macOS 26.7.3.
+
+| | Allocation soak, debug build, 128 frames | Stream soak, release build, 256 frames |
+|---|---|---|
+| Share of real time | 50.4 % | 34.4 % |
+| Xruns after a late wake | 10,373 | 3,521 |
+| Xruns after a slow render | 144 | 0 |
+| Longest late wake | 104.5 ms | 145.3 ms |
+| Longest render | 49.7 ms | 1.4 ms |
+| Time overslept | 82.1 s | 95.9 s |
+| Time spent rendering | 14.0 s | 0.5 s |
+
+- **Sleeping alone, 500 times each, before any audio:**
+
+| Sleep asked for | Late by, median | Late by, 90 % | Late by, most |
+|---|---|---|---|
+| 0.5 ms | 2.1 ms | 3.3 ms | 3.8 ms |
+| 1 ms | 4.2 ms | 6.5 ms | 6.6 ms |
+| 2.6 ms | 8.1 ms | 11.1 ms | 48.5 ms |
+| 5 ms | 14.7 ms | 21.1 ms | 29.6 ms |
+| 10 ms | 25.7 ms | 40.0 ms | 46.9 ms |
+
+- **The repair:** the null output keeps its timetable over a late wake of up to 200 ms and renders the blocks that are due at once. Every late wake is still one xrun. A longer one and a slow render stay lost. 200 ms is an engineering limit: longer than every late wake seen (151 ms at most), and far shorter than the 5 s by which the stream soak judges.
+- **With the repair:** one run on 2027-01-01, the same kind of machine.
+
+| | Allocation soak, 120 s | Stream soak, 300 s |
+|---|---|---|
+| Share of real time | 97.9 % | 100.0 % |
+| Xruns after a late wake | 12,264 | 12,131 |
+| Xruns after a slow render | 221 | 2 |
+| Longest late wake | 74.5 ms | 150.6 ms |
+| Time made up | 64.7 s | 242.3 s |
+| Playhead behind the data, at most | | 2.75 s (10.00 s before), no break |
+
+- **Compared with Windows (HW-01):** late by 0.4 to 0.6 ms (median) for the same sleeps, and 99.8 to 100 % of real time in soaks of 20 and 30 s.
+- **Why it came up only now:** the allocation soak has run at 36 to 39 % of real time on macOS since October. The stream soak passed on 56 nights because a playhead that was too far behind jumped over the rows. Since the repair of F-313 it plays them 1.5 times as fast, which cannot make up for an output this slow.
+- **What this does not show:** no real output on a Mac was measured, here or before. So a fault there is not ruled out, and a green soak on the null output says nothing about dropouts on a Mac. The machine is a virtual one; whether a real Mac wakes this late is open. The slow renders of the debug build (144 and 221, about 0.5 % of its blocks) were not looked into; they are why its soak stays a little below real time.
+- **Not known:** why the thread wakes late. The delay grows with the sleep, which fits a system that puts timers together to save power (INFER). F-041 met the same with a channel of 30 messages a second.
+- **Consequence:** `late callbacks 0` on the null output proves nothing, because that counter reads the null output's own clock.
+- **Evidence:** run [52343782347](https://github.com/DuhItzAniket/SONARITHM/actions/runs/52343782347) of the temporary branch `diag/null-output` (deleted), with a histogram and the bare sleeps that are not in the product; run [53076856255](https://github.com/DuhItzAniket/SONARITHM/actions/runs/53076856255) with the repair; the failed night is run [52087775102](https://github.com/DuhItzAniket/SONARITHM/actions/runs/52087775102)
+- **Evidence level / confidence:** EV-C / Strong for the late wakes on that machine, two runs; the cause inside macOS is a guess
+- **Affects:** A05-T10, B06-T07, PB-11, testing-strategy §9.3, F-041, F-313
+- **Papers:** none
+
+### F-376 · Not-a-number values of Parquet and Arrow files stay in the data, where every other reader makes them missing
+
+- **Date:** 2026-12-28 · **Phase:** B04 (affects A04, B04-T05) · **Type:** engineering (data) · **Status:** open
+- **Statement:** 03 §5 says that NaN becomes a missing value as a file is read, with a diagnostic. The readers for CSV, JSON and spreadsheets do that. The one for Parquet and Arrow files does not: the value stays, and no diagnostic names it.
+- **What follows:** the table writes "NaN", while speech says "no value" for the same cell. The search for "no value" does not find it. In a sorted table it counts as larger than every number, so it comes first in descending order, where missing values come last.
+- **Not repaired here:** showing it as missing in the table alone would be one line, but the sorted table would then begin with cells that say "no value". The right place is the reader, which changes the data that a fingerprint is made of, so it needs a look of its own.
+- **Evidence:** one Parquet file written by our own code, in the app core at d0d789d5: `table_page` gives NaN as a value. The sorting was read from the code.
+- **Evidence level / confidence:** EV-C / Strong for the page, Moderate for the rest
+- **Affects:** 03 §5, B04-T05, B04-T09
 - **Papers:** none

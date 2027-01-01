@@ -134,6 +134,7 @@ impl App {
                 IpcError::from_diagnostic,
             )
         })?;
+        self.leave_tutorial();
         self.next_dataset += 1;
         let id = format!("d{number}");
         let name = request.name.unwrap_or_else(|| function.title());

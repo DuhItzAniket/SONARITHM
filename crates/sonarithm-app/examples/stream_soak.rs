@@ -18,7 +18,9 @@
 //! - **breaks**: reported: how often the playhead, read every 20 ms, stood still or jumped by
 //!   more than 0.25 s, so that the sound stopped or skipped.
 //! - **underruns**: reported; gated only with `--max-xruns` (on reference hardware; the
-//!   timer-driven null device counts a late block as one).
+//!   timer-driven null device counts a late block as one). On the null device also reported:
+//!   the share of real time it reached, and how many underruns came after a late wake of its
+//!   thread and how many after a slow render (F-332).
 //!
 //! ```text
 //! cargo run -p sonarithm-app --example stream_soak --release -- [options]
@@ -61,6 +63,10 @@ use serde_json::{Value, json};
 use sonarithm_app::ipc::Event;
 use sonarithm_app::testing::{FileFeed, TempDir};
 use sonarithm_app::{App, AppConfig, AudioOutput, CollectingSink};
+use sonarithm_audio::NullTimes;
+
+/// How the null device kept time.
+static TIMES: NullTimes = NullTimes::new();
 
 /// Seconds between samples.
 const EVERY: u64 = 10;
@@ -149,11 +155,14 @@ fn main() -> ExitCode {
     let file = dir.path().join("feed.ndjson");
     std::fs::write(&file, "").expect("creating the feed file");
     let sink = CollectingSink::new();
-    let audio = if system {
+    let mut audio = if system {
         AudioOutput::System
     } else {
         AudioOutput::null()
     };
+    if let AudioOutput::Null(null) = &mut audio {
+        null.times = Some(&TIMES);
+    }
     let config = AppConfig::new(dir.path().join("config")).with_audio(audio);
     let mut app = App::new(config, Arc::new(sink.clone())).expect("starting the app core");
     let mut send = |request: Value| -> Value {
@@ -254,6 +263,9 @@ fn main() -> ExitCode {
         "breaks: {} (the longest {:.2} s)",
         breaks.count, breaks.longest
     );
+    if !system {
+        println!("null output: {TIMES}");
+    }
     for line in &verdict.lines {
         println!("{line}");
     }

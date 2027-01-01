@@ -642,6 +642,64 @@ pub const FIND_REPLACED: CodeInfo = CodeInfo {
     status: CodeStatus::Active,
 };
 
+/// A text of the UI is longer than an announcement may be (`announce`).
+pub const ANNOUNCE_TEXT: CodeInfo = CodeInfo {
+    code: "SNR-APP-107",
+    severity: Severity::Error,
+    summary: "The text to announce is too long",
+    help: "Announce at most 2,000 characters. The user interface says a longer text itself.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// A query about a series the explorer does not have, or that a filter took out
+/// (`nav_query`, C05-T11).
+pub const UNKNOWN_SERIES: CodeInfo = CodeInfo {
+    code: "SNR-APP-108",
+    severity: Severity::Error,
+    summary: "There is no such series to ask about",
+    help: "Name the track of a series of the compiled Score that no filter has taken out, or \
+           leave the series out to ask about the one the explorer is in.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// The work on the lint's fixes ended early (`lint_fixes`, C05-T11).
+pub const FIXES_ENDED: CodeInfo = CodeInfo {
+    code: "SNR-APP-109",
+    severity: Severity::Info,
+    summary: "The fixes are being worked out for something newer",
+    help: "Fixes are for one spec and its last compile. A change of the spec, a compile or a \
+           newer call ends the work on them. Ask again when the spec is compiled.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// An address for live output that is no address of one computer (`live_output_offer`,
+/// C04-T09).
+pub const LIVE_OUTPUT_TARGET: CodeInfo = CodeInfo {
+    code: "SNR-APP-110",
+    severity: Severity::Error,
+    summary: "The address to send to is not valid",
+    help: "Type the IP address of one computer and a port, such as 127.0.0.1:57120, or \
+           localhost:57120. Names are not looked up, and addresses that reach many computers \
+           are not taken.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
+/// Live output could not be opened, or ended (`live_output_open`, `live_output_closed`,
+/// C04-T09).
+pub const LIVE_OUTPUT: CodeInfo = CodeInfo {
+    code: "SNR-APP-111",
+    severity: Severity::Error,
+    summary: "Live output is not open",
+    help: "Choose the MIDI port or type the address again, and start sending. The sound of \
+           SONARITHM itself does not need it.",
+    rules: &[],
+    status: CodeStatus::Active,
+};
+
 /// Every `SNR-APP` code, in ascending order.
 pub const CODES: CodeTable = CodeTable {
     area: Area::App,
@@ -705,6 +763,11 @@ pub const CODES: CodeTable = CodeTable {
         LIVE_NOT_PLAYED,
         FIND_TEXT,
         FIND_REPLACED,
+        ANNOUNCE_TEXT,
+        UNKNOWN_SERIES,
+        FIXES_ENDED,
+        LIVE_OUTPUT_TARGET,
+        LIVE_OUTPUT,
     ],
 };
 

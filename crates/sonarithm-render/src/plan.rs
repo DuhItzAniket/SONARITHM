@@ -350,6 +350,9 @@ pub struct GlideRef {
     pub instrument: Instrument,
     /// The onset and offset ramp in frames (SDR-22).
     pub ramp: u32,
+    /// Whether the track's external instrument plays the glide ([`TrackPlan::external`])
+    /// instead of `instrument`, which is then only the fallback preset (C04-T11).
+    pub external: bool,
 }
 
 /// What a planned event plays.
@@ -375,6 +378,18 @@ pub enum EventKind {
         /// Linear gain relative to the track.
         gain: f32,
     },
+}
+
+impl EventKind {
+    /// Whether the track's external instrument plays it ([`TrackPlan::external`]).
+    #[must_use]
+    pub fn is_external(&self) -> bool {
+        match self {
+            Self::Tone(tone) => tone.external,
+            Self::Glide(glide) => glide.external,
+            Self::Earcon { .. } | Self::Audify { .. } => false,
+        }
+    }
 }
 
 /// One event in frames. Events of a track are sorted by start frame, ties in Score order.
@@ -426,7 +441,7 @@ pub struct TrackPlan {
     /// Linear track gain.
     pub gain: f32,
     /// The track's default instrument. For a track with an [`external`](Self::external)
-    /// instrument, the mallet: what its glides play (see [`TrackPlan::external`]).
+    /// instrument, the mallet, which then plays nothing.
     pub instrument: Instrument,
     /// The most voices sounding at once at any supported speed, counting each voice's
     /// two-ramp minimum (#443), at most [`MAX_TRACK_POLYPHONY`].
@@ -447,10 +462,9 @@ pub struct TrackPlan {
     /// immutable, so the audio thread only reads them (05 §5).
     pub buffers: Vec<std::sync::Arc<[f32]>>,
     /// The external instrument the track names (C04-T04), or `None` for a built-in preset.
-    /// Its notes ([`Tone::external`]) play through the instrument's own voices, at most
-    /// its polyphony at once. Its glides, and notes whose `timbre.preset` names a preset,
-    /// still play built-in presets: glides play the mallet (AXONOTE's compile check warns
-    /// about them; the plan reports nothing).
+    /// Its notes ([`Tone::external`]) and its glides ([`GlideRef::external`]) play through the
+    /// instrument's own voices, at most its polyphony at once. Notes whose `timbre.preset`
+    /// names a preset still play that built-in preset.
     pub external: Option<ExternalTrack>,
 }
 

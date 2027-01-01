@@ -53,6 +53,16 @@ announce-level =
 # A point without a value (03 §5).
 announce-missing = no value
 
+# There is something here, but its text could not be made, for whatever reason. Said instead
+# of silence, and shown on the braille line.
+announce-not-worded = This place cannot be put into words.
+# The same for the answer to a question about the data.
+announce-answer-not-worded = The answer cannot be put into words.
+# The same for an insight in a list.
+announce-insight-not-worded = This insight cannot be put into words.
+# The same for an alarm of a live stream: it is never dropped.
+announce-alarm-not-worded = Alarm. It cannot be put into words.
+
 # The lateral or go-to move landed on the nearest x, not the same x.
 announce-nearest = nearest
 
@@ -313,6 +323,16 @@ announce-verbosity-changed =
     }
 # A toggle refused because nothing but the screen would be left (SNR-APP-094).
 announce-modality-lockout = Speech, sonification and braille cannot all be off. Turn another one on first.
+# A profile, a reset or a setting that would leave nothing to hear or feel (SNR-APP-094).
+# $way is what the listener can do: sound (their own choice turned it off, S turns it on),
+# profile (the profile itself turns all three off), reset or settings.
+announce-outputs-refused =
+    Nothing was changed: speech, sound and braille would all be off. { $way ->
+        [sound] Turn the sound on first.
+        [reset] Choose another profile first.
+        [settings] Leave one of them on.
+       *[profile] Choose a profile that leaves one of them on.
+    }
 announce-choices-reset = Toggles reset to your profile's defaults.
 
 ## Mode changes (B05-T06; SDR-36, sound-design §2): said with E-MODE whenever an edit
@@ -352,6 +372,21 @@ announce-audio-lost =
         [yes] Audio output stopped: { $detail }. Playback is paused.
        *[no] Audio output stopped: { $detail }.
     }
+
+## Notes sent to other programs (C04-T09): said once when it ends by itself. Where they went to
+## is never said.
+
+announce-live-output-failed =
+    { $kind ->
+        [osc] OSC output stopped, because the notes could not be sent.
+       *[midi] MIDI output stopped, because its device does not answer.
+    }
+announce-live-output-other-data =
+    { $kind ->
+        [osc] OSC output stopped, because this is other data than before.
+       *[midi] MIDI output stopped, because this is other data than before.
+    }
+announce-live-output-too-many = MIDI output stopped: this sound has more than 15 notes at once, which MIDI cannot send.
 
 ## Data files (F-254): numbers such as 1,234 that could be 1234 or 1.234 were kept as text.
 ## $name is the file's name alone, $field the first such column and $more how many others

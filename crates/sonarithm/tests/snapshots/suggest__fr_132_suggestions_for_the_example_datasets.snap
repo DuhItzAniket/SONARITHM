@@ -1,0 +1,49 @@
+---
+source: crates/sonarithm/tests/suggest.rs
+expression: text
+---
+== ds-001-temperature, data only
+Play temp as pitch
+  temp holds numbers that no track plays. Pitch is the main channel for values and trends, in equal steps to the ear (SDR-07, SDR-09).
+  The points play in the order of day (A11Y-13).
+  Higher values sound higher (SDR-12).
+  - Play temp as pitch: [{"op":"test","path":"","value":{"data":{"source":{"kind":"file","path":"../data/ds-001-temperature.csv"}},"specVersion":"0.1"}},{"op":"add","path":"/tracks","value":[{"channels":{"pitch":{"field":"temp"}},"id":"temp","mark":"tone"}]}]
+
+== ds-001-temperature
+
+== ds-002-prices, data only
+Play price as pitch
+  price holds numbers that no track plays. Pitch is the main channel for values and trends, in equal steps to the ear (SDR-07, SDR-09).
+  The points play in the order of week (A11Y-13).
+  Listeners do not agree on whether more money should sound higher or lower, so the choice is yours (SDR-14, SDR-11).
+  In a study, higher values sounded higher to 9 listeners, lower to 8, and neither to 2.
+  - Higher values sound higher: [{"op":"test","path":"","value":{"data":{"source":{"kind":"file","path":"../data/ds-002-prices.csv"}},"specVersion":"0.1"}},{"op":"add","path":"/tracks","value":[{"channels":{"pitch":{"field":"price","polarity":"positive"}},"id":"price","mark":"tone"}]}]
+  - Higher values sound lower: [{"op":"test","path":"","value":{"data":{"source":{"kind":"file","path":"../data/ds-002-prices.csv"}},"specVersion":"0.1"}},{"op":"add","path":"/tracks","value":[{"channels":{"pitch":{"field":"price","polarity":"negative"}},"id":"price","mark":"tone"}]}]
+
+== ds-002-prices
+
+== ds-003-regions, data only
+Play rain as pitch
+  rain holds numbers that no track plays. Pitch is the main channel for values and trends, in equal steps to the ear (SDR-07, SDR-09).
+  The points play in the order of month (A11Y-13).
+  Higher values sound higher (SDR-12).
+  - Play rain as pitch: [{"op":"test","path":"","value":{"data":{"source":{"kind":"file","path":"../data/ds-003-regions.csv"}},"specVersion":"0.1"}},{"op":"add","path":"/tracks","value":[{"channels":{"pitch":{"field":"rain"}},"id":"rain","mark":"tone"}]}]
+
+== ds-003-regions
+
+== ds-004-fruit, data only
+Play sold as pitch
+  sold holds numbers that no track plays. Pitch is the main channel for values and trends, in equal steps to the ear (SDR-07, SDR-09).
+  Higher values sound higher (SDR-12).
+  - Play sold as pitch: [{"op":"test","path":"","value":{"data":{"source":{"kind":"file","path":"../data/ds-004-fruit.csv"}},"specVersion":"0.1"}},{"op":"add","path":"/tracks","value":[{"channels":{"pitch":{"field":"sold"}},"id":"sold","mark":"tone"}]}]
+
+== ds-004-fruit
+
+== ds-005-signal, data only
+Play amplitude as pitch
+  amplitude holds numbers that no track plays. Pitch is the main channel for values and trends, in equal steps to the ear (SDR-07, SDR-09).
+  The points play in the order of t (A11Y-13).
+  Higher values sound higher (SDR-12).
+  - Play amplitude as pitch: [{"op":"test","path":"","value":{"data":{"source":{"kind":"file","path":"../data/ds-005-signal.csv"}},"specVersion":"0.1"}},{"op":"add","path":"/tracks","value":[{"channels":{"pitch":{"field":"amplitude"}},"id":"amplitude","mark":"tone"}]}]
+
+== ds-005-signal

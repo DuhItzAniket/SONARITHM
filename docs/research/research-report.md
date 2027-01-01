@@ -89,7 +89,7 @@ Walker and Nees caution that exponent values "should be treated as guidance" ([W
 
 Smith and Walker's study of 160 listeners estimating dollar values is the most actionable single result for AUDAXIS ([Smith & Walker 2005](https://doi.org/10.1002/acp.1146)). Short 10 ms x-axis clicks aided time calibration but did not help with continuous tones. A **dynamic y-axis reference tone** sounded the maximum while prices rose and the minimum while they fell, in a timbre distinct from the data tones. It cut RMS error from **18.09 to 12.14**, whereas a static reference tone at the opening value (RMS 17.46) did not help significantly. Untrained listeners given y-axis context performed as well as trained ones, so the benefits of context and training were "comparable, but not additive".
 
-About 20 minutes of training can cut point-estimation error by 50% ([Walker & Nees 2011](https://sonification.de/handbook/chapters/chapter2/)). A built-in 10–20 minute tutorial is therefore a feature, not documentation.
+Training helps, and its kind matters. In a study of 40 sighted students, 20–25 minutes of practice with feedback cut the error in reading values from 25.0 to 8.5 dollars, against a group with an unrelated task. It was the only one of four kinds of training that differed significantly from that group; an explanation of the task (18.0) did not ([Walker & Nees 2005](https://sonify.psych.gatech.edu/publications/pdfs/2005ICAD-WalkerNees-training.pdf)). In a second study, 150 students with 25–30 minutes of explanation and practice with feedback had an error of 10.5 dollars, those without 17.6 ([Smith & Walker 2005](https://doi.org/10.1002/acp.1146)). Both tested at once, on one task and with sighted listeners, and the first calls its data unfinished. A built-in tutorial is therefore a feature, not documentation, and practice with feedback belongs at its core; how long it should be, the studies do not say. (Corrected on 2026-12-28, F-373: this said that about 20 minutes of training can halve the error, from a handbook's summary.)
 
 On range, a narrow **400–1400 Hz** band performed as well as a wide 65–1480 Hz band on line-chart tasks, in a study of three groups of 16. Basic amplitude compensation had no significant effect ([Fitzpatrick & Neff 2023](https://doi.org/10.21785/icad2023.1904)).
 
@@ -140,7 +140,7 @@ For SONARITHM, this argues for separate **Analysis** and **Presentation** modes,
 | Y-axis cue | Dynamic max/min reference tone in a distinct timbre | [Smith & Walker](https://doi.org/10.1002/acp.1146) | Moderate |
 | Loudness | Constant while pitch carries data; ISO 226 compensation for consistent salience | [Neuhoff et al. 2002](https://doi.org/10.1037/1076-898X.8.1.17) | Strong |
 | Concurrent series | Timbre + pan + staggered onset, about 3–4 streams | [McGookin & Brewster](https://doi.org/10.1145/1024083.1024087) | Moderate; cap inferred |
-| Training | Built-in 10–20 minute interactive tutorial | [Walker & Nees 2011](https://sonification.de/handbook/chapters/chapter2/) | Moderate |
+| Training | Built-in interactive tutorial with practice and feedback | [Walker & Nees 2005](https://sonify.psych.gatech.edu/publications/pdfs/2005ICAD-WalkerNees-training.pdf); [Smith & Walker 2005](https://doi.org/10.1002/acp.1146) | Moderate |
 | Modes | Separate Analysis and Presentation, recorded in the spec | [Neuhoff 2019](https://doi.org/10.21785/icad2019.069) | Expert opinion |
 
 ## Blind users want an overview, then control, then the data itself

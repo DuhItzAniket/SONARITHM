@@ -19,8 +19,9 @@ use sonarithm_core::engine::{
     CompileContext, CompileError, Engine, InstrumentInfo, MarkKind, Registry, SourceKind,
     SpecFragment, TrackRequest,
 };
-use sonarithm_core::ids::{AnalyzerId, EngineId, RuleId, TrackId};
+use sonarithm_core::ids::{AnalyzerId, EngineId, RuleId, TableId, TrackId};
 use sonarithm_core::nav::NavTree;
+use sonarithm_core::query::ValueKind;
 use sonarithm_core::score::{EngineVersion, Score, ScoreHeader, ShaperStage};
 use sonarithm_core::units::Seconds;
 use sonarithm_spec::data::Source;
@@ -79,6 +80,18 @@ pub trait CompilerData {
         None
     }
 
+    /// The rows an audification plays, in play order, each with its place in samples
+    /// from the first (RFC-0009 §2): `sonarithm_data::play_positions` for a data bundle.
+    /// `None` when this data type cannot tell; the insights of an audification then have no
+    /// time of their own.
+    fn play_positions(
+        &self,
+        _filter: Option<&str>,
+        _time: Option<&str>,
+    ) -> Option<Vec<(u64, f64)>> {
+        None
+    }
+
     /// The field a track with no field channel plays (an `audify` track), with `time` the
     /// time field: `sonarithm_data::default_series` for a data bundle. `None` when this data
     /// type cannot tell; such a track is then not analyzed.
@@ -106,6 +119,18 @@ pub trait CompilerData {
     fn field_concept(&self, _field: &str) -> Option<String> {
         None
     }
+
+    /// What the values of `field` in `table` (the primary table for `None`) are, for the
+    /// statistics over them (C05-T06); `declared` is the type the spec gives the field.
+    /// `None` when this data type cannot tell.
+    fn value_kind(
+        &self,
+        _table: Option<TableId>,
+        _field: &str,
+        _declared: Option<sonarithm_spec::data::FieldType>,
+    ) -> Option<ValueKind> {
+        None
+    }
 }
 
 /// A successful compile.
@@ -124,6 +149,9 @@ pub struct Compiled {
     /// The navigation tree (05 §8), when a registered context provider builds one
     /// (AUDAXIS). It is not part of the Score and never changes its hash.
     pub nav: Option<NavTree>,
+    /// What the values of each series of [`Compiled::nav`] are, by track, for the statistics
+    /// over them (C05-T06); empty without a tree. Not part of the Score.
+    pub value_kinds: BTreeMap<TrackId, ValueKind>,
     /// The keys of the experimental switches that are on (RFC-0006), sorted, for the
     /// render manifest and the description.
     pub experiments: Vec<String>,
@@ -134,6 +162,27 @@ pub struct Compiled {
     /// Every analyzer's annotations, in `analysis.detect` order (RFC-0009 §1): with their
     /// field and parameters. Not part of the Score.
     pub annotations: Vec<Annotation>,
+}
+
+/// What a Score was compiled from, for callers that describe it afterwards (C05-T05):
+/// [`Compiler::compile_with_inputs`] hands it over instead of dropping it.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Inputs<D> {
+    /// The spec with its defaults, after its template is expanded. The records of an
+    /// `inline` source are taken out: `data` holds them.
+    pub spec: Spec,
+    /// The data after every transform. Tables no transform touched are shared with the
+    /// source; a table a transform made lives as long as this does.
+    pub data: D,
+}
+
+impl<D: CompilerData> Inputs<D> {
+    /// The series the spec's tracks play, as the analyzers get them (RFC-0009 §1).
+    #[must_use]
+    pub fn analyzed_fields(&self) -> Vec<AnalyzedField> {
+        analyzed_fields(&self.spec, &self.data)
+    }
 }
 
 /// Why a compile produced no Score.
@@ -189,6 +238,50 @@ impl<D: CompilerData> Compiler<D> {
         self.compile_prepared(prepared, cancel)
     }
 
+    /// [`Compiler::compile`] that also hands over the expanded spec and the data, which the
+    /// caller then keeps in memory. A caller that only plays the Score uses `compile`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Compiler::compile`].
+    pub fn compile_with_inputs(
+        &self,
+        spec: &str,
+        cancel: &CancelToken,
+    ) -> Result<(Compiled, Inputs<D>), Failure> {
+        let prepared = prepare(spec, None).map_err(Failure::Invalid)?;
+        self.run(prepared, cancel, |spec, data| {
+            let mut spec = spec.clone();
+            if let sonarithm_spec::Source::Inline { values } = &mut spec.data.source {
+                *values = Vec::new();
+            }
+            Inputs { spec, data }
+        })
+    }
+
+    /// The data a spec's tracks would play: its source, read by the registered engine, with
+    /// `transform` applied. Nothing else runs, so the spec may still lack tracks: a host
+    /// needs its data to suggest some (C05-T09). A `template` is not expanded.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Compiler::compile`], for the source and the transforms.
+    pub fn read_data(&self, spec: &str, cancel: &CancelToken) -> Result<D, Failure> {
+        let spec = sonarithm_spec::parse(spec).map_err(Failure::Invalid)?;
+        let mut run = Run {
+            registry: &self.registry,
+            cx: CompileContext::new(spec.seed.unwrap_or(0), self.budget, cancel.clone()),
+            used: BTreeMap::new(),
+            diagnostics: Diagnostics::new(),
+        };
+        let read = run.resolve_source(&spec).and_then(|mut data| {
+            let at = SpecPointer::root().key("transform");
+            run.run_transforms(&mut data, &spec.transform, at)?;
+            Ok(data)
+        });
+        read.map_err(|stop| run.failure(stop))
+    }
+
     /// Compiles an already prepared spec (for callers that also need [`Prepared`]).
     ///
     /// # Errors
@@ -199,6 +292,18 @@ impl<D: CompilerData> Compiler<D> {
         prepared: Prepared,
         cancel: &CancelToken,
     ) -> Result<Compiled, Failure> {
+        // The data goes with the end of the compile.
+        self.run(prepared, cancel, |_, _| ())
+            .map(|(compiled, ())| compiled)
+    }
+
+    /// Runs the stages; `keep` takes the expanded spec and the data at their end.
+    fn run<K>(
+        &self,
+        prepared: Prepared,
+        cancel: &CancelToken,
+        keep: impl FnOnce(&Spec, D) -> K,
+    ) -> Result<(Compiled, K), Failure> {
         let written = &prepared.spec;
         let spec = &prepared.resolved;
         let experiments = experiments_on(spec);
@@ -210,42 +315,39 @@ impl<D: CompilerData> Compiler<D> {
             used: BTreeMap::new(),
             diagnostics,
         };
-        match run.stages(written, spec, prepared.hash) {
-            Ok(Finished {
-                score,
-                provenance,
-                nav,
-                annotations,
-                instruments,
-            }) => {
+        match run.stages(written, spec, prepared.hash, keep) {
+            Ok((
+                Finished {
+                    score,
+                    provenance,
+                    nav,
+                    value_kinds,
+                    annotations,
+                    instruments,
+                },
+                kept,
+            )) => {
                 let mut diagnostics = run.diagnostics;
                 diagnostics.extend(run.cx.take_diagnostics());
                 if diagnostics.has_errors() {
                     return Err(Failure::Invalid(diagnostics));
                 }
-                Ok(Compiled {
-                    score,
-                    canonical_spec: prepared.canonical,
-                    diagnostics,
-                    provenance,
-                    nav,
-                    experiments,
-                    annotations,
-                    instruments,
-                })
+                Ok((
+                    Compiled {
+                        score,
+                        canonical_spec: prepared.canonical,
+                        diagnostics,
+                        provenance,
+                        nav,
+                        value_kinds,
+                        experiments,
+                        annotations,
+                        instruments,
+                    },
+                    kept,
+                ))
             }
-            Err(Stop::Cancelled) => Err(Failure::Cancelled),
-            Err(Stop::Reported) => {
-                let mut diagnostics = run.diagnostics;
-                diagnostics.extend(run.cx.take_diagnostics());
-                Err(Failure::Invalid(diagnostics))
-            }
-            Err(Stop::Error(diagnostic)) => {
-                let mut diagnostics = run.diagnostics;
-                diagnostics.extend(run.cx.take_diagnostics());
-                diagnostics.push(*diagnostic);
-                Err(Failure::Invalid(diagnostics))
-            }
+            Err(stop) => Err(run.failure(stop)),
         }
     }
 }
@@ -255,6 +357,7 @@ struct Finished {
     score: Score,
     provenance: BTreeMap<String, f64>,
     nav: Option<NavTree>,
+    value_kinds: BTreeMap<TrackId, ValueKind>,
     annotations: Vec<Annotation>,
     instruments: Vec<InstrumentInfo>,
 }
@@ -277,14 +380,27 @@ struct Run<'a, D> {
 }
 
 impl<D: CompilerData> Run<'_, D> {
+    /// The failure of a run that stopped, with everything it reported so far.
+    fn failure(mut self, stop: Stop) -> Failure {
+        let mut diagnostics = self.diagnostics;
+        diagnostics.extend(self.cx.take_diagnostics());
+        match stop {
+            Stop::Cancelled => return Failure::Cancelled,
+            Stop::Reported => {}
+            Stop::Error(diagnostic) => diagnostics.push(*diagnostic),
+        }
+        Failure::Invalid(diagnostics)
+    }
+
     /// The stages. `written` is the spec as written, which a template merges with;
-    /// `resolved` has its defaults.
-    fn stages(
+    /// `resolved` has its defaults. `keep` gets the expanded spec and the data at the end.
+    fn stages<K>(
         &mut self,
         written: &Spec,
         resolved: &Spec,
         spec_hash: Sha256Digest,
-    ) -> Result<Finished, Stop> {
+        keep: impl FnOnce(&Spec, D) -> K,
+    ) -> Result<(Finished, K), Stop> {
         let spec = resolved;
         // Chart corrections (RFC-0004 §6, RFC-0005) are applied by the chart source that
         // reads the chart (PLOTSONA, RFC-0005 amendment 3), before `transform`.
@@ -350,13 +466,19 @@ impl<D: CompilerData> Run<'_, D> {
         // The lint pass reads the finished Score and records nothing in it (ADR-0032).
         self.lint(spec, &data, &score, &annotations)?;
         let nav = self.navigate(spec, &score, &data, &annotations)?;
-        Ok(Finished {
+        let value_kinds = nav
+            .as_ref()
+            .map(|tree| crate::kinds::of_series(spec, tree, &data))
+            .unwrap_or_default();
+        let finished = Finished {
             provenance: data.provenance_mix(),
             score,
             nav,
+            value_kinds,
             annotations,
             instruments,
-        })
+        };
+        Ok((finished, keep(spec, data)))
     }
 
     /// Applies `transforms`, located at `at`, to `data`.
@@ -630,7 +752,8 @@ impl<D: CompilerData> Run<'_, D> {
         let tracks = crate::lint::tracks(spec);
         let fields = crate::lint::fields(spec, data);
         let input =
-            sonarithm_core::lint::LintInput::new(score, &config, annotations, &tracks, &fields);
+            sonarithm_core::lint::LintInput::new(score, &config, annotations, &tracks, &fields)
+                .with_static_reference(crate::lint::static_reference(spec));
         for (_, linter) in registry.linters() {
             linter.lint(&input, &mut self.cx).map_err(stop)?;
             self.cx.check_cancelled().map_err(stop)?;

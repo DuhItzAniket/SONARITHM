@@ -1,0 +1,61 @@
+{
+  "home": "docs/site/home.md",
+  "groups": [
+    {
+      "title": "Tutorials",
+      "pages": [
+        {
+          "source": "docs/tutorials/quickstart.md",
+          "summary": "Install SONARITHM, turn a table into sound, and read in text what you hear."
+        }
+      ]
+    },
+    {
+      "title": "How-to guides",
+      "pages": [
+        {
+          "source": "docs/how-to/live-osc.md",
+          "summary": "Play your data on another program's synthesizer while it plays."
+        }
+      ]
+    },
+    {
+      "title": "Reference",
+      "pages": [
+        {
+          "source": "docs/reference/cli.md",
+          "summary": "Every command and option of the sonarithm program."
+        },
+        {
+          "source": "docs/reference/python-api.md",
+          "summary": "Every public class and function of the Python package."
+        },
+        {
+          "source": "docs/reference/spec.md",
+          "summary": "Every property of the JSON document that describes a sonification."
+        },
+        {
+          "source": "docs/reference/error-codes.md",
+          "summary": "What each diagnostic code means and how to fix it."
+        },
+        {
+          "source": "docs/glossary.md",
+          "summary": "The words used on these pages and in the app."
+        }
+      ]
+    },
+    {
+      "title": "Explanation",
+      "pages": [
+        {
+          "source": "docs/product/vision.md",
+          "summary": "What SONARITHM is for, who it is for, and what it is not."
+        },
+        {
+          "source": "docs/product/engines.md",
+          "summary": "The nine engines, what each one does, and the research behind it."
+        }
+      ]
+    }
+  ]
+}

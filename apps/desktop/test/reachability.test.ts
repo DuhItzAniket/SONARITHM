@@ -33,44 +33,20 @@ interface Unreached {
   readonly owner: string;
 }
 
-const gap = (owner: string, reason: string): Unreached => ({
-  kind: "gap",
-  owner,
-  reason,
-});
 const deliberate = (owner: string, reason: string): Unreached => ({
   kind: "deliberate",
   owner,
   reason,
 });
 
+const gap = (owner: string, reason: string): Unreached => ({
+  kind: "gap",
+  owner,
+  reason,
+});
+
 /** Commands that no code of the UI sends. */
 const NO_SENDER: Readonly<Record<string, Unreached>> = {
-  profile_flip_polarity: gap(
-    "B05-T10",
-    "SDR-15: a polarity flip is not remembered for the next spec or project.",
-  ),
-  profile_list: gap(
-    "B05-T10",
-    "SDR-38: the presets and the user's profiles are nowhere to be seen.",
-  ),
-  profile_activate: gap(
-    "B05-T10",
-    "SDR-38: no profile or preset can be chosen.",
-  ),
-  profile_save: gap(
-    "B05-T10",
-    "SDR-38, A11Y-12: preferred timbre, range, rate, marks and the order of the parts of an announcement cannot be set.",
-  ),
-  profile_get: gap("B05-T10", "A profile's contents cannot be read."),
-  profile_import: gap(
-    "B05-T10",
-    "A profile from another computer or a teacher cannot be used.",
-  ),
-  profile_export: gap(
-    "B05-T10",
-    "A profile cannot be taken to another computer.",
-  ),
   job_list: deliberate(
     "B01-T01",
     "The export dialog follows its job by job_progress and job_done.",
@@ -89,6 +65,11 @@ const NO_SENDER: Readonly<Record<string, Unreached>> = {
     "C02-T11",
     "The Points tab edits with chart_point_edit, which writes the correction itself.",
   ),
+  suggest_mappings: gap(
+    "C05-T11",
+    "The list of suggestions in the Checks tab is part 3.",
+  ),
+  insight_list: gap("C05-T11", "As suggest_mappings."),
 };
 
 /** Events, and the meter frames, that no code of the UI reads. */
@@ -100,10 +81,6 @@ const NO_READER: Readonly<Record<string, Unreached>> = {
   audio_failed: deliberate(
     "B01-T05",
     "The app core says it as an error and the clock event carries the new state.",
-  ),
-  playback_finished: deliberate(
-    "B01-T05",
-    "The clock event carries the stopped state.",
   ),
 };
 

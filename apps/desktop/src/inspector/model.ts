@@ -11,6 +11,9 @@
  * compiler's default applies again.
  */
 
+import type { MusicScale } from "./scales.ts";
+import { QUANTIZE, scaleOf } from "./scales.ts";
+
 /** A JSON value. */
 export type Json =
   | null
@@ -33,6 +36,12 @@ export interface EffectiveInput {
     readonly rules: readonly string[];
   }[];
   readonly migrated: boolean;
+  /** The instruments a track can name (C04-T09). */
+  readonly instruments: readonly {
+    readonly name: string;
+    readonly rules: readonly string[];
+    readonly default: boolean;
+  }[];
 }
 
 /** A value the inspector shows, where it lives, and the rules of its default if it is one. */
@@ -46,6 +55,8 @@ export interface Setting<T> {
    * itself, or a whole object, such as the pace, which the spec does not take empty.
    */
   readonly whole: string;
+  /** The profile that fills the value in, over the default (see `withProfile`). */
+  readonly profile?: "you" | "project";
 }
 
 /** A channel range: the unit key (`hz`) or `null` for a plain `[low, high]`. */
@@ -70,6 +81,8 @@ export interface TrackModel {
   readonly index: number;
   readonly id: string;
   readonly mark: Setting<string>;
+  /** What plays it; without a name in the spec the default (SDR-29). */
+  readonly instrument: Setting<string>;
   readonly channels: readonly ChannelModel[];
 }
 
@@ -85,6 +98,10 @@ export interface InspectorModel {
   readonly reference: Setting<string> | null;
   readonly pointsPerSecond: Setting<number> | null;
   readonly mode: Setting<string>;
+  /** The scale that pitches snap to, `null` without one (SDR-10; C04-T09). */
+  readonly scale: MusicScale | null;
+  /** Whether the spec has a tuning of its own for the scale. */
+  readonly ownTuning: boolean;
   /** Whether edits can be patched: not for a spec migrated in memory (ADR-0017). */
   readonly editable: boolean;
 }
@@ -178,7 +195,7 @@ export function at(document: Json, path: string): Json | undefined {
   return current;
 }
 
-function rangeOf(value: Json | undefined): RangeValue | null {
+export function rangeOf(value: Json | undefined): RangeValue | null {
   const pair = (v: Json | undefined): [number, number] | null =>
     Array.isArray(v) &&
     v.length === 2 &&
@@ -227,6 +244,18 @@ export function inspectorModel(
     return typeof value === "string" ? value : null;
   };
 
+  // The encoder and not `apply_defaults` fills this one in, so it is not in the text.
+  const usual = effective.instruments.find((each) => each.default);
+  const instrumentOf = (path: string): Setting<string> => {
+    const written = text(path);
+    return {
+      value: written ?? usual?.name ?? "",
+      pointer: path,
+      defaultRules: written === null ? (usual?.rules ?? []) : null,
+      whole: path,
+    };
+  };
+
   const tracks: TrackModel[] = [];
   const trackList = at(spec, "/tracks");
   (Array.isArray(trackList) ? (trackList as readonly Json[]) : []).forEach(
@@ -268,6 +297,7 @@ export function inspectorModel(
         index,
         id: text(`${base}/id`) ?? String(index + 1),
         mark: setting(`${base}/mark`, text(`${base}/mark`) ?? "tone"),
+        instrument: instrumentOf(`${base}/instrument`),
         channels,
       });
     },
@@ -314,6 +344,8 @@ export function inspectorModel(
           )
         : null,
     mode: setting("/mode", text("/mode") ?? "analysis"),
+    scale: scaleOf(at(spec, `${QUANTIZE}/scale`)),
+    ownTuning: isObject(at(spec, `${QUANTIZE}/tuning`)),
     editable: !effective.migrated,
   };
 }
@@ -391,6 +423,14 @@ export function markPatch(
 /** The patch that removes the value at `path`, so its default applies again; empty if absent. */
 export function resetPatch(session: Json, path: string): PatchOp[] {
   return at(session, path) === undefined ? [] : [{ op: "remove", path }];
+}
+
+/** The patch that takes the scale away, and with it a `music` that has nothing else. */
+export function noScalePatch(session: Json): PatchOp[] {
+  const music = at(session, "/music");
+  const alone =
+    isObject(music) && Object.keys(music).every((key) => key === "quantize");
+  return resetPatch(session, alone ? "/music" : QUANTIZE);
 }
 
 /** Applies a patch made by {@link setPatch} or {@link resetPatch} (for tests and checks). */

@@ -1,10 +1,11 @@
 # Python wheels (docs/engineering/release-process.md, "Python wheel release"; 11 §3).
-# Builds the abi3 wheel of `sonarithm` for Linux (manylinux_2_28), Windows and macOS, plus the
-# sdist; installs each wheel into a clean Python 3.10 and 3.14 and runs the pytest suite
-# against it. On a release tag (vX.Y.Z[-pre], pushed by release-plz) the `publish` job attests
-# every file and uploads them to PyPI with Trusted Publishing from the `release`
-# environment; a manual run with `publish: testpypi` rehearses on TestPyPI. Release builds
-# never restore caches (ci-cd.md, hardening rules), so this workflow has none.
+# release-build.yml builds the abi3 wheel of `sonarithm` for Linux (manylinux_2_28), Windows
+# and macOS, plus the sdist, and attests them on a release tag or a rehearsal. This workflow
+# installs each wheel into a clean Python 3.10 and 3.14 and runs the pytest suite against it.
+# On a release tag (vX.Y.Z[-pre], pushed by release-plz) the `publish` job verifies the
+# attestation of every file and uploads them to PyPI with Trusted Publishing from the
+# `release` environment; a manual run with `publish: testpypi` rehearses on TestPyPI. Release
+# builds never restore caches (ci-cd.md, hardening rules), so this workflow has none.
 name: wheels
 
 on:
@@ -18,6 +19,8 @@ on:
       - "schemas/**"
       - "tests/golden/**"
       - ".github/workflows/wheels.yml"
+      - ".github/workflows/release-build.yml"
+      - ".github/scripts/release_files.py"
   push:
     branches: [main]
     tags: ["v*"]
@@ -39,65 +42,22 @@ concurrency:
 
 jobs:
   build:
-    name: build (${{ matrix.platform.name }})
-    strategy:
-      fail-fast: false
-      matrix:
-        platform:
-          - { name: linux-x86_64, runner: ubuntu-latest, target: x86_64, manylinux: "2_28" }
-          - { name: windows-x86_64, runner: windows-latest, target: x64, manylinux: "auto" }
-          - { name: macos-arm64, runner: macos-latest, target: aarch64, manylinux: "auto" }
-    runs-on: ${{ matrix.platform.runner }}
+    # What the called jobs may ask for at most. Only `attest` asks for more than reading.
     permissions:
       contents: read
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.10"
-      # Installs the toolchain pinned in rust-toolchain.toml (the Linux build installs it
-      # inside the manylinux container instead).
-      - if: runner.os != 'Linux'
-        run: rustup toolchain install
-      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
-        with:
-          working-directory: bindings/python
-          target: ${{ matrix.platform.target }}
-          manylinux: ${{ matrix.platform.manylinux }}
-          before-script-linux: rustup toolchain install
-          args: --release --locked --out dist
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: wheel-${{ matrix.platform.name }}
-          path: bindings/python/dist/*.whl
-          if-no-files-found: error
-
-  sdist:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
-        with:
-          working-directory: bindings/python
-          command: sdist
-          args: --out dist
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sdist
-          path: bindings/python/dist/*.tar.gz
-          if-no-files-found: error
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/release-build.yml
+    with:
+      wheels: true
+      attest: ${{ github.repository == 'DuhItzAniket/SONARITHM' && (startsWith(github.ref, 'refs/tags/v') || inputs.publish == 'testpypi') }}
 
   test:
     name: test (${{ matrix.platform.name }}, Python ${{ matrix.python }})
     needs: build
+    # The called workflow always skips the jobs it was not asked for; say what counts, so
+    # that a skipped job further up can never skip this one.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -135,8 +95,9 @@ jobs:
 
   publish:
     name: publish (${{ startsWith(github.ref, 'refs/tags/v') && 'PyPI' || 'TestPyPI' }})
-    needs: [build, sdist, test]
+    needs: [build, test]
     if: >-
+      !cancelled() && needs.build.result == 'success' && needs.test.result == 'success' &&
       github.repository == 'DuhItzAniket/SONARITHM' &&
       (startsWith(github.ref, 'refs/tags/v') || inputs.publish == 'testpypi')
     runs-on: ubuntu-latest
@@ -144,7 +105,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-      attestations: write
+      attestations: read
     timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -152,11 +113,18 @@ jobs:
           pattern: "{wheel-*,sdist}"
           merge-multiple: true
           path: dist
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: dist/*
+      # Fails unless release-build.yml, at this commit, attested every file.
+      - name: Verify the attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for file in dist/*; do
+            gh attestation verify "$file" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release-build.yml" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          done
       # Trusted Publishing: PyPI trusts this workflow and environment (configured by the
-      # owner on PyPI and TestPyPI); no API token exists anywhere.
+      # owner on PyPI and TestPyPI); no API token exists anywhere. It does not accept a
+      # reusable workflow, so this job stays here.
       - if: startsWith(github.ref, 'refs/tags/v')
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
       - if: ${{ !startsWith(github.ref, 'refs/tags/v') }}

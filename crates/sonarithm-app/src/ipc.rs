@@ -7,7 +7,8 @@
 //! A request is `{"command": "<name>", "args": {...}}` (no `args` for commands without
 //! any); a reply is tagged by `reply` and an event by `event`. Field names are camelCase.
 //! [`crate::App::dispatch`] is the only entry point; a host only moves this JSON. The one
-//! exception is [`Request::TableFind`], which a host runs with [`crate::App::table_search`].
+//! exceptions are [`Request::TableFind`], which a host runs with [`crate::App::table_search`],
+//! and [`Request::Announce`], which it hands to [`crate::UiTexts`] without its lock.
 //!
 //! ```
 //! use sonarithm_app::ipc::Request;
@@ -75,6 +76,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("project_get", "project"),
     ("project_new", "project"),
     ("project_open", "project"),
+    ("tutorial_open", "project"),
     ("project_open_recent", "project"),
     ("project_save", "project"),
     ("project_data_choice", "project"),
@@ -127,7 +129,18 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("choices_reset", "effective"),
     ("braille_route", "cursor"),
     ("nav_query", "announce"),
+    ("lint_list", "lint"),
+    ("lint_fixes", "lint_fixes"),
+    ("suggest_mappings", "suggestions"),
+    ("insight_list", "insights"),
     ("table_find", "table_match"),
+    ("announce", "announce"),
+    ("music_scales", "music_scales"),
+    ("instrument_preview", "instrument_preview"),
+    ("live_outputs", "live_outputs"),
+    ("live_output_offer", "live_output_offer"),
+    ("live_output_open", "live_outputs"),
+    ("live_output_close", "live_outputs"),
 ];
 
 /// The commands whose reply is a binary view (ADR-0017 §6), sent with
@@ -150,6 +163,7 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("files_dropped", "app"),
     ("project_changed", "app"),
     ("close_requested", "app"),
+    ("live_output_closed", "app"),
 ];
 
 /// A command from the UI (09 §2.1).
@@ -206,6 +220,12 @@ pub enum Request {
         patch: Vec<crate::patch::PatchOp>,
         /// A name for the edit in the history, such as `Set pitch range`.
         label: Option<String>,
+        /// The generation an edit was worked out for ([`Reply::LintFixes`]). When the spec has
+        /// changed or was compiled since, it is refused with `SNR-APP-040`. Without it the
+        /// patch applies to the spec there is (C05-T11, additive).
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        generation: Option<u64>,
     },
     /// Validates spec text without changing the session. Replies [`Reply::Validation`].
     SpecValidate {
@@ -311,6 +331,13 @@ pub enum Request {
     ProjectOpen {
         /// The project file.
         path: String,
+    },
+    /// Replaces the session with the tutorial's project, which is built into the app (ADR-0017
+    /// "The tutorial"). It plays nothing and asks nothing: the UI asks about unsaved work
+    /// first. Replies [`Reply::Project`] with [`ProjectSummary::tutorial`] set.
+    TutorialOpen {
+        /// Which data.
+        data: TutorialData,
     },
     /// Opens a project from the recent list by its position. Replies [`Reply::Project`].
     ProjectOpenRecent {
@@ -731,7 +758,39 @@ pub enum Request {
     NavQuery {
         /// The question.
         query: NavQuery,
+        /// The track of the series to answer about; by default the cursor's series, as
+        /// before (C05-T11, additive).
+        #[serde(default)]
+        #[ts(optional = nullable)]
+        series: Option<String>,
     },
+    /// Queues a text the UI composed with the app core's own announcements (ADR-0017
+    /// "Announcements from the UI"). It comes back as an [`AnnouncementInfo`] with the same
+    /// `ticket` when it may be said; only then does the UI say it. Replies
+    /// [`Reply::Announce`]. A host passes it on with [`crate::UiTexts`], without its lock.
+    Announce {
+        /// The text, already localized, of at most 2,000 characters. It can hold a file's
+        /// name, never a path, and is not written to diagnostics logs.
+        text: String,
+        /// What it is, which decides when it is said.
+        kind: TextKind,
+        /// A number the UI counts up, to know its texts again.
+        ticket: u32,
+    },
+    /// The perceptual lint's findings in the last compile, as `sonarithm lint` selects them
+    /// (C05-T11, ADR-0017 "Checks"). It compiles and changes nothing. Replies
+    /// [`Reply::Lint`].
+    LintList,
+    /// Works out the one edit that settles each fixable finding of `lint_list`, by compiling
+    /// the spec with it (C05-T11). It changes nothing. Replies [`Reply::LintFixes`]. A host
+    /// runs it with [`crate::App::lint_fixes`], so that other commands need not wait for it.
+    LintFixes,
+    /// What the design rules suggest for the session's spec and data (C05-T09, C05-T11). It
+    /// changes nothing. Replies [`Reply::Suggestions`].
+    SuggestMappings,
+    /// The compiled Score's insights in words, in the order the next-insight verb visits them
+    /// (A11Y-24, C05-T11). It moves nothing. Replies [`Reply::Insights`].
+    InsightList,
     /// Finds the next cell of a dataset that matches, in the order the data table shows, or
     /// the previous one (keyboard §5.18, ADR-0017 "Finding a cell"). Nothing moves and
     /// nothing is announced. Replies [`Reply::TableMatch`]. A host runs it with
@@ -751,6 +810,48 @@ pub enum Request {
         from: Option<TableCell>,
         /// Whether to find the previous match.
         backward: bool,
+    },
+    /// What each scale costs in the pitch range of a track, before one is chosen (C04-T09,
+    /// SDR-10; ADR-0017 "Musical settings"). Changes nothing. Replies [`Reply::MusicScales`].
+    MusicScales {
+        /// The track's ID.
+        track: String,
+        /// The note the scales start on, such as `C` or `F#`.
+        tonic: String,
+    },
+    /// Plays three notes as a track will play them: its instrument, its pitch range and its
+    /// scale, if it has one (C04-T09; ADR-0017 "Musical settings"). Only ever on a person's
+    /// request (A11Y-15). Changes nothing. Replies [`Reply::InstrumentPreview`].
+    InstrumentPreview {
+        /// The track's ID.
+        track: String,
+    },
+    /// The outputs to other programs that are open (C04-T09; ADR-0017 "Live output").
+    /// Replies [`Reply::LiveOutputs`].
+    LiveOutputs {
+        /// Also list the names of the MIDI ports. It asks the system's MIDI service and opens
+        /// no port; a UI does it only when somebody is choosing one.
+        ports: bool,
+    },
+    /// Describes an output for the question, and keeps it under a one-time token. It reads
+    /// only the text: nothing is opened or sent, and no name is looked up (ADR-0012). A
+    /// newer offer makes this one void. Replies [`Reply::LiveOutputOffer`].
+    LiveOutputOffer {
+        /// Where the notes would go.
+        target: LiveOutputTarget,
+    },
+    /// Opens the output of the newest offer. A UI sends it only from the person's own choice:
+    /// "Start sending" in the question for OSC, the button beside the port for MIDI. Notes go
+    /// out only while the sound plays. Replies [`Reply::LiveOutputs`].
+    LiveOutputOpen {
+        /// The offer's token.
+        token: u64,
+    },
+    /// Closes the output of one kind, or both, after ending the notes that sound. Replies
+    /// [`Reply::LiveOutputs`].
+    LiveOutputClose {
+        /// Which one; `null` for both.
+        kind: Option<LiveOutputKind>,
     },
     /// A downsampled view of two fields of a dataset for drawing (03 §7). Binary: a view of
     /// kind `m4Tile` or `lttbTile` with the columns `row`, `x` and `y` (ADR-0017 §6).
@@ -878,6 +979,7 @@ pub struct FoundCell {
 impl Request {
     /// The command name on the wire, such as `transport_seek`.
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "one line per command")]
     pub fn name(&self) -> &'static str {
         match self {
             Self::Hello { .. } => "hello",
@@ -915,6 +1017,7 @@ impl Request {
             Self::ProjectGet => "project_get",
             Self::ProjectNew => "project_new",
             Self::ProjectOpen { .. } => "project_open",
+            Self::TutorialOpen { .. } => "tutorial_open",
             Self::ProjectOpenRecent { .. } => "project_open_recent",
             Self::ProjectSave => "project_save",
             Self::ProjectDataChoice { .. } => "project_data_choice",
@@ -967,7 +1070,18 @@ impl Request {
             Self::ChoicesReset => "choices_reset",
             Self::BrailleRoute { .. } => "braille_route",
             Self::NavQuery { .. } => "nav_query",
+            Self::LintList => "lint_list",
+            Self::LintFixes => "lint_fixes",
+            Self::SuggestMappings => "suggest_mappings",
+            Self::InsightList => "insight_list",
             Self::TableFind { .. } => "table_find",
+            Self::Announce { .. } => "announce",
+            Self::MusicScales { .. } => "music_scales",
+            Self::InstrumentPreview { .. } => "instrument_preview",
+            Self::LiveOutputs { .. } => "live_outputs",
+            Self::LiveOutputOffer { .. } => "live_output_offer",
+            Self::LiveOutputOpen { .. } => "live_output_open",
+            Self::LiveOutputClose { .. } => "live_output_close",
             Self::ViewGet { .. } => "view_get",
             Self::TablePage { .. } => "table_page",
             Self::PlayheadMap { .. } => "playhead_map",
@@ -1004,6 +1118,35 @@ pub enum Reply {
     SpecPatch(SpecPatchResult),
     /// The spec as the compiler reads it (B05-T02).
     SpecEffective(SpecEffective),
+    /// The lint findings of the last compile (C05-T11).
+    Lint {
+        /// The findings, in the compile's order.
+        findings: Vec<FindingInfo>,
+        /// Whether the spec turns the experimental rules on (`lint.experimental`).
+        experimental: bool,
+        /// The generation of the spec and its last compile, as [`Reply::LintFixes`] has it.
+        generation: u64,
+    },
+    /// The fixes of the last compile's findings (C05-T11).
+    LintFixes {
+        /// One for each finding that has a fix. A fixable finding without one has none.
+        fixes: Vec<FixInfo>,
+        /// The generation they are for: `spec_apply` takes it and refuses an older one. A
+        /// change of the spec and a compile each begin a new one.
+        generation: u64,
+    },
+    /// The mapping suggestions (C05-T11).
+    Suggestions {
+        /// The suggestions, in a fixed order that says nothing about importance.
+        list: Vec<SuggestionInfo>,
+        /// What to say about the list as a whole.
+        notes: Vec<String>,
+    },
+    /// The compiled Score's insights (C05-T11).
+    Insights {
+        /// The insights, series by series.
+        list: Vec<InsightInfo>,
+    },
     /// The diagnostics of spec text.
     Validation {
         /// Every diagnostic, in the validator's order.
@@ -1155,7 +1298,7 @@ pub enum Reply {
     },
     /// Whether an announcement was queued.
     Announce {
-        /// `false` when there was nothing to repeat.
+        /// `false` when there was nothing to repeat, or the app core is closing.
         queued: bool,
     },
     /// A stream source, described for the consent prompt.
@@ -1197,6 +1340,155 @@ pub enum Reply {
         /// How many cells match.
         matches: u64,
     },
+    /// What each scale costs in a track's pitch range (C04-T09).
+    MusicScales {
+        /// The lowest pitch of the range, in Hz.
+        low_hz: f64,
+        /// The highest pitch of the range, in Hz.
+        high_hz: f64,
+        /// The modes of RFC-0004 §7 on the tonic that was asked for, in the table's order; a
+        /// name is the mode's, such as `major pentatonic`.
+        scales: Vec<ScaleInfo>,
+        /// The scale that the spec has, by its whole name; `null` without one.
+        current: Option<ScaleInfo>,
+    },
+    /// Whether an instrument was played (C04-T09).
+    InstrumentPreview {
+        /// Whether it sounds.
+        played: bool,
+        /// Why it does not.
+        reason: Option<PreviewRefusal>,
+        /// What is different from what the spec says, such as a `SoundFont` that could not be
+        /// read, for which the mallet plays.
+        diagnostics: Vec<DiagnosticInfo>,
+    },
+    /// The outputs to other programs (C04-T09).
+    LiveOutputs {
+        /// The open ones, at most one of each kind.
+        outputs: Vec<LiveOutputInfo>,
+        /// The names of the MIDI ports in the system's order, if they were asked for.
+        ports: Option<Vec<String>>,
+        /// Why they are not there, if they were asked for.
+        ports_error: Option<IpcError>,
+    },
+    /// An output that was described and not opened (C04-T09).
+    LiveOutputOffer(LiveOutputOfferInfo),
+}
+
+/// The kind of an output to other programs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum LiveOutputKind {
+    /// A MIDI port of this computer.
+    Midi,
+    /// OSC over UDP.
+    Osc,
+}
+
+/// Where an output sends. Shown in the dialog alone: never in an event, an announcement, a
+/// log, a project or the settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+#[non_exhaustive]
+pub enum LiveOutputTarget {
+    /// A MIDI port of the list that `live_outputs` gave.
+    Midi {
+        /// Its place in the list, from 0.
+        port: u32,
+        /// Its name there. A port that has another name by now is not opened.
+        name: String,
+    },
+    /// An OSC receiver.
+    Osc {
+        /// An IP address and a port, such as `127.0.0.1:57120`, or `localhost:57120`.
+        address: String,
+    },
+}
+
+impl LiveOutputTarget {
+    /// The kind of the output.
+    #[must_use]
+    pub const fn kind(&self) -> LiveOutputKind {
+        match self {
+            Self::Midi { .. } => LiveOutputKind::Midi,
+            Self::Osc { .. } => LiveOutputKind::Osc,
+        }
+    }
+}
+
+/// An output to other programs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct LiveOutputInfo {
+    /// Where it sends.
+    pub target: LiveOutputTarget,
+    /// Whether that is another computer, so that the question says "over the network".
+    pub network: bool,
+}
+
+/// An output described for the question, before anything is opened.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct LiveOutputOfferInfo {
+    /// The one-time token for `live_output_open`.
+    pub token: u64,
+    /// Where it would send, as it was understood.
+    pub target: LiveOutputTarget,
+    /// Whether that is another computer.
+    pub network: bool,
+}
+
+/// Why an output closed without `live_output_close`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum LiveOutputEnd {
+    /// It broke off, such as a device that was unplugged.
+    Failed,
+    /// The Score has more notes at once than MIDI can play (`SNR-ENG-520`).
+    TooManyNotes,
+    /// The data is not the data that was open when the person agreed: another project, or for
+    /// an address on the network also a Score of other data, or its data was closed.
+    OtherData,
+}
+
+/// What a scale costs in one pitch range (SDR-10).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct ScaleInfo {
+    /// The scale's name.
+    pub name: String,
+    /// How many different pitches are left. With 0 no pitch of the scale lies in the range,
+    /// and the pitches stay as they are.
+    pub pitches: u32,
+    /// The largest shift of a pitch, in cents.
+    pub largest_shift_cents: f64,
+    /// Values closer together than this part of the range (0 to 1) can get the same pitch.
+    /// `null` when the mapping is not even, so that no one number holds for all of it.
+    pub same_within: Option<f64>,
+}
+
+/// Why an instrument was not played.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum PreviewRefusal {
+    /// Something plays already.
+    Playing,
+    /// A live stream is listened to.
+    Live,
+    /// Sonification is off.
+    SonificationOff,
+    /// No output could be opened.
+    NoOutput,
 }
 
 /// A chart dataset's corrections (C02-T06, RFC-0005).
@@ -1336,6 +1628,12 @@ pub enum SettingsNotice {
     },
     /// A project's profile sets keys, which are never applied (keyboard §13).
     ProjectKeys,
+    /// A project, or the settings and the profile, turn speech, sonification and braille all
+    /// off, so speech stays on (`SNR-APP-094`).
+    SpeechKept {
+        /// Whether it is the project that does so, not the user's own settings.
+        project: bool,
+    },
     /// The settings could not be written. Changes last until the app closes.
     NotSaved,
 }
@@ -1346,7 +1644,7 @@ impl SettingsNotice {
         match self {
             Self::Restored { kept, .. } | Self::Reset { kept, .. } => !kept,
             Self::Newer | Self::Unreadable | Self::NotSaved => true,
-            Self::KeysRefused { .. } | Self::ProjectKeys => false,
+            Self::KeysRefused { .. } | Self::ProjectKeys | Self::SpeechKept { .. } => false,
         }
     }
 }
@@ -1442,6 +1740,16 @@ pub enum Event {
     /// UI answers with the host's `close_window`, at once that it has the request and later
     /// that the window may close.
     CloseRequested,
+    /// An output to other programs closed by itself (C04-T09). The app core says it. Where it
+    /// sent to is not in here.
+    LiveOutputClosed {
+        /// Which one.
+        kind: LiveOutputKind,
+        /// Why.
+        reason: LiveOutputEnd,
+        /// The reason with its code.
+        error: IpcError,
+    },
 }
 
 impl Event {
@@ -1459,7 +1767,8 @@ impl Event {
             | Self::CorrectionsChanged { .. }
             | Self::FilesDropped { .. }
             | Self::ProjectChanged { .. }
-            | Self::CloseRequested => Channel::App,
+            | Self::CloseRequested
+            | Self::LiveOutputClosed { .. } => Channel::App,
             Self::Announcement(_) => Channel::Announcements,
             Self::Cursor(_) => Channel::Cursor,
         }
@@ -1518,6 +1827,30 @@ pub struct AnnouncementInfo {
     /// that is still on, or its stream's notices are hidden (keyboard §9.1). Errors and an
     /// alarm's first announcement are never muted (INFER, OD-30).
     pub muted: bool,
+    /// The [`Request::Announce`] ticket of a text the UI composed: the UI says it now, and has
+    /// it in its history already. `None` for the app core's own announcements.
+    pub ticket: Option<u32>,
+}
+
+/// What a text of the UI is (ADR-0017 "Announcements from the UI"; keyboard §9.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum TextKind {
+    /// A result. Said over the ducked sound while data plays.
+    Message,
+    /// A text that would disturb listening, such as a step of the tutorial. It waits until
+    /// nothing sounds.
+    AfterSound,
+    /// What the next key makes stale: only the newest is said. It never pauses playback, and
+    /// "repeat" does not repeat it.
+    Passing,
+    /// The answer to a key that cannot do anything now: polite, at once, never muted.
+    Refusal,
+    /// Something failed or is missing: polite, at once, never muted.
+    Failure,
+    /// An error that interrupts: assertive, at once, never muted.
+    Alert,
 }
 
 /// Why a linked dataset could not be verified against its project (RFC-0008 §6).
@@ -2436,6 +2769,84 @@ impl From<&Diagnostic> for DiagnosticInfo {
     }
 }
 
+/// One edit of the spec with its name (C05-T11). A host sends `patch` with `spec_apply` when
+/// a person says so; it tests what it changes, so a spec edited there since refuses it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct SpecEditInfo {
+    /// What will be true afterwards, in the user's language.
+    pub label: String,
+    /// The edit.
+    pub patch: Vec<crate::patch::PatchOp>,
+}
+
+/// A finding of the perceptual lint (C05-T11, ADR-0017 "Checks").
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct FindingInfo {
+    /// The finding, with its rules.
+    pub diagnostic: DiagnosticInfo,
+    /// Whether there is an edit to try: `lint_fixes` says whether it settles the finding.
+    pub fixable: bool,
+    /// The rule that `lint.suppress` names to turn the finding off, one of those it cites;
+    /// `null` for a note of another engine, an error, and a rule that is off already.
+    pub rule: Option<String>,
+    /// Where the value comes from when it is not the spec's but a profile's, so there is
+    /// nothing in the spec to fix (ADR-0020).
+    pub note: Option<String>,
+}
+
+/// The fix of a finding (C05-T11): compiled with it, the finding is gone and no other has
+/// come.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct FixInfo {
+    /// The finding's place in the list of `lint_list` with the same generation, from 0.
+    pub finding: u32,
+    /// The edit.
+    pub edit: SpecEditInfo,
+}
+
+/// A mapping suggestion in words (C05-T11, FR-132).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct SuggestionInfo {
+    /// What it would do.
+    pub title: String,
+    /// Why, one sentence each, with the rule IDs.
+    pub reasons: Vec<String>,
+    /// The design rules it rests on.
+    pub rules: Vec<String>,
+    /// Whether one of them is an inference that no study with listeners has tested.
+    pub experimental: bool,
+    /// The ways to follow it, none of them the default.
+    pub options: Vec<SpecEditInfo>,
+}
+
+/// An insight in words (C05-T11, A11Y-24).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct InsightInfo {
+    /// The detector, such as `extrema`.
+    pub kind: String,
+    /// The series it is in, shown as it is; `null` when it is about no point of one.
+    pub series: Option<String>,
+    /// What it is, its value and its place, ending with `qualifier` when there is one.
+    pub text: String,
+    /// That it rests on estimates, if it does (AGENTS rule 7).
+    pub qualifier: Option<String>,
+    /// The open dataset its point is in, for `cursor_set`; `null` for a spec that holds its
+    /// own data.
+    pub dataset: Option<String>,
+    /// The row of its point now; `null` without one, or when the point was deleted since.
+    pub row: Option<u64>,
+}
+
 /// The session's spec.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -2487,6 +2898,26 @@ pub struct SpecEffective {
     /// The values each channel accepts, from the validator's own table, so an inspector
     /// states a range without copying it.
     pub channels: Vec<ChannelLimitsInfo>,
+    /// The instruments a track can name (C04-T09): the library's, then those the spec
+    /// defines.
+    pub instruments: Vec<InstrumentInfo>,
+}
+
+/// An instrument that a track can name (C04-T09).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub struct InstrumentInfo {
+    /// The name the spec writes, such as `mallet`.
+    pub name: String,
+    /// `library`, or the kind of the spec's own definition, such as `soundfont`.
+    pub kind: String,
+    /// The design rules behind a library instrument.
+    pub rules: Vec<String>,
+    /// Whether it is a sound-design proposal that nobody has tested yet.
+    pub proposal: bool,
+    /// Whether it plays for a track that names none.
+    pub default: bool,
 }
 
 /// The values one channel accepts (`sonarithm_spec::validate::channel_limits`).
@@ -2804,6 +3235,9 @@ pub struct ExportResult {
     pub integrated_lufs: Option<f64>,
     /// True peak in dBTP.
     pub true_peak_dbtp: f64,
+    /// What the render warned about, in the order reported; empty when nothing. Not what the
+    /// compile said already (C04-T11).
+    pub diagnostics: Vec<DiagnosticInfo>,
 }
 
 /// What kind of work a job does.
@@ -2883,6 +3317,10 @@ pub struct HistoryState {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts of one project, as the UI reads them"
+)]
 pub struct ProjectSummary {
     /// The display name.
     pub name: String,
@@ -2899,6 +3337,10 @@ pub struct ProjectSummary {
     pub embeds_data: Option<bool>,
     /// Whether a save must ask first: there is new data and no choice.
     pub needs_data_choice: bool,
+    /// Whether the session is the tutorial's project as it was opened, which is not the
+    /// user's work (ADR-0017 "The tutorial"): it is never unsaved, autosaved or asked about.
+    /// It ends with the first own data, edit or save.
+    pub tutorial: bool,
     /// The spec IDs, in order.
     pub specs: Vec<String>,
     /// The spec the session edits.
@@ -2907,6 +3349,22 @@ pub struct ProjectSummary {
     pub datasets: Vec<ProjectDatasetInfo>,
     /// Warnings from opening: unavailable linked data, newer format parts.
     pub diagnostics: Vec<DiagnosticInfo>,
+}
+
+/// The tutorial's data (ADR-0017 "The tutorial").
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum TutorialData {
+    /// Twelve made-up monthly temperatures: one rise and one fall.
+    Year,
+    /// Twelve monthly temperatures made from `seed`, for one round of practice: one rise and
+    /// one fall, warmest at the start, in the middle or at the end. The same seed gives the
+    /// same temperatures, and it is written in the spec.
+    Practice {
+        /// Any whole number of 32 bits. The caller chooses it; the app core draws none.
+        seed: u32,
+    },
 }
 
 /// A dataset of a project.
@@ -3035,8 +3493,11 @@ mod tests {
                 self_voiced: false,
                 node: Some(7),
                 muted: false,
+                ticket: None,
             }),
-            Event::LiveNotice { error },
+            Event::LiveNotice {
+                error: error.clone(),
+            },
             Event::Cursor(CursorState::default()),
             Event::CorrectionsChanged {
                 dataset: "d1".to_owned(),
@@ -3048,6 +3509,11 @@ mod tests {
                 project: ProjectSummary::default(),
             },
             Event::CloseRequested,
+            Event::LiveOutputClosed {
+                kind: LiveOutputKind::Midi,
+                reason: LiveOutputEnd::Failed,
+                error,
+            },
         ];
         assert_eq!(events.len(), EVENTS.len());
         for (event, (name, channel)) in events.iter().zip(EVENTS) {

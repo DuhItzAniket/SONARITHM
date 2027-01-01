@@ -13,6 +13,7 @@
 
 pub mod codes;
 pub mod data;
+mod kinds;
 mod lint;
 mod markers;
 pub mod pipeline;
@@ -20,5 +21,5 @@ pub mod registry;
 mod template;
 
 pub use data::Platform;
-pub use pipeline::{Compiled, Compiler, CompilerData, Failure};
+pub use pipeline::{Compiled, Compiler, CompilerData, Failure, Inputs};
 pub use registry::build_registry;

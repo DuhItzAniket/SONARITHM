@@ -7,8 +7,16 @@
 //! **Continuous pitch.** A `SoundFont` plays integer MIDI keys. Each sounding note has a
 //! MIDI channel to itself (one of the 15 channels other than 10, General MIDI percussion),
 //! so the fractional part of its pitch goes out as that channel's pitch bend, within
-//! ±[`BEND_RANGE_SEMITONES`] set through RPN 0. A move beyond the range retriggers the note
-//! at the nearest key.
+//! ±[`BEND_RANGE_SEMITONES`] set through RPN 0.
+//!
+//! **Glides (C04-T11).** A note that moves further keeps sounding: its channel's bend range
+//! widens with it, up to the widest at which the font's regions still read inside their data
+//! (F-284), at most ±[`MAX_GLIDE_BEND_SEMITONES`](crate::mpe::MAX_GLIDE_BEND_SEMITONES), an
+//! engineering limit. The new range and the bend that belongs to it go out together, and
+//! rustysynth reads both only at its next block, so the pitch does not jump. Only past the
+//! widest range does the note start again at the nearest key: an onset the data does not have,
+//! which is why it is the last resort. The whole glide plays the sample of its first key, so a
+//! realistic instrument sounds less like itself far from it.
 //!
 //! **Release tails.** Channel controllers act on every voice of the channel, releasing ones
 //! included. So a new note never reuses the channel of a note still releasing if another is
@@ -17,7 +25,9 @@
 //!
 //! **Loudness.** Every note uses the same [`VELOCITY`], so a preset's velocity layers
 //! never change its timbre or level with the data (SDR-23). The note's gain goes out as
-//! channel volume (CC 7 and 39, 14 bits) and its position as pan (CC 10 and 42).
+//! channel volume (CC 7 and 39, 14 bits) and its position as pan (CC 10 and 42). rustysynth
+//! ramps a voice's gain over the block after a change, so a glide's level moves without a
+//! click.
 //!
 //! **Ramps.** Onsets and releases follow the `SoundFont`'s own volume envelopes, so SDR-22's
 //! ramps (never zero) hold only as far as the file's envelopes give them. TODO(verify):
@@ -41,7 +51,7 @@ use super::POLYPHONY;
 use crate::mpe::{
     BANK_SELECT, BEND_RANGE_SEMITONES, CHANNELS, CONTROL, DATA_ENTRY, DATA_ENTRY_FINE, PAN,
     PAN_FINE, PITCH_BEND, PROGRAM, RPN_COARSE, RPN_FINE, VELOCITY, VOLUME, VOLUME_FINE,
-    bend_range_coarse, bend_value, key_for, midi_note, pan_value, volume_value,
+    bend_range_coarse, bend_value_in, key_for, midi_note, pan_value, to_i32, volume_value,
 };
 
 /// rustysynth's internal block, in frames (its default).
@@ -68,6 +78,10 @@ pub struct SoundFontVoices {
     notes: [Option<(usize, i32)>; POLYPHONY],
     /// Each slot's channel volume and pan, for a retrigger.
     levels: [(i32, i32); POLYPHONY],
+    /// Each channel's pitch-bend range, in whole semitones each way.
+    ranges: [i32; POLYPHONY],
+    /// The widest range a glide may set: what the region check found safe for the preset.
+    widest: i32,
     /// Whether each channel holds a note.
     held: [bool; POLYPHONY],
     /// When each channel was last released, by `tick`; 0 for never, so an unused channel
@@ -81,8 +95,14 @@ pub struct SoundFontVoices {
 
 impl SoundFontVoices {
     /// Voices playing `bank` and `program` of `font` at `sample_rate`, reverb and chorus
-    /// off (dry and deterministic). Allocates: call it off the audio thread.
-    pub(crate) fn new(font: &Arc<SoundFont>, sample_rate: u32, bank: u16, program: u16) -> Self {
+    /// off (dry and deterministic). A glide bends at most `widest` semitones each way, which
+    /// the region check must have found safe. Allocates: call it off the audio thread.
+    pub(crate) fn new(
+        font: &Arc<SoundFont>,
+        sample_rate: u32,
+        (bank, program): (u16, u16),
+        widest: i32,
+    ) -> Self {
         // Below the region check's lowest rate its step bound does not hold: silent.
         let playable = sample_rate >= super::MIN_OUTPUT_RATE;
         let synth = i32::try_from(sample_rate)
@@ -101,6 +121,8 @@ impl SoundFontVoices {
             program: i32::from(program),
             notes: [None; POLYPHONY],
             levels: [(0, 8192); POLYPHONY],
+            ranges: [bend_range_coarse(); POLYPHONY],
+            widest: widest.max(bend_range_coarse()),
             held: [false; POLYPHONY],
             released: [0; POLYPHONY],
             tick: 1,
@@ -120,14 +142,9 @@ impl SoundFontVoices {
         for channel in CHANNELS {
             synth.process_midi_message(channel, CONTROL, BANK_SELECT, self.bank);
             synth.process_midi_message(channel, PROGRAM, self.program, 0);
-            synth.process_midi_message(channel, CONTROL, RPN_COARSE, 0);
-            synth.process_midi_message(channel, CONTROL, RPN_FINE, 0);
-            synth.process_midi_message(channel, CONTROL, DATA_ENTRY, bend_range_coarse());
-            synth.process_midi_message(channel, CONTROL, DATA_ENTRY_FINE, 0);
-            // RPN null, so a stray data entry changes nothing.
-            synth.process_midi_message(channel, CONTROL, RPN_COARSE, 127);
-            synth.process_midi_message(channel, CONTROL, RPN_FINE, 127);
+            bend_range(synth, channel, bend_range_coarse());
         }
+        self.ranges = [bend_range_coarse(); POLYPHONY];
     }
 }
 
@@ -148,10 +165,29 @@ fn controller(synth: &mut Synthesizer, channel: i32, coarse: i32, fine: i32, val
     synth.process_midi_message(channel, CONTROL, fine, value & 0x7F);
 }
 
-/// Sends the pitch bend for `offset` semitones.
-fn bend(synth: &mut Synthesizer, channel: i32, offset: f64) {
-    let value = bend_value(offset);
+/// Sets the channel's pitch-bend range (RPN 0) to `semitones` each way.
+fn bend_range(synth: &mut Synthesizer, channel: i32, semitones: i32) {
+    synth.process_midi_message(channel, CONTROL, RPN_COARSE, 0);
+    synth.process_midi_message(channel, CONTROL, RPN_FINE, 0);
+    synth.process_midi_message(channel, CONTROL, DATA_ENTRY, semitones);
+    synth.process_midi_message(channel, CONTROL, DATA_ENTRY_FINE, 0);
+    // RPN null, so a stray data entry changes nothing.
+    synth.process_midi_message(channel, CONTROL, RPN_COARSE, 127);
+    synth.process_midi_message(channel, CONTROL, RPN_FINE, 127);
+}
+
+/// Sends the pitch bend for `offset` semitones on a channel with the bend range `range`.
+fn bend(synth: &mut Synthesizer, channel: i32, offset: f64, range: i32) {
+    let value = bend_value_in(offset, f64::from(range));
     synth.process_midi_message(channel, PITCH_BEND, value & 0x7F, value >> 7);
+}
+
+/// The narrowest whole-semitone range, at least [`BEND_RANGE_SEMITONES`] and at most `widest`,
+/// that holds `offset`. The next whole semitone above it, because the highest bend value is one
+/// step short of the range.
+fn range_for(offset: f64, widest: i32) -> i32 {
+    let above = offset.abs().floor().min(f64::from(widest)) + 1.0;
+    to_i32(above.max(BEND_RANGE_SEMITONES)).min(widest)
 }
 
 impl SoundFontVoices {
@@ -193,18 +229,24 @@ impl SoundFontVoices {
         else {
             return;
         };
-        let (Some(synth), Some(&channel), Some(entry), Some(held)) = (
+        let (Some(synth), Some(&channel), Some(entry), Some(held), Some(range)) = (
             self.synth.as_mut(),
             CHANNELS.get(index),
             self.notes.get_mut(slot),
             self.held.get_mut(index),
+            self.ranges.get_mut(index),
         ) else {
             return;
         };
         let key = key_for(note);
         controller(synth, channel, VOLUME, VOLUME_FINE, volume);
         controller(synth, channel, PAN, PAN_FINE, pan);
-        bend(synth, channel, note - f64::from(key));
+        // Narrow again after a glide, so a note keeps the finest bend steps.
+        if *range != bend_range_coarse() {
+            *range = bend_range_coarse();
+            bend_range(synth, channel, *range);
+        }
+        bend(synth, channel, note - f64::from(key), *range);
         synth.note_on(channel, key, VELOCITY);
         *entry = Some((index, key));
         *held = true;
@@ -232,14 +274,46 @@ impl InstrumentVoices for SoundFontVoices {
             return;
         };
         let offset = note - f64::from(key);
-        if offset.abs() <= BEND_RANGE_SEMITONES {
-            if let (Some(synth), Some(&channel)) = (self.synth.as_mut(), CHANNELS.get(index)) {
-                bend(synth, channel, offset);
+        // Past the highest or lowest key the nearest key is the one that sounds: starting it
+        // again would bring the pitch no closer, so it stays at the end of its range.
+        if offset.abs() <= f64::from(self.widest) || key_for(note) == key {
+            if let (Some(synth), Some(&channel), Some(range)) = (
+                self.synth.as_mut(),
+                CHANNELS.get(index),
+                self.ranges.get_mut(index),
+            ) {
+                // Only ever wider while the note sounds: a glide that comes back sends no more
+                // than its bends.
+                let needed = range_for(offset, self.widest);
+                if needed > *range {
+                    *range = needed;
+                    bend_range(synth, channel, needed);
+                }
+                bend(synth, channel, offset, *range);
             }
         } else {
             // A retrigger moves to a fresh channel too, so the old key's tail keeps its pitch.
             self.release(slot);
             self.start(slot, note);
+        }
+    }
+
+    /// rustysynth ramps the voice's gains over its next block, so the change does not click.
+    fn set_level(&mut self, slot: usize, gain: f32, pan: f32) {
+        let (Some(&Some((index, _))), Some(levels)) =
+            (self.notes.get(slot), self.levels.get_mut(slot))
+        else {
+            return;
+        };
+        let wanted = (volume_value(gain), pan_value(pan));
+        let before = std::mem::replace(levels, wanted);
+        if let (Some(synth), Some(&channel)) = (self.synth.as_mut(), CHANNELS.get(index)) {
+            if wanted.0 != before.0 {
+                controller(synth, channel, VOLUME, VOLUME_FINE, wanted.0);
+            }
+            if wanted.1 != before.1 {
+                controller(synth, channel, PAN, PAN_FINE, wanted.1);
+            }
         }
     }
 
@@ -297,6 +371,7 @@ mod tests {
     use sonarithm_core::math;
 
     use super::*;
+    use crate::mpe::{MAX_GLIDE_BEND_SEMITONES, bend_value};
 
     #[test]
     fn sdr_10_a4_is_key_69_with_no_bend() {
@@ -338,7 +413,7 @@ mod tests {
             )))
             .unwrap(),
         );
-        let mut voices = SoundFontVoices::new(&font, 48_000, 0, 0);
+        let mut voices = SoundFontVoices::new(&font, 48_000, (0, 0), bend_range_coarse());
         voices.note_on(0, 440.0, 0.5, 0.0);
         assert_eq!(voices.notes[0].map(|(index, _)| index), Some(0));
         voices.note_off(0);
@@ -355,6 +430,63 @@ mod tests {
         assert_eq!(voices.notes[0].map(|(index, _)| index), Some(3));
         voices.reset();
         assert!(voices.notes.iter().all(Option::is_none));
+    }
+
+    /// C04-T11: the range holds every offset short of itself, starts at ±2 and never passes
+    /// the widest.
+    #[test]
+    fn sdr_10_the_bend_range_grows_with_the_offset() {
+        for (offset, widest, range) in [
+            (0.0, 48, 2),
+            (1.99, 48, 2),
+            (2.0, 48, 3),
+            (-7.5, 48, 8),
+            (47.2, 48, 48),
+            (48.0, 48, 48),
+            (300.0, 48, 48),
+            (5.0, 4, 4),
+        ] {
+            assert_eq!(range_for(offset, widest), range, "{offset} in {widest}");
+        }
+        // Half a bend step at the widest range: 0.3 cents.
+        let widest = f64::from(MAX_GLIDE_BEND_SEMITONES);
+        for cents in (-4_700..4_700).step_by(37) {
+            let offset = f64::from(cents) / 100.0;
+            let sent = f64::from(bend_value_in(offset, widest) - 8192) / 8192.0 * widest;
+            assert!((sent - offset).abs() * 100.0 <= 0.3, "{offset}: {sent}");
+        }
+    }
+
+    /// C04-T11: a glide widens the range on its own channel and keeps its key; the next note
+    /// on that channel starts at ±2 again. Past the top key nothing starts again.
+    #[test]
+    fn a_glide_widens_the_range_and_the_next_note_narrows_it() {
+        let font = Arc::new(
+            SoundFont::new(&mut std::io::Cursor::new(crate::sf2::sine_sf2(
+                48_000, 440.0, 11,
+            )))
+            .unwrap(),
+        );
+        let mut voices = SoundFontVoices::new(&font, 48_000, (0, 0), 48);
+        voices.note_on(0, 440.0, 0.5, 0.0);
+        voices.set_frequency(0, 440.0 * math::exp2(30.5 / 12.0));
+        assert_eq!(voices.notes[0], Some((0, 69)), "the same note sounds on");
+        assert_eq!(voices.ranges[0], 31);
+        voices.set_frequency(0, 440.0);
+        assert_eq!(voices.ranges[0], 31, "it does not narrow while it sounds");
+        assert_eq!(voices.ranges[1], 2, "the other channels keep theirs");
+        // 15 notes later the first channel is the one released longest ago.
+        for _ in 0..POLYPHONY {
+            voices.note_on(0, 440.0, 0.5, 0.0);
+        }
+        assert_eq!(voices.notes[0], Some((0, 69)));
+        assert_eq!(voices.ranges[0], 2);
+        // Key 127 is the highest: a pitch above its range changes nothing but the bend.
+        voices.note_on(1, 440.0 * math::exp2(58.0 / 12.0), 0.5, 0.0);
+        let top = voices.notes[1];
+        assert_eq!(top.map(|(_, key)| key), Some(127));
+        voices.set_frequency(1, 440.0 * math::exp2(150.0 / 12.0));
+        assert_eq!(voices.notes[1], top);
     }
 
     #[test]

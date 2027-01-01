@@ -333,13 +333,7 @@ fn reference(context: &Context, series: &[Series], cx: &mut CompileContext) -> O
                         .to_owned(),
                 );
             };
-            cx.report(
-                Diagnostic::new(
-                    &codes::STATIC_REFERENCE,
-                    format!("A static reference tone at {value} was asked for; the dynamic-extreme reference helped listeners and a static one did not (SDR-17)."),
-                )
-                .at(at.key("kind")),
-            );
+            // SDR-17's warning about a static reference is the lint pass's (`SNR-LINT-013`).
             constant(&played, value)
         }
         ReferenceKind::ZeroLine => {

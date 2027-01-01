@@ -28,7 +28,10 @@ export interface UnitNumberFieldProps {
   readonly description?: string;
   /** The value, or `NaN` for none. */
   readonly value: number;
-  /** The unit the value is in; typed values may use it with SI prefixes ("1.2 kHz"). */
+  /**
+   * The unit the value is in; typed values may use it with SI prefixes ("1.2 kHz"). With
+   * `null`, only the words of `formatValue` and `speakValue` may stand beside the number.
+   */
   readonly unit: QuantityUnit;
   /** Writes a value with its unit symbol for the eye ("1,400 Hz"), from the unit messages. */
   readonly formatValue: (value: number) => string;
@@ -89,7 +92,8 @@ function roundTo(value: number, places: number): number {
  * description. Up and Down step, PageUp and PageDown take large steps; Home and End keep
  * moving the caret, since this is a text field too.
  *
- * Typing takes the number alone or with its unit and an SI prefix ("1.2 kHz"); Enter or
+ * Typing takes the number alone, with its unit and an SI prefix ("1.2 kHz"), or in the words
+ * that the field itself shows or says ("7 points per second", "1,200 hertz"); Enter or
  * leaving the field commits it, and the committed value is announced ("1,200 hertz"). Text
  * that is not a number in the unit stays as typed and is marked invalid with the reason in
  * words, while the value stays the last valid one, so a screen reader still reports it.
@@ -142,6 +146,18 @@ export function UnitNumberField(props: UnitNumberFieldProps) {
     if (typed && allowed !== next) onAdjusted?.(allowed);
     if (allowed !== value) onChange(allowed);
   };
+  /**
+   * The number in a typed text. The field's own words are taken too, as it shows and as it
+   * says them, in the form of the value it holds and in that of the typed number: "7 points
+   * per second", or "7 point per second" where "1 point per second" stood (F-391).
+   */
+  const read = (text: string): number | null =>
+    parseQuantity(text, unit, locale, (number) =>
+      (hasValue ? [number, value] : [number]).flatMap((x) => [
+        formatValue(x),
+        speakValue(x),
+      ]),
+    );
   /** One step from the current value, rounded to the step's decimals. */
   const stepBy = (delta: number) => {
     const start = from();
@@ -156,7 +172,7 @@ export function UnitNumberField(props: UnitNumberFieldProps) {
       setTyping(null);
       return;
     }
-    const next = parseQuantity(typing, unit, locale);
+    const next = read(typing);
     if (next === null) {
       setUnreadable(true);
       return;
@@ -164,7 +180,7 @@ export function UnitNumberField(props: UnitNumberFieldProps) {
     commitNumber(next, true);
   };
   const from = (): number => {
-    const typed = typing === null ? null : parseQuantity(typing, unit, locale);
+    const typed = typing === null ? null : read(typing);
     return typed ?? (hasValue ? value : (lowest ?? 0));
   };
 

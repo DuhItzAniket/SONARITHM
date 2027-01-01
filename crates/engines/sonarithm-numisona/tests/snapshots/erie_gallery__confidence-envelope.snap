@@ -1,0 +1,142 @@
+---
+source: crates/engines/sonarithm-numisona/tests/erie_gallery.rs
+expression: "review(name, text)"
+---
+composition: Overlay
+
+spec:
+{
+  "data": {
+    "fields": {
+      "fit": {
+        "type": "quantitative"
+      },
+      "lower": {
+        "type": "quantitative"
+      },
+      "upper": {
+        "type": "quantitative"
+      },
+      "x": {
+        "type": "quantitative"
+      }
+    },
+    "source": {
+      "kind": "inline",
+      "values": [
+        {
+          "fit": 2.0,
+          "lower": 1.2,
+          "upper": 2.8,
+          "x": 0
+        },
+        {
+          "fit": 2.6,
+          "lower": 2.1,
+          "upper": 3.1,
+          "x": 1
+        },
+        {
+          "fit": 3.2,
+          "lower": 2.9,
+          "upper": 3.5,
+          "x": 2
+        },
+        {
+          "fit": 3.8,
+          "lower": 3.3,
+          "upper": 4.3,
+          "x": 3
+        },
+        {
+          "fit": 4.4,
+          "lower": 3.6,
+          "upper": 5.2,
+          "x": 4
+        }
+      ]
+    }
+  },
+  "name": "Regression with its confidence envelope",
+  "specVersion": "0.1",
+  "substrate": {
+    "time": {
+      "field": "x",
+      "pace": {
+        "secondsPerUnit": 1.0
+      }
+    }
+  },
+  "tracks": [
+    {
+      "channels": {
+        "pitch": {
+          "field": "fit",
+          "range": {
+            "hz": [
+              220.0,
+              880.0
+            ]
+          },
+          "scale": {
+            "domain": [
+              1.2,
+              5.2
+            ]
+          }
+        }
+      },
+      "id": "fit",
+      "instrument": "sine",
+      "mark": "glide"
+    },
+    {
+      "channels": {
+        "pitch": {
+          "field": "lower",
+          "range": {
+            "hz": [
+              220.0,
+              880.0
+            ]
+          },
+          "scale": {
+            "domain": [
+              1.2,
+              5.2
+            ]
+          }
+        }
+      },
+      "id": "lower",
+      "instrument": "sine",
+      "mark": "glide"
+    },
+    {
+      "channels": {
+        "pitch": {
+          "field": "upper",
+          "range": {
+            "hz": [
+              220.0,
+              880.0
+            ]
+          },
+          "scale": {
+            "domain": [
+              1.2,
+              5.2
+            ]
+          }
+        }
+      },
+      "id": "upper",
+      "instrument": "sine",
+      "mark": "glide"
+    }
+  ]
+}
+
+report:
+- approximated encoding.repeat at /encoding/repeat: each value of `bound` is imported as a track of its own, named after the value; Erie speaks the value
+- approximated encoding.repeat.scale at /encoding/repeat: Erie's documentation does not say whether the parts share their scales; here they do, so that they can be compared

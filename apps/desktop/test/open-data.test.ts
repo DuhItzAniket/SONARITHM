@@ -55,6 +55,7 @@ function project(over: Partial<ProjectSummary> = {}): ProjectSummary {
     unsavedWork: false,
     embedsData: true,
     needsDataChoice: false,
+    tutorial: false,
     specs: ["main"],
     activeSpec: "main",
     datasets: [],
@@ -164,6 +165,7 @@ function setup(start: ProjectSummary) {
     open: () => given("open"),
     openRecent: () => given("recent"),
     recover: () => given("recover"),
+    tutorial: () => given("tutorial"),
     chooseData: (embed) => {
       now = { ...now, embedsData: embed, needsDataChoice: false };
       return given(`data ${String(embed)}`);

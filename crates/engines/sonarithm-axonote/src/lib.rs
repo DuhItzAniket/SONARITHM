@@ -38,5 +38,5 @@ pub mod soundfont;
 
 pub use engine::{Axonote, ENGINE, is_used_by};
 pub use quantize::{Quantize, ResolutionLoss};
-pub use scales::{Scale, ScaleError};
+pub use scales::{Scale, ScaleCost, ScaleError};
 pub use soundfont::{SoundFontProvider, SoundFontVoices};

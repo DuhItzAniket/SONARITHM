@@ -59,6 +59,14 @@ pub const SPEECH_RATE_RANGE: (f64, f64) = (WordsPerMinute::MIN.0, 1_000.0);
 /// The buffer sizes a user may request, in frames.
 pub const BUFFER_RANGE: (u32, u32) = (16, 8192);
 
+/// The volume of the first start, and of a start whose settings are lost, in dB (sound-design
+/// HS-03, F-374). INFER: no study gives this number.
+pub const FIRST_VOLUME_DB: f64 = -20.0;
+
+/// The recent list's file in the app-config folder: absolute paths, local only, never in a
+/// project and never sent over the protocol (ADR-0017 §7).
+pub(crate) const RECENT_FILE: &str = "recent-projects.json";
+
 /// The calibrated output latencies a user may store, in seconds: a sanity bound on the
 /// setting (an output a second late is a broken device), not a research value.
 pub const LATENCY_RANGE_S: (f64, f64) = (0.0, 1.0);
@@ -111,6 +119,61 @@ pub struct Settings {
     /// so files without it read the default.
     #[serde(default)]
     pub editor: EditorSettings,
+    /// Where the person is in the tutorial (B07-T01). Added after settings version 1 was
+    /// written, so files without it read the default.
+    #[serde(default)]
+    pub tutorial: TutorialSettings,
+}
+
+/// Where the person is in the tutorial (ADR-0017 "The tutorial"). How they did is never
+/// stored: no answers, no times and no number of tries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[non_exhaustive]
+pub struct TutorialSettings {
+    /// Whether it was started or ended.
+    pub state: TutorialState,
+    /// The step the person is at, or `None` for the first. A name in the file that this
+    /// version does not know reads as `None`, so it never makes the settings unusable.
+    #[serde(default)]
+    pub step: Option<TutorialStep>,
+}
+
+/// Whether the tutorial was started or ended.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum TutorialState {
+    /// Never started: the app offers it.
+    #[default]
+    New,
+    /// Started, and not ended by the person: the next start offers to continue.
+    Running,
+    /// Ended or refused by the person: not offered again. The palette has it.
+    Ended,
+    /// The last step was done.
+    Finished,
+}
+
+/// A step of the tutorial, by name, so that steps can be added and moved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[non_exhaustive]
+pub enum TutorialStep {
+    /// A comfortable level.
+    Level,
+    /// Start and stop.
+    StartStop,
+    /// High is more.
+    HighIsMore,
+    /// Read a value.
+    ReadValue,
+    /// Move through the chart.
+    Move,
+    /// Ask.
+    Ask,
+    /// Your own data.
+    YourData,
 }
 
 /// Spec editor settings (B05-T03, keyboard-and-navigation §5.9).
@@ -156,6 +219,7 @@ impl Default for Settings {
             choices: UiChoices::default(),
             braille: BrailleSettings::default(),
             editor: EditorSettings::default(),
+            tutorial: TutorialSettings::default(),
         }
     }
 }
@@ -284,6 +348,10 @@ pub struct AudioSettings {
     pub buffer_frames: Option<u32>,
     /// The sonification volume in dB, independent of the system volume (A11Y-15).
     pub volume_db: f64,
+    /// Whether the volume is the app's own low one ([`FIRST_VOLUME_DB`]) and the person has
+    /// not been told so yet (HS-03; ADR-0017 "The tutorial"). A change of the volume ends it.
+    #[serde(default)]
+    pub first_level: bool,
     /// The measured output latency of each device, in seconds, by device ID (ADR-0016,
     /// per-device latency calibration; B04-T04). For a device listed here, clock anchors
     /// carry this instead of the backend's reported latency (ADR-0017 "Clock anchors").
@@ -527,16 +595,31 @@ impl SettingsStore {
         match found {
             Read::Unreadable => {
                 self.read_only = Some(ReadOnly::Unreadable);
+                loaded.settings.audio.volume_db = FIRST_VOLUME_DB;
                 loaded.notices.push(unreadable_notice());
                 return loaded;
             }
             Read::Newer(version) => {
                 self.read_only = Some(ReadOnly::Newer);
+                loaded.settings.audio.volume_db = FIRST_VOLUME_DB;
                 loaded.migrated_from = Some(version);
                 loaded.notices.push(newer_notice(version));
                 return loaded;
             }
-            Read::Missing | Read::Damaged(_) => {}
+            // Without a file: the first start, or the file was deleted. Someone who saved
+            // projects but never changed a setting keeps the volume they had.
+            Read::Missing if damaged.is_none() => {
+                if self.dir.join(BACKUP).exists() || !self.dir.join(RECENT_FILE).exists() {
+                    loaded.settings.audio.volume_db = FIRST_VOLUME_DB;
+                    loaded.settings.audio.first_level = true;
+                    write = true;
+                }
+            }
+            // The settings are lost: the volume was perhaps lower than the default (F-374).
+            // The notice says that it starts low.
+            Read::Missing | Read::Damaged(_) => {
+                loaded.settings.audio.volume_db = FIRST_VOLUME_DB;
+            }
             Read::Usable(usable) => {
                 // A file that lost a reserved binding is written back, so it is said once.
                 write = usable.version < SETTINGS_VERSION || !usable.refused.is_empty();
@@ -886,8 +969,9 @@ fn read_settings(path: &Path) -> Read {
     if version > SETTINGS_VERSION {
         return Read::Newer(version);
     }
-    let settings =
-        migrate(value, version).and_then(|value| serde_json::from_value::<Settings>(value).ok());
+    let settings = migrate(value, version)
+        .map(known_step)
+        .and_then(|value| serde_json::from_value::<Settings>(value).ok());
     let Some(mut settings) = settings else {
         return Read::Damaged(bytes);
     };
@@ -900,6 +984,17 @@ fn read_settings(path: &Path) -> Read {
         version,
         refused,
     }))
+}
+
+/// Takes a tutorial step away that this version does not know: the tutorial starts at its
+/// first step then, and the other settings stay usable.
+fn known_step(mut value: Value) -> Value {
+    if let Some(step) = value.pointer_mut("/tutorial/step")
+        && serde_json::from_value::<Option<TutorialStep>>(step.clone()).is_err()
+    {
+        *step = Value::Null;
+    }
+    value
 }
 
 /// The version of a settings document: `settingsVersion`, or 0 for the unversioned layout.
@@ -983,6 +1078,8 @@ fn v0_to_v1(value: Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
     use crate::testing::TempDir;
 
     #[test]
@@ -1035,12 +1132,92 @@ mod tests {
     }
 
     #[test]
-    fn missing_file_gives_defaults_without_notice() {
+    fn hs_03_the_first_start_is_quiet_and_stores_its_level_once() {
         let dir = TempDir::new("settings-missing");
         let loaded = SettingsStore::new(dir.path()).load();
-        assert_eq!(loaded.settings, Settings::default());
+        let mut first = Settings::default();
+        first.audio.volume_db = FIRST_VOLUME_DB;
+        first.audio.first_level = true;
+        assert_eq!(loaded.settings, first);
         assert_eq!(loaded.notices, Vec::new());
         assert_eq!(loaded.migrated_from, None);
+        // The next start reads the same from the file.
+        let next = SettingsStore::new(dir.path()).load();
+        assert_eq!(next.settings, first);
+        assert_eq!(next.migrated_from, Some(SETTINGS_VERSION));
+    }
+
+    #[test]
+    fn hs_03_a_stored_level_never_changes() {
+        // A file from before `firstLevel` and `tutorial`, at the loudest.
+        let dir = TempDir::new("settings-level");
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old["audio"].as_object_mut().unwrap().remove("firstLevel");
+        old.as_object_mut().unwrap().remove("tutorial");
+        std::fs::write(dir.path().join(FILE), old.to_string()).unwrap();
+        let loaded = SettingsStore::new(dir.path()).load();
+        assert_eq!(loaded.settings, Settings::default());
+        // Someone who saved a project and never changed a setting has no settings file.
+        let dir = TempDir::new("settings-recent");
+        std::fs::write(dir.path().join(RECENT_FILE), "[]").unwrap();
+        let loaded = SettingsStore::new(dir.path()).load();
+        assert_eq!(loaded.settings, Settings::default());
+        assert!(!dir.path().join(FILE).exists());
+    }
+
+    /// F-374: lost settings must not end in the loudest sound.
+    /// The settings of a start whose own are lost: the defaults, with a low volume (F-374).
+    fn lost() -> Settings {
+        let mut settings = Settings::default();
+        settings.audio.volume_db = FIRST_VOLUME_DB;
+        settings
+    }
+
+    #[test]
+    fn f_374_lost_settings_start_quietly() {
+        let newer = json!({ "settingsVersion": SETTINGS_VERSION + 1 }).to_string();
+        for (name, text) in [("damaged", "{ broken"), ("newer", newer.as_str())] {
+            let dir = TempDir::new(&format!("settings-lost-{name}"));
+            std::fs::write(dir.path().join(FILE), text).unwrap();
+            let loaded = SettingsStore::new(dir.path()).load();
+            let audio = &loaded.settings.audio;
+            assert_eq!(
+                audio.volume_db.to_bits(),
+                FIRST_VOLUME_DB.to_bits(),
+                "{name}"
+            );
+            assert!(!audio.first_level, "{name}: its notice says it");
+            assert_eq!(loaded.notices.len(), 1, "{name}");
+        }
+        // The last good copy has the person's own level.
+        let dir = TempDir::new("settings-lost-restored");
+        let mut own = Settings::default();
+        own.audio.volume_db = -6.0;
+        std::fs::write(dir.path().join(FILE), "{ broken").unwrap();
+        std::fs::write(
+            dir.path().join(BACKUP),
+            serde_json::to_string(&own).unwrap(),
+        )
+        .unwrap();
+        let loaded = SettingsStore::new(dir.path()).load();
+        assert_eq!(loaded.settings, own);
+    }
+
+    #[test]
+    fn b07_t01_an_unknown_tutorial_step_is_the_first_and_not_damage() {
+        let dir = TempDir::new("settings-tutorial-step");
+        let read = |step: &str| {
+            let mut value = serde_json::to_value(Settings::default()).unwrap();
+            value["tutorial"] = json!({ "state": "running", "step": step });
+            std::fs::write(dir.path().join(FILE), value.to_string()).unwrap();
+            let loaded = SettingsStore::new(dir.path()).load();
+            assert_eq!(loaded.notices, Vec::new(), "{step}");
+            loaded.settings.tutorial
+        };
+        let unknown = read("aStepOfLater");
+        assert_eq!(unknown.state, TutorialState::Running);
+        assert_eq!(unknown.step, None);
+        assert_eq!(read("readValue").step, Some(TutorialStep::ReadValue));
     }
 
     #[test]
@@ -1118,7 +1295,7 @@ mod tests {
         std::fs::write(&path, newer).unwrap_or_default();
         let mut store = SettingsStore::new(dir.path());
         let loaded = store.load();
-        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(loaded.settings, lost());
         assert_eq!(loaded.notices[0].error.code, "SNR-APP-012");
         assert_eq!(loaded.notices[0].notice, SettingsNotice::Newer);
         assert!(store.save(&Settings::default()).is_err());
@@ -1239,7 +1416,7 @@ mod tests {
         std::fs::write(store.path(), &text).unwrap();
 
         let loaded = store.load();
-        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(loaded.settings, lost());
         assert_eq!(loaded.notices.len(), 1);
         assert_eq!(
             loaded.notices[0].notice,
@@ -1342,7 +1519,7 @@ mod tests {
         let blocker = block_copies(&dir);
 
         let loaded = store.load();
-        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(loaded.settings, lost());
         assert_eq!(loaded.notices.len(), 1);
         assert_eq!(
             loaded.notices[0].notice,
@@ -1370,7 +1547,7 @@ mod tests {
         let mut store = SettingsStore::new(dir.path());
         std::fs::create_dir(store.path()).unwrap();
         let loaded = store.load();
-        assert_eq!(loaded.settings, Settings::default());
+        assert_eq!(loaded.settings, lost());
         assert_eq!(loaded.notices.len(), 1);
         assert_eq!(loaded.notices[0].notice, SettingsNotice::Unreadable);
         assert!(copies(&dir).iter().all(Option::is_none));

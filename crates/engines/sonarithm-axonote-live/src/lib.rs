@@ -31,8 +31,7 @@ use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 
 use sonarithm_axonote::live::{
-    MidiSchedule, Overflow, Timed, Transport, midi_all_notes_off, midi_schedule, midi_setup,
-    osc_schedule, osc_transport, stolen_warning,
+    MidiVoices, OscVoices, Transport, midi_all_notes_off, midi_setup, osc_transport, stolen_warning,
 };
 use sonarithm_core::Diagnostic;
 use sonarithm_core::ids::TrackId;
@@ -66,12 +65,59 @@ pub enum LiveError {
     /// request is made.
     #[error("`{0}` is not an address and port such as 127.0.0.1:9000")]
     Destination(String),
+    /// The system does not let a program send there: a firewall, or an address that stands
+    /// for a whole network. Sending to such an address needs an option of the socket
+    /// (`SO_BROADCAST`) that is never set here.
+    #[error("the system does not allow sending there")]
+    NotAllowed,
     /// The socket or port could not be opened or written.
     #[error("{0}")]
     Io(String),
     /// No MIDI output port has this name or number.
     #[error("no MIDI output port is called `{0}`; `sonarithm devices --midi` lists them")]
     NoPort(String),
+}
+
+/// Where OSC would be sent, read from what the user typed. Nothing is opened and no name is
+/// looked up, so a host can describe the destination in its question before any consent.
+#[cfg(feature = "osc")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Destination(SocketAddr);
+
+#[cfg(feature = "osc")]
+impl Destination {
+    /// Reads an IP address and port, or `localhost:<port>`.
+    ///
+    /// # Errors
+    ///
+    /// [`LiveError::Destination`] for anything else.
+    pub fn parse(text: &str) -> Result<Self, LiveError> {
+        parse_destination(text).map(Self)
+    }
+
+    /// Whether it is this computer.
+    #[must_use]
+    pub fn is_loopback(&self) -> bool {
+        self.0.ip().to_canonical().is_loopback()
+    }
+
+    /// Whether it names one computer and a port of it: not port 0, no unspecified address,
+    /// and none that reaches many (multicast, broadcast), which a question about one
+    /// receiver would not tell. The broadcast address of a single network cannot be told
+    /// from its text; the system refuses to send there.
+    #[must_use]
+    pub fn is_one_receiver(&self) -> bool {
+        let ip = self.0.ip().to_canonical();
+        let many = ip.is_multicast() || ip == IpAddr::V4(Ipv4Addr::BROADCAST);
+        self.0.port() != 0 && !ip.is_unspecified() && !many
+    }
+}
+
+#[cfg(feature = "osc")]
+impl std::fmt::Display for Destination {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
 }
 
 /// An OSC destination over UDP, opened with the user's consent.
@@ -100,9 +146,7 @@ impl OscSink {
             (IpAddr::from([0_u16; 8]), 0).into()
         };
         let socket = UdpSocket::bind(local).map_err(|err| LiveError::Io(err.to_string()))?;
-        socket
-            .connect(address)
-            .map_err(|err| LiveError::Io(err.to_string()))?;
+        socket.connect(address).map_err(|err| failed(&err))?;
         Ok(Self {
             socket,
             destination: address,
@@ -118,15 +162,42 @@ impl OscSink {
 
     /// Sends one packet.
     ///
+    /// UDP has no connection, so nobody need listen yet: that an earlier packet found no
+    /// receiver, which some systems report with the next one, is no error. The packets go
+    /// on, and a program that starts later gets the rest.
+    ///
     /// # Errors
     ///
     /// [`LiveError::Io`] when the send fails.
     pub fn send(&self, packet: &[u8]) -> Result<(), LiveError> {
-        self.socket
-            .send(packet)
-            .map(|_| ())
-            .map_err(|err| LiveError::Io(err.to_string()))
+        let sent = match self.socket.send(packet) {
+            // The report took the place of this packet: send it once more.
+            Err(err) if nobody_listens(&err) => self.socket.send(packet),
+            sent => sent,
+        };
+        match sent {
+            Err(err) if !nobody_listens(&err) => Err(failed(&err)),
+            _ => Ok(()),
+        }
     }
+}
+
+#[cfg(feature = "osc")]
+fn failed(err: &std::io::Error) -> LiveError {
+    if err.kind() == std::io::ErrorKind::PermissionDenied {
+        LiveError::NotAllowed
+    } else {
+        LiveError::Io(err.to_string())
+    }
+}
+
+/// Whether `err` only says that an earlier packet found nobody at the port.
+#[cfg(feature = "osc")]
+fn nobody_listens(err: &std::io::Error) -> bool {
+    matches!(
+        err.kind(),
+        std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::ConnectionReset
+    )
 }
 
 /// `destination` as a socket address, without any name lookup.
@@ -197,8 +268,33 @@ impl MidiSink {
             })
             .map(|(_, candidate)| candidate.clone())
             .ok_or_else(|| LiveError::NoPort(port.to_owned()))?;
+        Self::connect(output, &found)
+    }
+
+    /// Opens port number `index` of [`ports`], at the user's explicit request, if it still
+    /// has the `name` it had in the list they chose from. A device that was plugged in or
+    /// out meanwhile moves the others, and must not get what was meant for one of them.
+    ///
+    /// # Errors
+    ///
+    /// [`LiveError::NoPort`] when the port there has another name, or [`LiveError::Io`].
+    ///
+    /// [`ports`]: MidiSink::ports
+    pub fn open_listed(index: usize, name: &str) -> Result<Self, LiveError> {
+        let output =
+            midir::MidiOutput::new("SONARITHM").map_err(|err| LiveError::Io(err.to_string()))?;
+        let port = output
+            .ports()
+            .into_iter()
+            .nth(index)
+            .filter(|port| output.port_name(port).unwrap_or_default() == name)
+            .ok_or_else(|| LiveError::NoPort(name.to_owned()))?;
+        Self::connect(output, &port)
+    }
+
+    fn connect(output: midir::MidiOutput, port: &midir::MidiOutputPort) -> Result<Self, LiveError> {
         let connection = output
-            .connect(&found, "SONARITHM live")
+            .connect(port, "SONARITHM live")
             .map_err(|err| LiveError::Io(err.to_string()))?;
         Ok(Self { connection })
     }
@@ -269,10 +365,9 @@ impl LiveOutput for Sinks {
 /// off" whenever playback stops or jumps.
 #[derive(Debug)]
 pub struct LivePlayer {
-    osc: Vec<Timed<Vec<u8>>>,
-    midi: MidiSchedule,
-    next_osc: usize,
-    next_midi: usize,
+    osc: OscVoices,
+    /// `None` when only OSC is sent.
+    midi: Option<MidiVoices>,
     position: Seconds,
     playing: bool,
     warned: BTreeSet<TrackId>,
@@ -287,9 +382,16 @@ impl LivePlayer {
     /// The `SNR-ENG-520` diagnostic.
     pub fn for_score(score: &Score) -> Result<Self, Box<Diagnostic>> {
         Ok(Self::new(
-            osc_schedule(score),
-            midi_schedule(score, Overflow::Refuse)?,
+            OscVoices::new(score),
+            Some(MidiVoices::for_score(score)?),
         ))
+    }
+
+    /// The live output of a compiled Score over OSC alone, which has no limit to the notes
+    /// that sound at once. A MIDI output gets nothing from it.
+    #[must_use]
+    pub fn for_osc(score: &Score) -> Self {
+        Self::new(OscVoices::new(score), None)
     }
 
     /// The live output of a live or monitoring stream's Score, which cannot be checked
@@ -297,28 +399,26 @@ impl LivePlayer {
     /// reports `SNR-ENG-540` once per track per session.
     #[must_use]
     pub fn for_stream(score: &Score) -> Self {
-        let midi = midi_schedule(score, Overflow::Steal).unwrap_or_default();
-        Self::new(osc_schedule(score), midi)
+        Self::new(OscVoices::new(score), Some(MidiVoices::for_stream(score)))
     }
 
-    fn new(osc: Vec<Timed<Vec<u8>>>, midi: MidiSchedule) -> Self {
+    fn new(osc: OscVoices, midi: Option<MidiVoices>) -> Self {
         Self {
             osc,
             midi,
-            next_osc: 0,
-            next_midi: 0,
             position: Seconds(0.0),
             playing: false,
             warned: BTreeSet::new(),
         }
     }
 
-    /// The `SNR-ENG-540` warnings not reported yet this session, one per track.
+    /// The `SNR-ENG-540` warnings not reported yet this session, one per track, for notes that
+    /// were released early until now.
     pub fn warnings(&mut self) -> Vec<Diagnostic> {
         let fresh: Vec<TrackId> = self
             .midi
-            .stolen
             .iter()
+            .flat_map(MidiVoices::stolen)
             .filter(|track| !self.warned.contains(*track))
             .cloned()
             .collect();
@@ -338,6 +438,15 @@ impl LivePlayer {
     ///
     /// The first send error.
     pub fn start(&mut self, out: &mut dyn LiveOutput) -> Result<(), LiveError> {
+        Self::set_up(out)
+    }
+
+    /// As [`Self::start`], for a host that opens an output before there is a Score.
+    ///
+    /// # Errors
+    ///
+    /// The first send error.
+    pub fn set_up(out: &mut dyn LiveOutput) -> Result<(), LiveError> {
         for message in midi_setup() {
             out.midi(&message)?;
         }
@@ -347,6 +456,9 @@ impl LivePlayer {
     /// Follows the transport to `position` (Score seconds), `playing` or not. Sends every
     /// message due since the last call; a jump backward, or forward by more than
     /// `max_step`, is a seek: notes off, then continue from the new position.
+    ///
+    /// After Play and a seek, a glide that goes on there is started again with the values of
+    /// its last point (F-334). A note that began earlier is not.
     ///
     /// # Errors
     ///
@@ -361,6 +473,7 @@ impl LivePlayer {
         let jumped = position.0 < self.position.0 || position.0 - self.position.0 > max_step.0;
         if playing != self.playing || jumped {
             Self::notes_off(out)?;
+            self.silence();
             let change = if jumped {
                 Transport::Seek(position)
             } else if playing {
@@ -370,8 +483,18 @@ impl LivePlayer {
             };
             out.osc(&osc_transport(change))?;
             if jumped {
-                self.next_osc = self.osc.partition_point(|t| t.at.0 < position.0);
-                self.next_midi = self.midi.events.partition_point(|t| t.at.0 < position.0);
+                self.osc.seek(position);
+                if let Some(midi) = &mut self.midi {
+                    midi.seek(position);
+                }
+            }
+            if playing {
+                for packet in self.osc.resume(position) {
+                    out.osc(&packet)?;
+                }
+                for message in self.midi.iter_mut().flat_map(|midi| midi.resume(position)) {
+                    out.midi(&message)?;
+                }
             }
             self.playing = playing;
         }
@@ -379,18 +502,11 @@ impl LivePlayer {
         if !playing {
             return Ok(());
         }
-        while let Some(timed) = self.osc.get(self.next_osc).filter(|t| t.at.0 <= position.0) {
+        for timed in self.osc.due(position) {
             out.osc(&timed.message)?;
-            self.next_osc += 1;
         }
-        while let Some(timed) = self
-            .midi
-            .events
-            .get(self.next_midi)
-            .filter(|t| t.at.0 <= position.0)
-        {
+        for timed in self.midi.iter_mut().flat_map(|midi| midi.due(position)) {
             out.midi(&timed.message)?;
-            self.next_midi += 1;
         }
         Ok(())
     }
@@ -402,8 +518,17 @@ impl LivePlayer {
     /// The first send error.
     pub fn stop(&mut self, out: &mut dyn LiveOutput) -> Result<(), LiveError> {
         Self::notes_off(out)?;
+        self.silence();
         self.playing = false;
         out.osc(&osc_transport(Transport::Stop))
+    }
+
+    /// Notes that the receiver ends by itself, or was told to end.
+    fn silence(&mut self) {
+        self.osc.silence();
+        if let Some(midi) = &mut self.midi {
+            midi.silence();
+        }
     }
 
     fn notes_off(out: &mut dyn LiveOutput) -> Result<(), LiveError> {

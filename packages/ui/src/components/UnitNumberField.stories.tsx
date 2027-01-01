@@ -113,6 +113,54 @@ export const Invalid: StoryObj<typeof meta> = {
   },
 };
 
+const pace = (value: number) =>
+  t.format("ui-inspector-pace-value", { value: { number: value } });
+
+/** The pace as the inspector shows it: no unit of its own, but words after the number. */
+function Pace() {
+  const [value, setValue] = useState(1);
+  return (
+    <UnitNumberField
+      label={plainLabel}
+      value={value}
+      unit={null}
+      formatValue={pace}
+      speakValue={pace}
+      onChange={setValue}
+      minValue={0.01}
+      step={0.5}
+      invalidMessage={t.format("ui-inspector-pace-not-a-number")}
+    />
+  );
+}
+
+/**
+ * The field takes its own text back: somebody who changes only the number is understood, also
+ * where "1 point" becomes "7 point" and "7 points" becomes "1 points" (F-391).
+ */
+export const OwnWords: StoryObj<typeof meta> = {
+  render: () => <Pace />,
+  play: async ({ canvasElement }) => {
+    const input = count(canvasElement);
+    await userEvent.click(input);
+    for (const next of [7, 1, 8.5]) {
+      const old = (input as HTMLInputElement).value;
+      await userEvent.type(input, `${String(next)}{Enter}`, {
+        initialSelectionStart: 0,
+        initialSelectionEnd: old.indexOf(" "),
+      });
+      await expect(input).not.toHaveAttribute("aria-invalid");
+      await expect(input).toHaveValue(pace(next));
+      await expect(input).toHaveAttribute("aria-valuenow", String(next));
+    }
+    // Other words are still refused, and the reason names the field's own.
+    await userEvent.clear(input);
+    await userEvent.type(input, "7 points per minute{Enter}");
+    await expect(input).toHaveAttribute("aria-invalid", "true");
+    await expect(input).toHaveAttribute("aria-valuenow", "8.5");
+  },
+};
+
 const plain = (value: number) => String(value);
 const plainLabel = t.format("ui-inspector-pace");
 

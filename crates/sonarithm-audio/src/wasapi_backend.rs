@@ -112,7 +112,7 @@ fn backend(error: impl std::fmt::Display) -> AudioError {
 fn device(enumerator: &DeviceEnumerator, id: Option<&str>) -> Result<wasapi::Device, AudioError> {
     match id {
         None => enumerator
-            .get_default_device(&Direction::Render)
+            .get_default_device(Direction::Render)
             .map_err(|_| AudioError::NoDevice),
         // Windows still knows a device that is unplugged or switched off.
         Some(id) => enumerator
@@ -160,11 +160,11 @@ impl AudioBackend for WasapiBackend {
         com();
         let enumerator = DeviceEnumerator::new().map_err(backend)?;
         let default = enumerator
-            .get_default_device(&Direction::Render)
+            .get_default_device(Direction::Render)
             .and_then(|d| d.get_id())
             .ok();
         let collection = enumerator
-            .get_device_collection(&Direction::Render)
+            .get_device_collection(Direction::Render)
             .map_err(backend)?;
         let count = collection.get_nbr_devices().map_err(backend)?;
         let mut devices = Vec::new();
@@ -350,7 +350,7 @@ fn follow_default(status: &Arc<StreamStatus>, opened: &str) -> Option<DeviceEven
     let registration = enumerator.register_notification_callback(callbacks).ok();
     // It may have changed after the stream opened and before Windows was asked to tell.
     let default = enumerator
-        .get_default_device(&Direction::Render)
+        .get_default_device(Direction::Render)
         .and_then(|device| device.get_id());
     if let Ok(default) = default {
         new_default(
@@ -503,7 +503,7 @@ fn prepare(wanted: &Wanted) -> Result<Prepared, AudioError> {
         AudioError::Backend("the device's sample format is not supported".to_owned())
     })?;
     client
-        .initialize_client(&format, &Direction::Render, &stream_mode)
+        .initialize_client(&format, Direction::Render, stream_mode, None)
         .map_err(backend)?;
     let event = client.set_get_eventhandle().map_err(backend)?;
     let render = client.get_audiorenderclient().map_err(backend)?;
@@ -537,7 +537,7 @@ impl Prepared {
         // Zeros are silence in every encoding.
         let silence = vec![0_u8; frames * self.block_align];
         self.render
-            .write_to_device(frames, &silence, None)
+            .write_to_device(&silence, None)
             .map_err(backend)?;
         self.client.start_stream().map_err(backend)
     }
@@ -554,7 +554,7 @@ fn exclusive_format(client: &wasapi::AudioClient, rate: u32) -> Result<WaveForma
     candidates
         .iter()
         .find_map(|(store, valid, kind)| {
-            let format = WaveFormat::new(*store, *valid, kind, rate as usize, 2, None);
+            let format = WaveFormat::new(*store, *valid, *kind, rate as usize, 2, None);
             client.is_supported_exclusive_with_quirks(&format).ok()
         })
         .ok_or_else(|| AudioError::Backend("no exclusive-mode format at this rate".to_owned()))
@@ -688,7 +688,7 @@ impl Feed {
         };
         callback.fill(out, self.channels, Some(now), Some(heard));
         encode(out, raw, device.encoding);
-        device.render.write_to_device(frames, raw, None)?;
+        device.render.write_to_device(raw, None)?;
         self.written += frames as u64;
         Ok(())
     }

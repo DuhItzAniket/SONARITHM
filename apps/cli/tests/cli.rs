@@ -241,6 +241,38 @@ fn inspect_prints_the_summary_description_and_outline() {
     );
 }
 
+/// C05-T05: `--json --describe` adds the facts; a spec whose levels leave nothing to say gets
+/// a sentence, not silence.
+#[test]
+fn descriptions_have_facts_in_json_and_say_when_there_is_nothing_to_say() {
+    let plain = run(&["--json", "inspect", "temps.spec.json"]);
+    assert!(plain.json().get("facts").is_none());
+    let described = run(&["--json", "inspect", "--describe", "temps.spec.json"]);
+    let value = described.json();
+    assert_eq!(value["facts"]["format"], "sonarithm-facts/0");
+    assert_eq!(value["facts"]["facts"][0]["kind"], "title");
+
+    let text = std::fs::read_to_string(fixtures().join("temps.spec.json")).unwrap();
+    for levels in [serde_json::json!([]), serde_json::json!(["L3"])] {
+        let mut spec: serde_json::Value = serde_json::from_str(&text).unwrap();
+        spec["analysis"] = serde_json::json!({ "describe": { "levels": levels } });
+        let silent = run_in(
+            &fixtures(),
+            &["--plain", "inspect", "--describe", "-"],
+            Some(&spec.to_string()),
+        );
+        assert_eq!(silent.code, 0, "{}", silent.transcript());
+        assert!(
+            silent
+                .stdout
+                .contains("No description: `analysis.describe.levels`"),
+            "{}",
+            silent.transcript()
+        );
+        assert!(!silent.stdout.contains("Description:"));
+    }
+}
+
 #[test]
 fn the_cli_compiles_the_same_score_as_the_facade() {
     let json = run(&["--json", "inspect", "temps.spec.json"]);
@@ -279,15 +311,14 @@ fn lint_reports_the_perceptual_rules_with_their_exit_codes() {
     let json = run(&["--json", "lint", "loud.spec.json"]);
     assert_eq!(json.json()["counts"]["warnings"], 1);
 
-    // Rules `lint` governs but other engines still report keep their own codes, and count
-    // for the exit code (maint-decisions review): A11Y-14's pan alone, SDR-14's flagged
-    // concept (SNR-SPEC-042 when the spec declares it) and SDR-17's static reference. `lint`
-    // compiles with navigation, so AUDAXIS reports pan alone (SNR-ENG-100, and the lint pass
-    // steps aside: one of the two, never both) and the static reference (SNR-ENG-104).
+    // A11Y-14's pan alone and SDR-17's static reference come from the lint pass since issue
+    // #500. A rule that another engine reports keeps its own code and counts for the exit
+    // code (maint-decisions review): SDR-14's flagged concept, SNR-SPEC-042 when the spec
+    // declares it.
     for (fixture, codes) in [
-        ("pan-only.spec.json", &["SNR-ENG-100", "SNR-LINT-004"][..]),
+        ("pan-only.spec.json", &["SNR-LINT-004"][..]),
         ("prices.spec.json", &["SNR-SPEC-042"][..]),
-        ("static-reference.spec.json", &["SNR-ENG-104"][..]),
+        ("static-reference.spec.json", &["SNR-LINT-013"][..]),
     ] {
         let linted = run(&["--plain", "lint", fixture]);
         let found = codes.iter().filter(|c| linted.stderr.contains(**c)).count();
@@ -299,6 +330,14 @@ fn lint_reports_the_perceptual_rules_with_their_exit_codes() {
         );
     }
 
+    // The rule about the spec, not about what this command registers: `inspect` says it too.
+    let inspected = run(&["--plain", "inspect", "static-reference.spec.json"]);
+    assert!(
+        inspected.stderr.contains("SNR-LINT-013"),
+        "{}",
+        inspected.stderr
+    );
+
     let quiet = run(&["lint", "--deny-warnings", "loud-suppressed.spec.json"]);
     assert_eq!(quiet.code, 0, "{}", quiet.transcript());
     let verbose = run(&["--plain", "lint", "--verbose", "loud-suppressed.spec.json"]);
@@ -307,6 +346,110 @@ fn lint_reports_the_perceptual_rules_with_their_exit_codes() {
         "{}",
         verbose.stderr
     );
+}
+
+/// C05-T06: `query` answers the query menu's questions about each series as one line each,
+/// with the rows it cites (A11Y-24), and gives the same numbers with `--json`.
+#[test]
+fn a11y_24_query_answers_with_the_rows_it_cites() {
+    let all = run(&["--plain", "query", "temps.spec.json"]);
+    assert_eq!(all.code, 0, "{}", all.transcript());
+    assert_linear(&all);
+    snapshot!("query", all);
+    assert_eq!(all.stdout.lines().count(), 9, "{}", all.stdout);
+    for line in all.stdout.lines() {
+        // The mode of measurements has no value, so it has no rows to cite.
+        assert_ne!(line.contains("Row"), line.starts_with("Mode"), "{line}");
+    }
+
+    let json = run(&[
+        "--json",
+        "query",
+        "temps.spec.json",
+        "--stat",
+        "mean,maximum",
+        "--at",
+        "2019",
+    ]);
+    assert_eq!(json.code, 0, "{}", json.transcript());
+    assert!(json.stderr.is_empty(), "{}", json.stderr);
+    let value = json.json();
+    let answers = value["answers"].as_array().unwrap();
+    let names: Vec<&str> = answers
+        .iter()
+        .map(|a| a["question"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["mean", "maximum", "value-at"]);
+    assert!((answers[0]["value"].as_f64().unwrap() - 0.987).abs() < 1e-12);
+    assert_eq!(
+        answers[0]["rows"],
+        serde_json::json!([{ "start": 0, "end": 10 }])
+    );
+    assert_eq!(answers[1]["value"], 1.29);
+    assert_eq!(answers[1]["x"], 2024.0);
+    assert_eq!(answers[2]["value"], 0.98);
+    assert_eq!(
+        answers[2]["rows"],
+        serde_json::json!([{ "start": 4, "end": 5 }])
+    );
+}
+
+/// AGENTS rule 7: `query` says when an answer rests on estimated values.
+#[test]
+fn query_qualifies_estimates() {
+    let plain = run(&["--plain", "query", "estimated.spec.json", "--stat", "mean"]);
+    assert_eq!(plain.code, 0, "{}", plain.transcript());
+    assert!(
+        plain.stdout.contains("1 of them estimated"),
+        "{}",
+        plain.stdout
+    );
+    let json = run(&["--json", "query", "estimated.spec.json", "--stat", "mean"]);
+    assert_eq!(json.json()["answers"][0]["estimated"], 1);
+}
+
+#[test]
+fn query_says_what_it_cannot_answer() {
+    let series = run(&["--plain", "query", "temps.spec.json", "--series", "rain"]);
+    assert_eq!(series.code, 1, "{}", series.transcript());
+    assert!(series.stderr.contains("`anomaly`"), "{}", series.stderr);
+    let x = run(&["--json", "query", "temps.spec.json", "--at", "soon"]);
+    assert_eq!(x.code, 1, "{}", x.transcript());
+    assert_eq!(x.json()["ok"], false);
+    let stat = run(&["query", "temps.spec.json", "--stat", "variance"]);
+    assert_eq!(stat.code, 2, "{}", stat.transcript());
+    let invalid = run(&["--plain", "query", "invalid.spec.json"]);
+    assert_eq!(invalid.code, 1, "{}", invalid.transcript());
+    assert!(invalid.stdout.contains("did not compile"));
+}
+
+/// C05-T09, FR-132: `suggest` lists what the design rules propose with their rule IDs, for a
+/// spec that has only its data, and changes nothing.
+#[test]
+fn fr_132_suggest_lists_suggestions_with_their_rules() {
+    let bare = r#"{ "specVersion": "0.4", "data": { "source": { "kind": "inline", "values": [
+        { "day": 1, "temp": 8.5 }, { "day": 2, "temp": 9.25 }, { "day": 3, "temp": 7 },
+        { "day": 4, "temp": 10 } ] } } }"#;
+    let plain = run_in(&fixtures(), &["--plain", "suggest", "-"], Some(bare));
+    assert_eq!(plain.code, 0, "{}", plain.transcript());
+    assert_linear(&plain);
+    assert!(
+        plain.stdout.contains("1. Play temp as pitch."),
+        "{}",
+        plain.stdout
+    );
+    assert!(plain.stdout.contains("SDR-07"), "{}", plain.stdout);
+    assert!(plain.stderr.contains("Nothing was changed"));
+    let json = run_in(&fixtures(), &["--json", "suggest", "-"], Some(bare));
+    assert!(json.stderr.is_empty(), "{}", json.stderr);
+    let value = json.json();
+    let first = &value["suggestions"][0];
+    assert_eq!(first["suggestion"]["kind"], "play-as-pitch");
+    assert_eq!(first["rules"][0], "SDR-07");
+    assert_eq!(first["options"][0]["patch"][0]["op"], "test");
+
+    let invalid = run_in(&fixtures(), &["--plain", "suggest", "-"], Some("{}"));
+    assert_eq!(invalid.code, 1, "{}", invalid.transcript());
 }
 
 #[test]
@@ -568,6 +711,70 @@ fn render_writes_audio_manifest_and_cues() {
     assert!(
         !manifest.contains("cli-render") && !manifest.contains("fixtures"),
         "no user paths"
+    );
+}
+
+/// C04-T11: only the file tells that a `SoundFont` fades out by itself, so `render` and `play`
+/// say after the compile that a long glide can fall silent: on standard error, and in the
+/// JSON of a render.
+#[test]
+fn a_glide_that_can_fall_silent_is_said_by_render_and_play() {
+    let dir = render_dir("fading");
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/engines/sonarithm-axonote/fuzz/corpus/sf2_prepare/seed-sine.sf2");
+    let mut font = std::fs::read(fixture).unwrap();
+    // sampleModes (generator 54) from 1 to 0: the sample plays once instead of looping.
+    let zone = font.windows(4).position(|w| w == b"igen").unwrap();
+    let modes = font[zone..]
+        .windows(4)
+        .position(|w| w == [54, 0, 1, 0])
+        .unwrap();
+    font[zone + modes + 2] = 0;
+    std::fs::write(dir.join("fading.sf2"), font).unwrap();
+    let spec = serde_json::json!({
+        "specVersion": "0.2",
+        "mode": "presentation",
+        "data": { "source": { "kind": "inline", "values": [
+            { "t": 0, "v": 1.0 }, { "t": 0.2, "v": 2.0 }
+        ] } },
+        "substrate": { "time": { "field": "t" } },
+        "instruments": { "fading": { "kind": "soundfont", "path": "fading.sf2" } },
+        "tracks": [ { "id": "line", "mark": "glide", "instrument": "fading",
+            "channels": { "pitch": { "field": "v" } } } ]
+    });
+    std::fs::write(dir.join("line.spec.json"), spec.to_string()).unwrap();
+
+    let render = ["--plain", "render", "line.spec.json", "-o", "line.wav"];
+    let rendered = run_in(&dir, &render, None);
+    assert_eq!(rendered.code, 0, "{}", rendered.transcript());
+    assert!(dir.join("line.wav").is_file());
+    for part in ["SNR-ENG-525", "`line`", "`fading`", "can fall silent"] {
+        assert!(
+            rendered.stderr.contains(part),
+            "{part}: {}",
+            rendered.transcript()
+        );
+    }
+    let json = run_in(
+        &dir,
+        &["--json", "render", "line.spec.json", "-o", "line.wav"],
+        None,
+    );
+    let json: serde_json::Value = serde_json::from_str(&json.stdout).unwrap();
+    assert!(
+        json["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "SNR-ENG-525"),
+        "{json}"
+    );
+    let played = run_in(&dir, &["--plain", "play", "line.spec.json"], None);
+    assert_eq!(played.code, 0, "{}", played.transcript());
+    assert!(
+        played.stderr.contains("warning: ") && played.stderr.contains("(SNR-ENG-525)"),
+        "{}",
+        played.transcript()
     );
 }
 

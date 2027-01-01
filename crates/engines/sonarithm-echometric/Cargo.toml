@@ -15,6 +15,9 @@ serde.workspace = true
 serde_json.workspace = true
 sonarithm-core.workspace = true
 sonarithm-data.workspace = true
+# The descriptions' catalogue and the spec they describe (C05-T05).
+sonarithm-i18n.workspace = true
+sonarithm-spec.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 

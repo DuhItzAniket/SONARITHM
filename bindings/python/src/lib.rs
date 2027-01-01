@@ -262,6 +262,11 @@ impl Compiled {
         serialized(py, &self.inner.describe())
     }
 
+    /// The facts the description is worded from, as a dict (experimental format).
+    fn facts<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        serialized(py, &self.inner.facts())
+    }
+
     /// The canonical Score hash (hex).
     #[getter]
     fn score_hash(&self, py: Python<'_>) -> PyResult<String> {
@@ -284,7 +289,8 @@ impl Compiled {
     /// Renders to `path` (`.wav` or `.flac`) with `<stem>.render.json` and, unless
     /// `cues` is false, `<stem>.cues.vtt`; with `stems`, also one `<stem>.<bus>.<ext>` per
     /// mix bus that has tracks, summing to the main file (C04-T07). Returns the manifest as
-    /// a dict. The GIL is released while rendering.
+    /// a dict and what the render warned about, as `diagnostics` gives it. The GIL is
+    /// released while rendering.
     #[pyo3(signature = (path, *, sample_rate = None, preserve_level = false, cues = true, stems = false))]
     #[expect(
         clippy::needless_pass_by_value,
@@ -298,7 +304,7 @@ impl Compiled {
         preserve_level: bool,
         cues: bool,
         stems: bool,
-    ) -> PyResult<Bound<'py, PyAny>> {
+    ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
         let mut options = render_options(sample_rate, preserve_level, cues);
         if stems {
             options = options.with_stems();
@@ -306,23 +312,33 @@ impl Compiled {
         let rendered = py
             .detach(|| Sonarithm::new().render_to_file(&self.inner, &path, &options))
             .map_err(|err| facade_error(py, &err))?;
-        serialized(py, &rendered.manifest)
+        Ok((
+            serialized(py, &rendered.manifest)?,
+            serialized(py, &rendered.diagnostics)?,
+        ))
     }
 
-    /// The 24-bit WAV bytes a `.wav` render would write, and the sample rate, rendered in
-    /// memory (for notebook playback). The GIL is released while rendering.
+    /// The 24-bit WAV bytes a `.wav` render would write, the sample rate, and what such a
+    /// render warns about, rendered in memory (for notebook playback). The GIL is released
+    /// while rendering.
     #[pyo3(signature = (*, sample_rate = None, preserve_level = false))]
     fn wav<'py>(
         &self,
         py: Python<'py>,
         sample_rate: Option<u32>,
         preserve_level: bool,
-    ) -> PyResult<(Bound<'py, PyBytes>, u32)> {
+    ) -> PyResult<(Bound<'py, PyBytes>, u32, Bound<'py, PyAny>)> {
         let options = render_options(sample_rate, preserve_level, false);
-        let (bytes, rate) = py
-            .detach(|| Sonarithm::new().render_wav(&self.inner, &options))
-            .map_err(|err| facade_error(py, &err))?;
-        Ok((PyBytes::new(py, &bytes), rate))
+        let ((bytes, rate), warnings) = py
+            .detach(|| {
+                let sound = Sonarithm::new().render_wav(&self.inner, &options)?;
+                // The instruments' files are the only thing a render in memory can warn about
+                // (C04-T11). Without instruments this reads nothing.
+                let prepared = sonarithm::prepare_instruments(&self.inner)?;
+                Ok((sound, prepared.diagnostics))
+            })
+            .map_err(|err: sonarithm::Error| facade_error(py, &err))?;
+        Ok((PyBytes::new(py, &bytes), rate, serialized(py, &warnings)?))
     }
 
     fn __repr__(&self) -> String {

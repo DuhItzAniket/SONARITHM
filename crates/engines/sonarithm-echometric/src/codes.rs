@@ -165,7 +165,8 @@ code!(
 );
 
 code!(
-    /// Pan is the only carrier of a field (was `SNR-ENG-052`).
+    /// Pan is the only carrier of a field (was `SNR-ENG-052`), or the only thing that varies
+    /// along a track (was `SNR-ENG-100`).
     LINT_PAN_ONLY, "SNR-LINT-004", Warning,
     "Pan is the only carrier",
     "Map the field to another channel as well.",
@@ -196,6 +197,54 @@ code!(
     []
 );
 
+code!(
+    /// More data series play at once than a listener is expected to follow (SDR-26, INFER).
+    LINT_STREAMS, "SNR-LINT-008", Info,
+    "Many series at once (experimental)",
+    "Play the tracks one after the other, or take some out. The rule is an inference (INFER) and runs only when the spec asks for it.",
+    ["SDR-26"]
+);
+
+code!(
+    /// Two data tracks sound within about one critical band of each other (SDR-28, INFER).
+    LINT_SPACING, "SNR-LINT-009", Info,
+    "Tones close together (experimental)",
+    "Give the tracks separate pitch ranges, or play them one after the other. The rule is an inference (INFER) and runs only when the spec asks for it.",
+    ["SDR-28"]
+);
+
+code!(
+    /// The Score plays longer than 45 minutes (SDR-39, INFER).
+    LINT_SESSION, "SNR-LINT-010", Info,
+    "Long session (experimental)",
+    "Consider playing the Score in parts. The 45 minutes are the project's own proposal, not a measured limit; the rule is an inference (INFER) and runs only when the spec asks for it.",
+    ["SDR-39"]
+);
+
+code!(
+    /// Only the timbre varies along a data track (was `SNR-ENG-101`).
+    LINT_TIMBRE_ONLY, "SNR-LINT-011", Warning,
+    "Only timbre varies",
+    "Map the field to pitch, duration or taps as well, or announce the categories.",
+    ["A11Y-14", "SDR-25"]
+);
+
+code!(
+    /// A data track plays pitches outside the expanded SDR-08 range (was `SNR-ENG-102`).
+    LINT_PITCH_EXTREME, "SNR-LINT-012", Warning,
+    "Pitches outside the expanded range",
+    "Keep data pitches within 65 to 1480 Hz (SDR-08), so they survive high-frequency hearing loss and small speakers.",
+    ["A11Y-14", "SDR-08"]
+);
+
+code!(
+    /// The spec asks for a static reference tone (was `SNR-ENG-104`).
+    LINT_STATIC_REFERENCE, "SNR-LINT-013", Warning,
+    "Static reference tone",
+    "Use the default dynamic-extreme reference (`context.reference.kind: dynamic-extreme`); a static reference did not help listeners (SDR-17).",
+    ["SDR-17"]
+);
+
 /// The perceptual lint's codes, in ascending order.
 pub const LINT_CODES: CodeTable = CodeTable {
     area: Area::Lint,
@@ -208,6 +257,12 @@ pub const LINT_CODES: CodeTable = CodeTable {
         LINT_PAN_REPEATS_PITCH,
         LINT_TIMBRES_REPEAT,
         LINT_RULE_QUIET,
+        LINT_STREAMS,
+        LINT_SPACING,
+        LINT_SESSION,
+        LINT_TIMBRE_ONLY,
+        LINT_PITCH_EXTREME,
+        LINT_STATIC_REFERENCE,
     ],
 };
 

@@ -62,4 +62,10 @@ pub enum I18nError {
         /// The day of the month.
         day: u8,
     },
+    /// A day that no text could be made for.
+    #[error("the day {days} days after 1970-01-01 cannot be written")]
+    UnwrittenDay {
+        /// The days since 1970-01-01.
+        days: i64,
+    },
 }

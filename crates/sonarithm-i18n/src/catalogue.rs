@@ -19,13 +19,23 @@ const EN_US: &[(&str, &str)] = &[
         include_str!("../locales/en-US/announce.ftl"),
     ),
     ("chart.ftl", include_str!("../locales/en-US/chart.ftl")),
+    ("checks.ftl", include_str!("../locales/en-US/checks.ftl")),
     ("common.ftl", include_str!("../locales/en-US/common.ftl")),
+    (
+        "describe.ftl",
+        include_str!("../locales/en-US/describe.ftl"),
+    ),
     ("earcons.ftl", include_str!("../locales/en-US/earcons.ftl")),
     (
         "function.ftl",
         include_str!("../locales/en-US/function.ftl"),
     ),
     ("stream.ftl", include_str!("../locales/en-US/stream.ftl")),
+    ("suggest.ftl", include_str!("../locales/en-US/suggest.ftl")),
+    (
+        "tutorial.ftl",
+        include_str!("../locales/en-US/tutorial.ftl"),
+    ),
     ("ui.ftl", include_str!("../locales/en-US/ui.ftl")),
     ("units.ftl", include_str!("../locales/en-US/units.ftl")),
 ];

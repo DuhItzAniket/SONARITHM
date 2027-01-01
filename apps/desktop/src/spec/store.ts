@@ -10,6 +10,7 @@ import type {
   IpcError,
   LiveSound,
   PatchOp,
+  ReplyFor,
   SpecEffective,
   SpecPatchResult,
   SpecState,
@@ -43,6 +44,10 @@ export interface SpecSnapshot {
   readonly session: number;
   /** Counts the Scores made: a new one plays the data at other times (B04-T04). */
   readonly scores: number;
+  /** Counts the compiles that have ended, whether they made a Score or not (C05-T11). */
+  readonly compiles: number;
+  /** The text the last of them compiled; `null` before the first. */
+  readonly compiledText: string | null;
   /** The latest diagnostics: live validation, an apply or a compile. */
   readonly checked: Checked | null;
   /** Whether a newer text is being validated. */
@@ -124,6 +129,8 @@ const EMPTY: SpecSnapshot = {
   applied: null,
   session: 0,
   scores: 0,
+  compiles: 0,
+  compiledText: null,
   checked: null,
   checking: false,
   effective: null,
@@ -219,15 +226,38 @@ export class SpecStore {
   }
 
   /**
+   * Flips `field` in the listener's profile (`profile_flip_polarity`, SDR-15), which
+   * compiles the session's spec again. `null` without a spec; rejects when it was refused.
+   */
+  async flipPolarity(field: string): Promise<CompileReport | null> {
+    const { text } = this.state;
+    return text === null
+      ? null
+      : this.compile(text, {
+          command: "profile_flip_polarity",
+          args: { field },
+        });
+  }
+
+  /**
    * Compiles the session's spec, which is `text`; its diagnostics are the latest, unless a
    * newer compile has started or the spec has changed since.
    */
-  private async compile(text: string): Promise<CompileReport> {
+  private async compile(
+    text: string,
+    request:
+      | { readonly command: "compile" }
+      | {
+          readonly command: "profile_flip_polarity";
+          readonly args: { field: string };
+        } = { command: "compile" },
+  ): Promise<CompileReport> {
     const ticket = ++this.compileTicket;
     const { revision } = this.state;
-    const report = await this.client.call({ command: "compile" });
+    const report = await this.client.call(request);
     if (report.ok) this.update({ scores: this.state.scores + 1 });
     if (ticket !== this.compileTicket) return report;
+    this.update({ compiles: this.state.compiles + 1, compiledText: text });
     if (report.ok) this.made = report;
     if (revision !== this.state.revision) return report;
     this.validation += 1;
@@ -382,14 +412,23 @@ export class SpecStore {
     });
   }
 
-  /** A JSON Patch (`spec_apply`), as the inspector sends: one undoable edit. */
+  /**
+   * A JSON Patch (`spec_apply`), as the inspector sends: one undoable edit. With the
+   * `generation` it was worked out for, the app core refuses it once the spec has changed or
+   * was compiled again.
+   */
   async patch(
     patch: readonly PatchOp[],
     label: string | null,
+    generation?: number,
   ): Promise<SpecPatchResult> {
     const reply = await this.client.call({
       command: "spec_apply",
-      args: { patch: [...patch], label },
+      args: {
+        patch: [...patch],
+        label,
+        ...(generation === undefined ? {} : { generation }),
+      },
     });
     this.validation += 1;
     this.setText(reply.text, {
@@ -490,6 +529,22 @@ export class SpecStore {
     ) {
       void this.loadEffective();
     }
+  }
+
+  /** What each scale on `tonic` costs in the pitch range of `track` (SDR-10; C04-T09). */
+  scales(track: string, tonic: string): Promise<ReplyFor<"music_scales">> {
+    return this.client.call({
+      command: "music_scales",
+      args: { track, tonic },
+    });
+  }
+
+  /** Plays the instrument of `track`, when somebody asks for it (C04-T09, A11Y-15). */
+  hear(track: string): Promise<ReplyFor<"instrument_preview">> {
+    return this.client.call({
+      command: "instrument_preview",
+      args: { track },
+    });
   }
 
   /** Asks for the effective spec of the current text; an older answer never wins. */

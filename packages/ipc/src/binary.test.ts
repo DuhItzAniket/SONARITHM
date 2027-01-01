@@ -43,6 +43,8 @@ void test("a view encoded by Rust reads back with its contents", () => {
         values.push(...column.values);
         break;
       case "confidence":
+      case "number":
+      case "notShown":
         values.push(...column.values);
         break;
     }

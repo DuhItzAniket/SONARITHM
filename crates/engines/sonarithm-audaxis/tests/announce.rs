@@ -756,6 +756,35 @@ fn a11y_23_an_insight_on_an_estimate_says_so() {
     }
 }
 
+/// C05-T11, A11Y-24, AGENTS rule 7: an insight's line in a list ends with what qualifies it,
+/// says the value and the place, and another node has no line.
+#[test]
+fn a11y_24_an_insight_line_ends_with_its_qualifier() {
+    let localizer = english();
+    let composer = Composer::new(&localizer, Settings::default());
+    let lines = |tree: &NavTree| -> Vec<_> {
+        tree.iter()
+            .filter(|(_, node)| matches!(node.kind, NavKind::Insight(_)))
+            .map(|(id, _)| composer.insight_line(tree, id).unwrap().unwrap())
+            .collect()
+    };
+    let (estimated, _) = estimated_series(usize::MAX);
+    for line in lines(&estimated) {
+        let qualifier = line.qualifier.unwrap();
+        assert!(qualifier.contains("estimated"), "{qualifier}");
+        assert!(line.text.ends_with(&qualifier), "{}", line.text);
+        assert!(line.text.len() > qualifier.len() + 2, "{}", line.text);
+    }
+    let plain = weather();
+    let exact = lines(&plain);
+    assert!(exact.len() > 1, "{exact:?}");
+    for line in exact {
+        assert_eq!(line.qualifier, None);
+        assert!(!line.text.contains("estimated"), "{}", line.text);
+    }
+    assert_eq!(composer.insight_line(&plain, plain.root()).unwrap(), None);
+}
+
 /// AGENTS rule 7 (#506 review): an insight over several rows, such as a trend segment, says
 /// how many of its points are estimates, as a segment does, not only its first point's.
 #[test]

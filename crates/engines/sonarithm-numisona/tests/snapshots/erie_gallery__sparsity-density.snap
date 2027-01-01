@@ -1,0 +1,141 @@
+---
+source: crates/engines/sonarithm-numisona/tests/erie_gallery.rs
+expression: "review(name, text)"
+---
+composition: Single
+
+spec:
+{
+  "data": {
+    "fields": {
+      "genre": {
+        "type": "nominal"
+      },
+      "mean_score": {
+        "type": "quantitative"
+      },
+      "valid_score": {
+        "type": "quantitative"
+      }
+    },
+    "source": {
+      "kind": "inline",
+      "values": [
+        {
+          "genre": "Drama",
+          "score": 6.1
+        },
+        {
+          "genre": "Drama",
+          "score": 6.8
+        },
+        {
+          "genre": "Drama",
+          "score": 7.4
+        },
+        {
+          "genre": "Drama",
+          "score": 5.2
+        },
+        {
+          "genre": "Drama",
+          "score": null
+        },
+        {
+          "genre": "Comedy",
+          "score": 5.9
+        },
+        {
+          "genre": "Comedy",
+          "score": 6.4
+        },
+        {
+          "genre": "Comedy",
+          "score": 4.8
+        },
+        {
+          "genre": "Horror",
+          "score": 5.5
+        }
+      ]
+    }
+  },
+  "name": "Sparsity of ratings",
+  "specVersion": "0.1",
+  "substrate": {
+    "time": {
+      "field": "genre",
+      "pace": {
+        "pointsPerSecond": 0.5
+      }
+    }
+  },
+  "tracks": [
+    {
+      "channels": {
+        "duration": {
+          "value": {
+            "s": 2.0
+          }
+        },
+        "pitch": {
+          "field": "mean_score",
+          "range": {
+            "hz": [
+              130.813,
+              523.251
+            ]
+          },
+          "scale": {
+            "domain": [
+              0.0,
+              10.0
+            ]
+          }
+        },
+        "taps": {
+          "field": "valid_score",
+          "range": [
+            1.0,
+            8.0
+          ],
+          "scale": {
+            "domain": [
+              0.0,
+              4.0
+            ]
+          }
+        }
+      },
+      "id": "y",
+      "instrument": "sine",
+      "mark": "tone"
+    }
+  ],
+  "transform": [
+    {
+      "groupby": [
+        "genre"
+      ],
+      "op": "aggregate",
+      "ops": [
+        {
+          "as": "mean_score",
+          "field": "score",
+          "op": "mean"
+        },
+        {
+          "as": "valid_score",
+          "field": "score",
+          "op": "count"
+        }
+      ]
+    }
+  ]
+}
+
+report:
+- approximated encoding.pitch.aggregate at /encoding/pitch/aggregate: Erie's documentation does not say how it groups the rows; here they are grouped by the fields of the other channels (`genre`)
+- approximated encoding.tapSpeed.aggregate at /encoding/tapSpeed/aggregate: Erie's documentation does not say how it groups the rows; here they are grouped by the fields of the other channels (`genre`)
+- approximated encoding.tapSpeed at /encoding/tapSpeed: taps per second over 2 s are imported as tap counts (speed × 2)
+- approximated encoding.tapSpeed.scale.range at /encoding/tapSpeed/scale/range: tap counts are 1 to 8 in v0.1; 0–8 becomes 1–8

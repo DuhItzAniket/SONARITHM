@@ -46,4 +46,5 @@ license:
   - Apache-2.0
 version: "0.4.0"
 date-released: "2026-12-28"
-# doi: add the Zenodo concept DOI after the first release is archived (phase A07).
+# The concept DOI: it leads to the newest release. Each release has a DOI of its own as well.
+doi: "10.5281/zenodo.23816602"

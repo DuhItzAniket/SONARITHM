@@ -152,7 +152,7 @@ These targets are a proposal and need a finding before the export defaults are f
 | Direction changes | Trend direction from a smoothed slope with hysteresis (proposal), so noise does not make the reference flap; switches crossfade over at least 40 ms |
 | Lint | The reference converging with the data tone near an extreme is the information, so the critical-band spacing check (SDR-28) treats the reference as an intentional exception |
 | Equivalent | The plot can draw the current reference level as a faint line; the legend states that the reference is on |
-| B03 build | One note per trend run, at the pitch the data gives the series maximum (rising) or minimum (falling), so the reference follows the track's own mapping. The trend is a 3-point moving average with hysteresis of 5 % of the value range (provisional). Consecutive notes overlap by 40 ms, and the engine's 40 ms ramps make the overlap a crossfade. An explicit `static-value` reference is built with warning `SNR-ENG-104` (SDR-17) |
+| B03 build | One note per trend run, at the pitch the data gives the series maximum (rising) or minimum (falling), so the reference follows the track's own mapping. The trend is a 3-point moving average with hysteresis of 5 % of the value range (provisional). Consecutive notes overlap by 40 ms, and the engine's 40 ms ramps make the overlap a crossfade. An explicit `static-value` reference is built, and the lint pass warns about it (`SNR-LINT-013`, SDR-17; `SNR-ENG-104` until issue #500) |
 
 ### 7.3 Spoken legend (SDR-18)
 
@@ -217,7 +217,8 @@ Design rules:
 
 The comfort budget is an inference, not a validated standard (SDR-39, INFER). No validated psychoacoustic thresholds for long sonification sessions and no longitudinal fatigue study were found ([notes 02 §3](../research/notes/02-theory-perception.md)).
 
-- **Lint.** ECHOMETRIC estimates sustained sharpness and roughness (Fastl & Zwicker models) and high-frequency energy over a session. Thresholds start as provisional, information-level diagnostics and are tuned by findings; they cannot become defaults without an experiment.
+- **Lint, as built (C05-T08).** An experimental rule, off unless the spec asks for it, reports a Score that plays longer than 45 minutes as information (`SNR-LINT-010`). The 45 minutes are the proposal below, not a measured limit. It gives two figures and judges neither: the share of the time with two data tones within 1 ERB, and with a data tone brighter than 0.5. Both are read from the Score, not from the audio.
+- **Lint, not built.** Sustained sharpness and roughness from the Fastl & Zwicker models, and high-frequency energy over a session, need the audio. Thresholds start as provisional, information-level diagnostics and are tuned by findings; they cannot become defaults without an experiment.
 - **Defaults that follow the evidence.** Discrete tones for chart reading (Sharif, Wang & Muongchan 2022), ambient sound for long monitoring (Hildebrandt et al. 2016), a low-pass on the square preset, and no sustained high-frequency-heavy timbres.
 - **Session reminders (proposal).** After 45 minutes of cumulative audio output in a session, a polite status announcement and log entry: "Audio has been on for 45 minutes. Consider a short break." The interval is configurable; reminders are off in Presentation mode, never modal, and never interrupt playback.
 
@@ -227,7 +228,7 @@ The comfort budget is an inference, not a validated standard (SDR-39, INFER). No
 |---|---|
 | HS-01 | No unramped onsets anywhere (SDR-22); all gain changes are smoothed. |
 | HS-02 | A true-peak limiter with look-ahead sits on the master, ceiling −1 dBTP (proposal). It is transparent in normal use. In Analysis mode, limiter engagement raises a diagnostic, because limiting breaks loudness constancy (SDR-23). |
-| HS-03 | First launch starts the master at a conservative level (proposal: −20 dB), and the tutorial includes a "set a comfortable level" step with a reference tone. Later launches restore the last level. |
+| HS-03 | First launch starts the master at a conservative level (proposal: −20 dB), and the tutorial includes a "set a comfortable level" step. Later launches restore the last level. As built (B07-T01, INFER): −20 dB also when the settings are lost (F-374), a level that is stored never changes, and the step plays the tutorial's data, not a reference tone: people set the level best with the sound that they will go on to hear, and a second kind of sound would only have to be explained ([ADR-0017 "The tutorial"](../decisions/0017-ipc-protocol-v1.md#the-tutorial)). |
 | HS-04 | No autoplay: opening a project or dataset never starts sound, which is stricter than WCAG 1.4.2's 3-second limit (A11Y-15). Instrument previews in the inspector last at most 1 s (proposal). |
 | HS-05 | When the output device changes (hot-plug), playback pauses with an announcement and resumes only on user action (proposal). |
 | HS-06 | Level controls move in steps of at most 2 dB (proposal). |

@@ -1,0 +1,173 @@
+---
+source: crates/engines/sonarithm-echometric/tests/describe.rs
+expression: text
+---
+# temperature
+histogram: 1 series, 4.7 seconds, analysis mode.
+A histogram: one tone per bin, higher counts sound higher and longer.
+The values described are those after 3 data steps, not those of the source.
+Step 1: temp is divided into bins.
+Step 2: the rows are summarized in groups, from 120 to 10.
+Step 3: the rows are sorted by bin.
+The x axis is bin, from 7.97 degrees Celsius to 20.129 degrees Celsius, all values derived from other values.
+bins: 10 tones, heard from 0 seconds to 4.7 seconds.
+bins: pitch follows count, from 400 hertz to 1,400 hertz; higher values sound higher.
+bins: the length of each tone follows count.
+bins: 10 values; all values derived from other values.
+Minimum of bins: 5 at bin 12.023 degrees Celsius, heard at 1.5 seconds, derived from other values.
+Maximum of bins: 29 at bin 18.778 degrees Celsius, heard at 4 seconds, derived from other values.
+Mean of bins: 12; median 8; standard deviation 8.233; all values derived from other values.
+bins changes direction once and rises overall, from 7 at bin 7.97 degrees Celsius to 15 at bin 20.129 degrees Celsius; all values derived from other values.
+
+# prices
+histogram: 1 series, 3.67 seconds, analysis mode.
+A histogram: one tone per bin, higher counts sound higher and longer.
+The values described are those after 3 data steps, not those of the source.
+Step 1: price is divided into bins.
+Step 2: the rows are summarized in groups, from 20 to 8.
+Step 3: the rows are sorted by bin.
+The x axis is bin, from 52.54 $ to 63.034 $, all values derived from other values.
+bins: 8 tones, heard from 0 seconds to 3.67 seconds.
+bins: pitch follows count, from 400 hertz to 1,400 hertz; higher values sound higher.
+bins: the length of each tone follows count.
+bins: 8 values; all values derived from other values.
+Minimum of bins: 1 at bin 56.038 $, heard at 0.5 seconds, derived from other values.
+Maximum of bins: 6 at bin 60.702 $, heard at 2.5 seconds, derived from other values.
+Mean of bins: 2.5; median 2; standard deviation 1.604; all values derived from other values.
+bins changes direction 4 times and falls overall, from 3 at bin 52.54 $ to 2 at bin 63.034 $; all values derived from other values.
+
+# regions
+histogram: 1 series, 4.71 seconds, analysis mode.
+A histogram: one tone per bin, higher counts sound higher and longer.
+The values described are those after 3 data steps, not those of the source.
+Step 1: rain is divided into bins.
+Step 2: the rows are summarized in groups, from 36 to 10.
+Step 3: the rows are sorted by bin.
+The x axis is bin, from 10.2 millimeters to 91.83 millimeters, all values derived from other values.
+bins: 10 tones, heard from 0 seconds to 4.71 seconds.
+bins: pitch follows count, from 400 hertz to 1,400 hertz; higher values sound higher.
+bins: the length of each tone follows count.
+bins: 10 values; all values derived from other values.
+Minimum of bins: 1 at bin 19.27 millimeters, heard at 0.5 seconds, derived from other values.
+Maximum of bins: 7 at bin 55.55 millimeters, heard at 2.5 seconds, derived from other values.
+Mean of bins: 3.6; median 3.5; standard deviation 1.647; all values derived from other values.
+bins changes direction 7 times and rises overall, from 3 at bin 10.2 millimeters to 4 at bin 91.83 millimeters; all values derived from other values.
+
+# fruit
+histogram: 1 series, 2.3 seconds, analysis mode.
+A histogram: one tone per bin, higher counts sound higher and longer.
+The values described are those after 3 data steps, not those of the source.
+Step 1: sold is divided into bins.
+Step 2: the rows are summarized in groups, from 5 to 5.
+Step 3: the rows are sorted by bin.
+The x axis is bin, from 9 to 52.2, all values derived from other values.
+bins: 5 tones, heard from 0 seconds to 2.3 seconds.
+bins: pitch follows count, from 400 hertz to 1,400 hertz.
+bins: the length of each tone follows count.
+bins: 5 values; all values derived from other values.
+Minimum of bins: 1 at bin 9, heard at 0 seconds, derived from other values.
+Maximum of bins: 1 at bin 9, heard at 0 seconds, derived from other values.
+Mean of bins: 1; median 1; standard deviation 0; all values derived from other values.
+bins has no clear rise or fall, from 1 at bin 9 to 1 at bin 52.2; all values derived from other values.
+
+# signal
+histogram: 1 series, 4.6 seconds, analysis mode.
+A histogram: one tone per bin, higher counts sound higher and longer.
+The values described are those after 3 data steps, not those of the source.
+Step 1: amplitude is divided into bins.
+Step 2: the rows are summarized in groups, from 2,000 to 10.
+Step 3: the rows are sorted by bin.
+The x axis is bin, from -0.3 to 4.662, all values derived from other values.
+bins: 10 tones, heard from 0 seconds to 4.6 seconds.
+bins: pitch follows count, from 400 hertz to 1,400 hertz; higher values sound higher.
+bins: the length of each tone follows count.
+bins: 10 values; all values derived from other values.
+Minimum of bins: 5 at bin 4.662, heard at 4.5 seconds, derived from other values.
+Maximum of bins: 1,660 at bin -0.3, heard at 0 seconds, derived from other values.
+Mean of bins: 200; median 15; standard deviation 517.652; all values derived from other values.
+bins falls from 1,660 at bin -0.3 to 5 at bin 4.662; all values derived from other values.
+
+# scatter
+histogram: 1 series, 4.16 seconds, analysis mode.
+A histogram: one tone per bin, higher counts sound higher and longer.
+The values described are those after 3 data steps, not those of the source.
+Step 1: weight is divided into bins.
+Step 2: the rows are summarized in groups, from 40 to 9.
+Step 3: the rows are sorted by bin.
+The x axis is bin, from 54.6 to 87.9, all values derived from other values.
+bins: 9 tones, heard from 0 seconds to 4.16 seconds.
+bins: pitch follows count, from 400 hertz to 1,400 hertz; higher values sound higher.
+bins: the length of each tone follows count.
+bins: 9 values; all values derived from other values.
+Minimum of bins: 2 at bin 84.2, heard at 3.5 seconds, derived from other values.
+Maximum of bins: 7 at bin 62, heard at 1 second, derived from other values.
+Mean of bins: 4.444; median 4; standard deviation 1.878; all values derived from other values.
+bins changes direction 3 times and falls overall, from 4 at bin 54.6 to 2 at bin 87.9; all values derived from other values.
+
+# waiting_times
+histogram: 1 series, 4.61 seconds, analysis mode.
+A histogram: one tone per bin, higher counts sound higher and longer.
+The values described are those after 3 data steps, not those of the source.
+Step 1: minutes is divided into bins.
+Step 2: the rows are summarized in groups, from 200 to 10.
+Step 3: the rows are sorted by bin.
+The x axis is bin, from 0.02 to 19.487, all values derived from other values.
+bins: 10 tones, heard from 0 seconds to 4.61 seconds.
+bins: pitch follows count, from 400 hertz to 1,400 hertz; higher values sound higher.
+bins: the length of each tone follows count.
+bins: 10 values; all values derived from other values.
+Minimum of bins: 3 at bin 17.324, heard at 4 seconds, derived from other values.
+Maximum of bins: 47 at bin 0.02, heard at 0 seconds, derived from other values.
+Mean of bins: 20; median 13.5; standard deviation 16.727; all values derived from other values.
+bins changes direction 2 times and falls overall, from 47 at bin 0.02 to 3 at bin 19.487; all values derived from other values.
+
+# reaction_times
+histogram: 1 series, 4.64 seconds, analysis mode.
+A histogram: one tone per bin, higher counts sound higher and longer.
+The values described are those after 3 data steps, not those of the source.
+Step 1: ms is divided into bins.
+Step 2: the rows are summarized in groups, from 90 to 10.
+Step 3: the rows are sorted by bin.
+The x axis is bin, from 390 to 694.2, all values derived from other values.
+bins: 10 tones, heard from 0 seconds to 4.64 seconds.
+bins: pitch follows count, from 400 hertz to 1,400 hertz; higher values sound higher.
+bins: the length of each tone follows count.
+bins: 10 values; all values derived from other values.
+Minimum of bins: 4 at bin 694.2, heard at 4.5 seconds, derived from other values.
+Maximum of bins: 22 at bin 423.8, heard at 0.5 seconds, derived from other values.
+Mean of bins: 9; median 8.5; standard deviation 5.185; all values derived from other values.
+bins changes direction 5 times and falls overall, from 11 at bin 390 to 4 at bin 694.2; all values derived from other values.
+
+# grid
+histogram: 1 series, 3.62 seconds, analysis mode.
+A histogram: one tone per bin, higher counts sound higher and longer.
+The values described are those after 3 data steps, not those of the source.
+Step 1: level is divided into bins.
+Step 2: the rows are summarized in groups, from 48 to 8.
+Step 3: the rows are sorted by bin.
+The x axis is bin, from 0.03 to 9.003, all values derived from other values.
+bins: 8 tones, heard from 0 seconds to 3.62 seconds.
+bins: pitch follows count, from 400 hertz to 1,400 hertz; higher values sound higher.
+bins: the length of each tone follows count.
+bins: 8 values; all values derived from other values.
+Minimum of bins: 1 at bin 9.003, heard at 3.5 seconds, derived from other values.
+Maximum of bins: 13 at bin 0.03, heard at 0 seconds, derived from other values.
+Mean of bins: 6; median 5; standard deviation 3.665; all values derived from other values.
+bins changes direction 2 times and falls overall, from 13 at bin 0.03 to 1 at bin 9.003; all values derived from other values.
+
+# estimated
+histogram: 1 series, 3.17 seconds, analysis mode.
+A histogram: one tone per bin, higher counts sound higher and longer.
+The values described are those after 3 data steps, not those of the source.
+Step 1: y is divided into bins.
+Step 2: the rows are summarized in groups, from 10 to 7.
+Step 3: the rows are sorted by bin.
+The x axis is bin, from 0 to 18.225, all values estimated or computed, median confidence 0.75.
+bins: 7 tones, heard from 0 seconds to 3.17 seconds.
+bins: pitch follows count, from 400 hertz to 1,400 hertz; higher values sound higher.
+bins: the length of each tone follows count.
+bins: 7 values; all values estimated or computed, median confidence 0.75.
+Minimum of bins: 1 at bin 6.075, heard at 1 second, derived from other values.
+Maximum of bins: 3 at bin 0, heard at 0 seconds, derived from other values.
+Mean of bins: 1.429; median 1; standard deviation 0.787; all values estimated or computed, median confidence 0.75.
+bins falls from 3 at bin 0 to 1 at bin 18.225; all values estimated or computed, median confidence 0.75.

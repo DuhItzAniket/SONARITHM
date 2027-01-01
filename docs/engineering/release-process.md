@@ -65,7 +65,9 @@ Configuration notes for A07:
 
 ### CLI binaries
 
-`release-binaries.yml` runs on the release tag. For Linux x86_64 (built on ubuntu-22.04 for a low glibc floor), Windows x86_64 and macOS arm64 it builds `sonarithm` with `cargo auditable`, writes a CycloneDX SBOM (`cargo cyclonedx`) and the third-party notices (`cargo about`, configured by `about.toml` and `about.hbs` with deny.toml's allow list), archives them with the licences and the README, attests the archives and uploads them to the GitHub release that release-plz created. Pull requests that change the workflow or the notices configuration build everything without attesting or uploading.
+`release-binaries.yml` runs on the release tag. It has `release-build.yml` build `sonarithm` for Linux x86_64 (built on ubuntu-22.04 for a low glibc floor), Windows x86_64 and macOS arm64 with `cargo auditable`, write a CycloneDX SBOM (`cargo cyclonedx`) and the third-party notices (`cargo about`, configured by `about.toml` and `about.hbs` with deny.toml's allow list), and archive them with the licences and the README. Beside the three archives, the release gets five SBOMs as files of their own: one for each archive, one of the desktop host's Rust tree and one of the npm packages in the desktop UI.
+
+`release-build.yml` attests all eight files. The `publish` job verifies each attestation and uploads the files to the GitHub release that release-plz created. Pull requests that change the workflows, the checks or the notices configuration build everything without attesting or uploading. To rehearse the attestation too, run `release-binaries.yml` by hand with `attest`: it attests and verifies, and uploads nothing.
 
 ### First release: owner steps
 
@@ -80,10 +82,11 @@ The first publish of each crate is manual, and trusted publishers can only be ad
 
 ## Python wheel release
 
-- `wheels.yml` builds with `PyO3/maturin-action`: abi3 wheels for CPython 3.10 and later on Windows x86_64, macOS arm64 and Linux x86_64 (manylinux_2_28), plus an sdist (decided in A07-T03). It runs on pull requests that touch the Rust crates or the package, so every change is tested on installed wheels; publishing runs only on release tags.
+- `wheels.yml` has `release-build.yml` build with `PyO3/maturin-action`: abi3 wheels for CPython 3.10 and later on Windows x86_64, macOS arm64 and Linux x86_64 (manylinux_2_28), plus an sdist (decided in A07-T03). It runs on pull requests that touch the Rust crates or the package, so every change is tested on installed wheels; publishing runs only on release tags.
 - Each wheel is installed into a clean environment and the pytest smoke suite runs before publishing.
 - Publishing uses PyPI Trusted Publishing from the `release` environment: the `publish` job runs on release tags. For the first release, rehearse on TestPyPI with a manual run of `wheels.yml` (`publish: testpypi`); TestPyPI keeps every version, so a rehearsal of `0.1.0a0` uses that number up there only.
-- Wheels and the sdist get build-provenance attestations (`actions/attest-build-provenance`).
+- `release-build.yml` attests the wheels and the sdist, and `publish` verifies them before the upload. Publishing itself stays in `wheels.yml`, because PyPI does not accept a reusable workflow as a trusted publisher.
+- Each wheel carries a CycloneDX SBOM of its Rust tree (`*.dist-info/sboms/`, PEP 770); the build fails without it. A wheel that someone builds from the sdist has none.
 - maturin turns the Cargo version `0.1.0-alpha` into the PEP 440 version `0.1.0a0`, which is unambiguous, so no numbered identifier is needed.
 - The A07 exit criterion is that `pip install sonarithm` works on all three operating systems.
 
@@ -123,7 +126,7 @@ Until signing exists (C06), a preview is made by hand from `main` with `release-
 - Zenodo reads `.zenodo.json` for the record's metadata in preference to `CITATION.cff` (which GitHub shows as "Cite this repository"), so the repository keeps both and they must agree. `.zenodo.json` adds what CFF cannot say: `upload_type: software`, the HTML description, and the repository as a related identifier. Zenodo records one licence identifier, so it names `MIT` and its notes state the `MIT OR Apache-2.0` choice and the CC BY 4.0 documentation and data.
 - `cargo xtask citation` (run in CI) fails when either file names another version than `[workspace.package]` or the keyword lists differ, and notes the placeholders still to fill. The release PR runs `cargo xtask citation --release YYYY-MM-DD`, which writes the version into both files, `date-released` into `CITATION.cff` and `publication_date` into `.zenodo.json`.
 - Author names and ORCID are the owner's to add (they are personal data): `given-names`, `family-names` and `orcid` in `CITATION.cff`, and `"name": "Family, Given"` with `"orcid"` in `.zenodo.json` creators, before the first tag.
-- Each GitHub release gets a **version DOI**, and the record also has a **concept DOI** that resolves to the latest version. Add the concept DOI to `CITATION.cff` and the README after the first release.
+- Each GitHub release gets a **version DOI**, and the record also has a **concept DOI** that resolves to the latest version. The concept DOI, 10.5281/zenodo.23816602, is in `CITATION.cff` and the README and stays the same.
 - Papers cite the version DOI of the release they used, and each paper ships a reproducibility package (scripts, stimuli, golden renders) ([notes 07 §6](../research/notes/07-engineering-publication.md)).
 - Nightly builds are not GitHub Releases, so they do not mint DOIs.
 
@@ -146,7 +149,7 @@ Copied into the release PR description. Items marked (UI) or (desktop) apply onl
 - [ ] Licence checks pass and third-party notices are regenerated.
 - [ ] `CITATION.cff` has the new `version` and `date-released`.
 - [ ] [status.md](../sdlc/status.md) and, for milestone releases, the roadmap's release table are updated.
-- [ ] After publishing: `pip install` and `cargo install` work, `gh attestation verify` succeeds on a sample artifact, and the Zenodo DOI is minted.
+- [ ] After publishing: `pip install` and `cargo install` work, [`gh attestation verify`](supply-chain-and-licensing.md#sbom-auditable-binaries-and-provenance) succeeds on a sample artifact, and the Zenodo DOI is minted.
 
 ## Hotfix procedure
 

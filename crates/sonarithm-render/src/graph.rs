@@ -13,8 +13,9 @@
 //! the mapping, never the pitch (06 §5). The score position is computed from an anchor,
 //! never accumulated, so it does not drift. The voices that are sounding follow a change of
 //! speed too (F-287): once a block, before anything is rendered, so of several changes only
-//! the last counts, and one that is taken back changes no voice. External voices need nothing:
-//! their notes are released on the transport's score position.
+//! the last counts, and one that is taken back changes no voice. External notes need nothing:
+//! they are released on the transport's score position. External glides look their place on the
+//! curve up again.
 //!
 //! **Sample-accurate dispatch.** Each block is split at every event onset inside it, and
 //! each event starts at its exact sample. The output is therefore the same for any block
@@ -39,19 +40,30 @@
 //! [`InstrumentVoices::reset`]. Notes that began before a new position are not resumed,
 //! unlike built-in voices. A plan swap starts with fresh external voices.
 //!
+//! **External glides (C04-T11).** A glide is one held note. Every 32 device frames from its
+//! onset, the control period of the built-in voices, the graph moves it ([`InstrumentVoices::set_frequency`] and
+//! [`set_level`](InstrumentVoices::set_level)) to where the curve is one period later, as the
+//! built-in voices do, read at the transport's position, so it follows a change of speed. The
+//! pieces are split at those frames too, so any block size still gives the same output. A
+//! glide that began before a new position does go on part-way through, with the instrument's
+//! own onset: a line chart is often one glide, and would otherwise stay silent after Pause and
+//! Play.
+//!
 //! **Plan swaps (06 §4, F-263).** The graph that replaces another goes on with the sounds
 //! both plans hold ([`Graph::adopt`]), so a live window does not restart them.
 
 use sonarithm_core::engine::InstrumentVoices;
-use sonarithm_core::{Db, Frames, Hz, Pan, SampleRate, Seconds};
+use sonarithm_core::{Cents, Db, Frames, Hz, Pan, SampleRate, Seconds};
 use sonarithm_dsp::env::{MIN_RAMP, note_ramp, ramp_frames};
 use sonarithm_dsp::smooth::SMOOTHING_TIME;
 use sonarithm_dsp::{LinearSmoother, PanGains, TruePeakLimiter};
 
 use crate::earcon::{EarconSound, splitmix};
 use crate::meter::{MeterLevels, MeterWindow};
-use crate::plan::{Bus, EventKind, Instrument, PlannedEvent, RenderPlan, Tone, TrackPlan};
-use crate::voice::{Start, VoicePool, frames_into};
+use crate::plan::{
+    Bus, EventKind, GlideRef, Instrument, PlannedEvent, RenderPlan, Tone, TrackPlan,
+};
+use crate::voice::{CONTROL_PERIOD, GlideState, Start, VoicePool, frames_into};
 
 #[cfg(test)]
 mod speed_tests;
@@ -173,9 +185,9 @@ pub struct GraphStats {
     pub stolen: u64,
     /// Cues faded out early because [`CUE_SOUNDING`] were already sounding (B03-T09).
     pub cue_fades: u64,
-    /// Notes of external instruments not started because every slot of their track was
-    /// busy (C04-T04). The compiler's polyphony check keeps this at zero for compiled
-    /// Scores.
+    /// Notes and glides of external instruments not started because every slot of their
+    /// track was busy (C04-T04). The compiler's polyphony check keeps this at zero for
+    /// compiled Scores.
     pub skipped: u64,
     /// Voices sounding at the end of the block, external notes held included.
     pub active_voices: u32,
@@ -293,9 +305,26 @@ struct TrackState {
 /// on it, only the table's entries change.
 struct ExternalVoices {
     voices: Box<dyn InstrumentVoices>,
-    /// The score frame at which each slot's note is released, or `None` for a free slot.
-    /// Its length is the instrument's polyphony.
-    slots: Box<[Option<u64>]>,
+    /// What each slot plays, or `None` for a free slot. Its length is the instrument's
+    /// polyphony.
+    slots: Box<[Option<Held>]>,
+}
+
+/// An external note or glide that sounds.
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    /// The score frame at which it is released.
+    end: u64,
+    /// A glide's place on its curve (C04-T11), `None` for a note.
+    glide: Option<Moving>,
+}
+
+/// An external glide between two updates.
+#[derive(Clone, Copy, Debug)]
+struct Moving {
+    curve: GlideState,
+    /// Device frames until the next update.
+    countdown: usize,
 }
 
 /// The transport at the first frame of a render piece: enough to compute the score
@@ -338,10 +367,20 @@ impl Clock {
     }
 }
 
+/// The score frame at or before a score `position`.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a position is a non-negative frame count below 2^53"
+)]
+fn frame_at(position: f64) -> u64 {
+    position.floor() as u64
+}
+
 impl ExternalVoices {
-    /// Starts a note that ends at score frame `end` in the lowest free slot. `false`, and
-    /// nothing starts, when every slot is busy.
-    fn note_on(&mut self, tone: &Tone, track_gain: f32, end: u64) -> bool {
+    /// Starts `held` in the lowest free slot. `false`, and nothing starts, when every slot is
+    /// busy.
+    fn start(&mut self, held: Held, frequency: Hz, gain: f32, pan: Pan) -> bool {
         let Some((slot, entry)) = self
             .slots
             .iter_mut()
@@ -350,19 +389,86 @@ impl ExternalVoices {
         else {
             return false;
         };
-        *entry = Some(end);
-        #[expect(clippy::cast_possible_truncation, reason = "pan is in [−1, 1]")]
-        let pan = tone.position.0 as f32;
-        self.voices
-            .note_on(slot, tone.frequency.0, tone.gain * track_gain, pan);
+        *entry = Some(held);
+        self.voices.note_on(slot, frequency.0, gain, to_f32(pan.0));
         true
+    }
+
+    /// Starts a note that ends at score frame `end`, as [`ExternalVoices::start`] does.
+    fn note_on(&mut self, tone: &Tone, track_gain: f32, end: u64) -> bool {
+        let held = Held { end, glide: None };
+        self.start(held, tone.frequency, tone.gain * track_gain, tone.position)
+    }
+
+    /// Starts `glide` of `track`, which ends at score frame `end`, where its curve is at the
+    /// score `position` (C04-T11), as [`ExternalVoices::start`] does.
+    fn glide_on(&mut self, glide: GlideRef, track: &TrackPlan, end: u64, position: f64) -> bool {
+        let mut curve = GlideState::new(glide);
+        let frame = frame_at(position);
+        curve.place(track, frame);
+        let Some(point) = curve.at(track, frame) else {
+            return false;
+        };
+        let moving = Moving {
+            curve,
+            countdown: 0,
+        };
+        let held = Held {
+            end,
+            glide: Some(moving),
+        };
+        self.start(
+            held,
+            Cents(point.cents).to_hz(),
+            to_f32(Db(point.gain_db).to_gain()) * track.gain,
+            Pan(point.pan),
+        )
+    }
+
+    /// Moves every glide whose update is due to where its curve is one [`CONTROL_PERIOD`]
+    /// after the frame `done` of the piece that starts at `clock`.
+    fn move_glides(&mut self, track: &TrackPlan, clock: Clock, done: usize) {
+        for (slot, entry) in self.slots.iter_mut().enumerate() {
+            let Some(Held {
+                glide: Some(moving),
+                ..
+            }) = entry
+            else {
+                continue;
+            };
+            if moving.countdown > 0 {
+                continue;
+            }
+            moving.countdown = CONTROL_PERIOD as usize;
+            let frame = frame_at(clock.at(done + CONTROL_PERIOD as usize));
+            if let Some(point) = moving.curve.at(track, frame) {
+                self.voices
+                    .set_frequency(slot, Cents(point.cents).to_hz().0);
+                self.voices.set_level(
+                    slot,
+                    to_f32(Db(point.gain_db).to_gain()) * track.gain,
+                    to_f32(point.pan),
+                );
+            }
+        }
+    }
+
+    /// Lets every glide of `track` go on from the score `position` after a change of speed
+    /// (F-287): the point it was heading for was set for the old speed, and a slower glide may
+    /// not reach it yet.
+    fn follow_speed(&mut self, track: &TrackPlan, position: f64) {
+        let held = self.slots.iter_mut().flatten();
+        for moving in held.filter_map(|held| held.glide.as_mut()) {
+            moving.countdown = 0;
+            moving.curve.place(track, frame_at(position));
+        }
     }
 
     /// Releases every note whose end is at or before the score `position`.
     fn release_due(&mut self, position: f64) {
         for (slot, entry) in self.slots.iter_mut().enumerate() {
             #[expect(clippy::cast_precision_loss, reason = "frame counts below 2^53")]
-            if entry.is_some_and(|end| end as f64 <= position) {
+            if entry.is_some_and(|held| held.end as f64 <= position) {
                 *entry = None;
                 self.voices.note_off(slot);
             }
@@ -384,24 +490,34 @@ impl ExternalVoices {
     }
 
     /// Adds the voices' output for the frames of `left` and `right`, whose first frame is
-    /// at `clock`, releasing each note at the first frame whose position reaches its end.
-    /// Bounded: each piece is at least one frame.
-    fn render(&mut self, left: &mut [f32], right: &mut [f32], clock: Clock) {
+    /// at `clock`, releasing each note at the first frame whose position reaches its end and
+    /// moving each glide of `track` when its update is due. Bounded: each piece is at least
+    /// one frame.
+    fn render(&mut self, left: &mut [f32], right: &mut [f32], track: &TrackPlan, clock: Clock) {
         let frames = left.len().min(right.len());
         let mut done = 0;
         while done < frames {
             let position = clock.at(done);
             self.release_due(position);
+            self.move_glides(track, clock, done);
             let next = self
                 .slots
                 .iter()
                 .flatten()
-                .map(|&end| clock.frames_until(end, position))
+                .map(|held| {
+                    let until = clock.frames_until(held.end, position);
+                    held.glide
+                        .map_or(until, |moving| until.min(moving.countdown))
+                })
                 .min()
                 .unwrap_or(usize::MAX);
             let stop = done.saturating_add(next).min(frames);
             if let (Some(l), Some(r)) = (left.get_mut(done..stop), right.get_mut(done..stop)) {
                 self.voices.render(l, r);
+            }
+            let moving = self.slots.iter_mut().flatten();
+            for moving in moving.filter_map(|held| held.glide.as_mut()) {
+                moving.countdown = moving.countdown.saturating_sub(stop - done);
             }
             done = stop;
         }
@@ -777,6 +893,9 @@ impl Graph {
             for voice in state.pool.iter_mut() {
                 voice.change_speed(self.speed, position, track, self.declick);
             }
+            if let Some(external) = &mut state.external {
+                external.follow_speed(track, position);
+            }
         }
     }
 
@@ -792,7 +911,8 @@ impl Graph {
 
     /// Releases every external note (C04-T04) on a seek or loop wrap, so release tails
     /// ring out as the instrument's envelopes shape them instead of stopping at once, which
-    /// would click (SDR-22). A note that began before the target is not resumed.
+    /// would click (SDR-22). A note that began before the target is not resumed; a glide is, by
+    /// [`Graph::resume`].
     fn release_external(&mut self) {
         for external in self.tracks.iter_mut().filter_map(|t| t.external.as_mut()) {
             external.release_all();
@@ -844,9 +964,21 @@ impl Graph {
                 if event.start < earliest {
                     break;
                 }
-                // External notes are not resumed part-way (C04-T04).
-                let external = state.external.is_some()
-                    && matches!(event.kind, EventKind::Tone(tone) if tone.external);
+                // External notes are not resumed part-way (C04-T04); glides are (C04-T11).
+                let external = match (&mut state.external, event.kind) {
+                    (Some(_), EventKind::Tone(tone)) => tone.external,
+                    (Some(external), EventKind::Glide(glide)) if glide.external => {
+                        if event.end() > target {
+                            if external.glide_on(glide, track, event.end(), position) {
+                                self.stats.dispatched += 1;
+                            } else {
+                                self.stats.skipped += 1;
+                            }
+                        }
+                        true
+                    }
+                    _ => false,
+                };
                 if event.end() > target && !external {
                     let offset = frames_into(event.start, position, speed);
                     let (voice, stolen) = state.pool.allocate();
@@ -1059,12 +1191,18 @@ impl Graph {
                 if event.start as f64 > position {
                     break;
                 }
-                if let (Some(external), EventKind::Tone(tone)) = (&mut state.external, &event.kind)
-                    && tone.external
-                {
+                let external = state.external.as_mut().filter(|_| event.kind.is_external());
+                if let Some(external) = external {
                     // C04-T04: notes due to end here free their slots first.
                     external.release_due(position);
-                    if external.note_on(tone, track.gain, event.end()) {
+                    let started = match event.kind {
+                        EventKind::Tone(tone) => external.note_on(&tone, track.gain, event.end()),
+                        EventKind::Glide(glide) => {
+                            external.glide_on(glide, track, event.end(), position)
+                        }
+                        _ => false,
+                    };
+                    if started {
                         self.stats.dispatched += 1;
                     } else {
                         self.stats.skipped += 1;
@@ -1147,7 +1285,7 @@ impl Graph {
             state.residual.render(left, right);
             // External voices add into the same bus, before its gain, so stems take them too.
             if let Some(external) = &mut state.external {
-                external.render(left, right, clock);
+                external.render(left, right, track, clock);
             }
         }
         // Live cues play on the data bus (06 §3), live earcons on the earcon bus.

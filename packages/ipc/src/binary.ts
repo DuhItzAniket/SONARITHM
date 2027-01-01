@@ -4,6 +4,7 @@
 import {
   BINARY,
   BINARY_VIEW_ERROR,
+  NOT_SHOWN,
   PROVENANCE_CLASSES,
 } from "./generated/protocol.ts";
 
@@ -16,7 +17,17 @@ export type ColumnValues =
   /** Provenance class codes; names in `PROVENANCE_CLASSES` (03 §4). */
   | { readonly dataType: "provenance"; readonly values: Uint8Array }
   /** Confidences in [0, 1]; a row without one is null in the validity bitmap. */
-  | { readonly dataType: "confidence"; readonly values: Float32Array };
+  | { readonly dataType: "confidence"; readonly values: Float32Array }
+  /**
+   * Numbers that neither a float nor a signed integer holds exactly, as plain decimal text
+   * ("-1234.50"): every digit counts, so they are never turned into a JavaScript number.
+   */
+  | { readonly dataType: "number"; readonly values: readonly string[] }
+  /**
+   * Values that the page does not write, such as lists; their kind in `NOT_SHOWN`. A row
+   * without a value is null in the validity bitmap, as everywhere: these are not missing.
+   */
+  | { readonly dataType: "notShown"; readonly values: Uint8Array };
 
 /** One column of a binary view. */
 export type ViewColumn = ColumnValues & {
@@ -54,6 +65,9 @@ export function isValid(column: ViewColumn, row: number): boolean {
   const byte = column.validity[Math.floor(row / 8)] ?? 0;
   return (byte & (1 << (row % 8))) !== 0;
 }
+
+/** Plain decimal text: digits, with a minus sign or a fraction if it has them. */
+const PLAIN_NUMBER = /^-?\d+(?:\.\d+)?$/;
 
 /** Reads a binary view without copying its numeric columns. */
 export function readView(buffer: ArrayBuffer): BinaryView {
@@ -122,7 +136,8 @@ export function readView(buffer: ArrayBuffer): BinaryView {
           values: new Uint8Array(buffer, dataAt, rows),
         });
         break;
-      case BINARY.dataType.utf8: {
+      case BINARY.dataType.utf8:
+      case BINARY.dataType.number: {
         const offsets = new Uint32Array(buffer, dataAt, rows + 1);
         const textAt = dataAt + pad(4 * (rows + 1));
         const values: string[] = [];
@@ -133,7 +148,22 @@ export function readView(buffer: ArrayBuffer): BinaryView {
             decoder.decode(new Uint8Array(buffer, textAt + start, end - start)),
           );
         }
-        columns.push({ ...base, dataType: "utf8", values });
+        if (dataType === BINARY.dataType.utf8) {
+          columns.push({ ...base, dataType: "utf8", values });
+          break;
+        }
+        if (!values.every((value) => PLAIN_NUMBER.test(value))) {
+          throw new BinaryViewError("a number is not plain decimal text");
+        }
+        columns.push({ ...base, dataType: "number", values });
+        break;
+      }
+      case BINARY.dataType.notShown: {
+        const values = new Uint8Array(buffer, dataAt, rows);
+        if (values.some((code) => code >= NOT_SHOWN.length)) {
+          throw new BinaryViewError("unknown kind of value");
+        }
+        columns.push({ ...base, dataType: "notShown", values });
         break;
       }
       case BINARY.dataType.provenance: {

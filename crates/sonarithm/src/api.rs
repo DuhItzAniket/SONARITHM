@@ -47,6 +47,8 @@ use crate::spec::Spec;
 pub struct Sonarithm {
     numisona: Option<Numisona>,
     audaxis: Option<Audaxis>,
+    /// Whether compiles drop their data ([`Builder::without_data`]).
+    without_data: bool,
 }
 
 impl Default for Sonarithm {
@@ -64,6 +66,7 @@ impl Sonarithm {
         Self {
             numisona: Some(Numisona::new()),
             audaxis: None,
+            without_data: false,
         }
     }
 
@@ -146,6 +149,43 @@ impl Sonarithm {
         self.compile_engines(spec, datasets, &CancelToken::new(), Some(&sonotrace))
     }
 
+    /// The mapping suggestions for a spec (C05-T09, FR-132): what the design rules propose
+    /// for its data, each with its rule IDs and a JSON Patch to apply when a person says so.
+    /// Nothing is changed. The spec may still lack tracks.
+    ///
+    /// ```
+    /// use sonarithm::{Datasets, Sonarithm, Spec};
+    ///
+    /// let spec = Spec::from_json_str(r#"{ "specVersion": "0.1",
+    ///     "data": { "source": { "kind": "inline", "values": [
+    ///         { "day": 1, "rain": 3 }, { "day": 2, "rain": 0 }, { "day": 3, "rain": 2 } ] } } }"#)?;
+    /// let found = Sonarithm::new().suggest(&spec, &Datasets::new())?;
+    /// assert_eq!(found.list[0].rules[0].as_str(), "SDR-07");
+    /// # Ok::<(), sonarithm::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Spec`] when the spec or its data cannot be read.
+    pub fn suggest(
+        &self,
+        spec: &Spec,
+        datasets: &Datasets,
+    ) -> Result<crate::suggest::Suggestions, Error> {
+        let Some(numisona) = &self.numisona else {
+            return Ok(crate::suggest::Suggestions::default());
+        };
+        let data = self.with_compiler(spec, datasets, None, |compiler| {
+            compiler.read_data(spec.text(), &CancelToken::new())
+        })?;
+        // `read_data` has parsed the text, so this cannot fail.
+        let written = serde_json::from_str(spec.text()).unwrap_or_default();
+        numisona.suggest(&written, &data).map_err(|err| match err {
+            crate::suggest::SuggestError::Spec(diagnostics) => Error::Spec(diagnostics),
+            _ => Error::Spec(sonarithm_core::Diagnostics::new()),
+        })
+    }
+
     fn compile_engines(
         &self,
         spec: &Spec,
@@ -153,6 +193,30 @@ impl Sonarithm {
         cancel: &CancelToken,
         stream: Option<&Sonotrace>,
     ) -> Result<Compiled, Error> {
+        // A live window is compiled again and again and never described, and a host can say
+        // that it does not describe either: neither keeps its data (C05-T05, PB-10).
+        let (output, inputs) = self.with_compiler(spec, datasets, stream, |compiler| {
+            if self.without_data || stream.is_some() {
+                compiler
+                    .compile(spec.text(), cancel)
+                    .map(|output| (output, None))
+            } else {
+                compiler
+                    .compile_with_inputs(spec.text(), cancel)
+                    .map(|(output, inputs)| (output, Some(inputs)))
+            }
+        })?;
+        Ok(Compiled::new(output, spec.name(), spec.base_dir(), inputs))
+    }
+
+    /// Calls `run` with a compiler that has this instance's engines, set up for `spec`.
+    fn with_compiler<T>(
+        &self,
+        spec: &Spec,
+        datasets: &Datasets,
+        stream: Option<&Sonotrace>,
+        run: impl FnOnce(&Compiler<DataBundle>) -> Result<T, Failure>,
+    ) -> Result<T, Error> {
         let mut platform = spec
             .base_dir()
             .map_or_else(Platform::new, Platform::with_base_dir);
@@ -199,12 +263,11 @@ impl Sonarithm {
             one.push(*diagnostic);
             Error::Spec(one)
         })?;
-        match compiler.compile(spec.text(), cancel) {
-            Ok(output) => Ok(Compiled::new(output, spec.name(), spec.base_dir())),
-            Err(Failure::Invalid(diagnostics)) => Err(Error::Spec(diagnostics)),
-            Err(Failure::Cancelled) => Err(Error::Cancelled),
-            Err(_) => Err(Error::Spec(sonarithm_core::Diagnostics::new())),
-        }
+        run(&compiler).map_err(|failure| match failure {
+            Failure::Invalid(diagnostics) => Error::Spec(diagnostics),
+            Failure::Cancelled => Error::Cancelled,
+            _ => Error::Spec(sonarithm_core::Diagnostics::new()),
+        })
     }
 
     /// A quick sonification of one dataset with the `line-overview` template: x along
@@ -220,6 +283,7 @@ impl Sonarithm {
 pub struct Builder {
     default_engines: bool,
     navigation: bool,
+    without_data: bool,
     profile: Option<PolarityProfile>,
 }
 
@@ -249,6 +313,14 @@ impl Builder {
         self
     }
 
+    /// Drops the data at the end of each compile, for a host that plays Scores and never
+    /// calls [`Compiled::describe`] for L2: the desktop app, whose memory is budgeted
+    /// (PB-10). Otherwise a [`Compiled`] keeps the tables its transforms made.
+    pub fn without_data(mut self) -> Self {
+        self.without_data = true;
+        self
+    }
+
     /// Uses a listener's polarity profile in NUMISONA (SDR-15).
     pub fn with_polarity_profile(mut self, profile: PolarityProfile) -> Self {
         self.profile = Some(profile);
@@ -267,7 +339,11 @@ impl Builder {
             None => Numisona::new(),
         });
         let audaxis = self.navigation.then(Audaxis::new);
-        let snr = Sonarithm { numisona, audaxis };
+        let snr = Sonarithm {
+            numisona,
+            audaxis,
+            without_data: self.without_data,
+        };
         // Registering once here surfaces conflicts at build time, not at the first compile.
         let platform = Platform::new();
         let plotsona = Plotsona::new();

@@ -67,15 +67,27 @@ mod compiled;
 mod error;
 mod function;
 mod instruments;
+pub mod lint;
+pub mod query;
 mod quick;
 mod render;
 mod spec;
+/// Mapping suggestions (C05-T09, FR-132): what the design rules propose for a dataset
+/// ([`Sonarithm::suggest`]), each with its rule IDs, its words and a JSON Patch.
+pub mod suggest {
+    pub use sonarithm_i18n::{I18nError, Localizer, SOURCE_LOCALE};
+    pub use sonarithm_numisona::polarity::Polarity;
+    pub use sonarithm_numisona::suggest::{
+        Choice, Direction, Kind, ListenerCounts, MAX_SERIES, SuggestError, Suggestion, Suggestions,
+        Words,
+    };
+}
 
 pub use api::{Builder, Datasets, Sonarithm};
 #[cfg(feature = "fs")]
 pub use chart::read_chart;
 pub use chart::{Chart, read_chart_bytes, summary_diagnostic, summary_sentence};
-pub use compiled::{Compiled, Description, DiagnosticCounts, Summary, TrackSummary};
+pub use compiled::{Compiled, DiagnosticCounts, Summary, TrackSummary};
 pub use error::Error;
 pub use function::{
     CriticalPoint, ExpressionCheck, FUNCTION_DURATION_S, Function, check_expression,
@@ -86,9 +98,13 @@ pub use quick::{QUICK_DATASET, Quick};
 pub use render::{
     AudioFormat, Normalization, RenderManifest, RenderOptions, Rendered, WavEncoding,
 };
-/// The code of glides on a `SoundFont` track (`SNR-ENG-523`), for hosts that play live: a
-/// compile warns with it, and a render refuses with it.
-pub use sonarithm_axonote::codes::SOUNDFONT_GLIDES;
+/// AXONOTE's musical choices, for a host that offers them (C04-T09): the instrument library
+/// and the scales of `music.quantize` with what each costs.
+pub mod music {
+    pub use sonarithm_axonote::instruments::{DEFAULT, Evidence, Preset, library};
+    pub use sonarithm_axonote::scales::{Scale, ScaleCost, ScaleError};
+    pub use sonarithm_spec::v02::MODES;
+}
 pub use sonarithm_curvasona::FunctionSpec;
 /// The audification speed-up calculator (SDR-31): k, the duration T/k and the audible band
 /// of a series, and the seismic preset.
@@ -96,6 +112,11 @@ pub use sonarithm_curvasona::audify::{
     Readout as AudifyReadout, SEISMIC_K, Spacing as AudifySpacing, Speedup,
     calculate as audify_speedup, readout as audify_readout,
     unplayable_spacing as audify_unplayable_spacing,
+};
+/// Descriptions (C05-T05): the text of [`Compiled::describe`], and the facts it is worded
+/// from ([`Compiled::facts`]), whose format is experimental.
+pub use sonarithm_echometric::describe::{
+    Description, Fact, FactKind, FactList, Level, Qualifier, Quantity, QuantityKind, UnitName,
 };
 pub use sonarithm_plotsona::{
     Budgets, ChartData, ChartType, ClassCounts, CorrectionRecord, CorrectionSet, ExtractOptions,
@@ -125,16 +146,10 @@ pub use sonarithm_data::{
 };
 pub use sonarithm_numisona::polarity::PolarityProfile;
 /// The design rules the spec's `lint` governs (RFC-0004 §4): the lint pass's and the ones
-/// still reported by their engines (SDR-14 by NUMISONA, SDR-17 and A11Y-14's pan-alone check
-/// by AUDAXIS, ADR-0032).
+/// still reported by their engines (SDR-14 by NUMISONA, and by AUDAXIS a reference tone of
+/// SDR-17 that was left out, ADR-0032).
 pub use sonarithm_spec::v02::LINT_RULES;
 
-/// Statistics over a scope of values for the query menu (C05-T06, keyboard §7): computed by
-/// ECHOMETRIC, worded by AUDAXIS, joined by the app core's `nav_query`.
-pub mod query {
-    pub use sonarithm_core::query::{Measure, StatAnswer, Statistic, Unavailable};
-    pub use sonarithm_echometric::query::{Scale, Scope, Value, answer};
-}
 pub use sonarithm_spec::{Mark, SPEC_VERSION};
 
 /// Diagnostics as `miette` reports, with spans in the spec text and help from the code

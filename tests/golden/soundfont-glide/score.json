@@ -1,0 +1,136 @@
+{
+  "header": {
+    "ir_version": 1,
+    "spec_version": "0.2",
+    "spec_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "data_fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+    "seed": 29,
+    "mode": "presentation",
+    "duration": 7.0,
+    "engines": {},
+    "shapers": []
+  },
+  "tracks": [
+    {
+      "id": "line",
+      "role": "data",
+      "engine": "numisona",
+      "instrument": "fixture",
+      "gain": -12.0,
+      "pan": 0.0,
+      "pitch_range": null,
+      "events": [
+        {
+          "type": "glide",
+          "t0": 0.0,
+          "t1": 1.5,
+          "curve": [
+            {
+              "t": 0.0,
+              "pitch": 0.0,
+              "gain": 0.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 0.5,
+              "pitch": 150.0,
+              "gain": 0.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 1.0,
+              "pitch": -150.0,
+              "gain": 0.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 1.5,
+              "pitch": 0.0,
+              "gain": 0.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            }
+          ],
+          "src": null
+        },
+        {
+          "type": "glide",
+          "t0": 1.75,
+          "t1": 4.25,
+          "curve": [
+            {
+              "t": 1.75,
+              "pitch": -1200.0,
+              "gain": 0.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 3.25,
+              "pitch": 1200.0,
+              "gain": 0.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 3.75,
+              "pitch": 1200.0,
+              "gain": 0.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 4.25,
+              "pitch": -600.0,
+              "gain": 0.0,
+              "pan": 0.0,
+              "brightness": 0.5
+            }
+          ],
+          "src": null
+        },
+        {
+          "type": "glide",
+          "t0": 4.5,
+          "t1": 5.75,
+          "curve": [
+            {
+              "t": 4.5,
+              "pitch": -300.0,
+              "gain": -18.0,
+              "pan": -1.0,
+              "brightness": 0.5
+            },
+            {
+              "t": 5.75,
+              "pitch": 900.0,
+              "gain": 0.0,
+              "pan": 1.0,
+              "brightness": 0.5
+            }
+          ],
+          "src": null
+        },
+        {
+          "type": "note",
+          "t": 6.0,
+          "dur": 0.5,
+          "pitch": 0.0,
+          "gain": 0.0,
+          "pan": 0.0,
+          "timbre": {
+            "preset": null,
+            "brightness": 0.5
+          },
+          "taps": 1,
+          "src": null,
+          "conf": null
+        }
+      ]
+    }
+  ],
+  "markers": []
+}

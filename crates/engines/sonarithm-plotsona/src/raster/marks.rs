@@ -12,6 +12,7 @@
 
 use serde::Serialize;
 
+use super::areas::{Column, is_level, profile};
 use super::components::{Component, Labels};
 use super::lines::Search;
 
@@ -44,21 +45,15 @@ impl Bar {
     }
 }
 
-/// One column's extent within a component: its top and bottom pixels.
-#[derive(Clone, Copy)]
-struct Column {
-    x: u32,
-    top: u32,
-    bottom: u32,
-}
-
 /// The vertical bars in the components (CR-01's bar extraction, our design). Each
 /// component is profiled column by column (its top and bottom pixel in each column); one
 /// with holes in its columns (under 90 % of the spans filled, as in hollow markers) is not
 /// a bar. The columns are split into bars wherever a column is missing (the step
 /// tolerance: none) or the top or bottom moves by more than `tolerance` pixels (the value
 /// tolerance), which separates touching histogram bins of different heights; bins of equal
-/// height that touch stay one bar. The value is read at the bar's end farther from
+/// height that touch stay one bar. A bar's ends are level (three quarters of the columns
+/// within 3 pixels of the middle height): a run whose top or bottom drifts is the edge of an
+/// area, which is not a bar (#519). The value is read at the bar's end farther from
 /// `baseline` (the pixel row of value 0, clamped into the plot area): its top for a bar
 /// standing on the baseline, its bottom for one hanging from it. Bars narrower than 2
 /// columns are anti-aliasing and dropped.
@@ -69,25 +64,9 @@ pub fn bars(labels: &Labels, baseline: f64, tolerance: f64) -> Vec<Bar> {
         if c.width() < 2 {
             continue;
         }
-        let mut columns: Vec<Column> = Vec::new();
-        let mut spans = 0_u64;
-        for x in c.min[0]..=c.max[0] {
-            let rows = (c.min[1]..=c.max[1]).filter(|&y| labels.at(x, y) == Some(index));
-            let (mut top, mut bottom) = (None, None);
-            for y in rows {
-                top.get_or_insert(y);
-                bottom = Some(y);
-            }
-            if let (Some(top), Some(bottom)) = (top, bottom) {
-                spans += u64::from(bottom - top + 1);
-                columns.push(Column { x, top, bottom });
-            }
-        }
-        #[expect(clippy::cast_precision_loss, reason = "pixel counts")]
-        let solid = f64::from(c.pixels) / spans.max(1) as f64;
-        if solid < 0.9 {
+        let Some(columns) = profile(labels, index, c) else {
             continue;
-        }
+        };
         let mut start = 0;
         for i in 1..=columns.len() {
             let split = i == columns.len() || {
@@ -101,7 +80,10 @@ pub fn bars(labels: &Labels, baseline: f64, tolerance: f64) -> Vec<Bar> {
             }
             let run = &columns[start..i];
             start = i;
-            if run.len() < 2 {
+            if run.len() < 2
+                || !is_level(run.iter().map(|c| c.top))
+                || !is_level(run.iter().map(|c| c.bottom))
+            {
                 continue;
             }
             let median = |f: fn(&Column) -> u32| {

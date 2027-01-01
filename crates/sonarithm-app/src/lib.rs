@@ -45,6 +45,7 @@ mod jobs;
 pub mod keymap;
 mod listen;
 mod live;
+mod outputs;
 pub mod patch;
 pub mod profile;
 pub mod project;
@@ -56,7 +57,8 @@ pub mod testing;
 mod transport;
 mod views;
 
-pub use app::{App, AppConfig, TableSearch};
+pub use app::{App, AppConfig, LintFixes, TableSearch};
 pub use events::{CollectingSink, EventSink, NullSink};
+pub use outputs::Opener as OutputOpener;
 pub use streams::StreamConnector;
-pub use transport::AudioOutput;
+pub use transport::{AudioOutput, UiTexts};

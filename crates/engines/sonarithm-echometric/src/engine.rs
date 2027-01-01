@@ -294,7 +294,7 @@ fn series_of(table: &Table, field: &str, rows: Option<&[u64]>) -> Result<Series,
 }
 
 /// The values of a numeric array, `None` for each null.
-fn numbers(array: &dyn Array) -> Option<Vec<Option<f64>>> {
+pub(crate) fn numbers(array: &dyn Array) -> Option<Vec<Option<f64>>> {
     fn convert<T: ArrowPrimitiveType>(
         array: &dyn Array,
         to: impl Fn(T::Native) -> f64,

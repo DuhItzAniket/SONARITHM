@@ -10,6 +10,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use sonarithm::query::{Answer, QueryError, Question, Statistic};
 use sonarithm::score::{Score, ScoreEvent};
 use sonarithm::{
     AudioFormat, Compiled, Diagnostics, Mark, Normalization, RenderManifest, RenderOptions,
@@ -17,8 +18,8 @@ use sonarithm::{
 };
 
 use crate::cli::{
-    Checked, Command, Devices, FormatArg, Inspect, MarkArg, Migrate, Output, Play, Quick, Render,
-    Schema, SpecCommand, StudyCommand,
+    Checked, Command, Devices, FormatArg, Inspect, MarkArg, Migrate, Output, Play, Query, Quick,
+    Render, Schema, SpecCommand, StatArg, StudyCommand, Suggest,
 };
 use crate::output::{Counts, Exit, Out, counts, error, json_value, line, raw, shown};
 
@@ -31,6 +32,8 @@ pub(crate) fn run(command: &Command, out: Out) -> Exit {
         Command::Validate(args) => validate(args, out),
         Command::Inspect(args) => inspect(args, out),
         Command::Lint(args) => lint(args, out),
+        Command::Query(args) => query(args, out),
+        Command::Suggest(args) => suggest(args, out),
         Command::Quick(args) => quick(args, out),
         Command::Schema(args) => schema(args),
         Command::Spec(SpecCommand::Migrate(args)) => migrate(args, out),
@@ -169,11 +172,11 @@ fn compile(source: &Source) -> Result<Compiled, Failed> {
     Ok(Sonarithm::new().compile(&spec)?)
 }
 
-/// Compiles a spec with navigation (AUDAXIS) registered, for `lint` only: lint is the one
-/// command whose job is to report every perceptual rule, and AUDAXIS still reports SDR-17's
-/// static reference (`SNR-ENG-104`) and a track whose pan alone varies (`SNR-ENG-100`)
-/// (ADR-0032). The other commands keep their registration, so their Scores do not change.
-fn compile_for_lint(source: &Source) -> Result<Compiled, Failed> {
+/// Compiles a spec with navigation (AUDAXIS) registered, for the two commands that write no
+/// Score: `lint`, whose job is to report everything about a design, a reference tone that
+/// AUDAXIS had to leave out included (`SNR-ENG-105`, ADR-0032), and `query`, whose answers come from the navigation tree. The
+/// other commands keep their registration, so their Scores do not change.
+fn compile_with_navigation(source: &Source) -> Result<Compiled, Failed> {
     let spec = source.spec().map_err(Failed::Diagnostics)?;
     let sonarithm = Sonarithm::builder()
         .with_default_engines()
@@ -189,12 +192,29 @@ struct Inspected<'a> {
     ok: bool,
     summary: Option<sonarithm::Summary>,
     description: Option<sonarithm::Description>,
+    /// With `--describe`: what the description is worded from. Its format is experimental.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    facts: Option<sonarithm::FactList>,
     #[serde(skip_serializing_if = "Option::is_none")]
     function: Option<FunctionJson>,
     counts: Counts,
     diagnostics: &'a Diagnostics,
     #[serde(skip_serializing_if = "Option::is_none")]
     score: Option<&'a Score>,
+}
+
+/// The description, or in words that the spec's levels leave none: silence would read as
+/// "there is nothing in this data".
+fn print_description(compiled: &Compiled) {
+    let description = compiled.describe();
+    if description.l1.is_empty() && description.l2.is_empty() {
+        line(
+            "No description: `analysis.describe.levels` in the spec asks for neither L1 nor L2, and L3 is not available yet.",
+        );
+        return;
+    }
+    line("Description:");
+    raw(&description.to_string());
 }
 
 fn inspect(args: &Inspect, out: Out) -> Exit {
@@ -229,6 +249,7 @@ fn inspect(args: &Inspect, out: Out) -> Exit {
             ok: compiled.is_some(),
             summary: compiled.map(Compiled::summary),
             description: compiled.map(Compiled::describe),
+            facts: compiled.filter(|_| args.describe).map(Compiled::facts),
             function: function.as_ref().map(FunctionJson::of),
             counts: Counts::of(&diagnostics),
             diagnostics: &diagnostics,
@@ -241,8 +262,7 @@ fn inspect(args: &Inspect, out: Out) -> Exit {
             print_summary(compiled);
             print_function(function.as_ref(), compiled);
             if args.describe {
-                line("Description:");
-                raw(&compiled.describe().to_string());
+                print_description(compiled);
             }
             if args.tree {
                 raw(&outline(compiled.score(), out.drawn()));
@@ -873,39 +893,18 @@ struct Linted<'a> {
     diagnostics: Diagnostics,
 }
 
-/// The lint findings: the lint pass's (`SNR-LINT-*`, ADR-0032), every other diagnostic that
-/// carries a rule `lint` governs (SDR-14's flagged concept, SDR-17's static reference and
-/// AUDAXIS's pan-alone check, still reported by their engines under their own codes), and
-/// any error, which stops the compile before lint can say anything.
-fn lint_findings(all: &Diagnostics) -> Diagnostics {
-    let mut kept = Diagnostics::new();
-    for diagnostic in all {
-        let governed = diagnostic
-            .rules
-            .iter()
-            .any(|rule| sonarithm::LINT_RULES.contains(&rule.as_str()));
-        if diagnostic.code.as_str().starts_with("SNR-LINT-")
-            || governed
-            || diagnostic.severity == sonarithm::Severity::Error
-        {
-            kept.push(diagnostic.clone());
-        }
-    }
-    kept
-}
-
 fn lint(args: &Checked, out: Out) -> Exit {
     let source = match read_source(&args.spec) {
         Ok(source) => source,
         Err(message) => return unreadable(out, &file_name(&args.spec), &message),
     };
-    let compiled = match compile_for_lint(&source) {
+    let compiled = match compile_with_navigation(&source) {
         Ok(compiled) => compiled.diagnostics().clone(),
         Err(Failed::Diagnostics(diagnostics)) => diagnostics,
         Err(Failed::Message(message)) => return unreadable(out, &source.name, &message),
     };
     // The perceptual lint (C05-T07): its findings, at their levels, decide the exit code.
-    let diagnostics = lint_findings(&compiled);
+    let diagnostics = sonarithm::lint::findings(&compiled);
     let exit = Exit::of(&diagnostics, args.deny_warnings);
     let findings = shown(&diagnostics, args.verbose);
     if out.json() {
@@ -921,6 +920,242 @@ fn lint(args: &Checked, out: Out) -> Exit {
     line(format!("{}: {}.", source.name, counts(&diagnostics)));
     out.diagnostics(&source.name, &source.text, &diagnostics, args.verbose);
     exit
+}
+
+impl StatArg {
+    fn question(self) -> Question {
+        match self {
+            Self::Minimum => Question::Minimum,
+            Self::Maximum => Question::Maximum,
+            Self::Range => Question::Range,
+            Self::Mean => Question::Statistic(Statistic::Mean),
+            Self::Median => Question::Statistic(Statistic::Median),
+            Self::Mode => Question::Statistic(Statistic::Mode),
+            Self::StandardDeviation => Question::Statistic(Statistic::StandardDeviation),
+            Self::Sum => Question::Statistic(Statistic::Sum),
+            Self::Count => Question::Statistic(Statistic::Count),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct QueriedJson<'a> {
+    spec: &'a str,
+    ok: bool,
+    answers: Vec<Answer>,
+    counts: Counts,
+    diagnostics: &'a Diagnostics,
+}
+
+/// The answers to the command line's questions, series by series.
+fn answers(compiled: &Compiled, args: &Query) -> Result<Vec<Answer>, QueryError> {
+    let queries = compiled.queries()?;
+    let series = match &args.series {
+        Some(name) => queries.named(name)?,
+        None => queries.series(),
+    };
+    if series.is_empty() {
+        return Err(QueryError::NoSeries);
+    }
+    let mut questions: Vec<Question> = args.stat.iter().map(|stat| stat.question()).collect();
+    if questions.is_empty() && args.at.is_none() {
+        questions.extend(Question::ALL);
+    }
+    questions.extend(args.at.clone().map(Question::ValueAt));
+    series
+        .into_iter()
+        .flat_map(|id| questions.iter().map(move |question| (id, question)))
+        .map(|(id, question)| queries.ask(id, question))
+        .collect()
+}
+
+/// `query` (C05-T06): each answer is one line, with the rows it cites (A11Y-24).
+fn query(args: &Query, out: Out) -> Exit {
+    let checked = &args.checked;
+    let source = match read_source(&checked.spec) {
+        Ok(source) => source,
+        Err(message) => return unreadable(out, &file_name(&checked.spec), &message),
+    };
+    let (compiled, diagnostics) = match compile_with_navigation(&source) {
+        Ok(compiled) => {
+            let diagnostics = compiled.diagnostics().clone();
+            (Some(compiled), diagnostics)
+        }
+        Err(Failed::Diagnostics(diagnostics)) => (None, diagnostics),
+        Err(Failed::Message(message)) => return unreadable(out, &source.name, &message),
+    };
+    let exit = Exit::of(&diagnostics, checked.deny_warnings);
+    let answers = match compiled.as_ref().map(|compiled| answers(compiled, args)) {
+        Some(Ok(answers)) => answers,
+        Some(Err(err)) => return unreadable(out, &source.name, &err.to_string()),
+        None => Vec::new(),
+    };
+    if out.json() {
+        json_value(&QueriedJson {
+            spec: &source.name,
+            ok: compiled.is_some(),
+            answers,
+            counts: Counts::of(&diagnostics),
+            diagnostics: &diagnostics,
+        });
+        return exit;
+    }
+    if compiled.is_none() {
+        line(format!(
+            "{} did not compile: {}.",
+            source.name,
+            counts(&diagnostics)
+        ));
+    }
+    for answer in &answers {
+        let rows: Vec<(u64, u64)> = answer.rows.iter().map(|r| (r.start, r.end)).collect();
+        let cited = cited_rows(&rows).map(|rows| format!(" {rows}."));
+        line(format!("{}.{}", answer.text, cited.unwrap_or_default()));
+    }
+    out.diagnostics(&source.name, &source.text, &diagnostics, checked.verbose);
+    hint_verbose(out, &diagnostics, checked.verbose);
+    exit
+}
+
+/// A suggestion in words, with what `--json` adds.
+#[derive(Serialize)]
+struct SuggestedJson {
+    title: String,
+    reasons: Vec<String>,
+    rules: Vec<String>,
+    experimental: bool,
+    suggestion: sonarithm::suggest::Kind,
+    options: Vec<OptionJson>,
+}
+
+#[derive(Serialize)]
+struct OptionJson {
+    label: String,
+    patch: Value,
+}
+
+/// `suggest` (C05-T09): what the design rules propose. It reads the spec and changes nothing.
+fn suggest(args: &Suggest, out: Out) -> Exit {
+    use sonarithm::suggest::{I18nError, Localizer, SOURCE_LOCALE};
+    let source = match read_source(&args.spec) {
+        Ok(source) => source,
+        Err(message) => return unreadable(out, &file_name(&args.spec), &message),
+    };
+    let found = source
+        .spec()
+        .map_err(Failed::Diagnostics)
+        .and_then(|spec| Ok(Sonarithm::new().suggest(&spec, &sonarithm::Datasets::new())?));
+    let found = match found {
+        Ok(found) => found,
+        Err(Failed::Message(message)) => return unreadable(out, &source.name, &message),
+        Err(Failed::Diagnostics(diagnostics)) => {
+            if out.json() {
+                json_value(&json!({
+                    "spec": source.name, "ok": false, "suggestions": [], "diagnostics": diagnostics,
+                }));
+            } else {
+                line(format!(
+                    "{} cannot be read: {}.",
+                    source.name,
+                    counts(&diagnostics)
+                ));
+                out.diagnostics(&source.name, &source.text, &diagnostics, false);
+            }
+            return Exit::Errors;
+        }
+    };
+    let worded = Localizer::new(SOURCE_LOCALE).and_then(|localizer| {
+        let list = found
+            .list
+            .iter()
+            .map(|suggestion| {
+                let words = suggestion.words(&localizer)?;
+                Ok(SuggestedJson {
+                    title: words.title,
+                    reasons: words.reasons,
+                    rules: suggestion.rules.iter().map(ToString::to_string).collect(),
+                    experimental: suggestion.experimental,
+                    suggestion: suggestion.what.clone(),
+                    options: words
+                        .options
+                        .into_iter()
+                        .zip(&suggestion.options)
+                        .map(|(label, option)| OptionJson {
+                            label,
+                            patch: option.patch.clone(),
+                        })
+                        .collect(),
+                })
+            })
+            .collect::<Result<Vec<_>, I18nError>>()?;
+        Ok((list, found.notes(&localizer)?))
+    });
+    let (list, notes) = match worded {
+        Ok(worded) => worded,
+        Err(err) => return unreadable(out, &source.name, &err.to_string()),
+    };
+    if out.json() {
+        json_value(&json!({
+            "spec": source.name, "ok": true, "suggestions": list,
+            "left_out": found.left_out, "notes": notes, "diagnostics": [],
+        }));
+        return Exit::Success;
+    }
+    line(match list.len() {
+        0 => format!("{}: no suggestions.", source.name),
+        1 => format!("{}: 1 suggestion.", source.name),
+        n => format!("{}: {n} suggestions.", source.name),
+    });
+    for (index, suggestion) in list.iter().enumerate() {
+        line(format!("{}. {}.", index + 1, suggestion.title));
+        for reason in &suggestion.reasons {
+            line(format!("   {reason}"));
+        }
+        if suggestion.options.len() > 1 {
+            for option in &suggestion.options {
+                line(format!("   Option: {}.", option.label));
+            }
+        }
+    }
+    for note in &notes {
+        line(note);
+    }
+    if !list.is_empty() {
+        out.note("Nothing was changed. --json gives each option as a JSON Patch for the spec.");
+    }
+    Exit::Success
+}
+
+/// The most row ranges a line names; `--json` lists them all.
+const RANGES_NAMED: usize = 5;
+
+/// The rows an answer cites as words, such as "Rows 0 to 4 and 7"; `None` without rows.
+/// Each range is its first row and one past its last.
+fn cited_rows(rows: &[(u64, u64)]) -> Option<String> {
+    let mut parts: Vec<String> = rows
+        .iter()
+        .take(RANGES_NAMED)
+        .map(|&(start, end)| match end - start {
+            1 => start.to_string(),
+            _ => format!("{start} to {}", end - 1),
+        })
+        .collect();
+    let left: u64 = rows
+        .iter()
+        .skip(RANGES_NAMED)
+        .map(|(start, end)| end - start)
+        .sum();
+    if left > 0 {
+        parts.push(format!("{left} more"));
+    }
+    let one = matches!(rows, [(start, end)] if end - start == 1);
+    let last = parts.pop()?;
+    let named = if parts.is_empty() {
+        last
+    } else {
+        format!("{} and {last}", parts.join(", "))
+    };
+    Some(format!("{} {named}", if one { "Row" } else { "Rows" }))
 }
 
 #[derive(Serialize)]
@@ -1139,8 +1374,7 @@ fn quick(args: &Quick, out: Out) -> Exit {
         Ok(compiled) => {
             print_summary(compiled);
             print_function(function.as_ref(), compiled);
-            line("Description:");
-            raw(&compiled.describe().to_string());
+            print_description(compiled);
             if let Some(rendered) = &rendered {
                 print_rendered(rendered);
             }
@@ -1399,6 +1633,22 @@ fn midi_ports(out: Out) -> Exit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cited_rows_are_words_and_a_long_list_is_counted() {
+        assert_eq!(cited_rows(&[]), None);
+        assert_eq!(cited_rows(&[(4, 5)]).as_deref(), Some("Row 4"));
+        assert_eq!(cited_rows(&[(0, 10)]).as_deref(), Some("Rows 0 to 9"));
+        assert_eq!(
+            cited_rows(&[(2, 3), (5, 6), (7, 10)]).as_deref(),
+            Some("Rows 2, 5 and 7 to 9")
+        );
+        let many: Vec<(u64, u64)> = (0..7).map(|k| (k * 10, k * 10 + 2)).collect();
+        assert_eq!(
+            cited_rows(&many).as_deref(),
+            Some("Rows 0 to 1, 10 to 11, 20 to 21, 30 to 31, 40 to 41 and 4 more")
+        );
+    }
 
     #[test]
     fn relative_paths_climb_and_descend() {

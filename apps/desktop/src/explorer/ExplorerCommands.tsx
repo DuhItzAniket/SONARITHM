@@ -4,6 +4,7 @@
 import type {
   Client,
   EffectiveSetting,
+  NavResult,
   NavVerb,
   ToggleTarget,
 } from "@sonarithm/ipc";
@@ -81,7 +82,10 @@ export function ExplorerCommands({
   announcer,
   onEffective,
   onQueryMenu,
+  onFlip,
   onRefused,
+  onMoved,
+  onWhere,
   refusal,
   searches,
   x,
@@ -90,10 +94,16 @@ export function ExplorerCommands({
   readonly announcer: Announcer;
   readonly onEffective: (settings: readonly EffectiveSetting[]) => void;
   readonly onQueryMenu: () => void;
+  /** Flips the polarity of the current series in the listener's profile (P; SDR-15). */
+  readonly onFlip: () => void;
   /** What the chart's x values are, for typing one. */
   readonly x: XKind;
   /** The app core refused to move or to say where the cursor is. */
   readonly onRefused: (error: unknown) => void;
+  /** The app core has answered a verb, also one that kept the cursor. */
+  readonly onMoved: (result: NavResult) => void;
+  /** The app core has said where the cursor is. */
+  readonly onWhere: () => void;
   /** Why there is nothing to find a value in, in words; `null` when there is. */
   readonly refusal: string | null;
   /** The name of the data the keys explore, when another one is shown. */
@@ -102,7 +112,9 @@ export function ExplorerCommands({
   const t = useLocalizer();
   const [dialog, setDialog] = useState<ValueKind | null>(null);
   const move = (verb: NavVerb) => {
-    void client?.call({ command: "nav_move", args: { verb } }).catch(onRefused);
+    void client
+      ?.call({ command: "nav_move", args: { verb } })
+      .then(onMoved, onRefused);
   };
   useCommandTable(
     MOVES.map(([id, verb]) => [
@@ -128,8 +140,9 @@ export function ExplorerCommands({
     });
   });
   useCommand("query.menu", onQueryMenu);
+  useCommand("map.flipPolarity", onFlip);
   useCommand("nav.whereAmI", () => {
-    void client?.call({ command: "nav_where" }).catch(onRefused);
+    void client?.call({ command: "nav_where" }).then(onWhere, onRefused);
   });
   useCommand("nav.repeat", () => {
     void client?.call({ command: "announce_repeat" }).catch(() => undefined);

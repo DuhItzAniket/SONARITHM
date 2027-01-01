@@ -1,0 +1,17 @@
+{
+  "title": "Spectrum of a planet",
+  "data": {
+    "values": [
+      { "wavelength": 0.6, "wavelength_end": 0.9, "depth": 14500, "error": 90 }, { "wavelength": 0.9, "wavelength_end": 1.1, "depth": 14650, "error": 60 },
+      { "wavelength": 1.1, "wavelength_end": 1.2, "depth": 14900, "error": 40 }, { "wavelength": 1.2, "wavelength_end": 1.6, "depth": 14600, "error": 50 },
+      { "wavelength": 1.6, "wavelength_end": 2.6, "depth": 15100, "error": 130 }
+    ]
+  },
+  "tone": { "type": "triangle" },
+  "encoding": {
+    "time": { "field": "wavelength", "type": "quantitative", "scale": { "length": 10, "title": "Wavelength" } },
+    "time2": { "field": "wavelength_end" },
+    "pitch": { "field": "depth", "type": "quantitative", "scale": { "type": "log", "range": [300, 900] } },
+    "loudness": { "field": "error", "type": "quantitative", "scale": { "type": "sqrt", "range": [1, 0.2] } }
+  }
+}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 // The inspector (B05-T02; keyboard-and-navigation §5.8; A11Y-29, SDR-15, FR-113; T-08).
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
 import { seriousViolations } from "./axe.ts";
@@ -267,6 +267,67 @@ test("sdr_17_sdr_19_the_rate_and_the_reference_tone_say_default_and_reset_whole"
   await expect.poll(async () => (await spec(page)).context).toEqual({});
   await expect(reference).toHaveAccessibleDescription("Default (SDR-17).");
 });
+
+/** Types over the number at the start of a field and leaves the words after it. */
+async function changeNumber(page: Page, field: Locator, text: string) {
+  await field.focus();
+  await field.evaluate((input: HTMLInputElement) => {
+    const number = /^[-\d.,]+/.exec(input.value)?.[0] ?? "";
+    input.setSelectionRange(0, number.length);
+  });
+  await page.keyboard.type(text);
+  await page.keyboard.press("Enter");
+}
+
+test("f_391_a_field_takes_its_own_words_around_a_new_number", async ({
+  page,
+}) => {
+  await inspector(page)
+    .getByRole("button", { name: "Context cues, AUDAXIS" })
+    .press("Enter");
+  const pace = inspector(page).getByRole("spinbutton", { name: "Pace" });
+  await expect(pace).toHaveValue("3 points per second");
+  await changeNumber(page, pace, "7");
+  await expect
+    .poll(async () => (await spec(page)).substrate)
+    .toEqual({ time: { pace: { pointsPerSecond: 7 } } });
+  await expect(pace).toHaveValue("7 points per second");
+  await expect(pace).not.toHaveAttribute("aria-invalid");
+  // What is no number is refused, and the reason names the same words.
+  await pace.focus();
+  await page.keyboard.press("End");
+  await page.keyboard.type("5");
+  await page.keyboard.press("Enter");
+  await expect(pace).toHaveAttribute("aria-invalid", "true");
+  await expect(pace).toHaveAccessibleDescription(
+    /^Not a number of points per second\. Type a number, with or without its unit\.$/,
+  );
+});
+
+for (const [name, range, shown, after] of [
+  ["midi", { midi: [48, 84] }, "84 MIDI", { midi: [48, 72] }],
+  ["cents", { cents: [0, 1200] }, "1,200 cents", { cents: [0, 72] }],
+  ["hertz", { hz: [20, 1400] }, "1,400 Hz", { hz: [20, 72] }],
+] as const) {
+  test(`f_391_a_range_in_${name}_takes_its_own_words`, async ({ page }) => {
+    const written = JSON.parse(SPEC) as {
+      tracks: { channels: { pitch: Record<string, unknown> } }[];
+    };
+    const track = written.tracks[0];
+    if (track !== undefined) track.channels.pitch.range = range;
+    await page.addInitScript((text) => {
+      Reflect.set(window, "__SONARITHM_MOCK_SPEC__", text);
+    }, JSON.stringify(written));
+    await page.reload();
+    await openMapping(page);
+    const high = inspector(page).getByRole("spinbutton", {
+      name: "Pitch range high",
+    });
+    await expect(high).toHaveValue(shown);
+    await changeNumber(page, high, "72");
+    await expect.poll(async () => (await pitch(page))?.range).toEqual(after);
+  });
+}
 
 test("a_spec_migrated_in_memory_is_shown_without_editing", async ({ page }) => {
   await page.addInitScript(() => {

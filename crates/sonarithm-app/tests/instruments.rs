@@ -291,76 +291,107 @@ fn c04_t04_a_misspelled_preset_is_said_live_and_refused_in_an_export() {
     assert!(!wav.exists());
 }
 
-/// ADR-0014 amendment (2026-12-26), SDR-29: live playback plays a `SoundFont` track's
-/// glides with the mallet and says so once; an export is refused and writes nothing.
-#[test]
-fn sdr_29_soundfont_glides_are_said_live_and_refused_in_an_export() {
-    let mut h = Harness::new("instruments-glides");
-    write_sf2(h.dir.path(), "sine.sf2");
-    // Absolute, so the SoundFont itself is read and only the glides are in question.
-    let font = h.dir.path().join("sine.sf2");
-    let spec = json!({
+/// A spec with one glide track on the `SoundFont` at `path`.
+fn glide_spec(path: &Path) -> String {
+    json!({
         "specVersion": "0.2",
         "mode": "presentation",
         "data": { "source": { "kind": "inline", "values": [
             { "t": 0, "v": 1.0 }, { "t": 1, "v": 2.0 }, { "t": 2, "v": 1.5 }
         ] } },
         "substrate": { "time": { "field": "t" } },
-        "instruments": { "sine": { "kind": "soundfont", "path": font } },
+        "instruments": { "sine": { "kind": "soundfont", "path": path } },
         "tracks": [ { "id": "line", "mark": "glide", "instrument": "sine",
             "channels": { "pitch": { "field": "v" } } } ]
-    });
-    h.ok(&json!({ "command": "spec_set", "args": { "text": spec.to_string() } }));
+    })
+    .to_string()
+}
+
+/// C04-T11, SDR-29: a `SoundFont` track's glides play and export, and nothing is said.
+#[test]
+fn sdr_29_soundfont_glides_play_and_export() {
+    let mut h = Harness::new("instruments-glides");
+    write_sf2(h.dir.path(), "sine.sf2");
+    // Absolute, so the SoundFont itself is read and only the glides are in question.
+    let spec = glide_spec(&h.dir.path().join("sine.sf2"));
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec } }));
     let report = h.ok(&json!({ "command": "compile" }));
     assert_eq!(report["ok"], true, "{report}");
     let found = Harness::codes(&report);
-    assert_eq!(
-        found.iter().filter(|code| *code == "SNR-ENG-523").count(),
-        1,
+    assert!(
+        !found.iter().any(|c| c.starts_with("SNR-ENG-52")),
         "{report}"
     );
-    let start = std::time::Instant::now();
-    while h.said("play the mallet preset live") == 0 && start.elapsed().as_secs() < 3 {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert_eq!(h.said("play the mallet preset live"), 1);
     h.ok(&json!({ "command": "transport_play" }));
 
     let wav = h.dir.path().join("song.wav");
     let job = h.ok(&json!({ "command": "export_render", "args": { "options": { "path": wav } } }));
     assert!(h.app.wait_for_jobs(std::time::Duration::from_secs(60)));
     let done = h.ok(&json!({ "command": "job_status", "args": { "id": job["id"] } }));
-    assert_eq!(done["state"], "failed", "{done}");
-    assert!(done.to_string().contains("`line`"), "{done}");
-    assert!(done.to_string().contains("Nothing was written."), "{done}");
-    assert!(!wav.exists());
+    assert_eq!(done["state"], "finished", "{done}");
+    assert_eq!(done["export"]["diagnostics"], json!([]), "{done}");
+    assert!(wav.exists());
 }
 
-/// Saving a project compiles again (B05-T09), and only then is its `SoundFont` read: the
-/// warning about its glides is still said, without the one that asked for the save.
+/// C04-T11: who exports learns that a long glide can fall silent, however long ago the
+/// compile said it. The export holds the render's own warnings and not the compile's, and no
+/// message names a folder (ADR-0012).
 #[test]
-fn sdr_29_soundfont_glides_are_said_again_once_the_project_is_saved() {
+fn c04_t11_an_export_hands_on_what_the_render_warned_about() {
+    let mut h = Harness::new("instruments-glides-export");
+    let folder = h.dir.path().join("private folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("fading.sf2"),
+        sonarithm_axonote::sf2::sine_sf2_with(48_000, 440.0, 11, &[]),
+    )
+    .unwrap();
+    // An absolute path, which the compile itself warns about.
+    let spec = glide_spec(&folder.join("fading.sf2"));
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec } }));
+    let report = h.ok(&json!({ "command": "compile" }));
+    let compiled = Harness::codes(&report);
+    assert!(compiled.iter().any(|c| c == "SNR-SPEC-052"), "{report}");
+
+    let wav = folder.join("song.wav");
+    let job = h.ok(&json!({ "command": "export_render", "args": { "options": { "path": wav } } }));
+    assert!(h.app.wait_for_jobs(std::time::Duration::from_secs(60)));
+    let done = h.ok(&json!({ "command": "job_status", "args": { "id": job["id"] } }));
+    assert_eq!(done["state"], "finished", "{done}");
+    let warnings = done["export"]["diagnostics"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{done}");
+    assert_eq!(warnings[0]["code"], "SNR-ENG-525");
+    assert_eq!(warnings[0]["severity"], "warning");
+    let message = warnings[0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("`line`") && message.contains("`sine`"),
+        "{message}"
+    );
+    for text in [done.to_string(), report["diagnostics"].to_string()] {
+        assert!(!text.contains("private folder"), "{text}");
+    }
+}
+
+/// C04-T11: when the `SoundFont` fades out by itself, the compile's report and the announcer
+/// say that a long glide can fall silent. Only the file tells, so an unsaved project cannot
+/// know: saving it compiles again (B05-T09), and then it is said, without the warning that
+/// asked for the save.
+#[test]
+fn c04_t11_a_fading_soundfont_is_said_once_its_file_is_read() {
     let mut h = Harness::new("instruments-glides-saved");
-    write_sf2(h.dir.path(), "sine.sf2");
-    let spec = json!({
-        "specVersion": "0.2",
-        "mode": "presentation",
-        "data": { "source": { "kind": "inline", "values": [
-            { "t": 0, "v": 1.0 }, { "t": 1, "v": 2.0 }, { "t": 2, "v": 1.5 }
-        ] } },
-        "substrate": { "time": { "field": "t" } },
-        "instruments": { "sine": { "kind": "soundfont", "path": "sine.sf2" } },
-        "tracks": [ { "id": "line", "mark": "glide", "instrument": "sine",
-            "channels": { "pitch": { "field": "v" } } } ]
-    });
-    h.ok(&json!({ "command": "spec_set", "args": { "text": spec.to_string() } }));
+    std::fs::write(
+        h.dir.path().join("sine.sf2"),
+        sonarithm_axonote::sf2::sine_sf2_with(48_000, 440.0, 11, &[]),
+    )
+    .unwrap();
+    let spec = glide_spec(Path::new("sine.sf2"));
+    h.ok(&json!({ "command": "spec_set", "args": { "text": spec } }));
     let report = h.ok(&json!({ "command": "compile" }));
     let found = Harness::codes(&report);
-    for code in ["SNR-APP-099", "SNR-ENG-523"] {
-        assert!(found.iter().any(|c| c == code), "{code}: {report}");
-    }
+    assert!(found.iter().any(|c| c == "SNR-APP-099"), "{report}");
+    assert!(!found.iter().any(|c| c == "SNR-ENG-525"), "{report}");
     h.wait_until_said("Save the project to play its SoundFonts", 1);
-    h.wait_until_said("play the mallet preset live", 1);
+    assert_eq!(h.said("fades out by itself"), 0);
 
     let path = h.dir.path().join("song.sonarithm");
     h.ok(&json!({ "command": "project_save_as",
@@ -368,13 +399,24 @@ fn sdr_29_soundfont_glides_are_said_again_once_the_project_is_saved() {
     let report = h.ok(&json!({ "command": "compile" }));
     let found = Harness::codes(&report);
     assert!(!found.iter().any(|c| c == "SNR-APP-099"), "{report}");
-    assert!(found.iter().any(|c| c == "SNR-ENG-523"), "{report}");
-    h.wait_until_said("play the mallet preset live", 2);
+    let warning = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["code"] == "SNR-ENG-525")
+        .unwrap_or_else(|| panic!("no SNR-ENG-525: {report}"));
+    assert_eq!(warning["severity"], "warning");
+    assert!(warning["message"].as_str().unwrap().contains("`line`"));
+    h.wait_until_said("fades out by itself", 1);
     assert_eq!(h.said("Save the project to play its SoundFonts"), 1);
+    // Not again on every compile.
+    h.ok(&json!({ "command": "compile" }));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(h.said("fades out by itself"), 1);
 
     // The same project opened again is a new session: its warning is said, not taken as
     // heard.
     h.ok(&json!({ "command": "project_open", "args": { "path": path } }));
     h.ok(&json!({ "command": "compile" }));
-    h.wait_until_said("play the mallet preset live", 3);
+    h.wait_until_said("fades out by itself", 2);
 }

@@ -332,7 +332,10 @@ impl App {
             self.composer_settings(),
             self.cursor.memory.clone(),
         );
-        let announcement = composer.node(tree, node).ok()?;
+        let announcement = composer
+            .node(tree, node)
+            .or_else(|_| composer.not_worded(Some(node)))
+            .ok()?;
         Some((announcement, composer.memory()))
     }
 }
