@@ -5,9 +5,10 @@
 
 use sonarithm_core::ids::EngineId;
 use sonarithm_core::score::{
-    InstrumentRef, Mode, Note, ScoreEvent, ScoreHeader, ScoreTrack, SpecVersion, TrackRole,
+    Breakpoint, Glide, InstrumentRef, Mode, Note, ScoreEvent, ScoreHeader, ScoreTrack, SpecVersion,
+    TrackRole,
 };
-use sonarithm_core::units::Cents;
+use sonarithm_core::units::{Cents, Db, Pan};
 
 use super::*;
 
@@ -56,6 +57,210 @@ fn note_ons(midi: &[[u8; 3]]) -> usize {
     midi.iter().filter(|m| m[0] & 0xF0 == 0x90).count()
 }
 
+/// What one MIDI channel was told last.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Channel {
+    key: Option<u8>,
+    /// 14 bits each.
+    bend: u16,
+    volume: u16,
+    pan: u16,
+}
+
+/// What a MIDI synthesizer with a bend range of 2 semitones makes of the messages, and what an
+/// OSC receiver that keeps to the how-to makes of the packets: the slots that sound.
+#[derive(Debug, Default)]
+struct Receiver {
+    channels: [Channel; 16],
+    slots: BTreeSet<i32>,
+}
+
+impl Receiver {
+    /// The channels that sound.
+    fn sounding(&self) -> Vec<Channel> {
+        let sounds = |channel: &&Channel| channel.key.is_some();
+        self.channels.iter().filter(sounds).copied().collect()
+    }
+
+    /// The pitch of the only note that sounds, in cents from A4.
+    fn cents(&self) -> f64 {
+        let [channel] = self.sounding()[..] else {
+            panic!("one note sounds: {self:?}");
+        };
+        let key = f64::from(channel.key.unwrap()) - 69.0;
+        100.0 * (key + 2.0 * (f64::from(channel.bend) - 8_192.0) / 8_192.0)
+    }
+}
+
+impl LiveOutput for Receiver {
+    fn osc(&mut self, packet: &[u8]) -> Result<(), LiveError> {
+        let (_, packet) = rosc::decoder::decode_udp(packet).unwrap();
+        let rosc::OscPacket::Message(message) = packet else {
+            panic!("one message");
+        };
+        let what = message.addr.rsplit('/').next().unwrap();
+        match (what, &message.args[0]) {
+            ("note" | "glide", rosc::OscType::Int(slot)) => {
+                self.slots.insert(*slot);
+            }
+            ("off", rosc::OscType::Int(slot)) => {
+                self.slots.remove(slot);
+            }
+            ("transport", _) => self.slots.clear(),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn midi(&mut self, &[status, a, b]: &[u8; 3]) -> Result<(), LiveError> {
+        let channel = &mut self.channels[usize::from(status & 0x0F)];
+        let set = |value: &mut u16, high: bool| {
+            let seven = u16::from(b);
+            *value = if high {
+                (seven << 7) | (*value & 0x7F)
+            } else {
+                (*value & !0x7F) | seven
+            };
+        };
+        match (status & 0xF0, a) {
+            (0x90, _) => {
+                assert_eq!(channel.key.replace(a), None, "no note is cut off");
+            }
+            (0x80, _) => assert_eq!(channel.key.take(), Some(a), "it sounds"),
+            (0xE0, _) => channel.bend = (u16::from(b) << 7) | u16::from(a),
+            (0xB0, 123) => channel.key = None,
+            (0xB0, 7) => set(&mut channel.volume, true),
+            (0xB0, 39) => set(&mut channel.volume, false),
+            (0xB0, 10) => set(&mut channel.pan, true),
+            (0xB0, 42) => set(&mut channel.pan, false),
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+/// A Score with one glide through `(time, cents, gain in dB, pan)`.
+fn glide(points: &[(f64, f64, f64, f64)]) -> Score {
+    let curve: Vec<Breakpoint> = points
+        .iter()
+        .map(|&(t, cents, gain, pan)| {
+            let mut point = Breakpoint::new(Seconds(t), Cents(cents));
+            point.gain = Db(gain);
+            point.pan = Pan::clamped(pan);
+            point
+        })
+        .collect();
+    let mut score = score(&[]);
+    let (start, end) = (curve[0].t, curve[curve.len() - 1].t);
+    score.tracks[0].events = vec![ScoreEvent::Glide(Glide::new(start, end, curve))];
+    score
+}
+
+/// Plays on from `from` to `to` in steps of 10 ms, as a host does.
+fn play(player: &mut LivePlayer, from: f64, to: f64, out: &mut dyn LiveOutput) {
+    let mut position = from;
+    while position < to {
+        player
+            .advance(Seconds(position), true, Seconds(0.5), out)
+            .unwrap();
+        position += 0.01;
+    }
+}
+
+/// F-334: a glide that never leaves ±2 semitones sounds on after Pause and Play, and after a
+/// seek into it, at the pitch of its last point. It ends when it should.
+#[test]
+fn f_334_a_glide_sounds_on_after_a_pause_and_a_seek() {
+    let score = glide(&[
+        (0.0, 0.0, 0.0, 0.0),
+        (1.0, 50.0, 0.0, 0.0),
+        (2.0, 100.0, 0.0, 0.0),
+        (4.0, 100.0, 0.0, 0.0),
+    ]);
+    let mut player = LivePlayer::for_score(&score).unwrap();
+    let mut out = Receiver::default();
+    let step = Seconds(0.5);
+    play(&mut player, 0.0, 1.2, &mut out);
+    assert!((out.cents() - 50.0).abs() < 0.02);
+
+    player.advance(Seconds(1.2), false, step, &mut out).unwrap();
+    assert!(out.sounding().is_empty() && out.slots.is_empty(), "paused");
+    player.advance(Seconds(1.2), true, step, &mut out).unwrap();
+    assert!((out.cents() - 50.0).abs() < 0.02, "{out:?}");
+    assert_eq!(out.slots.len(), 1, "OSC too, at once");
+
+    // Back to before its second point, and on past its third, both as seeks.
+    player.advance(Seconds(0.5), true, step, &mut out).unwrap();
+    assert!(out.cents().abs() < 0.02, "{out:?}");
+    player.advance(Seconds(3.0), true, step, &mut out).unwrap();
+    assert!((out.cents() - 100.0).abs() < 0.02, "{out:?}");
+    assert_eq!(out.slots.len(), 1);
+
+    play(&mut player, 3.0, 4.1, &mut out);
+    assert!(out.sounding().is_empty() && out.slots.is_empty(), "ended");
+    player.advance(Seconds(4.1), false, step, &mut out).unwrap();
+    player.advance(Seconds(4.1), true, step, &mut out).unwrap();
+    assert!(out.sounding().is_empty(), "and not started again");
+}
+
+/// F-334: a note that began before the pause is not started again, as with a `SoundFont`, and a
+/// host that opens the output in the middle of a glide hears it at once.
+#[test]
+fn f_334_only_glides_are_started_again() {
+    let step = Seconds(0.5);
+    let mut player = LivePlayer::for_score(&score(&[(0.0, 2.0)])).unwrap();
+    let mut out = Receiver::default();
+    play(&mut player, 0.0, 1.0, &mut out);
+    assert_eq!(out.sounding().len(), 1);
+    player.advance(Seconds(1.0), false, step, &mut out).unwrap();
+    play(&mut player, 1.0, 2.5, &mut out);
+    assert!(out.sounding().is_empty() && out.slots.is_empty());
+
+    let late = glide(&[(0.0, 0.0, 0.0, 0.0), (9.0, 100.0, 0.0, 0.0)]);
+    let mut player = LivePlayer::for_score(&late).unwrap();
+    player.advance(Seconds(5.0), true, step, &mut out).unwrap();
+    assert_eq!((out.sounding().len(), out.slots.len()), (1, 1));
+}
+
+/// F-331: the loudness and the position of a glide follow its points, also where its pitch
+/// stands still, and a glide whose levels stand still sends the bend alone.
+#[test]
+fn f_331_loudness_and_position_follow_a_glide() {
+    let points = [
+        (0.0, 0.0, 0.0, -1.0),
+        (1.0, 0.0, -12.0, -1.0),
+        (2.0, 50.0, -12.0, 0.5),
+        // Past the bend range: a new onset.
+        (3.0, 900.0, -6.0, 1.0),
+        (4.0, 950.0, -6.0, 1.0),
+        (5.0, 950.0, -6.0, 1.0),
+    ];
+    let mut player = LivePlayer::for_score(&glide(&points)).unwrap();
+    let mut out = Receiver::default();
+    for &(at, cents, gain, pan) in &points[..5] {
+        play(&mut player, at, at + 0.95, &mut out);
+        assert!((out.cents() - cents).abs() < 0.02, "{at} s: {out:?}");
+        let channel = out.sounding()[0];
+        // General MIDI squares the channel volume.
+        let heard = 40.0 * (f64::from(channel.volume) / 16_383.0).log10();
+        assert!((heard - gain).abs() < 0.01, "{at} s: {heard} dB");
+        let heard = f64::from(channel.pan) / 8_192.0 - 1.0;
+        assert!((heard - pan).abs() < 0.001, "{at} s: {heard}");
+    }
+
+    let steady = glide(&[
+        (0.0, 0.0, -3.0, 0.2),
+        (1.0, 50.0, -3.0, 0.2),
+        (2.0, 60.0, -3.0, 0.2),
+    ]);
+    let mut player = LivePlayer::for_score(&steady).unwrap();
+    let mut out = Recorder::default();
+    play(&mut player, 0.0, 0.5, &mut out);
+    let before = out.midi.len();
+    play(&mut player, 0.5, 1.5, &mut out);
+    assert_eq!(out.midi.len(), before + 1, "one pitch bend");
+}
+
 /// Messages go out as the position passes their time, never before; pausing sends notes
 /// off; a jump is a seek.
 #[test]
@@ -101,6 +306,10 @@ fn sdr_10_too_many_notes_are_refused_or_warned_once() {
     assert_eq!(notes.count(), 16);
     assert_eq!(note_ons(&out.midi), 0);
     let mut stream = LivePlayer::for_stream(&score(&crowd));
+    assert!(stream.warnings().is_empty(), "none was released yet");
+    stream
+        .advance(Seconds(0.4), true, Seconds(0.5), &mut out)
+        .unwrap();
     let first = stream.warnings();
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].code.as_str(), "SNR-ENG-540");

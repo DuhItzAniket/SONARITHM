@@ -24,7 +24,7 @@
 //!
 //! **MIDI.** One channel per sounding note across the whole Score ([`crate::mpe`]), so
 //! every pitch stays continuous through pitch bend (SDR-10); glides move the bend at each
-//! breakpoint and retrigger past ±[`BEND_RANGE_SEMITONES`](crate::mpe::BEND_RANGE_SEMITONES). At most 15 notes can sound at
+//! breakpoint, and channel volume and pan where they changed, and retrigger past ±[`BEND_RANGE_SEMITONES`](crate::mpe::BEND_RANGE_SEMITONES). At most 15 notes can sound at
 //! once on one port. A compiled Score that needs more is refused (`SNR-ENG-520`), as for a
 //! `SoundFont` track; live streams, which cannot be checked ahead, steal the oldest note and
 //! the host reports `SNR-ENG-540` once per track per session ([`Overflow`]).

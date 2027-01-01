@@ -47,6 +47,25 @@ struct Voice {
     duration: Option<f64>,
 }
 
+impl Voice {
+    /// The values at `at`: those of the last point until then, which is what was sent last.
+    fn point_at(&self, at: f64) -> Point {
+        let passed = self.moves.partition_point(|point| point.at <= at);
+        passed
+            .checked_sub(1)
+            .and_then(|last| self.moves.get(last))
+            .copied()
+            .unwrap_or(self.first)
+    }
+
+    /// Whether it goes on sounding at `at`, and is started again there after Play or a seek
+    /// (F-334). A glide is: a line chart is often one glide, and would else stay silent. A note
+    /// that began earlier is not, as with a `SoundFont`.
+    fn resumes(&self, at: f64) -> bool {
+        self.duration.is_none() && self.end > at
+    }
+}
+
 /// The voices of one track, in the order of its events.
 fn voices(track_index: usize, track: &ScoreTrack) -> Vec<Voice> {
     let point = |at: Seconds, pitch: Cents, gain: Db, pan: Pan, brightness: f64| Point {
@@ -122,9 +141,48 @@ struct Channels {
     /// When each channel was last released, by `tick`; 0 for never.
     released: [u64; POLYPHONY],
     tick: u64,
+    /// The volume and pan that each channel was sent last, in 14 bits.
+    levels: [Option<(i32, i32)>; POLYPHONY],
 }
 
 impl Channels {
+    /// The messages that start a note on `channel`, an index into [`CHANNELS`]: volume, pan,
+    /// bend, note on. Returns the key.
+    fn note_on(&mut self, channel: usize, point: Point, out: &mut Vec<[u8; 3]>) -> Option<i32> {
+        let number = *CHANNELS.get(channel)?;
+        let note = midi_note(point.hz)?;
+        let key = key_for(note);
+        if let Some(levels) = self.levels.get_mut(channel) {
+            *levels = None;
+        }
+        self.set_levels(channel, point, out);
+        bend(out, number, note - f64::from(key));
+        out.push(midi(0x90 | number, key, VELOCITY));
+        Some(key)
+    }
+
+    /// Volume and pan of `channel`, each if it is not what the channel was sent last (F-331).
+    fn set_levels(&mut self, channel: usize, point: Point, out: &mut Vec<[u8; 3]>) {
+        let (Some(&number), Some(sent)) = (CHANNELS.get(channel), self.levels.get_mut(channel))
+        else {
+            return;
+        };
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "gains and pans are f32 in the encoders"
+        )]
+        let (volume, pan) = (volume_value(point.gain as f32), pan_value(point.pan as f32));
+        if sent.is_none_or(|(last, _)| last != volume) {
+            out.push(midi(CONTROL | number, VOLUME, volume >> 7));
+            out.push(midi(CONTROL | number, VOLUME_FINE, volume & 0x7F));
+        }
+        if sent.is_none_or(|(_, last)| last != pan) {
+            out.push(midi(CONTROL | number, PAN, pan >> 7));
+            out.push(midi(CONTROL | number, PAN_FINE, pan & 0x7F));
+        }
+        *sent = Some((volume, pan));
+    }
+
     /// Releases the voice at `position`, sending its note off.
     fn release(&mut self, position: usize, out: &mut Vec<[u8; 3]>) {
         if position >= self.held.len() {
@@ -152,24 +210,6 @@ impl Channels {
                     .then(a.cmp(b))
             })
     }
-}
-
-/// The messages that start a note on `channel`: volume, pan, bend, note on. Returns the key.
-fn note_on(out: &mut Vec<[u8; 3]>, channel: i32, point: Point) -> Option<i32> {
-    let note = midi_note(point.hz)?;
-    let key = key_for(note);
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "gains and pans are f32 in the encoders"
-    )]
-    let (volume, pan) = (volume_value(point.gain as f32), pan_value(point.pan as f32));
-    out.push(midi(CONTROL | channel, VOLUME, volume >> 7));
-    out.push(midi(CONTROL | channel, VOLUME_FINE, volume & 0x7F));
-    out.push(midi(CONTROL | channel, PAN, pan >> 7));
-    out.push(midi(CONTROL | channel, PAN_FINE, pan & 0x7F));
-    bend(out, channel, note - f64::from(key));
-    out.push(midi(0x90 | channel, key, VELOCITY));
-    Some(key)
 }
 
 /// The pitch bend to `offset` semitones from the channel's key.
@@ -254,6 +294,7 @@ impl MidiVoices {
                 held: Vec::new(),
                 released: [0; POLYPHONY],
                 tick: 1,
+                levels: [None; POLYPHONY],
             },
             stolen: BTreeSet::new(),
         }
@@ -289,7 +330,11 @@ impl MidiVoices {
                         self.channels.release(position, &mut messages);
                     }
                 }
-                Step::Start => self.start(voice, at, &mut messages),
+                Step::Start => {
+                    if let Some(point) = self.voices.get(voice).map(|v| v.first) {
+                        self.start(voice, point, at, &mut messages);
+                    }
+                }
                 Step::Move(n) => self.move_to(voice, n, &mut messages),
             }
             out.extend(messages.drain(..).map(|message| Timed {
@@ -310,18 +355,14 @@ impl MidiVoices {
         self.channels.held.iter().position(|h| h.voice == voice)
     }
 
-    fn start(&mut self, voice: usize, at: f64, out: &mut Vec<[u8; 3]>) {
-        let Some(point) = self.voices.get(voice).map(|v| v.first) else {
-            return;
-        };
+    fn start(&mut self, voice: usize, point: Point, at: f64, out: &mut Vec<[u8; 3]>) {
         if self.channels.held.len() >= POLYPHONY {
             self.steal(out);
         }
-        let free = self.channels.free();
-        let (Some(channel), Some(&number)) = (free, free.and_then(|c| CHANNELS.get(c))) else {
+        let Some(channel) = self.channels.free() else {
             return;
         };
-        if let Some(key) = note_on(out, number, point) {
+        if let Some(key) = self.channels.note_on(channel, point, out) {
             self.channels.held.push(Held {
                 voice,
                 channel,
@@ -353,28 +394,76 @@ impl MidiVoices {
         self.channels.release(position, out);
     }
 
-    /// The glide `voice` comes to its breakpoint `n`: a pitch bend, or a new onset when it has
-    /// gone past the bend range.
+    /// The glide `voice` comes to its breakpoint `n`: its loudness and position where they
+    /// changed, and a pitch bend, or a new onset when it has gone past the bend range.
     fn move_to(&mut self, voice: usize, n: usize, out: &mut Vec<[u8; 3]>) {
-        let position = self.held(voice);
-        let (Some(held), Some(&point)) = (
-            position.and_then(|p| self.channels.held.get_mut(p)),
+        let (Some(position), Some(&point)) = (
+            self.held(voice),
             self.voices.get(voice).and_then(|v| v.moves.get(n)),
         ) else {
             return;
         };
-        let (Some(note), Some(&channel)) = (midi_note(point.hz), CHANNELS.get(held.channel)) else {
+        let Some((channel, key)) = self
+            .channels
+            .held
+            .get(position)
+            .map(|held| (held.channel, held.key))
+        else {
             return;
         };
-        let offset = note - f64::from(held.key);
+        let (Some(note), Some(&number)) = (midi_note(point.hz), CHANNELS.get(channel)) else {
+            return;
+        };
+        let offset = note - f64::from(key);
         if offset.abs() <= BEND_RANGE_SEMITONES {
-            bend(out, channel, offset);
+            self.channels.set_levels(channel, point, out);
+            bend(out, number, offset);
         } else {
-            out.push(midi(0x80 | channel, held.key, 0));
-            if let Some(key) = note_on(out, channel, point) {
+            out.push(midi(0x80 | number, key, 0));
+            if let Some(key) = self.channels.note_on(channel, point, out)
+                && let Some(held) = self.channels.held.get_mut(position)
+            {
                 held.key = key;
             }
         }
+    }
+
+    /// The receiver was told to end every note, as on Pause, Stop and a seek.
+    pub fn silence(&mut self) {
+        for held in self.channels.held.drain(..) {
+            if let Some(released) = self.channels.released.get_mut(held.channel) {
+                *released = self.channels.tick;
+            }
+            self.channels.tick += 1;
+        }
+    }
+
+    /// Goes to `to`: what begins there or later is still to come. After [`Self::silence`].
+    pub fn seek(&mut self, to: Seconds) {
+        self.next = self.steps.partition_point(|step| step.0 < to.0);
+    }
+
+    /// The messages that start the glides again that go on at `at`, after Play or a seek.
+    pub fn resume(&mut self, at: Seconds) -> Vec<[u8; 3]> {
+        let mut out = Vec::new();
+        for voice in self.going_on(at.0) {
+            if let Some(point) = self.voices.get(voice).map(|v| v.point_at(at.0)) {
+                self.start(voice, point, at.0, &mut out);
+            }
+        }
+        out
+    }
+
+    /// The glides that began before the next step and go on at `at`, without those that sound.
+    fn going_on(&self, at: f64) -> Vec<usize> {
+        let begun = self.steps.get(..self.next).unwrap_or_default();
+        begun
+            .iter()
+            .filter(|(_, step, _)| *step == Step::Start)
+            .map(|(_, _, voice)| *voice)
+            .filter(|voice| self.held(*voice).is_none())
+            .filter(|voice| self.voices.get(*voice).is_some_and(|v| v.resumes(at)))
+            .collect()
     }
 }
 
@@ -523,6 +612,39 @@ impl OscVoices {
         let &(_, slot) = self.held.iter().find(|(held, _)| *held == voice)?;
         let voice = self.voices.get(voice)?;
         self.glide(voice, slot, *voice.moves.get(n)?)
+    }
+
+    /// The receiver was told that playback stands still or jumps, and ends every note itself.
+    pub fn silence(&mut self) {
+        self.held.clear();
+    }
+
+    /// Goes to `to`: what begins there or later is still to come. After [`Self::silence`].
+    pub fn seek(&mut self, to: Seconds) {
+        self.next = self.steps.partition_point(|step| step.0 < to.0);
+    }
+
+    /// The packets that start the glides again that go on at `at`, after Play or a seek.
+    pub fn resume(&mut self, at: Seconds) -> Vec<Vec<u8>> {
+        let begun = self.steps.get(..self.next).unwrap_or_default();
+        let going_on: Vec<usize> = begun
+            .iter()
+            .filter_map(|(_, step)| match step {
+                OscStep::Start(voice) => Some(*voice),
+                _ => None,
+            })
+            .filter(|voice| !self.held.iter().any(|(held, _)| held == voice))
+            .filter(|voice| self.voices.get(*voice).is_some_and(|v| v.resumes(at.0)))
+            .collect();
+        going_on
+            .into_iter()
+            .filter_map(|id| {
+                let slot = self.free(self.voices.get(id)?.track);
+                self.held.push((id, slot));
+                let voice = self.voices.get(id)?;
+                self.glide(voice, slot, voice.point_at(at.0))
+            })
+            .collect()
     }
 
     fn end(&mut self, voice: usize) -> Option<Vec<u8>> {

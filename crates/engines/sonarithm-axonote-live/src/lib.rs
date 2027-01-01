@@ -31,8 +31,7 @@ use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 
 use sonarithm_axonote::live::{
-    MidiSchedule, Overflow, Timed, Transport, midi_all_notes_off, midi_schedule, midi_setup,
-    osc_schedule, osc_transport, stolen_warning,
+    MidiVoices, OscVoices, Transport, midi_all_notes_off, midi_setup, osc_transport, stolen_warning,
 };
 use sonarithm_core::Diagnostic;
 use sonarithm_core::ids::TrackId;
@@ -366,10 +365,9 @@ impl LiveOutput for Sinks {
 /// off" whenever playback stops or jumps.
 #[derive(Debug)]
 pub struct LivePlayer {
-    osc: Vec<Timed<Vec<u8>>>,
-    midi: MidiSchedule,
-    next_osc: usize,
-    next_midi: usize,
+    osc: OscVoices,
+    /// `None` when only OSC is sent.
+    midi: Option<MidiVoices>,
     position: Seconds,
     playing: bool,
     warned: BTreeSet<TrackId>,
@@ -384,8 +382,8 @@ impl LivePlayer {
     /// The `SNR-ENG-520` diagnostic.
     pub fn for_score(score: &Score) -> Result<Self, Box<Diagnostic>> {
         Ok(Self::new(
-            osc_schedule(score),
-            midi_schedule(score, Overflow::Refuse)?,
+            OscVoices::new(score),
+            Some(MidiVoices::for_score(score)?),
         ))
     }
 
@@ -393,7 +391,7 @@ impl LivePlayer {
     /// that sound at once. A MIDI output gets nothing from it.
     #[must_use]
     pub fn for_osc(score: &Score) -> Self {
-        Self::new(osc_schedule(score), MidiSchedule::default())
+        Self::new(OscVoices::new(score), None)
     }
 
     /// The live output of a live or monitoring stream's Score, which cannot be checked
@@ -401,28 +399,26 @@ impl LivePlayer {
     /// reports `SNR-ENG-540` once per track per session.
     #[must_use]
     pub fn for_stream(score: &Score) -> Self {
-        let midi = midi_schedule(score, Overflow::Steal).unwrap_or_default();
-        Self::new(osc_schedule(score), midi)
+        Self::new(OscVoices::new(score), Some(MidiVoices::for_stream(score)))
     }
 
-    fn new(osc: Vec<Timed<Vec<u8>>>, midi: MidiSchedule) -> Self {
+    fn new(osc: OscVoices, midi: Option<MidiVoices>) -> Self {
         Self {
             osc,
             midi,
-            next_osc: 0,
-            next_midi: 0,
             position: Seconds(0.0),
             playing: false,
             warned: BTreeSet::new(),
         }
     }
 
-    /// The `SNR-ENG-540` warnings not reported yet this session, one per track.
+    /// The `SNR-ENG-540` warnings not reported yet this session, one per track, for notes that
+    /// were released early until now.
     pub fn warnings(&mut self) -> Vec<Diagnostic> {
         let fresh: Vec<TrackId> = self
             .midi
-            .stolen
             .iter()
+            .flat_map(MidiVoices::stolen)
             .filter(|track| !self.warned.contains(*track))
             .cloned()
             .collect();
@@ -461,6 +457,9 @@ impl LivePlayer {
     /// message due since the last call; a jump backward, or forward by more than
     /// `max_step`, is a seek: notes off, then continue from the new position.
     ///
+    /// After Play and a seek, a glide that goes on there is started again with the values of
+    /// its last point (F-334). A note that began earlier is not.
+    ///
     /// # Errors
     ///
     /// The first send error.
@@ -474,6 +473,7 @@ impl LivePlayer {
         let jumped = position.0 < self.position.0 || position.0 - self.position.0 > max_step.0;
         if playing != self.playing || jumped {
             Self::notes_off(out)?;
+            self.silence();
             let change = if jumped {
                 Transport::Seek(position)
             } else if playing {
@@ -483,8 +483,18 @@ impl LivePlayer {
             };
             out.osc(&osc_transport(change))?;
             if jumped {
-                self.next_osc = self.osc.partition_point(|t| t.at.0 < position.0);
-                self.next_midi = self.midi.events.partition_point(|t| t.at.0 < position.0);
+                self.osc.seek(position);
+                if let Some(midi) = &mut self.midi {
+                    midi.seek(position);
+                }
+            }
+            if playing {
+                for packet in self.osc.resume(position) {
+                    out.osc(&packet)?;
+                }
+                for message in self.midi.iter_mut().flat_map(|midi| midi.resume(position)) {
+                    out.midi(&message)?;
+                }
             }
             self.playing = playing;
         }
@@ -492,18 +502,11 @@ impl LivePlayer {
         if !playing {
             return Ok(());
         }
-        while let Some(timed) = self.osc.get(self.next_osc).filter(|t| t.at.0 <= position.0) {
+        for timed in self.osc.due(position) {
             out.osc(&timed.message)?;
-            self.next_osc += 1;
         }
-        while let Some(timed) = self
-            .midi
-            .events
-            .get(self.next_midi)
-            .filter(|t| t.at.0 <= position.0)
-        {
+        for timed in self.midi.iter_mut().flat_map(|midi| midi.due(position)) {
             out.midi(&timed.message)?;
-            self.next_midi += 1;
         }
         Ok(())
     }
@@ -515,8 +518,17 @@ impl LivePlayer {
     /// The first send error.
     pub fn stop(&mut self, out: &mut dyn LiveOutput) -> Result<(), LiveError> {
         Self::notes_off(out)?;
+        self.silence();
         self.playing = false;
         out.osc(&osc_transport(Transport::Stop))
+    }
+
+    /// Notes that the receiver ends by itself, or was told to end.
+    fn silence(&mut self) {
+        self.osc.silence();
+        if let Some(midi) = &mut self.midi {
+            midi.silence();
+        }
     }
 
     fn notes_off(out: &mut dyn LiveOutput) -> Result<(), LiveError> {
