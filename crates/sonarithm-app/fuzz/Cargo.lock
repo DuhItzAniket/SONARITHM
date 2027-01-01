@@ -2698,6 +2698,7 @@ dependencies = [
  "icu_locale_core",
  "icu_provider",
  "intl-memoizer",
+ "sonarithm-core",
  "thiserror 2.0.21",
  "unic-langid",
 ]
