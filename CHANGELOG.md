@@ -33,6 +33,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 
 ### Fixed
 
+- Long data with many insights compile faster (F-362): with all detectors on, 100,000 noisy rows took 3.4 seconds to compile in our measurement and now take 2.3.
 - A line that stays at zero beside a larger one is read from a chart image as a line, with all its values (F-357). Before, it came out as a single bar.
 - Data with a date after the year 9999 or before -9999 as its time can be heard, and such dates are said, on the braille line too (B04-T09, F-330). Making the sound failed before, and with the spoken legend off the chart explorer said nothing there. Where a text cannot be made, the app now says so instead of keeping silent.
 - The insights of an audification are marked at the moment their rows sound, also when a filter leaves gaps or the rows are not stored in time order. A configured alarm on such a series was silent before (C05-T13, F-265).

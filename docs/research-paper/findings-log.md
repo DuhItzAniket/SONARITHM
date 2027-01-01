@@ -2996,6 +2996,26 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Affects:** ADR-0017 "Checks", C05-T11
 - **Papers:** none
 
+### F-362 · Every insight was searched for among all points of its series, so long data with many insights were slow
+
+- **Date:** 2027-01-01 · **Phase:** C05 (T11; affects B03-T01, B03-T09) · **Type:** engineering (performance) · **Status:** repaired in AUDAXIS; what is left of the compile time is open
+- **Statement:** the detectors have no limit, and a noisy series of 100,000 rows has thousands of turning points. AUDAXIS went through the points of the series for each of them: when it built the navigation tree, when the next-insight key or the list of insights asked for their order, and when an insight was put into words. The time grew with rows times insights. Now each is looked up by its row. The insights and their order are the same, and no snapshot moved.
+
+| Rows | Insights | `compile`, before | after | `insight_list`, before | after |
+|---|---|---|---|---|---|
+| 1,000 | 105 | 3.8 to 4.0 ms | 4.1 to 4.2 ms | 1.2 ms | 0.9 to 1.0 ms |
+| 10,000 | 869 | 56 to 58 ms | 53 to 54 ms | 33 to 38 ms | 10 to 11 ms |
+| 100,000 | 7,692 | 3,382 to 3,446 ms | 2,273 to 2,327 ms | 6,441 to 6,568 ms | 702 to 710 ms |
+
+- **How:** one track of a slow wave with noise, all five detectors on; medians of three runs of 20, 10 and 5 calls through `App::dispatch_json`, both versions in one session (`crates/sonarithm-app/tests/checks_timing.rs`, an ignored test).
+- **Machine and build:** HW-01 (i7-14650HX, Windows 11), release build, Rust 1.99.0, no other build running, other sessions open.
+- **That nothing else changed:** a property test compares each insight's point with a search from the first point, over rows in another order than they play, filtered series and insights that cover several rows.
+- **Still open:** ten times the rows still take about 43 times the compile time (53 ms to 2.3 s). Which detector or step takes it was not measured. An insight that covers several rows, such as a trend segment, still goes through its series when it is put into words.
+- **Limits:** one laptop and one kind of data, made to have many insights. An earlier round on the same day gave 4.6 to 4.7 s for the compile before the repair of the tree; only figures of one session are compared here.
+- **Evidence level / confidence:** EV-C / Strong for the order of size, Weak for the exact figures
+- **Affects:** 08 §2, ADR-0017 "Checks", C05-T11
+- **Papers:** none
+
 ### F-350 · With the same spec language the Erie importer reaches 10 of 15 channels; most of what is left needs new transforms or speech for single notes
 
 - **Date:** 2026-12-28 · **Phase:** C05-T10 · **Type:** engineering · **Status:** new

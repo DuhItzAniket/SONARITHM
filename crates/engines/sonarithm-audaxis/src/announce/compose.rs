@@ -2024,6 +2024,12 @@ fn names_level(kind: &NavKind, verbose: bool) -> bool {
 /// The points an insight covers: those of its target's series whose rows are in its range
 /// (the series plays them in its own order, so the range is in table order, RFC-0009 §1).
 fn insight_points(tree: &NavTree, target: NavNodeId, rows: RowRange) -> Vec<&PointNode> {
+    // One row is the target's own; the series need not be searched for it.
+    if rows.end.saturating_sub(rows.start) == 1
+        && let Some(NavKind::Point(point)) = tree.node(target).map(|n| &n.kind)
+    {
+        return vec![point];
+    }
     let mut series = Some(target);
     while let Some(id) = series {
         if matches!(tree.node(id).map(|n| &n.kind), Some(NavKind::Series(_))) {

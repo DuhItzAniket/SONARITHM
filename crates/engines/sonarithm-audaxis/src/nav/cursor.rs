@@ -18,7 +18,7 @@
 //! level the siblings are all points of the series in x order: segments only group them,
 //! and stepping past the last point of a segment continues into the next one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sonarithm_core::nav::{AxisName, NavKind, NavNodeId, NavTree, XValue};
 
@@ -774,17 +774,20 @@ pub struct SeriesInsight {
 /// at one point are both listed, in the tree's order, though the verb stops there once.
 #[must_use]
 pub fn series_insights(tree: &NavTree, series: NavNodeId) -> Vec<SeriesInsight> {
-    let points = tree.points(series);
+    // Looked up, not searched for: a long series can have thousands of insights.
+    let places: BTreeMap<NavNodeId, usize> = tree
+        .points(series)
+        .into_iter()
+        .enumerate()
+        .map(|(index, point)| (point, index))
+        .collect();
     let mut found: Vec<SeriesInsight> = insights(tree)
         .filter_map(|(insight, target)| {
-            points
-                .iter()
-                .position(|&p| p == target)
-                .map(|index| SeriesInsight {
-                    index,
-                    target,
-                    insight,
-                })
+            places.get(&target).map(|&index| SeriesInsight {
+                index,
+                target,
+                insight,
+            })
         })
         .collect();
     found.sort_by_key(|found| (found.index, found.insight));
