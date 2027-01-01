@@ -15,8 +15,8 @@ use arrow_array::{Array, ArrayRef, Float64Array};
 use sonarithm_core::{Generation, TableId};
 
 use crate::error::DataError;
-use crate::infer::semantic::numbers;
 use crate::table::Table;
+use crate::view::drawn;
 
 /// An x range `[start, end]` to draw, in the units of the x field (days for dates, the
 /// timestamp unit for timestamps).
@@ -63,9 +63,9 @@ impl XRange {
     }
 }
 
-/// The values of a number, date or timestamp field as `f64`.
+/// The values of a number, decimal, date or timestamp field as `f64`.
 fn axis(column: &ArrayRef, field: &str) -> Result<Float64Array, DataError> {
-    numbers(column).ok_or_else(|| DataError::FieldTypeMismatch {
+    drawn(column).ok_or_else(|| DataError::FieldTypeMismatch {
         op: "downsample",
         field: field.to_owned(),
         expected: "numbers, dates or timestamps",

@@ -1004,3 +1004,40 @@ test("f_354_rows_can_be_clicked_after_the_clock_was_set_back", async ({
   await expect.poll(pointer, { intervals: [20] }).toBe("none");
   await expect.poll(pointer, { timeout: 3000 }).toBe("auto");
 });
+
+test("f_330_what_is_there_is_shown_or_named_and_never_called_missing", async ({
+  page,
+}) => {
+  await page.goto("/e2e.html");
+  await page.keyboard.press(`${await primary(page)}+O`);
+  const path = page.getByRole("dialog").getByRole("textbox", { name: "File" });
+  await expect(path).toBeFocused();
+  await page.keyboard.insertText("C:/data/orders.parquet");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Table" }).press("Enter");
+  const grid = page.getByRole("grid", { name: "Rows of orders.parquet" });
+  for (const name of ["price (€)", "parts", "took (ms)"]) {
+    await expect(
+      grid.getByRole("columnheader", { name, exact: true }),
+    ).toBeVisible();
+  }
+  const row = (index: number) =>
+    grid.locator(`[role="row"][aria-rowindex="${String(index + 1)}"]`);
+  // Every digit, in the locale's format.
+  await expect(
+    row(1).getByRole("gridcell", { name: "12,345,678,901,234,567,890.50" }),
+  ).toBeVisible();
+  await expect(
+    row(1).getByRole("gridcell", { name: "list, not shown" }),
+  ).toBeVisible();
+  await expect(row(1).getByText("no value")).toHaveCount(0);
+  // The second row has no price and no parts, and says so.
+  await expect(
+    row(2).getByRole("gridcell", { name: "no value", exact: true }),
+  ).toHaveCount(2);
+  await expect(
+    row(3).getByRole("gridcell", { name: "0.05", exact: true }),
+  ).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+});

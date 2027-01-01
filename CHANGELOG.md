@@ -34,6 +34,7 @@ From phase A07, release-plz maintains this file: it generates each release's ent
 ### Fixed
 
 - A line that stays at zero beside a larger one is read from a chart image as a line, with all its values (F-357). Before, it came out as a single bar.
+- The table calls a value missing only where there is none (B04-T09, F-330). Decimals, whole numbers beyond 9,223,372,036,854,775,807, dates after the year 9999, times of day and categories stored as numbers or dates are shown with every digit and can be found; before, all of them were "no value". Lists, records and raw bytes, which a cell cannot show, are named. Lengths of time have their unit in the heading, the plot draws decimals, and a date before the year 1 has its "BC" there.
 - Data with a date after the year 9999 or before -9999 as its time can be heard, and such dates are said, on the braille line too (B04-T09, F-330). Making the sound failed before, and with the spoken legend off the chart explorer said nothing there. Where a text cannot be made, the app now says so instead of keeping silent.
 - The insights of an audification are marked at the moment their rows sound, also when a filter leaves gaps or the rows are not stored in time order. A configured alarm on such a series was silent before (C05-T13, F-265).
 - The fields of a JSON stream keep the order in which they are sent, so "Listen live" suggests the first value of the sender and not the first of the alphabet (C05-T15).

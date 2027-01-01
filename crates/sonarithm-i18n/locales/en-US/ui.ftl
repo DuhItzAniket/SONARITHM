@@ -142,6 +142,14 @@ ui-table-provenance-plain =
        *[other] exact
     }
 ui-table-no-value = no value
+# A value that is there and that a cell cannot show. $kind is what it is.
+ui-table-not-shown =
+    { $kind ->
+        [list] list, not shown
+        [record] record, not shown
+        [raw] raw data, not shown
+       *[other] value of another type, not shown
+    }
 ui-table-yes = yes
 ui-table-no = no
 # Said after a sort; $field is the column header.

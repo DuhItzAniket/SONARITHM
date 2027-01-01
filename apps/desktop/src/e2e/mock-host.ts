@@ -422,6 +422,14 @@ function openFile(path: string) {
       ],
       "names.csv": [text],
       "sales.csv": [text, field("sales", "€")],
+      // A file whose columns have types: see `typedOf`.
+      "orders.parquet": [
+        field("time", "s"),
+        field("temperature", "°C"),
+        { ...field("price", "€"), dataType: "Decimal128(22, 2)" },
+        { ...field("parts", null), dataType: "List(Utf8)" },
+        { ...field("took", null), dataType: "Duration(ms)" },
+      ],
       "rooms.csv": ROOMS.map(([name, unit]) => field(name, unit)),
     }[name] ?? [field("time", "s"), field("temperature", "°C")],
     diagnostics: chart
@@ -576,6 +584,33 @@ const sensorsOf = (id: string) =>
       ? []
       : [{ name, at: (i: number) => Number(number) * 1000 + i }];
   });
+/**
+ * The columns after the first two of `orders.parquet`: numbers with more digits than a float
+ * has, and lists, which a cell does not show. The second row has neither.
+ */
+const typedOf = (id: string, index: readonly number[]) => {
+  if (openDataset(id)?.name !== "orders.parquet") return [];
+  const validity = index.map((i) => i !== 1);
+  return [
+    {
+      name: "price",
+      dataType: "number" as const,
+      values: index.map((i) => (i === 0 ? "12345678901234567890.50" : "0.05")),
+      validity,
+    },
+    {
+      name: "parts",
+      dataType: "notShown" as const,
+      values: index.map(() => 0),
+      validity,
+    },
+    {
+      name: "took",
+      dataType: "number" as const,
+      values: index.map((i) => String(90 + i)),
+    },
+  ];
+};
 const dayOn = (id: string, i: number) =>
   new Date(xOn(id, i) * 86_400_000).toISOString().slice(0, 10);
 
@@ -693,6 +728,7 @@ function tablePage(args: {
         dataType: "f64" as const,
         values: index.map(at),
       })),
+      ...typedOf(args.dataset, index),
       {
         name: "__snr_prov",
         dataType: "provenance",

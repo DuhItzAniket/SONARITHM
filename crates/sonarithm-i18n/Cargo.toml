@@ -18,6 +18,7 @@ icu_locale_core.workspace = true
 # Only for its `sync` feature (see the workspace manifest).
 icu_provider.workspace = true
 intl-memoizer.workspace = true
+sonarithm-core.workspace = true
 thiserror.workspace = true
 unic-langid.workspace = true
 

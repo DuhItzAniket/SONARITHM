@@ -39,7 +39,7 @@ mod units;
 
 pub use args::{ArgValue, Args, Number, NumberOptions};
 pub use catalogue::{CATALOGUE_LOCALES, SOURCE_LOCALE, catalogue_files};
-pub use date::{DateLength, DatePattern, civil_from_days};
+pub use date::{DateLength, DatePattern};
 pub use error::I18nError;
 pub use localizer::Localizer;
 pub use pseudo::{PSEUDO_CLOSE, PSEUDO_LOCALE, PSEUDO_OPEN, PseudoIssue, check_pseudo};

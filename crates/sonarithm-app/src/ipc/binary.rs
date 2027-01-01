@@ -30,9 +30,10 @@ use std::fmt;
 
 /// The first four bytes of every view.
 pub const MAGIC: [u8; 4] = *b"SNRV";
-/// The header's version: 2 since the kind [`ViewKind::PlayheadMap`] (ADR-0017 §6: a new kind
-/// raises it, so an older reader refuses the buffer instead of guessing).
-pub const HEADER_VERSION: u16 = 2;
+/// The header's version: 3 since the types [`DataType::Number`] and [`DataType::NotShown`], 2
+/// since the kind [`ViewKind::PlayheadMap`] (ADR-0017 §6: a new type or kind raises it, so an
+/// older reader refuses the buffer instead of guessing).
+pub const HEADER_VERSION: u16 = 3;
 /// The header's size in bytes.
 pub const HEADER_BYTES: usize = 32;
 /// A directory entry's size in bytes.
@@ -41,6 +42,8 @@ pub const COLUMN_ENTRY_BYTES: usize = 16;
 pub const ALIGN: usize = 8;
 /// The number of provenance classes (03 §4); a class code is below it.
 pub const PROVENANCE_CLASSES: usize = 8;
+/// The number of kinds of values that are not shown (`sonarithm_data::view::Unshown`).
+pub const NOT_SHOWN_KINDS: usize = sonarithm_data::view::Unshown::ALL.len();
 
 /// Directory flag: the column has a validity bitmap.
 pub const FLAG_VALIDITY: u16 = 1;
@@ -132,17 +135,25 @@ pub enum DataType {
     Provenance = 5,
     /// Confidences, 32-bit floats in `[0, 1]`; null (not applicable) through the validity bitmap.
     Confidence = 6,
+    /// Numbers that neither a float nor a signed integer holds exactly, as UTF-8 strings of
+    /// plain decimal text (`-1234.50`).
+    Number = 7,
+    /// Values that a page does not write, one byte each: what they are, in the order of
+    /// `sonarithm_data::view::Unshown`. A row without a value is null through the bitmap.
+    NotShown = 8,
 }
 
 impl DataType {
     /// Every type, in code order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::F64,
         Self::I64,
         Self::Utf8,
         Self::Bool,
         Self::Provenance,
         Self::Confidence,
+        Self::Number,
+        Self::NotShown,
     ];
 
     /// The type with code `code`.
@@ -161,6 +172,8 @@ impl DataType {
             Self::Bool => "bool",
             Self::Provenance => "provenance",
             Self::Confidence => "confidence",
+            Self::Number => "number",
+            Self::NotShown => "notShown",
         }
     }
 }
@@ -181,6 +194,10 @@ pub enum Values {
     Provenance(Vec<u8>),
     /// Confidences.
     Confidence(Vec<f32>),
+    /// Plain decimal numbers.
+    Number(Vec<String>),
+    /// What the values are that are not written.
+    NotShown(Vec<u8>),
 }
 
 impl Values {
@@ -188,9 +205,9 @@ impl Values {
         match self {
             Self::F64(v) => v.len(),
             Self::I64(v) => v.len(),
-            Self::Utf8(v) => v.len(),
+            Self::Utf8(v) | Self::Number(v) => v.len(),
             Self::Bool(v) => v.len(),
-            Self::Provenance(v) => v.len(),
+            Self::Provenance(v) | Self::NotShown(v) => v.len(),
             Self::Confidence(v) => v.len(),
         }
     }
@@ -203,6 +220,8 @@ impl Values {
             Self::Bool(_) => DataType::Bool,
             Self::Provenance(_) => DataType::Provenance,
             Self::Confidence(_) => DataType::Confidence,
+            Self::Number(_) => DataType::Number,
+            Self::NotShown(_) => DataType::NotShown,
         }
     }
 }
@@ -445,11 +464,11 @@ fn write_values(out: &mut Vec<u8>, column: &Column) -> Result<(), BinaryError> {
             .iter()
             .for_each(|v| out.extend_from_slice(&v.to_le_bytes())),
         Values::Bool(values) => values.iter().for_each(|v| out.push(u8::from(*v))),
-        Values::Provenance(values) => out.extend_from_slice(values),
+        Values::Provenance(values) | Values::NotShown(values) => out.extend_from_slice(values),
         Values::Confidence(values) => values
             .iter()
             .for_each(|v| out.extend_from_slice(&v.to_le_bytes())),
-        Values::Utf8(values) => {
+        Values::Utf8(values) | Values::Number(values) => {
             let too_large = || BinaryError::TooLarge(column.name.clone());
             let mut end = 0_u32;
             out.extend_from_slice(&end.to_le_bytes());
@@ -517,7 +536,17 @@ fn read_values(
                 .map(|c| f32::from_le_bytes(*c))
                 .collect(),
         ),
-        DataType::Utf8 => {
+        DataType::NotShown => {
+            let kinds = words(1)?;
+            if kinds
+                .iter()
+                .any(|kind| usize::from(*kind) >= NOT_SHOWN_KINDS)
+            {
+                return Err(bad("unknown kind of value"));
+            }
+            Values::NotShown(kinds.to_vec())
+        }
+        DataType::Utf8 | DataType::Number => {
             let offsets_len = n.checked_add(1).ok_or(bad("column too large"))? * 4;
             let offsets: Vec<usize> = slice(bytes, at, offsets_len)?
                 .as_chunks::<4>()
@@ -537,9 +566,21 @@ fn read_values(
                         .to_owned(),
                 );
             }
-            Values::Utf8(values)
+            if data_type == DataType::Utf8 {
+                return Ok(Values::Utf8(values));
+            }
+            if !values.iter().all(|value| is_number(value)) {
+                return Err(bad("a number is not plain decimal text"));
+            }
+            Values::Number(values)
         }
     })
+}
+
+/// Whether `text` is a plain decimal number: digits, with a minus sign or a fraction if it has
+/// them.
+fn is_number(text: &str) -> bool {
+    sonarithm_data::find::Decimal::parse(text).is_some()
 }
 
 fn slice(bytes: &[u8], at: usize, len: usize) -> Result<&[u8], BinaryError> {
@@ -595,6 +636,17 @@ pub fn sample() -> View {
         Column::new("__snr_prov", Values::Provenance(vec![0, 2, 6])),
         Column::new("__snr_conf", Values::Confidence(vec![0.0, 0.5, 0.0]))
             .with_validity(vec![false, true, true]),
+        Column::new(
+            "price",
+            Values::Number(vec![
+                "-1234.50".into(),
+                "0".into(),
+                "18446744073709551615".into(),
+            ]),
+        )
+        .with_validity(vec![true, false, true]),
+        Column::new("parts", Values::NotShown(vec![0, 0, 0]))
+            .with_validity(vec![true, true, false]),
     ];
     view
 }
@@ -622,9 +674,9 @@ mod tests {
     fn header_fields_sit_at_their_documented_offsets() {
         let bytes = sample().encode().unwrap();
         assert_eq!(&bytes[..4], b"SNRV");
-        assert_eq!(get_u16(&bytes, offset::VERSION).unwrap(), 2);
+        assert_eq!(get_u16(&bytes, offset::VERSION).unwrap(), 3);
         assert_eq!(get_u16(&bytes, offset::KIND).unwrap(), 3);
-        assert_eq!(get_u32(&bytes, offset::COLUMNS).unwrap(), 6);
+        assert_eq!(get_u32(&bytes, offset::COLUMNS).unwrap(), 8);
         assert_eq!(get_u32(&bytes, offset::RESERVED).unwrap(), 0);
         assert_eq!(get_u64(&bytes, offset::ROWS).unwrap(), 3);
         assert_eq!(get_u64(&bytes, offset::GENERATION).unwrap(), 7);
@@ -633,6 +685,31 @@ mod tests {
             let entry = HEADER_BYTES + COLUMN_ENTRY_BYTES * index;
             let data = get_u64(&bytes, entry + offset::COLUMN_DATA).unwrap();
             assert_eq!(data % 8, 0, "column {index} data is 8-byte aligned");
+        }
+    }
+
+    /// Strict: a number that is no plain decimal and an unknown kind of value are refused, not
+    /// shown as something else.
+    #[test]
+    fn f_330_numbers_and_kinds_are_checked() {
+        for (values, why) in [
+            (
+                Values::Number(vec!["1e3".into()]),
+                "a number is not plain decimal text",
+            ),
+            (
+                Values::Number(vec![String::new()]),
+                "a number is not plain decimal text",
+            ),
+            (Values::NotShown(vec![4]), "unknown kind of value"),
+        ] {
+            let view = View::new(ViewKind::TablePage, 0, 1)
+                .with_column(Column::new("v", values))
+                .unwrap();
+            assert_eq!(
+                View::decode(&view.encode().unwrap()),
+                Err(BinaryError::Malformed(why))
+            );
         }
     }
 
@@ -655,7 +732,7 @@ mod tests {
         unknown_type[HEADER_BYTES] = 99;
         assert!(View::decode(&unknown_type).is_err());
         let mut newer = bytes.clone();
-        newer[offset::VERSION] = 3;
+        put_u16(&mut newer, offset::VERSION, HEADER_VERSION + 1);
         assert!(View::decode(&newer).is_err());
         let error: crate::ipc::IpcError = View::decode(&newer).unwrap_err().into();
         assert_eq!(error.code, "SNR-APP-050");

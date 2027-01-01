@@ -130,6 +130,76 @@ void test("a11y_03 the row header is the true row number and estimates say so", 
   );
 });
 
+/** F-330: a value that is there is shown, or named for what it is, and never called missing. */
+void test("f_330 only a row without a value says that it has none", () => {
+  const view = readView(
+    encodeView({
+      kind: 3,
+      generation: 1,
+      columns: [
+        { name: "__snr_row", dataType: "i64", values: [0n, 1n, 2n] },
+        {
+          name: "price",
+          dataType: "number",
+          values: ["-12345678901234567890.50", "0", "18446744073709551615"],
+          validity: [true, false, true],
+        },
+        {
+          name: "parts",
+          dataType: "notShown",
+          values: [0, 1, 2],
+          validity: [true, true, false],
+        },
+        { name: "others", dataType: "notShown", values: [1, 2, 3] },
+        { name: "day", dataType: "utf8", values: ["10000-01-01", "a", "b"] },
+      ],
+    }),
+  );
+  const field = (name: string, dataType: string, unit: string | null) => ({
+    name,
+    dataType,
+    fieldType: null,
+    role: null,
+    unit,
+    concept: null,
+  });
+  const fields = [
+    field("price", "Decimal128(22, 2)", "€"),
+    field("parts", "List(Utf8)", null),
+    field("others", "Duration(ms)", null),
+  ];
+  const window = windowOf(t, { ...DATASET, fields }, view, 0);
+  const cells = (name: string) =>
+    window.rows.map((row) => row.cells[fieldColumnId(name)]);
+  assert.deepEqual(cells("price"), [
+    "-12,345,678,901,234,567,890.50",
+    "no value",
+    "18,446,744,073,709,551,615",
+  ]);
+  assert.deepEqual(cells("parts"), [
+    "list, not shown",
+    "record, not shown",
+    "no value",
+  ]);
+  assert.deepEqual(cells("others"), [
+    "record, not shown",
+    "raw data, not shown",
+    "value of another type, not shown",
+  ]);
+  assert.equal(cells("day")[0], "10000-01-01");
+  // Numbers stand to the right, and lengths of time name their unit in the heading.
+  assert.deepEqual(
+    window.columns.map(({ name, numeric }) => [name, numeric === true]),
+    [
+      ["Row", true],
+      ["price (€)", true],
+      ["parts", false],
+      ["others (ms)", false],
+      ["day", false],
+    ],
+  );
+});
+
 void test("a11y_24 provenance uses speech's words for every class", () => {
   assert.equal(provenanceText(t, 1, null), "calibrated");
   assert.equal(provenanceText(t, 5, null), "edited");

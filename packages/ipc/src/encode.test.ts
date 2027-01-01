@@ -17,6 +17,8 @@ const TYPES = [
   "bool",
   "provenance",
   "confidence",
+  "number",
+  "notShown",
 ] as const;
 
 void test("the encoder writes the shared sample byte for byte as Rust does", () => {
@@ -33,6 +35,7 @@ void test("the encoder writes the shared sample byte for byte as Rust does", () 
           ...validity,
         };
       case "utf8":
+      case "number":
         return {
           name: column.name,
           dataType,
@@ -48,6 +51,7 @@ void test("the encoder writes the shared sample byte for byte as Rust does", () 
         };
       case "f64":
       case "provenance":
+      case "notShown":
       case "confidence":
         return {
           name: column.name,

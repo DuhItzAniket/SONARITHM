@@ -2563,7 +2563,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-330 · A value beyond the calendar or beyond 64 signed bits is shown as missing, and such a date stops the sound or the speech
 
-- **Date:** 2026-12-27 · **Phase:** Maintenance (affects A04, B03, B04) · **Type:** engineering (data, accessibility) · **Status:** in repair (B04-T09): the dates in sound and speech are done, the table is open
+- **Date:** 2026-12-27 · **Phase:** Maintenance (affects A04, B03, B04) · **Type:** engineering (data, accessibility) · **Status:** in repair (B04-T09): done for dates in sound and speech and for the table, its search and the plot; lengths of time and infinite values in speech are open
 - **Statement:** The data layer has no text for a date or a timestamp outside the years -9999 to 9999, and no value in a page for an unsigned integer above 9,223,372,036,854,775,807. Both are there, and both are shown as missing. AUDAXIS has no words for a date after the year 9999 either. What happens then depends on where the value is used:
 
 | Where | What happens |
@@ -2580,6 +2580,7 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Wider than first seen (2026-12-28):** in the table, decimals, times of day, categories stored as numbers or dates, lists, nested records and raw bytes are "no value" in every row. Decimals of up to 38 digits are the serious case: they are common in files from databases, and they can be heard and are said right in the explorer. For lengths of time and infinite values the table is right, and the explorer says "no value". In a probe file, the search for "no value" found 66 cells, and 18 of them have none. The same in v0.4.0 (1de1ff1a) and in the branches joined after it (d0d789d5): one Parquet file written by our own code, in the app core.
 - **Descriptions (2026-12-28):** since C05-T05, one date outside the years -9999 to 9999 replaced the whole text of `describe` with the error message. Never released: v0.4.0 has the older descriptions, which name no dates.
 - **The repair of dates and speech:** one function in `sonarithm-i18n` writes every day a column can hold; ICU's own check stops at the year 9999, but its calendar goes to 999,999, and beyond that the year is written apart. What still has no text says so: `nav_move`, `nav_where`, `nav_query`, `cursor_set`, the pause, the braille line, the list of insights and a live alarm dropped the error before.
+- **The repair of the table:** a cell is empty only where its row has no value. Large integers and decimals go to the page as text with all their digits, and lists, records and raw bytes are named ("list, not shown"). Both are new column types of the binary views (ADR-0017 §6, header version 3). Test: `f_330_only_a_row_without_a_value_is_missing`, one column of each type.
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** 03 §7, 08 §4, ADR-0017, A11Y-08, A11Y-10, FR-046
 - **Papers:** none
@@ -3110,4 +3111,15 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `f_357_a_line_at_zero_is_a_line` and `f_357_low_bars_stay_bars` in `crates/engines/sonarithm-plotsona/src/raster/extract/tests.rs`; `vl-line-zero` in DS-007's raster part; the first test and the corpus chart fail with the reader of v0.4.0 (1de1ff1a)
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C02-T04, C02-T08, DS-007, F-183, F-355, FR-007
+- **Papers:** none
+
+### F-376 · Not-a-number values of Parquet and Arrow files stay in the data, where every other reader makes them missing
+
+- **Date:** 2026-12-28 · **Phase:** B04 (affects A04, B04-T05) · **Type:** engineering (data) · **Status:** open
+- **Statement:** 03 §5 says that NaN becomes a missing value as a file is read, with a diagnostic. The readers for CSV, JSON and spreadsheets do that. The one for Parquet and Arrow files does not: the value stays, and no diagnostic names it.
+- **What follows:** the table writes "NaN", while speech says "no value" for the same cell. The search for "no value" does not find it. In a sorted table it counts as larger than every number, so it comes first in descending order, where missing values come last.
+- **Not repaired here:** showing it as missing in the table alone would be one line, but the sorted table would then begin with cells that say "no value". The right place is the reader, which changes the data that a fingerprint is made of, so it needs a look of its own.
+- **Evidence:** one Parquet file written by our own code, in the app core at d0d789d5: `table_page` gives NaN as a value. The sorting was read from the code.
+- **Evidence level / confidence:** EV-C / Strong for the page, Moderate for the rest
+- **Affects:** 03 §5, B04-T05, B04-T09
 - **Papers:** none

@@ -70,6 +70,60 @@ export function explorerX(
   }
 }
 
+/** A day of the calendar; the year 0 is 1 BC. */
+interface Civil {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+}
+
+/**
+ * The date of a day, counted from 1970-01-01: for days that a JavaScript date does not reach,
+ * which ends in the year 275,760 (Howard Hinnant's algorithm, as in the app core).
+ */
+function civilOf(days: number): Civil {
+  const z = days + 719_468;
+  const era = Math.floor(z / 146_097);
+  const doe = z - era * 146_097;
+  const yoe = Math.floor(
+    (doe -
+      Math.floor(doe / 1460) +
+      Math.floor(doe / 36_524) -
+      Math.floor(doe / 146_096)) /
+      365,
+  );
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const month = mp < 10 ? mp + 3 : mp - 9;
+  return {
+    year: yoe + era * 400 + (month <= 2 ? 1 : 0),
+    month,
+    day: doy - Math.floor((153 * mp + 2) / 5) + 1,
+  };
+}
+
+/** The day of a date, counted from 1970-01-01: the way back from {@link civilOf}. */
+function dayOf({ year, month, day }: Civil): number {
+  const y = month <= 2 ? year - 1 : year;
+  const era = Math.floor(y / 400);
+  const yoe = y - era * 400;
+  const doy =
+    Math.floor((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+  return era * 146_097 + doe - 719_468;
+}
+
+/** The days and the seconds of the day behind a date or an instant. */
+function daysOf(
+  x: Extract<XKind, { kind: "date" | "instant" }>,
+  value: number,
+): { readonly days: number; readonly seconds: number } {
+  if (x.kind === "date") return { days: Math.floor(value), seconds: 0 };
+  const all = value / x.perSecond;
+  const days = Math.floor(all / DAY_S);
+  return { days, seconds: all - days * DAY_S };
+}
+
 /** The moment behind `value`, or `null` for a number or one no calendar reaches. */
 function momentOf(x: XKind, value: number): Date | null {
   const ms =
@@ -99,18 +153,70 @@ const CLOCK = {
  */
 export function xText(t: Localizer, x: XKind, value: number): string {
   const moment = momentOf(x, value);
+  if (moment === null && x.kind !== "number" && x.kind !== "year") {
+    return farText(t, x, value);
+  }
   if (moment === null) {
     return new Intl.NumberFormat(t.locale, {
       maximumFractionDigits: 3,
       useGrouping: x.kind !== "year",
     }).format(value);
   }
-  const date = utc(t.locale, { dateStyle: "long" }).format(moment);
+  const date = dated(t.locale, "long").format(moment);
   return x.kind === "date"
     ? date
     : t.format("announce-date-time", {
         date,
         time: utc(t.locale, CLOCK).format(moment),
+      });
+}
+
+/**
+ * Writes whole dates. One before the year 1 names its era: 6 BC is never the year 6, which is
+ * what the plain style writes.
+ */
+function dated(locale: string, month: "long" | "short") {
+  const plain = utc(locale, {
+    dateStyle: month === "long" ? "long" : "medium",
+  });
+  const early = utc(locale, {
+    year: "numeric",
+    month,
+    day: "numeric",
+    era: "short",
+  });
+  return {
+    format: (moment: Date) =>
+      (moment.getUTCFullYear() < 1 ? early : plain).format(moment),
+  };
+}
+
+/** A date or an instant that a JavaScript date does not reach, as the app core writes it. */
+function farText(
+  t: Localizer,
+  x: Extract<XKind, { kind: "date" | "instant" }>,
+  value: number,
+): string {
+  const { days, seconds } = daysOf(x, value);
+  const { year, month, day } = civilOf(days);
+  const clock = new Date(seconds * 1e3);
+  if (!Number.isFinite(year) || Number.isNaN(clock.getTime())) {
+    return new Intl.NumberFormat(t.locale).format(value);
+  }
+  // The calendar repeats every 400 years: the month and the day of a year that is near.
+  const near = new Date(
+    Date.UTC(2000 + (((year % 400) + 400) % 400), month - 1, day),
+  );
+  const date = t.format("common-date-far", {
+    date: utc(t.locale, { month: "long", day: "numeric" }).format(near),
+    year: { number: year > 0 ? year : 1 - year },
+    era: year > 0 ? "ad" : "bc",
+  });
+  return x.kind === "date"
+    ? date
+    : t.format("announce-date-time", {
+        date,
+        time: utc(t.locale, CLOCK).format(clock),
       });
 }
 
@@ -135,7 +241,8 @@ export function ticksOf(locale: string, x: XKind): PlotTicks | null {
     ...DAYS.map((days) => days * day),
   ].filter((step) => step >= 1);
   const short = utc(locale, { month: "short", day: "numeric" });
-  const full = utc(locale, { dateStyle: "medium" });
+  const full = dated(locale, "short");
+  const year = new Intl.NumberFormat(locale);
   const minutes = utc(locale, {
     hour: "2-digit",
     minute: "2-digit",
@@ -150,7 +257,10 @@ export function ticksOf(locale: string, x: XKind): PlotTicks | null {
       );
       return values.map((value) => {
         const moment = momentOf(x, value);
-        if (moment === null) return "";
+        // Beyond JavaScript's calendar a mark has room for the year alone.
+        if (moment === null) {
+          return year.format(civilOf(daysOf(x, value).days).year);
+        }
         // Within a day the time tells the marks apart; midnight says which day begins.
         if (step < day && value % day !== 0) {
           return (step < 60 * (day / DAY_S) ? seconds : minutes).format(moment);
@@ -191,4 +301,26 @@ export function parseX(x: XKind, text: string): number | null {
   const s = moment.getTime() / 1e3;
   if (x.kind === "instant") return s * x.perSecond;
   return found[4] === undefined ? s / DAY_S : null;
+}
+
+/**
+ * The x value of a date or an instant as a table page writes it ("2026-01-07",
+ * "10000-01-01T00:00:00Z", "-000005-01-07"), in the plot's own unit: every year has one, where
+ * a person types years of four digits ({@link parseX}).
+ */
+export function readX(x: XKind, text: string): number | null {
+  const found =
+    /^(-?\d{4,})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d):(\d\d(?:\.\d+)?)Z)?$/.exec(
+      text,
+    );
+  if (found === null || (x.kind !== "date" && x.kind !== "instant")) {
+    return null;
+  }
+  const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = found
+    .slice(1)
+    .map((part: string | undefined) => Number(part ?? 0));
+  const days = dayOf({ year, month, day });
+  return x.kind === "date"
+    ? days
+    : (days * DAY_S + hour * 3600 + minute * 60 + second) * x.perSecond;
 }
