@@ -31,22 +31,45 @@ function separators(locale: string): { decimal: string; group: string } {
 
 const MINUS = /^[-\u2212]/;
 
-/** What stands before a number, the number, and what stands after it. */
-const AROUND_NUMBER =
-  /^(\D*?)([-+\u2212]?\s*[.,]?\d(?:[\d\s.,\u00a0\u202f']*\d)?(?:[eE][-+]?\d+)?)(.*)$/u;
+const DIGIT = /\d/;
+/** What can stand between two digits of one number. */
+const BETWEEN_DIGITS = /[\s.,\u00a0\u202f']/;
+const EXPONENT = /^[eE][-+]?\d+/;
+const LINE_END = /[\n\r\u2028\u2029]/;
 
 /** The words of a unit as they compare: without case and with single spaces. */
 const plainWords = (text: string) =>
   text.trim().replaceAll(/\s+/gu, " ").toLowerCase();
 
-/** `text` in its parts, or `null` if there is no number in it. */
+/**
+ * `text` in its parts, or `null` if there is no number in it. It goes over the text once: one
+ * regular expression for all of it needs far longer on a long text with many spaces.
+ */
 function parts(
   text: string,
 ): { before: string; digits: string; after: string } | null {
-  const match = AROUND_NUMBER.exec(text.trim());
-  if (match === null) return null;
-  const [, before = "", digits = "", after = ""] = match;
-  return { before: plainWords(before), digits, after: plainWords(after) };
+  const all = text.trim();
+  const first = all.search(DIGIT);
+  if (first === -1) return null;
+  // Back over a decimal sign, spaces and a sign, in this order.
+  let start = first;
+  if (/[.,]/.test(all.charAt(start - 1))) start -= 1;
+  while (/\s/.test(all.charAt(start - 1))) start -= 1;
+  if (/[-+\u2212]/.test(all.charAt(start - 1))) start -= 1;
+  // On to the last digit of the number.
+  let end = first + 1;
+  for (let at = end; at < all.length; at += 1) {
+    if (DIGIT.test(all.charAt(at))) end = at + 1;
+    else if (!BETWEEN_DIGITS.test(all.charAt(at))) break;
+  }
+  end += EXPONENT.exec(all.slice(end))?.[0].length ?? 0;
+  const after = all.slice(end);
+  if (LINE_END.test(after)) return null;
+  return {
+    before: plainWords(all.slice(0, start)),
+    digits: all.slice(start, end),
+    after: plainWords(after),
+  };
 }
 
 /**
