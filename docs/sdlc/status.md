@@ -373,7 +373,7 @@ Lane R, one PR per task in plan order. C03-T08 waits for Gate U; C03-T09 (teache
 | C04-T09 Music settings in the desktop app | **In progress** | T09a (instrument, hearing it, scale with its cost) is built on a local branch that joins after v0.4.0 ([worklog](worklog/2026-12-28-c04-t09a-music-settings.md)); T09b (MIDI and OSC with the consent prompt) is built on a branch of its own ([worklog](worklog/2026-12-28-c04-t09b-live-output.md)). Open: the real app with a MIDI device and an OSC program, a screen reader (HP-22), a listening check (HP-21) |
 | C04-T10 DAW round-trip check | **Waiting on owner** | HP-20, after T05 |
 | C04-T11 SoundFont glides | **Built, not merged** | On the local branch `c04-t11-soundfont-glides`, after v0.4.0 ([worklog](worklog/2026-12-28-c04-soundfont-glides.md)); a listening check is open (HP-21). F-331 (live MIDI) is not part of it |
-| C04-T12 Live streams to other programs | Not started | Left out of C04-T09b: a new window must go on with the notes that sound |
+| C04-T12 Live streams to other programs | **In progress** | Parts 1 and 2 of 4 on `c04-live-voices`: the encoders keep what sounds; a glide goes on after Pause and Play, with its loudness and position (F-331, F-334) ([worklog](worklog/2027-01-01-c04-live-voices.md)). **Open:** going on across the windows of a stream (part 3), and the app core (part 4) |
 
 ### C05 tasks
 

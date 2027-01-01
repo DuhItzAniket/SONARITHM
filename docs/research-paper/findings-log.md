@@ -2587,13 +2587,13 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 
 ### F-331 · Live MIDI output keeps the loudness and position of a glide where they began
 
-- **Date:** 2026-12-28 · **Phase:** C04 (affects C04-T06) · **Type:** engineering (live output) · **Status:** open
+- **Date:** 2026-12-28 · **Phase:** C04 (affects C04-T06) · **Type:** engineering (live output) · **Status:** resolved on 2027-01-01 (C04-T12, part 2): volume and pan are sent at each point where their 14-bit value changed; the equal-loudness correction still does not reach MIDI
 - **Statement:** `sonarithm play --midi-out` sends the gain and pan of a glide only when it starts a note. At a glide's further points inside ±2 semitones it sends the pitch bend alone. A change of loudness or position along the glide is therefore not sent, until the glide moves past ±2 semitones and its note starts again: then both jump to where the data are.
 - **Who meets it:** a glide track with loudness or pan mapped to data, on live MIDI. A steady gain is touched too: the player adds the equal-loudness compensation in its render plan, not in the Score, so it never reaches MIDI at all.
 - **Not touched:** OSC, which sends pitch, gain, pan and brightness at every point; the built-in presets; SoundFont glides (C04-T11).
 - **Proposal:** send channel volume (CC 7 and 39) and pan (CC 10 and 42) with the bend, when they changed.
-- **Evidence:** read from `midi_schedule` in `crates/engines/sonarithm-axonote/src/live.rs` (`Step::Move`) at becfb2c1; no test and no measurement yet
-- **Evidence level / confidence:** EV-C / Moderate (read, not run)
+- **Evidence:** read from `midi_schedule` in `crates/engines/sonarithm-axonote/src/live.rs` (`Step::Move`) at becfb2c1. Shown on 2027-01-01 by `f_331_loudness_and_position_follow_a_glide`, which fails on the code before: a point at −12 dB still sounded at 0 dB
+- **Evidence level / confidence:** EV-C / Strong
 - **Affects:** 07 AXONOTE, C04-T06, SDR-10
 - **Papers:** none
 
@@ -3111,6 +3111,79 @@ A05 (render engine, audio backends, export) uses F-050 to F-069.
 - **Evidence:** `f_357_a_line_at_zero_is_a_line` and `f_357_low_bars_stay_bars` in `crates/engines/sonarithm-plotsona/src/raster/extract/tests.rs`; `vl-line-zero` in DS-007's raster part; the first test and the corpus chart fail with the reader of v0.4.0 (1de1ff1a)
 - **Evidence level / confidence:** EV-C / Strong
 - **Affects:** C02-T04, C02-T08, DS-007, F-183, F-355, FR-007
+
+### F-334 · After Pause and Play inside a glide, live MIDI output is silent until the glide has moved 2 semitones
+
+- **Date:** 2026-12-28 · **Phase:** C04 (affects C04-T06, C04-T09, C04-T12) · **Type:** engineering (live output) · **Status:** resolved on 2027-01-01 (C04-T12, part 2): the glide is started again at its last point
+- **Statement:** On Pause, Play and a seek, the player sends "all notes off" to a MIDI port. When playback goes on inside a glide, it sends only that glide's next pitch bends. A bend starts no note, so the glide stays silent until it is more than 2 semitones from its key and its note starts again. A glide that stays within 2 semitones is silent to its end.
+- **Why it matters:** a line chart is often one glide, so one pause can silence the rest of it. The sound engine does start a glide again part-way, for this reason.
+- **Who meets it:** `sonarithm play --midi-out` today, and the desktop app with C04-T09b.
+- **Not touched:** OSC, where each point of a glide is a whole message with pitch, gain and pan; single notes, which are not started again part-way after a pause or a seek, as with a SoundFont.
+- **Repair (approved 2026-12-28, together with F-331):** the player keeps what sounds in the other program, and starts the glides at the playhead again after Play or a seek.
+- **Evidence:** read in `LivePlayer::advance` (`crates/engines/sonarithm-axonote-live/src/lib.rs`) and `Step::Move` in `midi_schedule` (`crates/engines/sonarithm-axonote/src/live.rs`) at 25b30bce. Shown on 2027-01-01 by `f_334_a_glide_sounds_on_after_a_pause_and_a_seek`, which fails on the code before: after Play the pitch bend stands at 50 cents and no note sounds
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** 07 AXONOTE, C04-T06, C04-T09, C04-T12, SDR-10, FR-072
+- **Papers:** none
+
+### F-335 · A SoundFont sounds the same in every render of one build, and differs by a fifty-millionth of full scale between a debug and a release build
+
+- **Date:** 2027-01-01 · **Phase:** C04 (affects C04-T04, C04-T11) · **Type:** engineering (determinism) · **Status:** explained; no reference changed
+- **Statement:** the golden case `soundfont-glide` reported a changed hash on the same Windows machine and the same code. The reference is a release render, as in CI, and the check was a debug build. Every release render is identical to the reference. Every debug render has one other hash, and the two differ by at most −154 dBFS.
+- **Cause:** rustysynth works out a voice's pitch with `2_f32.powf(x)` of the standard library. An optimised build turns that into `exp2(x)`. Of 48,001 values from −2 to 2, 27 differ between the two; at the optimisation levels 1, 2 and 3 all are equal.
+- **Not a render that differs from one time to the next (ADR-0013):** three renders one after the other, eight at once, and the block sizes 64, 256 and 1,024 gave one hash in each build. The render uses one thread.
+- **What is touched:** the sound of SoundFont tracks alone. The other SoundFont case, with a few plain notes, happens to be equal in both builds. The other 18 cases use `sonarithm_core::math` and are equal.
+- **Consequence:** ADR-0013's row of 2026-12-07 says that SoundFont audio is deterministic "on one platform". It is so for one platform and one kind of build, as its row of 2027-01-01 says. `cargo xtask golden` now says so in a debug build; the references are checked with `--release`.
+- **Evidence:** f297849a on HW-01, Windows, Rust 1.99.0, rustysynth 1.3.8; `xtask golden` and `--render-set` in both builds, `--compare` between them
+- **Evidence level / confidence:** EV-C / Strong
+- **Affects:** ADR-0013, C04-T04, C04-T11, testing-strategy §5
+
+### F-332 · On GitHub's Macs a sleeping thread wakes so late that the silent test output plays at a third to a half of real time
+
+- **Date:** 2026-12-28 · **Phase:** B06 (affects A05-T10, B06-T07) · **Type:** engineering (test device, soaks) · **Status:** resolved on 2027-01-01: the null output makes up a late wake of up to 200 ms, and both soaks keep time on the same kind of machine
+- **Statement:** the null output, a thread that sleeps from block to block, does not keep time on GitHub's macOS machines. Its thread wakes late: a sleep of 10 ms with no audio at all lasts 36 ms there. Lost time is never made up, so the nightly `stream-soak` fell 10 s behind the data (limit 5 s) and failed. Rendering is not the cause: in the stream soak no block took longer than 1.4 ms, of the 5.3 ms it had.
+- **How it was found:** the null output now counts its xruns by cause (`NullTimes`). A late wake: the block would have been ready if its thread had woken on time. A slow render: it took longer than a period by itself. That is measured by the clock, so it includes time in which the system ran something else. Both are xruns, as before.
+- **The two soaks, 120 s each:** one run on 2026-12-28, an `Apple M1 (Virtual)` with 3 cores, macOS 26.7.3.
+
+| | Allocation soak, debug build, 128 frames | Stream soak, release build, 256 frames |
+|---|---|---|
+| Share of real time | 50.4 % | 34.4 % |
+| Xruns after a late wake | 10,373 | 3,521 |
+| Xruns after a slow render | 144 | 0 |
+| Longest late wake | 104.5 ms | 145.3 ms |
+| Longest render | 49.7 ms | 1.4 ms |
+| Time overslept | 82.1 s | 95.9 s |
+| Time spent rendering | 14.0 s | 0.5 s |
+
+- **Sleeping alone, 500 times each, before any audio:**
+
+| Sleep asked for | Late by, median | Late by, 90 % | Late by, most |
+|---|---|---|---|
+| 0.5 ms | 2.1 ms | 3.3 ms | 3.8 ms |
+| 1 ms | 4.2 ms | 6.5 ms | 6.6 ms |
+| 2.6 ms | 8.1 ms | 11.1 ms | 48.5 ms |
+| 5 ms | 14.7 ms | 21.1 ms | 29.6 ms |
+| 10 ms | 25.7 ms | 40.0 ms | 46.9 ms |
+
+- **The repair:** the null output keeps its timetable over a late wake of up to 200 ms and renders the blocks that are due at once. Every late wake is still one xrun. A longer one and a slow render stay lost. 200 ms is an engineering limit: longer than every late wake seen (151 ms at most), and far shorter than the 5 s by which the stream soak judges.
+- **With the repair:** one run on 2027-01-01, the same kind of machine.
+
+| | Allocation soak, 120 s | Stream soak, 300 s |
+|---|---|---|
+| Share of real time | 97.9 % | 100.0 % |
+| Xruns after a late wake | 12,264 | 12,131 |
+| Xruns after a slow render | 221 | 2 |
+| Longest late wake | 74.5 ms | 150.6 ms |
+| Time made up | 64.7 s | 242.3 s |
+| Playhead behind the data, at most | | 2.75 s (10.00 s before), no break |
+
+- **Compared with Windows (HW-01):** late by 0.4 to 0.6 ms (median) for the same sleeps, and 99.8 to 100 % of real time in soaks of 20 and 30 s.
+- **Why it came up only now:** the allocation soak has run at 36 to 39 % of real time on macOS since October. The stream soak passed on 56 nights because a playhead that was too far behind jumped over the rows. Since the repair of F-313 it plays them 1.5 times as fast, which cannot make up for an output this slow.
+- **What this does not show:** no real output on a Mac was measured, here or before. So a fault there is not ruled out, and a green soak on the null output says nothing about dropouts on a Mac. The machine is a virtual one; whether a real Mac wakes this late is open. The slow renders of the debug build (144 and 221, about 0.5 % of its blocks) were not looked into; they are why its soak stays a little below real time.
+- **Not known:** why the thread wakes late. The delay grows with the sleep, which fits a system that puts timers together to save power (INFER). F-041 met the same with a channel of 30 messages a second.
+- **Consequence:** `late callbacks 0` on the null output proves nothing, because that counter reads the null output's own clock.
+- **Evidence:** run [52343782347](https://github.com/DuhItzAniket/SONARITHM/actions/runs/52343782347) of the temporary branch `diag/null-output` (deleted), with a histogram and the bare sleeps that are not in the product; run [53076856255](https://github.com/DuhItzAniket/SONARITHM/actions/runs/53076856255) with the repair; the failed night is run [52087775102](https://github.com/DuhItzAniket/SONARITHM/actions/runs/52087775102)
+- **Evidence level / confidence:** EV-C / Strong for the late wakes on that machine, two runs; the cause inside macOS is a guess
+- **Affects:** A05-T10, B06-T07, PB-11, testing-strategy §9.3, F-041, F-313
 - **Papers:** none
 
 ### F-376 · Not-a-number values of Parquet and Arrow files stay in the data, where every other reader makes them missing

@@ -17,6 +17,11 @@
 //!                      reported, not gated: CI machines miss deadlines for reasons of their own
 //! ```
 //!
+//! On the null device the last line says what share of real time the output reached, and how
+//! many xruns came after a late wake of its thread and how many after a slow render (F-332).
+//! Its `late callbacks` say nothing: they are read from the device's own clock, which cannot
+//! be late.
+//!
 //! The default level is inaudible: the soak measures the render path and the device timing,
 //! not the sound, so it can run unattended (hearing safety).
 
@@ -29,11 +34,16 @@
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use sonarithm_audio::{AudioBackend, CpalBackend, NullBackend, NullConfig, Player, StreamConfig};
+use sonarithm_audio::{
+    AudioBackend, CpalBackend, NullBackend, NullConfig, NullTimes, Player, StreamConfig,
+};
 use sonarithm_core::{Db, Frames, SampleRate};
 use sonarithm_render::PlanConfig;
 use sonarithm_render::fixtures::{BENCHMARK_SEED, benchmark_score};
 use sonarithm_render::graph::{Command, GainTarget, LoopRange};
+
+/// How the null device kept time.
+static TIMES: NullTimes = NullTimes::new();
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -58,12 +68,13 @@ fn main() -> ExitCode {
     let config = StreamConfig::default().with_buffer(buffer);
     let clean = match backend.as_str() {
         "cpal" => soak(CpalBackend::new(), &config, seconds, level),
-        "null" => soak(
-            NullBackend::new(NullConfig::new(48_000, buffer as usize)),
-            &config,
-            seconds,
-            level,
-        ),
+        "null" => {
+            let mut null = NullConfig::new(48_000, buffer as usize);
+            null.times = Some(&TIMES);
+            let clean = soak(NullBackend::new(null), &config, seconds, level);
+            println!("null output: {TIMES}");
+            clean
+        }
         #[cfg(windows)]
         "wasapi-raw" => soak(
             sonarithm_audio::WasapiBackend::new(sonarithm_audio::WasapiMode::SharedRaw),

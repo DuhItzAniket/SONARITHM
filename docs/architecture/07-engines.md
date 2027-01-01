@@ -216,6 +216,14 @@ Golden case `soundfont-glide`. The how-to is [Play your data on a SoundFont](../
 
 **As built (C04-T09b).** In `sonarithm-axonote-live`, `Destination` reads an address without opening anything, for the question of a host: whether it is this computer, and whether it is one computer at all. `LivePlayer::for_osc` sends OSC alone, without MIDI's limit of 15 notes at once. `MidiSink::open_listed` opens a port only if it still has the name it had in the list. An OSC packet that finds nobody at the port, which Linux reports with the next one, is no failure. The socket never gets the option to broadcast. The desktop app sends through [ADR-0017 "Live output"](../decisions/0017-ipc-protocol-v1.md#live-output).
 
+**As built (C04-T12, first two parts).** `MidiVoices` and `OscVoices` go through a Score step by step and remember which note or glide has which channel or slot. `midi_schedule` and `osc_schedule` are the same walk of the whole Score at once. `LivePlayer` keeps them, so that it can go on:
+
+- **After Play or a seek inside a glide**, the glide is started again with the values of its last point, over MIDI and OSC (F-334). A note that began earlier is not started again, as with a SoundFont.
+- **Loudness and position follow a glide** over MIDI (F-331): at each point, channel volume (CC 7 and 39) and pan (CC 10 and 42) are sent if their 14-bit value changed, before the pitch bend. That is at most 5 messages a point. A 5-pin MIDI cable carries about 1,000 a second.
+- **`SNR-ENG-540`** is reported when a note is released early, not in advance.
+
+The windows of a live stream are not sent yet.
+
 **As built (C04-T09a).** `Scale::cost_within` works out what a scale costs inside a pitch range, before anything is quantized: the pitches left, the largest shift and the widest stretch of the range that becomes one pitch. A test compares it with snapping every cent of the range, for the 14 modes on the 12 tonics. The desktop shows it in words, and takes the instrument library from `instruments::library`.
 
 ## ECHOMETRIC (`sonarithm-echometric`), harness A08, analytics C05
