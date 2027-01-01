@@ -42,5 +42,5 @@ On Windows, on the branch that joins the finished work after v0.4.0. Firefox doe
 
 - [ ] The real app with a MIDI device and an OSC program, and a screen reader (HP-22).
 - [ ] The three notes of the preview by ear (HP-21).
-- [ ] MIDI does not carry loudness and position along a glide (F-331).
+- [x] MIDI does not carry loudness and position along a glide (F-331): repaired with [C04-T12, part 2](2027-01-01-c04-live-voices.md).
 - [ ] C04-T12: live streams.
