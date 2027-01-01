@@ -22,7 +22,7 @@ use sonarithm_core::score::{ScoreEvent, TrackRole};
 use sonarithm_data::DataBundle;
 use sonarithm_numisona::examples;
 use sonarithm_numisona::templates::{TEMPLATES, template};
-use support::{compile, outline, tree};
+use support::{compile, inline_bundle, outline, tree, tree_with};
 
 fn source(name: &str) -> Value {
     json!({ "kind": "file", "path": format!("{name}.json") })
@@ -376,5 +376,61 @@ proptest! {
             }
             prop_assert!(node.children.iter().all(|c| tree.parent(*c) == Some(id)));
         }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// F-362: an insight's point is looked up by its rows. It is the one that a search from
+    /// the first point finds, also where the series plays its rows in another order than the
+    /// table has them, leaves some out, or the insight covers several.
+    #[test]
+    fn a11y_23_an_insight_points_at_the_first_point_it_covers(
+        rows in arbitrary_rows(),
+        spans in prop::collection::vec((0_u64..90, 0_u64..12, prop::bool::ANY), 1..12),
+    ) {
+        let values: Vec<Value> = rows.iter().map(|(x, y)| json!({ "x": x, "y": y })).collect();
+        let spec = json!({
+            "specVersion": "0.1",
+            "data": {"source": {"kind": "inline", "values": values}},
+            "substrate": {"time": {"field": "x"}},
+            "tracks": [
+                {"id": "some", "mark": "tone", "filter": {"expr": "x > -20"},
+                 "channels": {"pitch": {"field": "y"}}},
+                {"id": "all", "mark": "tone", "channels": {"pitch": {"field": "y"}}}
+            ]
+        });
+        // The filter must leave something to play.
+        prop_assume!(rows.iter().any(|(x, y)| *x > -20 && y.is_some()));
+        let all = inline_bundle(&spec).primary().unwrap().rows();
+        let annotations: Vec<Annotation> = spans
+            .iter()
+            .enumerate()
+            .map(|(i, &(start, length, tracked))| {
+                let range = RowRange { start, end: start + length, ..all };
+                let mut one =
+                    Annotation::new(AnalyzerId::from_static("test"), i.to_string(), range);
+                one.track = tracked.then(|| sonarithm_core::TrackId::new("all"));
+                one
+            })
+            .collect();
+        let tree = tree_with(&spec, &annotations);
+        let series: Vec<NavNodeId> = tree.series().collect();
+        let searched = |range: RowRange, of: &[NavNodeId]| {
+            of.iter().flat_map(|&id| tree.points(id)).find(|&id| {
+                matches!(&tree.node(id).unwrap().kind, NavKind::Point(point)
+                    if (range.start..range.end).contains(&point.row.row))
+            })
+        };
+        let mut seen = 0;
+        for (_, node) in tree.iter() {
+            let NavKind::Insight(insight) = &node.kind else { continue };
+            let i: usize = node.label.as_deref().unwrap().parse().unwrap();
+            let own = if spans[i].2 { searched(insight.rows, &series[1..]) } else { None };
+            prop_assert_eq!(insight.target, own.or_else(|| searched(insight.rows, &series)));
+            seen += 1;
+        }
+        prop_assert_eq!(seen, annotations.len());
     }
 }

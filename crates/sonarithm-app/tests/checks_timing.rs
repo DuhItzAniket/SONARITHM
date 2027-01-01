@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 SONARITHM contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! How long `lint_list` and `lint_fixes` take (C05-T11): a measurement to run by hand, not a
+//! How long the commands of the Checks take (C05-T11): a measurement to run by hand, not a
 //! check. Six edits could settle the findings of its two tracks, so the fixes take six
 //! compiles.
 //!
@@ -115,5 +115,57 @@ fn c05_t11_how_long_the_lint_list_takes() {
                 shown(&fixing)
             );
         }
+    }
+}
+
+/// A slow wave with noise on it: many turning points, as measured data have.
+#[test]
+#[ignore = "a measurement, run by hand in a release build"]
+fn c05_t11_how_long_suggestions_and_insights_take() {
+    for (rows, rounds) in [(1_000_u32, 20), (10_000, 10), (100_000, 5)] {
+        let dir = TempDir::new("checks-insights-timing");
+        let mut csv = String::from("t,a,b\n");
+        for t in 0..rows {
+            let x = f64::from(t);
+            let noise = ((x * 12.9898).sin() * 43_758.545).fract();
+            let _ = writeln!(
+                csv,
+                "{t},{:.3},{:.3}",
+                (x / 50.0).sin() * 10.0 + noise,
+                noise
+            );
+        }
+        let path = dir.path().join("d.csv");
+        std::fs::write(&path, csv).unwrap();
+        let config = AppConfig::new(dir.path().join("config")).with_audio(AudioOutput::null());
+        let mut app = App::new(config, Arc::new(NullSink)).unwrap();
+        time(
+            &mut app,
+            &json!({ "command": "dataset_open", "args": { "path": path } }),
+            1,
+        );
+        let mut spec = spec(false);
+        spec["tracks"].as_array_mut().unwrap().truncate(1);
+        spec["analysis"] = json!({ "detect":
+            ["extrema", "outliers", "changepoints", "periodicity", "trend-segments"] });
+        time(
+            &mut app,
+            &json!({ "command": "spec_set", "args": { "text": spec.to_string() } }),
+            1,
+        );
+        let (report, compile) = time(&mut app, &json!({ "command": "compile" }), rounds);
+        assert_eq!(report["ok"], true, "{report}");
+        let (suggested, suggesting) =
+            time(&mut app, &json!({ "command": "suggest_mappings" }), rounds);
+        let (insights, listing) = time(&mut app, &json!({ "command": "insight_list" }), rounds);
+        println!(
+            "{rows} rows, {} suggestions, {} insights, {} kB\n  compile:          {}\n  suggest_mappings: {}\n  insight_list:     {}",
+            suggested["list"].as_array().unwrap().len(),
+            insights["list"].as_array().unwrap().len(),
+            insights.to_string().len() / 1_000,
+            shown(&compile),
+            shown(&suggesting),
+            shown(&listing)
+        );
     }
 }
